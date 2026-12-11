@@ -121,20 +121,20 @@ so it inherits soft-delete, audit stamping, and the buffered `DomainEvents` coll
   in both the state constructor and `Update`, `Session.cs:139,293`). An unsaved session therefore
   answers the duration question exactly as a loaded one does.
 - [`Speaker`](#speaker)
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:29`) owns
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:30`) owns
   [`SpeakerCategoryItem`](#speakercategoryitem) and [`SpeakerQuestionAnswer`](#speakerquestionanswer),
-  holds an optional `Email` [value object](group-02-domain-building-blocks.md#email) (`Speaker.cs:42`),
-  and carries the cross-module `LinkedUserId` FK to an Identity `User` (`Speaker.cs:69`). Speaker `Id`s
+  holds an optional `Email` [value object](group-02-domain-building-blocks.md#email) (`Speaker.cs:43`),
+  and carries the cross-module `LinkedUserId` FK to an Identity `User` (`Speaker.cs:70`). Speaker `Id`s
   are Sessionize-assigned GUIDs, with a freshly generated GUID for organizer-created and seeded
-  speakers (see the in-code note at `Speaker.cs:169-172`). It is also the one root here that implements
-  [`IAnonymizable`](group-02-domain-building-blocks.md#ianonymizable) (`Speaker.cs:29`), and the scope
-  is deliberately narrow (`Speaker.cs:22-27`): only the Organizer-visible `Email`, marked
+  speakers (see the in-code note at `Speaker.cs:170-173`). It is also the one root here that implements
+  [`IAnonymizable`](group-02-domain-building-blocks.md#ianonymizable) (`Speaker.cs:30`), and the scope
+  is deliberately narrow (`Speaker.cs:23-28`): only the Organizer-visible `Email`, marked
   [`[Pii]`](group-02-domain-building-blocks.md#piiattribute) so the audit trail stores it redacted
-  (`Speaker.cs:41`), is personal data, while the name and biography are the published event programme
+  (`Speaker.cs:42`), is personal data, while the name and biography are the published event programme
   and stay. `Anonymize` overwrites the email with a `deleted-{Id}@anonymized.invalid` placeholder, which
   is still a valid `Email`, unique per speaker, and on a reserved domain no registration can match, so
   the BR-207 email auto-link can never re-attach the profile to anyone; a speaker with no email or
-  already carrying the placeholder is a no-op success (`Speaker.cs:344-375`).
+  already carrying the placeholder is a no-op success (`Speaker.cs:346-377`).
 - [`Sponsor`](#sponsor)
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sponsors/Sponsor.cs:18`) is a flat
   root belonging to exactly one event by scalar `EventId` (`Sponsor.cs:45`, with a private-setter
@@ -151,10 +151,10 @@ so it inherits soft-delete, audit stamping, and the buffered `DomainEvents` coll
   with a private-setter `[Navigation]` `Event` for public visibility filtering
   (`Partner.cs:40,43-44`), and takes a database-generated id (`Partner.cs:18`). Its
   [`PartnerType`](#partnertype) (`Community = 0`/`Special = 1`,
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Partners/PartnerType.cs:12-19`) is
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Partners/PartnerType.cs:13-20`) is
   both the grouping and the display order of the public partners band, and `Community` holds the zero
   value on purpose: it is the common case and, unlike a sponsorship tier, carries no commercial
-  weight, so an omitted type landing on it is harmless (`PartnerType.cs:7-11`). `Sort` orders
+  weight, so an omitted type landing on it is harmless (`PartnerType.cs:7-12`). `Sort` orders
   partners within their type (`Partner.cs:37`). Moving a partner between events is a create plus a
   delete rather than an update, exactly as for `Sponsor` and `Activity` (`Partner.cs:108,117-123`),
   and the three lifecycle points each raise a [`PartnerChanged`](#partnerchanged)
@@ -235,8 +235,8 @@ re-import can bring back from a soft delete, which is what the `Restore*` method
 
 Three of the roots opt into the framework's change-history trail by also implementing
 [`IAuditedEntity`](group-02-domain-building-blocks.md#iauditedentity): `Event` (`Event.cs:24`),
-`Session` (`Session.cs:22`), and `Speaker` (`Speaker.cs:29`). The in-code rationale is worth reading
-(`Event.cs:17-21`, `Session.cs:16-20`, `Speaker.cs:17-21`): these three are written by organizers *and*
+`Session` (`Session.cs:22`), and `Speaker` (`Speaker.cs:30`). The in-code rationale is worth reading
+(`Event.cs:17-21`, `Session.cs:16-20`, `Speaker.cs:18-22`): these three are written by organizers *and*
 overwritten by the Sessionize sync, and "which edit moved this, and was it a person or the importer" is
 a question that only a history answers. Sponsors, partners, activities, categories, and questions do
 not carry that cost.
@@ -279,7 +279,7 @@ exemplar:
    same `TryResolveId` as `Event` (`Activity.cs:121`), [`Category`](#category) uses
    `TryResolveImportedId`, where a supplied id wins even for a generated type so an imported row keeps
    its external key (`Category.cs:67-68`, `EntityTypeExtensions.cs:23-25`), [`Speaker`](#speaker) uses
-   `ResolveIdOrNewGuid`, the client-assigned GUID case that never fails (`Speaker.cs:172`,
+   `ResolveIdOrNewGuid`, the client-assigned GUID case that never fails (`Speaker.cs:173`,
    `EntityTypeExtensions.cs:30-31`), and [`SessionAsset`](#sessionasset) mints `Guid.NewGuid()` when no
    id is supplied (`SessionAsset.cs:301`). `SessionAsset` also splits the factory three ways: a general `Create` that
    takes the kind as a value for a deserializer or an import, plus the `CreateLink` and `CreateFile`
@@ -287,7 +287,7 @@ exemplar:
    all three funnelling into one private helper whose `Result.Combine` runs the six invariant checks
    before anything is constructed, `SessionAsset.cs:289-295`).
 5. **Mutator methods** (`Update` at `Event.cs:255`, `Publish`/`Unpublish` at `Event.cs:310,330`,
-   `LinkUser`/`UnlinkUser` on Speaker at `Speaker.cs:303,326`) that re-validate, mutate, and raise an
+   `LinkUser`/`UnlinkUser` on Speaker at `Speaker.cs:304,328`) that re-validate, mutate, and raise an
    `Updated` event. Lifecycle guards return failures rather than throwing: publishing an already
    published event yields the `"Event.AlreadyPublished"` invariant error (`Event.cs:312-319`).
 6. **An overridden `Delete()`** (`Event.cs:367`) that soft-deletes **children first and the root last**,
@@ -302,13 +302,15 @@ exemplar:
    [`SessionAsset`](#sessionasset) have nothing to cascade to and simply raise their `Deleted` events
    (`Sponsor.cs:195-202`, `Activity.cs:183-191`, `SessionAsset.cs:265,270`),
    and [`Speaker`](#speaker) uses its override for a different job: clearing the cross-context link
-   while deliberately leaving its junction children alive so the Sessionize import can reactivate them
-   in place (`Speaker.cs:262-294`, the reasoning at `Speaker.cs:267-271`). Soft-delete is the default everywhere (`[Rubric §8, Data
+   while deliberately leaving its junction children alive rather than cascading to them (BR-70): a
+   soft-deleted speaker is never restored, because the Sessionize refresh skips it (BR-136), and
+   junction reads follow the parent's visibility (BR-132), so the surviving children are not observable
+   while the speaker is deleted (`Speaker.cs:263-295`, the reasoning at `Speaker.cs:268-272`). Soft-delete is the default everywhere (`[Rubric §8, Data
    Architecture]`: the `IsDeleted` flag plus EF Core global query filters, never a hard `DELETE`;
    [ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html)).
 7. **Restore methods for the Sessionize round-trip** (`RestoreRoom` at `Event.cs:499`,
    `RestoreEventSpeaker` at `Event.cs:609`, `RestoreSessionSpeaker` and `RestoreSessionCategoryItem` at
-   `Session.cs:393,468`, and `RestoreSpeakerCategoryItem` at `Speaker.cs:421`): a re-imported child that
+   `Session.cs:393,468`, and `RestoreSpeakerCategoryItem` at `Speaker.cs:423`): a re-imported child that
    was previously soft-deleted is reactivated in place rather than re-inserted. A restore has to clear
    the same uniqueness bar as an add, which is why `RestoreRoom` re-runs the duplicate-name check before
    reactivating (`Event.cs:523`), and it first refuses any room owned by a different event
@@ -337,38 +339,41 @@ string-not-empty and max-length checks (`EventInvariants.cs:73-76`) and add doma
 They also carry the **length constants**, but note where those numbers actually originate: each
 invariant constant is an alias of a constant declared on the matching DTO in `Conference.Shared`
 (`public const int NameMaxLength = EventDTO.NameMaxLength;`, `EventInvariants.cs:18-61`, and the same
-pattern at `SessionInvariants.cs:17-38`, `SpeakerInvariants.cs:18-51`, `SponsorInvariants.cs:16-34`,
+pattern at `SessionInvariants.cs:17-38`, `SpeakerInvariants.cs:19-52`, `SponsorInvariants.cs:16-34`,
 `PartnerInvariants.cs:16-25`, `ActivityInvariants.cs:16-28`, `CategoryInvariants.cs:18-24`,
-`QuestionInvariants.cs:17-26`, and `SessionAssetInvariants.cs:16-25`). The DTO
+`QuestionInvariants.cs:17-29`, and `SessionAssetInvariants.cs:16-25`). The DTO
 is the lowest layer the domain, the EF configuration, and the Blazor pages can all reach, so a field
 cap is declared once on [`EventDTO`](#eventdto) and consumed by the domain rule, the column
 constraint, and the input's character counter alike (`EventInvariants.cs:11-14` records the reasoning).
 The answer-value caps follow the same rule: the event, session, and speaker invariants each alias one
 4000-character constant declared on [`QuestionDTO`](#questiondto)
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Questions/QuestionDTO.cs:32`, aliased at
-`EventInvariants.cs:61`, `SessionInvariants.cs:38`, `SpeakerInvariants.cs:51`). The one answer cap
-declared in `Domain` itself is the 2000-character text-answer limit on `QuestionInvariants`
-(`QuestionInvariants.cs:29`), which no DTO owns.
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Questions/QuestionDTO.cs:33`, aliased at
+`EventInvariants.cs:61`, `SessionInvariants.cs:38`, `SpeakerInvariants.cs:52`). The tighter
+2000-character limit on a Text answer is no exception: it is declared on `QuestionDTO` too
+(`QuestionDTO.cs:39`), where the feedback forms' answer box reads it, and `QuestionInvariants` aliases
+it (`QuestionInvariants.cs:29`).
 
 The domain-specific rules are where the ubiquitous language shows up. `SessionInvariants` holds the
 BR-91 service-session guard (`SessionInvariants.cs:95`), the BR-49 status-eligibility check whose
 failure code is `"Session.StatusIneligible"` (`SessionInvariants.cs:110,113`), the BR-122
 zero-duration guard whose failure code is `"Session.Duration.Invalid"`
-(`SessionInvariants.cs:150-158`), and the reserved manual id range `999_999_000` through `999_999_999`
+(`SessionInvariants.cs:150-157`), and the reserved manual id range `999_999_000` through `999_999_999`
 for sessions that did not come from Sessionize (`SessionInvariants.cs:45,48`, mirrored for rooms at
 `EventInvariants.cs:68,71` and for questions at
-`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Questions/QuestionInvariants.cs:70,73`).
+`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Questions/QuestionInvariants.cs:77,80`).
 `QuestionInvariants` validates the free-text enum-like fields against allow-lists
-(`QuestionInvariants.cs:60,63,66`, checked at `:80,97,112`), and the comparison is not uniform on
+(`QuestionInvariants.cs:68,71,74`, checked at `:108,125,140`), and the comparison is not uniform on
 purpose: entity and type are matched ordinally, so only the canonical casing passes, because consumers
-switch on the stored value case-sensitively (`QuestionInvariants.cs:110-112`), while the source is matched
-case-insensitively (`QuestionInvariants.cs:133`). For answers it dispatches on the
-question type (`QuestionInvariants.cs:149`): Rating must parse as an invariant-culture integer 1
-through 5 (`QuestionInvariants.cs:176`), Text is capped at 2000 characters
-(`QuestionInvariants.cs:29,190`), and Email must parse as a `System.Net.Mail.MailAddress`
-(`QuestionInvariants.cs:208`). `ActivityInvariants` is the compact newcomer: name, venue name, venue
+switch on the stored value case-sensitively (`QuestionInvariants.cs:118-119`), while the source is matched
+case-insensitively (`QuestionInvariants.cs:140`). For answers it dispatches on the
+question type (`QuestionInvariants.cs:156`): Rating must parse as an invariant-culture integer 1
+through 5 (`QuestionInvariants.cs:183`), Text is capped at the aliased 2000 characters
+(`QuestionInvariants.cs:197`), and Email must pass the same rule as every other address in ADC, the
+[`Email`](group-02-domain-building-blocks.md#email) value object's `Create`, so a display-name form or a
+dotless host is refused while the answer is still stored as submitted
+(`QuestionInvariants.cs:209-215`). `ActivityInvariants` is the compact newcomer: name, venue name, venue
 address, and venue URL length checks plus a start-before-end time-range rule
-(`ActivityInvariants.cs:36,48,58,78,89`). `PartnerInvariants` is smaller still: a name
+(`ActivityInvariants.cs:36,48,58,82,95`). `PartnerInvariants` is smaller still: a name
 presence-and-length rule plus optional-length rules for the logo and website URLs
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Partners/PartnerInvariants.cs:33,45,56`),
 which is three rules against the four caps it aliases, because `DescriptionMaxLength`
@@ -386,10 +391,10 @@ measured (`SessionAssetInvariants.cs:103-110`); and the display order cannot be 
 list renders ascending and a negative value would silently sort ahead of everything an organizer
 arranged (`SessionAssetInvariants.cs:119-126`). `CategoryInvariants` enforces case-insensitive uniqueness of
 an item name within its category (BR-138,
-`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Categories/CategoryInvariants.cs:61`),
+`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Categories/CategoryInvariants.cs:62`),
 and its in-code note explains why the exclusion parameter is nullable rather than defaulted: a
 database-generated `CategoryItem` id is 0 until the save, so a `default` exclusion would silently
-exempt every unsaved sibling (`CategoryInvariants.cs:66-68`). Centralizing each rule as a named,
+exempt every unsaved sibling (`CategoryInvariants.cs:67-69`). Centralizing each rule as a named,
 side-effect-free method is what makes the domain exhaustively unit-testable (`[Rubric §14,
 Testability]`), and the error codes (`"Event.AlreadyPublished"` at `Event.cs:315`,
 `"Session.StatusIneligible"` at `SessionInvariants.cs:113`) *are* the business vocabulary. The
@@ -411,7 +416,7 @@ deserialization. The type lives in `Shared` rather than `Domain` so that the dom
 the UI apply one BR-49 rule and one status vocabulary (`SessionStatuses.cs:4-7`): the domain's
 status-eligibility invariant calls it (`SessionInvariants.cs:111`), and so does the Engagement
 module's feedback page through its direct `Conference.Shared` reference
-(`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/Feedback/SessionFeedback.razor.cs:200`,
+(`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/Feedback/SessionFeedback.razor.cs:204`,
 `MMCA.ADC.Engagement.UI.csproj:12`).
 The public calendar export reuses that rule rather than restating it:
 [`SessionCalendarExport`](#sessioncalendarexport)
@@ -420,7 +425,7 @@ answers whether a session belongs in an ICS download, which requires both start 
 service session, and `SessionStatuses.IsEligible` (`SessionCalendarExport.cs:22-26`, with a
 [`SessionDTO`](#sessiondto) overload at `:31-35`). It too sits in `Shared` so the export handlers,
 through `CalendarExportMapper`
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/ExportCalendar/CalendarExportMapper.cs:26`),
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/ExportCalendar/CalendarExportMapper.cs:27`),
 and the public session page that decides whether to offer an add-to-calendar control
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Sessions/PublicSessionDetail.razor:45`)
 apply one predicate, so a page never offers a download the `ics` endpoint would answer with 404
@@ -471,17 +476,17 @@ on the aggregate; on `SaveChangesAsync` the domain-event save-changes intercepto
 then delivers it at least once. Nothing in this chapter's code does any dispatching; the aggregates
 only *declare* what happened, which is the Clean Architecture division of labor (`[Rubric §6, CQRS &
 Event-Driven]`). One domain detail matters for the cross-context link: `Speaker.Delete()` captures the
-previous `LinkedUserId` *before* clearing it (`Speaker.cs:277,284`), raises the `Deleted`
+previous `LinkedUserId` *before* clearing it (`Speaker.cs:278,285`), raises the `Deleted`
 [`SpeakerChanged`](#speakerchanged) event, and, when a user was linked, also raises the
 [`SpeakerUnlinkedFromUser`](#speakerunlinkedfromuser) integration event carrying that captured id
-(`Speaker.cs:286-290`), so Identity can clear its side even though the field is already nulled within
+(`Speaker.cs:287-291`), so Identity can clear its side even though the field is already nulled within
 Conference (BR-70) and the outbox captures the unlink atomically with the delete
-(`Speaker.cs:262-266`). `SpeakerChanged` itself therefore carries only the state, the speaker id, and
+(`Speaker.cs:263-267`). `SpeakerChanged` itself therefore carries only the state, the speaker id, and
 the full name
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/DomainEvents/SpeakerChanged.cs:12-15`).
 `LinkUser` and `UnlinkUser` follow the same rule, raising the link or unlink event beside their
-`Updated` event on the aggregate itself (`Speaker.cs:315-316,339-340`), so every link path rides the
-same save as the link (`Speaker.cs:296-300`).
+`Updated` event on the aggregate itself (`Speaker.cs:316-317,341-342`), so every link path rides the
+same save as the link (`Speaker.cs:297-301`).
 
 ## The cross-aggregate cascade: a pure domain service
 
@@ -544,7 +549,7 @@ implement [`IConcurrencyAware`](group-12-api-hosting-mapping.md#iconcurrencyawar
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/EventDTO.cs:16,52`, and the same
 pair on `Sessions/SessionDTO.cs:15,46`, `Speakers/SpeakerDTO.cs:18,58`, `Sponsors/SponsorDTO.cs:15,42`,
 `Partners/PartnerDTO.cs:15,33`,
-`Activities/ActivityDTO.cs:15,36`, `Questions/QuestionDTO.cs:14,32`,
+`Activities/ActivityDTO.cs:15,36`, `Questions/QuestionDTO.cs:14,45`,
 `Categories/ConferenceCategoryDTO.cs:14,26`, and `SessionAssets/SessionAssetDTO.cs:15,33`). The client
 sends that token straight back in the `If-Match`
 header rather than in a body field: the publish and unpublish endpoints are marked
@@ -559,7 +564,7 @@ body, BR-209,
 `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Speakers/LinkUserRequest.cs:6`),
 [`RefreshFromSessionizeResultDTO`](#refreshfromsessionizeresultdto) (per-entity synced counts, the
 BR-136 skipped-soft-deleted count, and non-fatal warnings,
-`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/RefreshFromSessionizeResultDTO.cs:7,28,31`), with the one refresh failure a caller branches on named in [`EventErrorCodes`](#eventerrorcodes) (`"Event.Sessionize.Unavailable"`, which the refresh endpoint answers with 502, declared once so the emitting handler and the mapping controller cannot drift apart without failing the build, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/EventErrorCodes.cs:3-14`),
+`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/RefreshFromSessionizeResultDTO.cs:7,28,31`), with the one refresh failure a caller branches on named in [`EventErrorCodes`](#eventerrorcodes) (`"Event.Sessionize.Unavailable"`, which the refresh endpoint answers with 502, declared once so the emitting handler and the mapping controller cannot drift apart without failing the build, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/EventErrorCodes.cs:3-16`),
 and the glanceable [`NowNextDTO`](#nownextdto)/[`NowNextSessionDTO`](#nownextsessiondto) snapshot behind
 the public now-next endpoint (the Android home-screen widget payload, carrying both event-local wall
 clock and UTC instants,
@@ -589,9 +594,10 @@ may point at. The picture renders in every visitor's browser and in the mobile a
 host would let whoever edits a speaker make every visitor's client call a server of their choosing
 (`SpeakerPhotoSettings.cs:3-8`, `[Rubric §11, Security]`). It binds from the `Conference` section
 (`SpeakerPhotoSettings.cs:12`) and holds the configured `SpeakerPhotoAllowedHosts`, matched exactly and
-case-insensitively, with an empty list falling back to `DefaultAllowedHosts`, the Sessionize image host
-the speaker import brings pictures from (`SpeakerPhotoSettings.cs:14-25`), plus a `StorageServiceUri`
-whose host is always allowed (`SpeakerPhotoSettings.cs:27-32`). The Conference service host binds it and
+case-insensitively, with an empty list falling back to `DefaultAllowedHosts`, the two Sessionize image
+hosts the speaker import brings pictures from (`sessionize.com` and `cdn.sessionize.com`, each named and
+never matched as a sub-domain, `SpeakerPhotoSettings.cs:14-26`), plus a `StorageServiceUri`
+whose host is always allowed (`SpeakerPhotoSettings.cs:28-33`). The Conference service host binds it and
 fills that storage endpoint from `FileStorage:ServiceUri`, deliberately without `ValidateOnStart`
 because a missing section is the safe default
 (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:296-306`). The rule that reads it is
@@ -599,7 +605,7 @@ the application layer's
 [`SpeakerPhotoHostPolicy`](group-18-conference-application.md#speakerphotohostpolicy), which narrows
 the domain's https rule to those hosts on every write path that sets a new picture (create, update,
 Sessionize import) and never re-judges a picture an update leaves unchanged
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/Validation/SpeakerPhotoHostPolicy.cs:8-16,25`).
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/Validation/SpeakerPhotoHostPolicy.cs:9-17,26`).
 
 A distinct and more interesting subgroup is the **`DecisionSupport`** namespace: read models built
 purely to help an organizer *curate* a conference.
@@ -621,7 +627,7 @@ rather than from a field on `Speaker`: the dashboard handler resolves each speak
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/GetSessionSelectionDashboard/GetSessionSelectionDashboardHandler.cs:78-79,279`).
 The AI scores are produced by a scoring service in `Conference.Infrastructure` that calls the model
 through the framework's governed `IChatClient` rather than a hand-built `HttpClient`
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Sessions/Scoring/SessionScoringService.cs:14-18,48`,
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Sessions/Scoring/SessionScoringService.cs:14-18,47`,
 outside this chapter) and persisted as the [`SessionAiScore`](#sessionaiscore) aggregate;
 [`ScoreEventSessionsResultDTO`](#scoreeventsessionsresultdto) reports a batch run's scored and failed
 counts
@@ -638,7 +644,7 @@ module carries two flags, both on
 the Sessionize external sync that seeds the raw session data this dashboard then analyzes: the
 `RefreshFromSessionizeCommand` implements [`IFeatureGated`](group-05-cqrs-pipeline.md#ifeaturegated)
 and returns the flag name from its `FeatureName` property
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/RefreshFromSessionizeCommand.cs:12,18`),
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/RefreshFromSessionizeCommand.cs:13,25`),
 so the decorator pipeline short-circuits it when the flag is off (`[Rubric §12, Performance & Scalability
 Concerns]`, [ADR-031](https://ivanball.github.io/docs/adr/031-feature-flag-management.html)). The flag
 is declared `Permanent` with an owning team (`ConferenceFeatures.cs:22`), and its own doc comment says
@@ -727,14 +733,19 @@ to check the cache policies before extending the list (`ConferenceReadAudience.c
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/CurrentEventSelector.cs:13`) is
 the pure, generic helper every landing surface uses to pick *which* published event to feature: the
 event live now (soonest to end), else the next upcoming (soonest to start), else the most recently
-ended (`CurrentEventSelector.cs:50-64`). It shares the exact live-window math the backend enforces:
-`StartDate` at 00:00 local through `EndDate + 1 day` at 00:00 local (exclusive), converted from the
-event's IANA time zone to UTC (`CurrentEventSelector.cs:77-87`). There is no unknown-zone fallback and
-the code says why: `EventInvariants.EnsureTimeZoneIsValid` guards every write path, so the id always
-resolves (`CurrentEventSelector.cs:67-71`). One subtlety earns its own method: both window boundaries
-land on local midnight, which does not exist in zones that spring forward at 00:00, so `ToUtc` shifts an
-invalid wall-clock time forward by an hour rather than letting `TimeZoneInfo.ConvertTimeToUtc` throw
-(`CurrentEventSelector.cs:100-111`, the shift itself at `:92-95`). Because the selector is generic over
+ended (`CurrentEventSelector.cs:50-64`). It owns the one live-window computation every surface reads:
+`StartDate` at `DayOneStartLocalTime`, 08:00 local, the earliest on-site live activity (the registration
+desk), through `EndDate + 1 day` at 00:00 local (exclusive), converted from the event's IANA time zone
+to UTC (`CurrentEventSelector.cs:22,77-87`). Because the home countdown, the event pickers, the now-next
+snapshot, the MCP reader, and the server live gate for polls, questions, and check-ins all read
+`GetLiveWindowUtc`, they open at the same instant (`CurrentEventSelector.cs:15-21`). There is no
+unknown-zone fallback and the code says why: `EventInvariants.EnsureTimeZoneIsValid` guards every write
+path, so the id always resolves (`CurrentEventSelector.cs:67-71`). One subtlety earns its own method:
+the window end lands on local midnight, which does not exist in zones that spring forward at 00:00, so
+`ToUtc` shifts an invalid wall-clock time forward by an hour rather than letting
+`TimeZoneInfo.ConvertTimeToUtc` throw (`CurrentEventSelector.cs:101-112`, the shift itself at
+`:106-108`, the reasoning at `:89-96`), and it is the one copy of that rule, shared with the calendar
+export, the now-next read, the live validation, and the reminder planner (`CurrentEventSelector.cs:94-95`). Because the selector is generic over
 the event model, each consumer passes its own DTO plus accessor delegates, so the selection rule lives
 in one tested place rather than being re-derived per surface;
 [`CurrentEventDefaults`](#currenteventdefaults)
@@ -759,7 +770,7 @@ Readiness]`, `[Rubric §3, Clean Architecture]`):
   by a gRPC adapter when the modules run as separate services
   ([ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html)). There is no null-object
   fallback for a host without Conference: the in-process implementation is registered with `TryAdd`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:116`),
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:117`),
   and an extracted host that never discovers the Conference module calls
   `AddConferenceSessionValidationClient`, which `Replace`s the registration with the gRPC adapter so
   that adapter is the only one present
@@ -774,50 +785,55 @@ Readiness]`, `[Rubric §3, Clean Architecture]`):
   Conference five questions, and the five members of
   [`IEventLiveValidationService`](#ieventlivevalidationservice)
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/Live/IEventLiveValidationService.cs:14`,
-  also a `[ServiceContract]` at `:12`) are exactly those questions: is this event published and inside
+  also a `[ServiceContract]` at `:13`) are exactly those questions: is this event published and inside
   its live window ([`EventLiveInfo`](#eventliveinfo), `IEventLiveValidationService.cs:24`); for a
   session, who are the assigned speakers (BR-236), is it a plenum session, and what is the event's
   question moderation default ([`SessionLiveInfo`](#sessionliveinfo),
   `IEventLiveValidationService.cs:35`); for a sponsor scanned from a printed booth QR code, does it
   exist and belong to a published event ([`SponsorLiveInfo`](#sponsorliveinfo),
   `IEventLiveValidationService.cs:46`); which session is a given room hosting right now
-  ([`RoomSessionInfo`](#roomsessioninfo), `IEventLiveValidationService.cs:67-71`), so a check-in never
+  ([`RoomSessionInfo`](#roomsessioninfo), `IEventLiveValidationService.cs:68-72`), so a check-in never
   has to trust a client-supplied session id; and which of a set of candidate sessions share a time
-  slot with a reference session (`GetOverlappingSessionIdsAsync`, `IEventLiveValidationService.cs:91-94`),
+  slot with a reference session (`GetOverlappingSessionIdsAsync`, `IEventLiveValidationService.cs:92-95`),
   compared as half-open `[StartsAt, EndsAt)` windows so back-to-back sessions do not overlap, with
   unknown candidates ignored and an unscheduled session overlapping nothing
-  (`IEventLiveValidationService.cs:73-82`). Each returns a snapshot record or a set of ids, never a
+  (`IEventLiveValidationService.cs:74-83`). Each returns a snapshot record or a set of ids, never a
   Conference domain entity. The policy line falls the same way on the last two: what an overlap means
   (for example one room check-in per attendee per time slot) is the calling module's rule, and Conference
-  only answers the schedule question (`IEventLiveValidationService.cs:79-81`). Likewise the check-in
+  only answers the schedule question (`IEventLiveValidationService.cs:80-82`). Likewise the check-in
   grace window travels *in the request*
   as a parameter rather than living in Conference config, because how early a session counts as current
   is check-in policy and Conference only answers the schedule question
   (`IEventLiveValidationService.cs:53-56`,
   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Rooms/RoomSessionInfo.cs:10-14`).
   The room question also carries the code the scanned room QR held (`checkInCode`,
-  `IEventLiveValidationService.cs:59-63,69`), so a room id read from the anonymous public room list is
+  `IEventLiveValidationService.cs:59-64,70`), so a room id read from the anonymous public room list is
   not enough to record a check-in. The secret lives on the [`Room`](#room) child as a private-setter
   `CheckInCode` that no public read exposes
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Room.cs:35-41`); an organizer
-  issues or replaces it through the root, `Event.RotateRoomCheckInCode` (`Event.cs:474-481`), which
-  delegates to the internal `Room.RotateCheckInCode` that mints 16 random bytes as 32 lower-case hex
-  characters (`Room.cs:189-193`) and deliberately raises no domain event because the code is in no read
-  model or cached response (`Event.cs:466-470`). `Room.AcceptsCheckInCode` is the rule: a room with no
-  code yet accepts every request, a wrong code is always refused, an absent code is refused only when
-  enforcement is on, and the comparison is `CryptographicOperations.FixedTimeEquals` so it takes the
-  same time whatever the input (`Room.cs:162-182`). Enforcement is the
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Room.cs:35-41`). Every room is
+  issued one when it is created, so enforcement never meets a room it would have to wave through or
+  lock out (`Room.cs:111-113`); an organizer replaces it through the root,
+  `Event.RotateRoomCheckInCode` (`Event.cs:474-481`), which delegates to the internal
+  `Room.RotateCheckInCode` that mints 16 random bytes as 32 lower-case hex characters
+  (`Room.cs:189-193`) and deliberately raises no domain event because the code is in no read model or
+  cached response (`Event.cs:466-470`). `Room.AcceptsCheckInCode` is the rule: a wrong code is always
+  refused; a request that presents no code, and any request against a room that holds no code, is
+  accepted while enforcement is off and refused while it is on, so enforcement has no bypass; and the
+  comparison is `CryptographicOperations.FixedTimeEquals` so it takes the same time whatever the input
+  (`Room.cs:162-182`). Enforcement is the
   [`RoomCheckInSettings`](#roomcheckinsettings) switch `RequireCode`, bound from the
   `Conference:RoomCheckIn` section and off by default so the already-installed mobile build, which sends
   no code, keeps checking in until the release that carries the scanned code is adopted
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Rooms/RoomCheckInSettings.cs:7-20`).
   The organizer read and rotate endpoints return the code as a
   [`RoomCheckInCodeDTO`](#roomcheckincodedto), never as part of the anonymous [`RoomDTO`](#roomdto); it
-  carries the room id, the code (null when none is issued), whether `RequireCode` is on so the
-  organizer page can say which mode is live, a 64-character `CodeMaxLength`, and the
+  carries the room id, the code (null only for a room written outside the domain, since the rooms that
+  predate issue-on-create were backfilled once), `CodeRequired` mirroring `RequireCode` so the
+  organizer page can say which mode is on, a 64-character `CodeMaxLength`, and the
   `"Room.CheckInCodeRejected"` error code a refused lookup answers with so the check-in page can tell
   the attendee to scan the code at the door
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Rooms/RoomCheckInCodeDTO.cs:3-37`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Rooms/RoomCheckInCodeDTO.cs:3-39`,
+  the backfill note at `:9-12`, the code at `:31-32`).
   [`EventLiveInfo`](#eventliveinfo) also carries the event's `Name` and `StartDate` as optional trailing
   members, read by Engagement's ticket-holder invites (BR-270) for the email subject and body and
   defaulted so a payload from a peer that predates them still reads
@@ -830,33 +846,47 @@ Readiness]`, `[Rubric §3, Clean Architecture]`):
   carried on the `Event` (`Event.cs:84`, defaulted to `Pending` in both `Create` and `Update`,
   `Event.cs:185,265`). As with bookmark validation there is no disabled stub: the in-process
   implementation is a `TryAdd` registration
-  (`.../MMCA.ADC.Conference.Application/DependencyInjection.cs:129`), and the extracted Engagement and
+  (`.../MMCA.ADC.Conference.Application/DependencyInjection.cs:131`), and the extracted Engagement and
   Notification hosts, which never discover the Conference module, register the gRPC adapter through
   `AddConferenceEventLiveValidationClient` as the only implementation
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:53-69`), so the
   live-layer checks always run against Conference rather than being skipped.
 
 - **Synchronous data-subject export (inbound).** The Identity module assembles a user's cross-service
-  personal-data export (PRIVACY.md section 12, `IUserConferenceExportService.cs:6-8`), and the Conference share of it is the feedback the user
-  wrote. [`IUserConferenceExportService`](#iuserconferenceexportservice)
+  personal-data export (PRIVACY.md section 12, `IUserConferenceExportService.cs:6-8`), and the
+  Conference share of it is the feedback the user wrote plus the speaker profile linked to the account.
+  [`IUserConferenceExportService`](#iuserconferenceexportservice)
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Exports/IUserConferenceExportService.cs:14`,
   a `[ServiceContract]` at `:13`) has one member, `GetUserConferenceExportAsync`
   (`IUserConferenceExportService.cs:24`), and its doc comment fixes the scope: only answers to
   attendee-feedback questions (`QuestionSource == "User"`) count, because a Sessionize-imported answer is
-  programme data rather than the user's (`IUserConferenceExportService.cs:16-20`). It returns a
+  programme data rather than the user's, and the linked speaker profile is included
+  (`IUserConferenceExportService.cs:16-20`). It returns a
   [`UserConferenceExportDTO`](#userconferenceexportdto)
-  (`.../Exports/UserConferenceExportDTO.cs:8`) holding two lists, each defaulting to empty
-  (`UserConferenceExportDTO.cs:11,14`), of
+  (`.../Exports/UserConferenceExportDTO.cs:9`) holding two lists, each defaulting to empty
+  (`UserConferenceExportDTO.cs:12,15`), of
   [`UserConferenceSessionAnswerExportDTO`](#userconferencesessionanswerexportdto) and
   [`UserConferenceEventAnswerExportDTO`](#userconferenceeventanswerexportdto) rows
   (`.../Exports/UserConferenceSessionAnswerExportDTO.cs:7`, `.../Exports/UserConferenceEventAnswerExportDTO.cs:7`):
   the question id, the session or event id, the answer value in full (it is the user's own text or
   rating), and the UTC submission time (`UserConferenceSessionAnswerExportDTO.cs:10-19`,
-  `UserConferenceEventAnswerExportDTO.cs:10-19`). Soft-deleted (withdrawn or already erased) answers
-  are excluded (`UserConferenceExportDTO.cs:3-7`). The in-process implementation lives in
-  `Conference.Application`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Exports/UserConferenceExportService.cs:28`,
-  registered with `TryAddScoped` at `.../MMCA.ADC.Conference.Application/DependencyInjection.cs:133`),
+  `UserConferenceEventAnswerExportDTO.cs:10-19`), plus a nullable `LinkedSpeaker`
+  (`UserConferenceExportDTO.cs:18`). That is a
+  [`UserConferenceLinkedSpeakerExportDTO`](#userconferencelinkedspeakerexportdto)
+  (`.../Exports/UserConferenceLinkedSpeakerExportDTO.cs:9`): the speaker id and first and last names
+  as required members, and the email, tagline, biography, profile picture, and the Twitter, LinkedIn,
+  GitHub, and website links as optional ones (`UserConferenceLinkedSpeakerExportDTO.cs:11-42`). The
+  email is the reason the record exists: it is organizer-held and can differ from the account's own
+  address, so it is exported rather than assumed to match the account
+  (`UserConferenceLinkedSpeakerExportDTO.cs:3-8`), and it is the same field the
+  [`Speaker`](#speaker) erasure path anonymizes, so export and erasure cover the same data
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Exports/UserConferenceExportService.cs:29-33`).
+  Soft-deleted (withdrawn or already erased) answers are excluded (`UserConferenceExportDTO.cs:3-8`),
+  and so is a soft-deleted speaker profile (`UserConferenceExportService.cs:33`). The in-process
+  implementation lives in `Conference.Application`
+  (`UserConferenceExportService.cs:36`, which selects the profile by `Speaker.LinkedUserId` and fills
+  the linked-speaker record even when the user wrote no feedback, `UserConferenceExportService.cs:52-57,95-122`,
+  registered with `TryAddScoped` at `.../MMCA.ADC.Conference.Application/DependencyInjection.cs:135`),
   a gRPC adapter replaces it outside the Conference service
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:96`), and the
   consumer is Identity's `ConferenceUserDataExportSection`, an
@@ -866,7 +896,7 @@ Readiness]`, `[Rubric §3, Clean Architecture]`):
   so an unreachable Conference peer degrades only this section to unavailable instead of failing the
   whole export (`ConferenceUserDataExportSection.cs:12-15`). That per-section degradation, not an
   empty-document stub, is the answer when the Conference peer is unreachable
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:80-86`).
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:83-86`).
 
 - **Asynchronous notifications (outbound).** Two families of integration event leave the module. When
   Conference links or unlinks a Speaker to or from an Identity `User` (the manual link command, or the
@@ -889,9 +919,11 @@ Readiness]`, `[Rubric §3, Clean Architecture]`):
   they are raised on the **create path only**, never on the BR-107 update path of the feedback upsert,
   and the consumer is independently idempotent because one submitted form writes one row per question
   and therefore raises the event once per new answer (`SessionFeedbackSubmitted.cs:9-14`). They are also
-  added to the aggregate pre-save with `AddDomainEvent`, so the outbox captures them atomically with the
-  answer in the same `SaveChangesAsync`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/AddSessionQuestionAnswer/AddSessionQuestionAnswerHandler.cs:124`).
+  added to the aggregate pre-save with `AddDomainEvent`, once per newly created answer, so the outbox
+  captures them atomically with the answers in the single `SaveChangesAsync` the batch handler makes
+  for the whole form
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/BatchAddSessionQuestionAnswers/BatchAddSessionQuestionAnswersHandler.cs:175-179`,
+  the save at `BatchAddSessionQuestionAnswersHandler.cs:85`).
   All four are the eventually consistent replacement for what would otherwise be direct cross-module
   service calls: the links and the points ledger survive the service split because they travel as events
   over the broker ([ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html)/[ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html)).
@@ -908,11 +940,14 @@ case-insensitive room-name uniqueness rule that mirrors the database index (`Eve
 at `Event.cs:716-733`), delegates to the child's own `Room.Update(...)` (which validates *its*
 invariants, `Event.cs:457`), and on success raises a [`RoomChanged`](#roomchanged) `Updated` event
 (`Event.cs:461`). The handler calls `SaveChangesAsync`; the interceptor writes the `RoomChanged` to the
-outbox in the same transaction. The command itself is a plain record that declares no
+outbox in the same transaction. The command itself is a record that implements only the shared
+room-fields validation shape and the
+[`IRequiresPermission`](group-05-cqrs-pipeline.md#irequirespermission) marker, so the authorization
+decorator re-checks the capability its endpoint requires, and it declares no
 [`ICacheInvalidating`](group-05-cqrs-pipeline.md#icacheinvalidating) marker
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/UpdateRoom/UpdateRoomCommand.cs:15-24`);
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/UpdateRoom/UpdateRoomCommand.cs:17-26,28-30`);
 its trailing `RowVersion` is the *room's* concurrency token from `If-Match`, stamped on the tracked
-room rather than on the event because the room is the child being edited (`UpdateRoomCommand.cs:14`).
+room rather than on the event because the room is the child being edited (`UpdateRoomCommand.cs:16`).
 With no marker, the decorator pipeline evicts no query-cache prefix for it; read freshness is handled at the HTTP
 layer, where the controller's class-level `[EvictOutputCache(...)]` attribute names the rooms, sessions
 and events tags
@@ -959,8 +994,8 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Depends on**: nothing first-party; only `System.Reflection` (`AssemblyReference.cs:1`).
 - **Concept introduced, the assembly-marker pattern.** `[Rubric §2, Design Patterns]` (assesses whether the patterns in use are idiomatic and solve a real problem): instead of hard-coding an assembly-name string, a scanner takes a `typeof(...)` from a type it knows lives in the target assembly, so renaming the assembly cannot silently break discovery. Every layer of every ADC module ships this same pair (see the sibling pairs in [group-18 Conference.Application](group-18-conference-application.md#assemblyreference), [group-19 Conference.Infrastructure](group-19-conference-infrastructure.md#assemblyreference), and [group-20 Conference.API](group-20-conference-api-grpc.md#assemblyreference)), so registration and discovery code reads the same way in every project. MMCA.Common ships the same pair in its own layers (for example `MMCA.Common/Source/Presentation/MMCA.Common.API/AssemblyReference.cs:8,20`), and its doc comment there records the split explicitly: `ClassReference` is the marker for the case where a *type* reference is needed for assembly scanning rather than an assembly reference (`MMCA.Common/Source/Presentation/MMCA.Common.API/AssemblyReference.cs:17-19`).
 - **Walkthrough**: `AssemblyReference.Assembly` (`AssemblyReference.cs:7`) is a `public static readonly Assembly`; `AssemblyName` (`AssemblyReference.cs:8`) is its short name, falling back to `string.Empty` when reflection returns null. `ClassReference` (`AssemblyReference.cs:11`) has no members at all.
-- **Why it's built this way**: a `typeof()` handle is refactor-safe where a magic string is not, and a non-static `ClassReference` can be passed where a static class cannot. A C# static type is not a legal generic type argument, so a generic scanning API such as `services.ScanModuleApplicationServices<ClassReference>()` (used by the Application-layer sibling at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:141`) needs the non-static form.
-- **Where it's used**: the *Domain* pair has no call site in `MMCA.ADC/Source` today. The layer pairs that are actually consumed are the Application one (`Conference.Application/DependencyInjection.cs:130`) and the framework's own (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:142`, `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:70`). The Domain pair exists so the layer-parallel convention holds across all five layers of the module.
+- **Why it's built this way**: a `typeof()` handle is refactor-safe where a magic string is not, and a non-static `ClassReference` can be passed where a static class cannot. A C# static type is not a legal generic type argument, so a generic scanning API such as `services.ScanModuleApplicationServices<ClassReference>()` (used by the Application-layer sibling at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:143`) needs the non-static form.
+- **Where it's used**: the *Domain* pair has no call site in `MMCA.ADC/Source` today. The layer pairs that are actually consumed are the Application one (`Conference.Application/DependencyInjection.cs:130`) and the framework's own (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:148`, `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:72`). The Domain pair exists so the layer-parallel convention holds across all five layers of the module.
 - **Caveats / not-in-source**: whether the convention is *enforced* (an architecture fitness rule requiring one pair per project) is not visible from these files; no test in `MMCA.ADC/Tests` references either type.
 
 ---
@@ -976,7 +1011,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   - Policy names: one public policy per read family, `EventsPolicy = "EventsCache"` (`:48`) through `ActivitiesPolicy = "ActivitiesCache"` (`:72`), and two short-lived ones, `NowNextPolicy` (`:75`) for the now-next snapshot and `BookmarkCountsPolicy` (`:78`) for the per-session bookmark counts. There is no policy on the built-in default semantics: every name in the catalog backs an ADR-040 public-endpoint policy, and the permission-gated `SessionSelectionController` carries no output-cache attribute at all.
 - **Why it's built this way**: the remarks (`ConferenceCacheTags.cs:9-14`) record the eviction discipline. Every policy attaches the broad `Conference` tag, so every Conference read can be dropped at once, but no write evicts it: each write evicts exactly the specific tags whose cached reads embed data it changed (visibility included, so a publish evicts every event-scoped tag), because a root flush would empty the whole public read surface onto the database at once.
 - **Where it's used**
-  - Registration: the Conference service host registers every policy inside `ConfigureOutputCache` (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:142-215`), each tagged with the broad `Conference` tag plus its family tag. The family policies use `AddPublicEndpointPolicy` with a 5-minute TTL and the privileged-reader bypass list from [`ConferenceReadAudience`](#conferencereadaudience) (`Program.cs:172-173`, `Program.cs:191-197`); `SessionsPolicy` is registered as an explicit `PublicEndpointOutputCachePolicy` so it can additionally bypass callers holding [`ConferencePermissions`](#conferencepermissions)`.SessionAssetsManage`, because `SessionAssetsController`'s GET answers such a caller with the materials of sessions the public cannot see (`Program.cs:179-190`). `NowNextPolicy` takes a 60-second TTL and no bypass list, since its payload is published data identical for every role (`Program.cs:198-200`), and `BookmarkCountsPolicy` a 60-second TTL with the bypass list, tagged `Sessions` (`Program.cs:214`).
+  - Registration: the Conference service host registers every policy inside `ConfigureOutputCache` (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:142-215`), each tagged with the broad `Conference` tag plus its family tag. The family policies use `AddPublicEndpointPolicy` with a 5-minute TTL and the privileged-reader bypass list from [`ConferenceReadAudience`](#conferencereadaudience) (`Program.cs:172-173`, `Program.cs:191-197`); `SessionsPolicy` is registered as an explicit `PublicEndpointOutputCachePolicy` so it can additionally bypass callers holding [`ConferencePermissions`](#conferencepermissions)`.SessionAssetsManage`, because `SessionAssetsController`'s GET answers such a caller with the materials of sessions the public cannot see (`Program.cs:179-190`). `NowNextPolicy` takes a 60-second TTL and no bypass list, since its payload is published data identical for every role (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:198-200`), and `BookmarkCountsPolicy` a 60-second TTL with the bypass list, tagged `Sessions` (`Program.cs:214`).
   - Eviction: write endpoints name the tags in `[EvictOutputCache(...)]`; for example [`EventLifecycleController`](group-20-conference-api-grpc.md#eventlifecyclecontroller) evicts `Events`, `Sessions`, `Speakers`, `Rooms`, `Sponsors`, `Partners`, and `Activities` on publish (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventLifecycleController.cs:61-68`), and `Events`, `Sessions`, `Speakers`, `Categories`, `Rooms`, and `Questions` on a Sessionize refresh (`EventLifecycleController.cs:127-133`). Writes that never pass through a controller reach the cache by publishing [`OutputCacheEvictionRequested`](group-04-events-outbox.md#outputcacheevictionrequested), which the host's `AddOutputCacheEvictionHandler` evicts on arrival, with the TTLs as the backstop for a message that never lands (`Program.cs:157-163`, registered at `Program.cs:259`).
   - Reads: the Conference read controllers name the policy constants on their GET actions (the usage scan lists `EventsController`, `CategoryItemsController`, `ConferenceCategoriesController`, `ActivitiesController`, `EventSpeakersController`, `RoomsController`, `PartnersController`, `QuestionsController`, `SessionAssetsController`, `SessionCategoryItemsController`, and others).
 - **Caveats / not-in-source**: the constants guarantee only that both sides spell a tag the same way; whether every write evicts every tag its change touches is a per-endpoint judgment the type cannot enforce.
@@ -999,15 +1034,15 @@ are the primary references; the business rules themselves are catalogued in ADC'
 ---
 
 ### EventErrorCodes
-> MMCA.ADC.Conference.Shared · `MMCA.ADC.Conference.Shared.Events` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/EventErrorCodes.cs:7` · Level 0 · class (static)
+> MMCA.ADC.Conference.Shared · `MMCA.ADC.Conference.Shared.Events` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/EventErrorCodes.cs:9` · Level 0 · class (static)
 
-- **What it is**: the catalog of event error codes a caller branches on. Today it holds one constant, `SessionizeUnavailable = "Event.Sessionize.Unavailable"` (`EventErrorCodes.cs:14`), the code for "the Sessionize feed could not be obtained" (the API is unreachable, or the feed is unreadable or over the size ceiling). It is raised as an `Error.Unavailable`, so the refresh endpoint answers `503` through the framework's failure mapping (`EventErrorCodes.cs:9-13`).
+- **What it is**: the catalog of event error codes a caller branches on. Today it holds one constant, `SessionizeUnavailable = "Event.Sessionize.Unavailable"` (`EventErrorCodes.cs:16`), the code for "the Sessionize feed could not be obtained" (the API is unreachable, or the feed is unreadable or over the size ceiling). It is raised as an `Error.Unavailable`, so the refresh endpoint answers `503` through the framework's failure mapping (`EventErrorCodes.cs:11-15`).
 - **Depends on**: nothing.
-- **Concept introduced, the shared error-code constant across the layers that emit and check it.** `[Rubric §15, Best Practices & Code Quality]` (a fact written once, reused everywhere it is checked) and `[Rubric §9, API & Contract Design]` (status codes that tell the caller what actually happened): the status comes from the error *type* (`Unavailable`, answered as `503`), while the code is the stable, machine-readable identity of *which* failure happened, the thing a caller or a test branches on. The class doc comment states why the code is a shared constant rather than a literal on each side: a rename on one side then fails the build on the other (`EventErrorCodes.cs:3-6`).
-- **Walkthrough**: one `public const string` (`EventErrorCodes.cs:14`) with a dotted `Event.Sessionize.Unavailable` value; the class is the home for any further event code a caller has to branch on.
+- **Concept introduced, the shared error-code constant across the layers that emit and check it.** `[Rubric §15, Best Practices & Code Quality]` (a fact written once, reused everywhere it is checked) and `[Rubric §9, API & Contract Design]` (status codes that tell the caller what actually happened): the status comes from the error *type* (`Unavailable`, answered as `503`), while the code is the stable, machine-readable identity of *which* failure happened, the thing a caller or a test branches on. The class doc comment states who shares the constant rather than repeating a literal: the code paths that raise it (the Sessionize service and the refresh handler) and the tests that assert it (`EventErrorCodes.cs:3-8`).
+- **Walkthrough**: one `public const string` (`EventErrorCodes.cs:16`) with a dotted `Event.Sessionize.Unavailable` value; the class is the home for any further event code a caller has to branch on.
 - **Why it's built this way**: an upstream outage is not the caller's fault and not a server bug in ADC, so `503 Service Unavailable` is the honest answer, and it lets the organizer UI tell "Sessionize is down, try later" apart from a validation failure or a throttled refresh (BR-63), which the same base mapping answers as `429` with a `Retry-After` header (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventLifecycleController.cs:119-123`). Because the status follows the error type, the outage answer gets the same localized, structured ProblemDetails as every other failure, and a constant code rather than a message string keeps the failure identifiable while the message text varies (the handler emits two different messages under the same code).
 - **Where it's used**: emitted as `Error.Unavailable` by [`RefreshFromSessionizeHandler`](group-18-conference-application.md#refreshfromsessionizehandler) when the Sessionize call fails or the feed is unparseable (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/RefreshFromSessionizeHandler.cs:127-131`) and by [`SessionizeService`](group-19-conference-infrastructure.md#sessionizeservice) when the feed exceeds its size ceiling (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Events/Sessionize/SessionizeService.cs:87-89`). [`EventLifecycleController.RefreshAsync`](group-20-conference-api-grpc.md#eventlifecyclecontroller) does not read the code: it sends every failure through `HandleFailure` (`EventLifecycleController.cs:142`). Pinned by `RefreshFromSessionizeHandlerTests`, `SessionizeServiceSizeCeilingTests`, and `EventLifecycleControllerTests` in `MMCA.ADC/Tests/Modules/Conference`.
-- **Caveats / not-in-source**: the class doc comment still describes a controller "that maps them to a status code" (`EventErrorCodes.cs:4-5`), but in source the status is mapped by error type and no production code outside the two emitters reads the constant.
+- **Caveats / not-in-source**: the class doc comment states that no controller reads the codes: the HTTP status comes from the error's `ErrorType` through the framework's failure mapping, and the code travels in the problem body for a client that wants to branch on it (`EventErrorCodes.cs:3-8`). In source no production code outside the two emitters reads the constant.
 
 ---
 
@@ -1101,12 +1136,12 @@ are the primary references; the business rules themselves are catalogued in ADC'
   - *"May this caller change X?"* is a **capability** question, answered by [`ConferencePermissions`](#conferencepermissions) and enforced per endpoint with [`[HasPermission(...)]`](group-08-auth.md#haspermissionattribute).
   - *"How much of the catalog may this caller see?"* is a **read-audience** question. It cannot be a per-endpoint attribute, because the answer changes the *rows* rather than the verdict: the same anonymous-allowed GET must return a narrower list. So the audience is declared once, here, and every read path compares against it.
 
-  The API-layer helper that wraps it spells the boundary out in its doc comment: the check is about read visibility, not authorization, and mutations stay gated by capability permissions that a role check must never stand in for (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Authorization/CurrentUserServiceExtensions.cs:18-27`). `[Rubric §12, Performance & Scalability]` applies for a less obvious reason: the same list drives the output-cache bypass introduced by [ADR-040](https://ivanball.github.io/docs/adr/040-authenticated-output-caching-for-public-reads.html), so this audience definition doubles as a cache-correctness invariant (see **Where it's used**).
+  The API-layer helper that wraps it spells the boundary out in its doc comment: the check is about read visibility, not authorization, and mutations stay gated by capability permissions that a role check must never stand in for (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Authorization/CurrentUserServiceExtensions.cs:16-25`). `[Rubric §12, Performance & Scalability]` applies for a less obvious reason: the same list drives the output-cache bypass introduced by [ADR-040](https://ivanball.github.io/docs/adr/040-authenticated-output-caching-for-public-reads.html), so this audience definition doubles as a cache-correctness invariant (see **Where it's used**).
 - **Walkthrough**: one member. `PrivilegedRoles` (`ConferenceReadAudience.cs:34-38`) is a `static IReadOnlyList<string>` initialized with a collection expression of the two role-name constants. There are no methods and no state; callers do the matching themselves with `Any(...IsInRole)`.
 - **Why it's built this way**: the remarks (`ConferenceReadAudience.cs:10-21`) name the exact failure a single declaration prevents. The output-cache bypass list and the API-layer visibility checks must name the *same* roles; if the two lists drifted apart, a privileged caller's everything-inclusive response would land in a shared public cache entry and then be served to anonymous visitors. Declaring the audience once makes that drift impossible instead of merely unlikely. The second paragraph records what keeps the list at exactly two entries: a third, partially privileged audience would need its own cache key, so extending this list means revisiting the cache policies in the Conference service first.
 - **Where it's used**: three layers, one definition.
   - The Conference service host spreads it into `adminBypassRoles` (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:172`) and hands that array to ten named output-cache policies (`Program.cs:173-214`: `EventsCache`, `SessionsCache`, `SpeakersCache`, `RoomsCache`, `CategoriesCache`, `QuestionsCache`, `SponsorsCache`, `PartnersCache`, `ActivitiesCache`, `BookmarkCountsCache`). The comment directly above states the single-source-of-truth rule and its consequence: if the two lists ever named different roles, a privileged payload would be cached and served to the public (`Program.cs:169-171`). One policy deliberately takes no bypass list, `NowNextCache` (`Program.cs:200`), because its payload is identical for every role.
-  - The API layer wraps it as the [`ICurrentUserService`](group-08-auth.md#icurrentuserservice) extension `IsPrivilegedConferenceReader()` (`CurrentUserServiceExtensions.cs:26-27`), which the controllers use to decide whether to apply a public filter specification at all: `EventsController` picks `null` or a [`PublishedEventSpecification`](group-18-conference-application.md#publishedeventspecification) from it (`.../Controllers/EventsController.cs:75`, with a second guard at `:141`), and `SessionsController` (`:60`), `SpeakersController` (`:65`), `SponsorsController` (`:52`), `ActivitiesController` (`:52`), `RoomsController` (`:104`), `SessionSpeakersController` (`:59`), `SessionCategoryItemsController` (`:59`), `SpeakerCategoryItemsController` (`:59`), and `EventSpeakersController` (`:58`) each expose it as a private `IsPrivileged` property.
+  - The API layer wraps it as the [`ICurrentUserService`](group-08-auth.md#icurrentuserservice) extension `IsPrivilegedConferenceReader()` (`CurrentUserServiceExtensions.cs:24-25`), which the controllers use to decide whether to apply a public filter specification at all: `EventsController` picks `null` or a [`PublishedEventSpecification`](group-18-conference-application.md#publishedeventspecification) from it (`.../Controllers/EventsController.cs:75`, with a second guard at `:141`), and `SessionsController` (`:60`), `SpeakersController` (`:65`), `SponsorsController` (`:52`), `ActivitiesController` (`:52`), `RoomsController` (`:104`), `SessionSpeakersController` (`:59`), `SessionCategoryItemsController` (`:59`), `SpeakerCategoryItemsController` (`:59`), and `EventSpeakersController` (`:58`) each expose it as a private `IsPrivileged` property.
   - The Blazor UI reads it directly when sizing its filters and detail views: `.../MMCA.ADC.Conference.UI/Pages/Public/PublicSessionList.razor.cs:121`, `.../PublicSpeakerList.razor.cs:101`, `.../PublicEventList.razor.cs:77`, `.../PublicEventDetail.razor.cs:64`, and `.../PublicSpeakerDetail.razor.cs:205`.
 
   The rows themselves are narrowed one layer up by [`PublicConferenceVisibility`](group-18-conference-application.md#publicconferencevisibility) and the public filter specifications built on it (G18).
@@ -1124,9 +1159,9 @@ are the primary references; the business rules themselves are catalogued in ADC'
   - `DayOneStartLocalTime` (`CurrentEventSelector.cs:22`), a `static readonly TimeOnly` of `08:00`: the local wall-clock time the live window opens on the event's first day, chosen as the earliest on-site live activity (the registration desk). Its doc comment records the point of declaring it once: every surface reads the window from `GetLiveWindowUtc`, so the home countdown, the event pickers, the now-next snapshot, the MCP reader, and the server live gate (polls, questions, check-ins) all open at the same instant (`CurrentEventSelector.cs:15-21`).
   - `SelectCurrentOrNext<TEvent>(events, startDate, endDate, timeZoneId, utcNow)` (`CurrentEventSelector.cs:34-65`, constrained `where TEvent : class`): projects each event to its `(StartUtc, EndUtc)` window via `GetLiveWindowUtc` (`CurrentEventSelector.cs:42-48`), then applies the preference order. **Live** events (`StartUtc <= utcNow && utcNow < EndUtc`) ordered by soonest to end (`CurrentEventSelector.cs:50-54`), else **upcoming** events (`StartUtc > utcNow`) ordered by soonest to start (`CurrentEventSelector.cs:56-60`), else the most recently ended event (`OrderByDescending(EndUtc)`, `CurrentEventSelector.cs:64`). Returns `null` when `events` is empty. Ties resolve by input order because LINQ's `OrderBy` is a stable sort (doc comment, `CurrentEventSelector.cs:11`).
   - `GetLiveWindowUtc(startDate, endDate, timeZoneId)` (`CurrentEventSelector.cs:77-87`): computes `startLocal` as `StartDate` at `DayOneStartLocalTime`, 08:00 (`CurrentEventSelector.cs:82`), and `endLocal` as `EndDate + 1 day` at 00:00 (`CurrentEventSelector.cs:83`), resolves the zone with `TimeZoneInfo.FindSystemTimeZoneById` (`CurrentEventSelector.cs:85`) and converts both through `ToUtc` (`CurrentEventSelector.cs:86`). There is **no** catch around the zone lookup: the doc comment states the id always resolves because [`EventInvariants`](#eventinvariants)`.EnsureTimeZoneIsValid` guards every write path (`CurrentEventSelector.cs:67-71`, and the guard itself at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/EventInvariants.cs:130-143`), so an unresolvable id is a data defect that must surface rather than be silently absorbed. The returned tuple names its second element `EndExclusiveUtc` (`CurrentEventSelector.cs:77`), a reminder that the end bound is exclusive.
-  - `ToUtc(localWallClock, timeZone)` (`CurrentEventSelector.cs:100-111`): the DST guard. The window end lands on **local midnight**, which is inside the spring-forward gap in zones that transition at 00:00 (the doc comment names America/Santiago and Asia/Beirut, `CurrentEventSelector.cs:89-96`); that wall time never existed, so a raw `TimeZoneInfo.ConvertTimeToUtc` would throw. The method null-guards the zone (`CurrentEventSelector.cs:102`), re-kinds the input as `Unspecified` (`CurrentEventSelector.cs:104`), and shifts an invalid time forward by one hour into the hour that did exist (`CurrentEventSelector.cs:105-108`) before converting (`CurrentEventSelector.cs:110`). Ambiguous (fall-back) times resolve to the zone's standard offset, which is `ConvertTimeToUtc`'s own behavior.
-- **Why it's built this way**: the accessor-delegate design lets one vetted implementation of the "current event" rule serve every surface, so the home page, the live layer, and the list-page default filter can never disagree about which event is featured. Colocating `GetLiveWindowUtc` and its opening time here keeps the window definition identical to the one [`EventLiveInfo`](#eventliveinfo) advertises (the class doc comment points at that record, `CurrentEventSelector.cs:7`, and that record's doc comment points back at `DayOneStartLocalTime`, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/Live/EventLiveInfo.cs:7`). The home page's countdown reads its window from `GetLiveWindowUtc` rather than converting the boundaries itself, so it opens at the same instant as the server live gate (`ADCHome.razor.cs:342-345`). `ToUtc` stays public, but in ADC source its only caller is `GetLiveWindowUtc` itself; its doc comment notes that the calendar export and the reminder planner apply the same shift rule (`CurrentEventSelector.cs:93-94`).
-- **Where it's used**: the Conference [`ADCHome`](group-21-conference-ui.md#adchome) page (`ADCHome.razor.cs:216` for the selection, `ADCHome.razor.cs:345` for the window); the shared `EventFilteredListPageBase`, which resolves the default event filter once for every list page that derives from it (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Common/EventFilteredListPageBase.cs:192-200`); the pages that call it directly, [`PublicActivityList`](group-21-conference-ui.md#publicactivitylist) (`PublicActivityList.razor.cs:80`), [`PublicEventList`](group-21-conference-ui.md#publiceventlist) (`PublicEventList.razor.cs:90`), [`PublicSponsorList`](group-21-conference-ui.md#publicsponsorlist) (`PublicSponsorList.razor.cs:79`), [`SpeakerDashboard`](group-21-conference-ui.md#speakerdashboard) (`SpeakerDashboard.razor.cs:236`), and [`SessionSelectionDashboard`](group-21-conference-ui.md#sessionselectiondashboard) (`SessionSelectionDashboard.razor.cs:96`); the UI wrapper [`EventInfoDefaults`](group-21-conference-ui.md#eventinfodefaults), which binds the accessors for the `EventInfo` lookup shape (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventInfoDefaults.cs:20-30`) and serves the create pages [`ActivityCreate`](group-21-conference-ui.md#activitycreate) (`ActivityCreate.razor.cs:56`), [`PartnerCreate`](group-21-conference-ui.md#partnercreate) (`PartnerCreate.razor.cs:55`), [`RoomCreate`](group-21-conference-ui.md#roomcreate) (`RoomCreate.razor.cs:54`), [`SessionCreate`](group-21-conference-ui.md#sessioncreate) (`SessionCreate.razor.cs:74`), and [`SponsorCreate`](group-21-conference-ui.md#sponsorcreate) (`SponsorCreate.razor.cs:55`); [`PublicSessionDetail`](group-21-conference-ui.md#publicsessiondetail), which reads the window directly (`PublicSessionDetail.razor.cs:309`); the Engagement [`LiveEventService`](group-22-engagement-module.md#liveeventservice), which uses both `SelectCurrentOrNext` and `GetLiveWindowUtc` (`LiveEventService.cs:30`, `LiveEventService.cs:75`); and server-side by [`GetNowNextHandler`](group-18-conference-application.md#getnownexthandler), which resolves the current event and its window for the Now/Next query (`GetNowNextHandler.cs:109`, `GetNowNextHandler.cs:76`), by [`ConferenceMcpReader`](group-20-conference-api-grpc.md#conferencemcpreader) for its live window (`ConferenceMcpReader.cs:351`), and by [`EventLiveValidationService`](group-18-conference-application.md#eventlivevalidationservice) itself, which delegates rather than repeating the math (`EventLiveValidationService.cs:295`). Callers holding an [`EventDTO`](#eventdto) usually go through the [`CurrentEventDefaults`](#currenteventdefaults) wrapper instead.
+  - `ToUtc(localWallClock, timeZone)` (`CurrentEventSelector.cs:101-112`): the DST guard. The window end lands on **local midnight**, which is inside the spring-forward gap in zones that transition at 00:00 (the doc comment names America/Santiago and Asia/Beirut, `CurrentEventSelector.cs:89-97`); that wall time never existed, so a raw `TimeZoneInfo.ConvertTimeToUtc` would throw. The method null-guards the zone (`CurrentEventSelector.cs:103`), re-kinds the input as `Unspecified` (`CurrentEventSelector.cs:105`), and shifts an invalid time forward by one hour into the hour that did exist (`CurrentEventSelector.cs:106-109`) before converting (`CurrentEventSelector.cs:111`). Ambiguous (fall-back) times resolve to the zone's standard offset, which is `ConvertTimeToUtc`'s own behavior.
+- **Why it's built this way**: the accessor-delegate design lets one vetted implementation of the "current event" rule serve every surface, so the home page, the live layer, and the list-page default filter can never disagree about which event is featured. Colocating `GetLiveWindowUtc` and its opening time here keeps the window definition identical to the one [`EventLiveInfo`](#eventliveinfo) advertises (the class doc comment points at that record, `CurrentEventSelector.cs:7`, and that record's doc comment points back at `DayOneStartLocalTime`, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/Live/EventLiveInfo.cs:7`). The home page's countdown reads its window from `GetLiveWindowUtc` rather than converting the boundaries itself, so it opens at the same instant as the server live gate (`ADCHome.razor.cs:342-345`). `ToUtc` is public because it is the single copy of the DST shift rule: its doc comment states that the calendar export, the now/next read, the live validation and the reminder planner all convert through it (`CurrentEventSelector.cs:94-95`). [`CalendarExportMapper`](group-18-conference-application.md#calendarexportmapper)`.ToUtc` wraps it as a `DateTimeOffset` at offset zero (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/ExportCalendar/CalendarExportMapper.cs:50-51`), and that wrapper is what [`GetNowNextHandler`](group-18-conference-application.md#getnownexthandler) (`GetNowNextHandler.cs:89-90`) and [`EventLiveValidationService`](group-18-conference-application.md#eventlivevalidationservice) (`EventLiveValidationService.cs:216-217`) call for session times; the Engagement [`SessionReminderPlanner`](group-22-engagement-module.md#sessionreminderplanner) calls `ToUtc` directly (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/HappeningNow/SessionReminderPlanner.cs:108`).
+- **Where it's used**: the Conference [`ADCHome`](group-21-conference-ui.md#adchome) page (`ADCHome.razor.cs:216` for the selection, `ADCHome.razor.cs:345` for the window); the shared `EventFilteredListPageBase`, which resolves the default event filter once for every list page that derives from it (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Common/EventFilteredListPageBase.cs:192-200`); the pages that call it directly, [`PublicActivityList`](group-21-conference-ui.md#publicactivitylist) (`PublicActivityList.razor.cs:80`), [`PublicEventList`](group-21-conference-ui.md#publiceventlist) (`PublicEventList.razor.cs:90`), [`PublicSponsorList`](group-21-conference-ui.md#publicsponsorlist) (`PublicSponsorList.razor.cs:79`), [`SpeakerDashboard`](group-21-conference-ui.md#speakerdashboard) (`SpeakerDashboard.razor.cs:236`), and [`SessionSelectionDashboard`](group-21-conference-ui.md#sessionselectiondashboard) (`SessionSelectionDashboard.razor.cs:96`); the UI wrapper [`EventInfoDefaults`](group-21-conference-ui.md#eventinfodefaults), which binds the accessors for the `EventInfo` lookup shape (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventInfoDefaults.cs:20-30`) and serves the create pages [`ActivityCreate`](group-21-conference-ui.md#activitycreate) (`ActivityCreate.razor.cs:56`), [`PartnerCreate`](group-21-conference-ui.md#partnercreate) (`PartnerCreate.razor.cs:55`), [`RoomCreate`](group-21-conference-ui.md#roomcreate) (`RoomCreate.razor.cs:54`), [`SessionCreate`](group-21-conference-ui.md#sessioncreate) (`SessionCreate.razor.cs:74`), and [`SponsorCreate`](group-21-conference-ui.md#sponsorcreate) (`SponsorCreate.razor.cs:55`); [`PublicSessionDetail`](group-21-conference-ui.md#publicsessiondetail), which reads the window directly (`PublicSessionDetail.razor.cs:329`); the Engagement [`LiveEventService`](group-22-engagement-module.md#liveeventservice), which uses both `SelectCurrentOrNext` and `GetLiveWindowUtc` (`LiveEventService.cs:30`, `LiveEventService.cs:75`); and server-side by [`GetNowNextHandler`](group-18-conference-application.md#getnownexthandler), which resolves the current event and its window for the Now/Next query (`GetNowNextHandler.cs:109`, `GetNowNextHandler.cs:76`), by [`ConferenceMcpReader`](group-20-conference-api-grpc.md#conferencemcpreader) for its live window (`ConferenceMcpReader.cs:349`), and by [`EventLiveValidationService`](group-18-conference-application.md#eventlivevalidationservice) itself, which delegates rather than repeating the math (`EventLiveValidationService.cs:296`). Callers holding an [`EventDTO`](#eventdto) usually go through the [`CurrentEventDefaults`](#currenteventdefaults) wrapper instead.
 
 ---
 
@@ -1138,7 +1173,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Concept, the type-specialized wrapper (DRY over the generic helper).** `[Rubric §15, Best Practices & Code Quality]`: the generic [`CurrentEventSelector.SelectCurrentOrNext<TEvent>`](#currenteventselector) needs three accessor delegates on every call. Since many callers pass `EventDTO`, this wrapper binds those lambdas once, so a call site shrinks to `SelectCurrentOrNext(events, utcNow)`.
 - **Walkthrough**: one method, `SelectCurrentOrNext(IEnumerable<EventDTO> events, DateTime utcNow)` (`CurrentEventDefaults.cs:17`), which forwards to [`CurrentEventSelector.SelectCurrentOrNext`](#currenteventselector) with the three `EventDTO` accessors `e => e.StartDate`, `e => e.EndDate`, `e => e.TimeZone` (`CurrentEventDefaults.cs:18-23`) and returns the selected `EventDTO?` (null when the input is empty). No other logic: all the ranking lives in the generic helper. The doc comment notes that callers pass the role-appropriate candidate set (`CurrentEventDefaults.cs:14`), so filtering to published events stays the caller's job.
 - **Why it's built this way**: keeping the `EventDTO` accessors in one place means renaming an `EventDTO` date or time-zone property is a single edit here, not a change scattered across every page that defaults an event filter.
-- **Where it's used**: [`PublicSessionEventCatalog`](group-21-conference-ui.md#publicsessioneventcatalog), which sets the public session list's default selected event id (`PublicSessionEventCatalog.cs:173`), [`PublicSpeakerDetail`](group-21-conference-ui.md#publicspeakerdetail) (`PublicSpeakerDetail.razor.cs:256`), and server-side [`ConferenceMcpReader`](group-20-conference-api-grpc.md#conferencemcpreader) (`ConferenceMcpReader.cs:374`). Callers passing a non-`EventDTO` model call the generic [`CurrentEventSelector`](#currenteventselector) directly.
+- **Where it's used**: [`PublicSessionEventCatalog`](group-21-conference-ui.md#publicsessioneventcatalog), which sets the public session list's default selected event id (`PublicSessionEventCatalog.cs:180`), [`PublicSpeakerDetail`](group-21-conference-ui.md#publicspeakerdetail) (`PublicSpeakerDetail.razor.cs:256`), and server-side [`ConferenceMcpReader`](group-20-conference-api-grpc.md#conferencemcpreader) (`ConferenceMcpReader.cs:373`). Callers passing a non-`EventDTO` model call the generic [`CurrentEventSelector`](#currenteventselector) directly.
 
 ### EventLiveInfo
 > MMCA.ADC.Conference.Shared · `MMCA.ADC.Conference.Shared.Events.Live` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Events/Live/EventLiveInfo.cs:22` · Level 0 · record (sealed)
@@ -1148,19 +1183,19 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Concept introduced, the cross-module live-window snapshot.** `[Rubric §7, Microservices Readiness]` (assesses whether a module exposes a small, stable contract instead of leaking its internal entities across a boundary): rather than shipping the whole `Event` entity to another module (or, after extraction, another process), Conference does the time-zone arithmetic once, server-side, and hands back plain values. The consumer then compares them against `DateTime.UtcNow` with **no** time-zone logic of its own (doc comment, `EventLiveInfo.cs:3-9`). The window is derived from the event's `StartDate`/`EndDate` and its IANA time zone: start is `StartDate` at 00:00 local, end (exclusive) is `EndDate + 1 day` at 00:00 local, both converted to UTC. `[Rubric §9, API & Contract Design]` (a narrow, purpose-built contract) also applies: this record carries what a consumer needs to gate a live feature, plus the two display facts the ticket-invite email needs, and nothing more.
 - **Walkthrough**: a positional `sealed record` (`EventLiveInfo.cs:22-27`) with three required parameters, `IsPublished` (`bool`), `LiveWindowStartUtc` and `LiveWindowEndUtc` (both `DateTime`, the end being exclusive per the param docs on `EventLiveInfo.cs:17-19`), followed by two optional ones: `Name` (`string`, defaulting to `""`) and `StartDate` (`DateOnly`, the event's first day in its own time zone, defaulting to `default`) (`EventLiveInfo.cs:26-27`, param docs `:19-20`). The doc comment explains why those two are optional and last: they are display facts read by Engagement's ticket-holder invites (BR-270) for the email subject and body, and a payload from a peer that predates them reads as the empty name and the default date, which a consumer that needs them treats as unavailable (`EventLiveInfo.cs:10-15`). There is no behavior: the type is a pure value carrier, and being a `record` it gets structural equality for free.
 - **Why it's built this way**: keeping the "when is an event live" definition in the owning module and putting only UTC instants on the wire means the rule lives in exactly one place, and the contract itself is time-zone-free. Consumers cannot drift from the canonical window because they never recompute it.
-- **Where it's used**: produced by the real [`EventLiveValidationService`](group-18-conference-application.md#eventlivevalidationservice) (Conference.Application) behind [`IEventLiveValidationService.GetEventLiveInfoAsync`](#ieventlivevalidationservice) (`EventLiveValidationService.cs:34`, built at `:52-57` with the event's `Name` and `StartDate` filled in), and across the process boundary by the [`EventLiveValidationServiceGrpcAdapter`](group-20-conference-api-grpc.md#eventlivevalidationservicegrpcadapter) (`EventLiveValidationServiceGrpcAdapter.cs:33-66`, which carries the name and start date over the wire at `:58-63`). [`SendTicketInvitesHandler`](group-22-engagement-module.md#sendticketinviteshandler) is the reader of the display facts: it fails when the name is blank or the start date is the default (`SendTicketInvitesHandler.cs:95-101`) and passes `info.Name` and `info.StartDate` to the invitation announcer (`SendTicketInvitesHandler.cs:146`). It is consumed by the Engagement event-wide [`LivePoll`](group-23-engagement-live-layer.md#livepoll) paths: [`CreateLivePollHandler`](group-23-engagement-live-layer.md#createlivepollhandler) reads `IsPublished` for an event-wide poll to enforce BR-222 (`CreateLivePollHandler.cs:95-105`), and [`OpenLivePollHandler`](group-23-engagement-live-layer.md#openlivepollhandler) reads the two window bounds for an event-wide poll (`OpenLivePollHandler.cs:68-73`). The Engagement check-in path uses it too: [`CheckInProcessor`](group-22-engagement-module.md#checkinprocessor) fetches it for an event-scope check-in and rejects an unpublished event (`CheckInProcessor.cs:201-205`).
+- **Where it's used**: produced by the real [`EventLiveValidationService`](group-18-conference-application.md#eventlivevalidationservice) (Conference.Application) behind [`IEventLiveValidationService.GetEventLiveInfoAsync`](#ieventlivevalidationservice) (`EventLiveValidationService.cs:35`, built at `:52-57` with the event's `Name` and `StartDate` filled in), and across the process boundary by the [`EventLiveValidationServiceGrpcAdapter`](group-20-conference-api-grpc.md#eventlivevalidationservicegrpcadapter) (`EventLiveValidationServiceGrpcAdapter.cs:33-66`, which carries the name and start date over the wire at `:58-63`). [`SendTicketInvitesHandler`](group-22-engagement-module.md#sendticketinviteshandler) is the reader of the display facts: it fails when the name is blank or the start date is the default (`SendTicketInvitesHandler.cs:95-101`) and passes `info.Name` and `info.StartDate` to the invitation announcer (`SendTicketInvitesHandler.cs:146`). It is consumed by the Engagement event-wide [`LivePoll`](group-23-engagement-live-layer.md#livepoll) paths: [`CreateLivePollHandler`](group-23-engagement-live-layer.md#createlivepollhandler) reads `IsPublished` for an event-wide poll to enforce BR-222 (`CreateLivePollHandler.cs:95-105`), and [`OpenLivePollHandler`](group-23-engagement-live-layer.md#openlivepollhandler) reads the two window bounds for an event-wide poll (`OpenLivePollHandler.cs:68-73`). The Engagement check-in path uses it too: [`CheckInProcessor`](group-22-engagement-module.md#checkinprocessor) fetches it for an event-scope check-in and rejects an unpublished event (`CheckInProcessor.cs:201-205`).
 
 ---
 
 ### PartnerType
-> MMCA.ADC.Conference.Shared · `MMCA.ADC.Conference.Shared.Partners` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Partners/PartnerType.cs:12` · Level 0 · enum
+> MMCA.ADC.Conference.Shared · `MMCA.ADC.Conference.Shared.Partners` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Partners/PartnerType.cs:13` · Level 0 · enum
 
 - **What it is**: a two-value enum classifying a [`Partner`](#partner) as a `Community` partner (a user group, meetup, or nonprofit supporting the event) or a `Special` partner (the venue host or a similarly distinguished partner shown in its own group).
 - **Depends on**: nothing first-party.
-- **Concept introduced, the numeric value doubling as display order.** `[Rubric §9, API & Contract Design]` (a small, purpose-built enum rather than a bare `bool` or free-text string): the doc comment states the numbers are not arbitrary, they *are* the display order of the public partners band, community first, then special (`PartnerType.cs:3-5`). `Community` is deliberately the zero value: it is the common case and, unlike a sponsorship tier, carries no commercial weight, so an omitted type landing on it is harmless (remarks, `PartnerType.cs:7-10`).
-- **Walkthrough**: two explicitly numbered members, `Community = 0` (`PartnerType.cs:15`) and `Special = 1` (`PartnerType.cs:18`). Explicit numbering keeps the wire meaning and the display order stable if the members are ever reordered in source.
+- **Concept introduced, the numeric value doubling as display order.** `[Rubric §9, API & Contract Design]` (a small, purpose-built enum rather than a bare `bool` or free-text string): the doc comment states the numbers are not arbitrary, they *are* the display order of the public partners band, community first, then special (`PartnerType.cs:3-5`). `Community` is deliberately the zero value: it is the common case and, unlike a sponsorship tier, carries no commercial weight, so an omitted type landing on it is harmless (remarks, `PartnerType.cs:7-11`).
+- **Walkthrough**: two explicitly numbered members, `Community = 0` (`PartnerType.cs:16`) and `Special = 1` (`PartnerType.cs:19`). Explicit numbering keeps the wire meaning and the display order stable if the members are ever reordered in source.
 - **Why it's built this way**: making the enum's numeric order the sort key means a consumer that groups by `PartnerType` and orders ascending gets the correct display order for free, with no separate lookup table to keep in sync.
-- **Where it's used**: carried on [`Partner.PartnerType`](#partner) (`Partner.cs:25`, set in both create and reconstitute constructors, `Partner.cs:51,59,82,119,130`) and on [`PartnerDTO.PartnerType`](#partnerdto). Seeded by `ConferenceModuleDbSeeder`'s sample partners, two `Community` and one `Special` (`ConferenceModuleDbSeeder.cs:472-477`). Read by the ADC home page's partner band: `ADCHome` groups the fetched partners by `PartnerType`, orders the groups ascending so `Community` renders first, and orders each group by `Sort` then `Name` (`ADCHome.razor.cs:311-318`). Exercised across the full CRUD test surface for `Partner` (domain, application, API, and UI test projects for creation, update, and validation).
+- **Where it's used**: carried on [`Partner.PartnerType`](#partner) (`Partner.cs:25`, set in both create and reconstitute constructors, `Partner.cs:51,59,82,119,130`) and on [`PartnerDTO.PartnerType`](#partnerdto). Seeded by `ConferenceModuleDbSeeder`'s sample partners, two `Community` and one `Special` (`ConferenceModuleDbSeeder.cs:470-475`). Read by the ADC home page's partner band: `ADCHome` groups the fetched partners by `PartnerType`, orders the groups ascending so `Community` renders first, and orders each group by `Sort` then `Name` (`ADCHome.razor.cs:311-318`). Exercised across the full CRUD test surface for `Partner` (domain, application, API, and UI test projects for creation, update, and validation).
 
 ---
 
@@ -1172,7 +1207,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Concept introduced, the per-event moderation policy knob.** `[Rubric §6, CQRS & Event-Driven]` (assesses whether the data crossing a boundary carries enough context to be acted on without extra lookups): this small enum is the vocabulary the Engagement live layer reads to decide whether a freshly submitted [`SessionQuestion`](group-23-engagement-live-layer.md#sessionquestion) starts hidden or visible. Making it a two-value enum rather than a bare `bool` leaves room for future moderation modes and reads self-documentingly at the call site.
 - **Walkthrough**: two explicitly numbered members, `Pending = 0` (`QuestionModerationDefault.cs:10`, the safe default: an unset or zero value means "hold for review") and `Approved = 1` (`QuestionModerationDefault.cs:13`). Explicit numbering keeps the wire meaning stable if the members are ever reordered.
 - **Why it's built this way**: `Pending = 0` makes the conservative choice the default value. An event that never set a moderation preference holds new questions for review rather than publishing them unmoderated.
-- **Where it's used**: carried on [`EventDTO.QuestionModerationDefault`](#eventdto) (`EventDTO.cs:94`) and inside [`SessionLiveInfo`](#sessionliveinfo) (`SessionLiveInfo.cs:24`), so the live layer learns the owning event's policy in the same call that fetches session facts. Consumed by the Engagement [`SubmitQuestionHandler`](group-23-engagement-live-layer.md#submitquestionhandler), which maps `Approved` to `QuestionStatus.Approved` and everything else to `QuestionStatus.Pending` when creating the question (`SubmitQuestionHandler.cs:176-178`).
+- **Where it's used**: carried on [`EventDTO.QuestionModerationDefault`](#eventdto) (`EventDTO.cs:94`) and inside [`SessionLiveInfo`](#sessionliveinfo) (`SessionLiveInfo.cs:24`), so the live layer learns the owning event's policy in the same call that fetches session facts. Consumed by the Engagement [`SubmitQuestionHandler`](group-23-engagement-live-layer.md#submitquestionhandler), which maps `Approved` to `QuestionStatus.Approved` and everything else to `QuestionStatus.Pending` when creating the question (`SubmitQuestionHandler.cs:177-179`).
 
 ---
 
@@ -1181,10 +1216,10 @@ are the primary references; the business rules themselves are catalogued in ADC'
 
 - **What it is**: a sponsor's live-layer facts for the booth-visit flow: the owning event's id and published flag, plus the sponsor's display name.
 - **Depends on**: the `EventIdentifierType` alias; BCL otherwise. No first-party types.
-- **Concept**: the same server-resolved cross-module snapshot [`RoomSessionInfo`](#roomsessioninfo) introduces, applied to a [`Sponsor`](#sponsor). `[Rubric §7, Microservices Readiness]`: Engagement never references the `Sponsor` entity; it asks Conference three questions and gets three values. `[Rubric §11, Security]`: because the QR is **printed**, the server must confirm the sponsor still exists and its event is published before recording anything, and the soft-delete query filter means a pulled sponsor answers exactly like one that never existed, so an old printed QR simply stops working (`EventLiveValidationService.cs:122-135`).
+- **Concept**: the same server-resolved cross-module snapshot [`RoomSessionInfo`](#roomsessioninfo) introduces, applied to a [`Sponsor`](#sponsor). `[Rubric §7, Microservices Readiness]`: Engagement never references the `Sponsor` entity; it asks Conference three questions and gets three values. `[Rubric §11, Security]`: because the QR is **printed**, the server must confirm the sponsor still exists and its event is published before recording anything, and the soft-delete query filter means a pulled sponsor answers exactly like one that never existed, so an old printed QR simply stops working (`EventLiveValidationService.cs:123-136`).
 - **Walkthrough**: a positional `sealed record` with three parameters (`SponsorLiveInfo.cs:12-15`), `EventId` (line 13), `IsPublished` (line 14), and `SponsorName` (line 15, carried so a consumer can render a confirmation without a second cross-module call, per the doc comment `SponsorLiveInfo.cs:3-8`).
 - **Why it's built this way**: the booth-visit write needs the owning event for scoping, the published flag for the gate, and the name for the confirmation screen. Returning all three in one record keeps the scan path to a single round-trip.
-- **Where it's used**: produced by [`EventLiveValidationService.GetSponsorLiveInfoAsync`](group-18-conference-application.md#eventlivevalidationservice) (`EventLiveValidationService.cs:118-153`, which looks the sponsor up, then its owning event, and returns `NotFound` for either miss), served over gRPC via the `GetSponsorLiveInfo` rpc (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/Protos/event_live_validation.proto:40`) and its adapter (`EventLiveValidationServiceGrpcAdapter.cs:124`). Consumed by the Engagement [`RecordSponsorVisitHandler`](group-22-engagement-module.md#recordsponsorvisithandler), which propagates a lookup failure unchanged (`RecordSponsorVisitHandler.cs:75-76`), rejects an unpublished event (`RecordSponsorVisitHandler.cs:78-79`), scopes the check-in row to the returned `EventId` (`RecordSponsorVisitHandler.cs:90`), and echoes `SponsorName` on the response whether the visit is new or a replay (`RecordSponsorVisitHandler.cs:105`).
+- **Where it's used**: produced by [`EventLiveValidationService.GetSponsorLiveInfoAsync`](group-18-conference-application.md#eventlivevalidationservice) (`EventLiveValidationService.cs:119-154`, which looks the sponsor up, then its owning event, and returns `NotFound` for either miss), served over gRPC via the `GetSponsorLiveInfo` rpc (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/Protos/event_live_validation.proto:40`) and its adapter (`EventLiveValidationServiceGrpcAdapter.cs:124`). Consumed by the Engagement [`RecordSponsorVisitHandler`](group-22-engagement-module.md#recordsponsorvisithandler), which propagates a lookup failure unchanged (`RecordSponsorVisitHandler.cs:75-76`), rejects an unpublished event (`RecordSponsorVisitHandler.cs:78-79`), scopes the check-in row to the returned `EventId` (`RecordSponsorVisitHandler.cs:90`), and echoes `SponsorName` on the response whether the visit is new or a replay (`RecordSponsorVisitHandler.cs:105`).
 ---
 
 ### UserConferenceEventAnswerExportDTO
@@ -1194,7 +1229,19 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Depends on**: nothing first-party beyond the `QuestionIdentifierType` and `EventIdentifierType` aliases.
 - **Walkthrough**: a `sealed record class` with four `required` init-only members: `QuestionId` (`UserConferenceEventAnswerExportDTO.cs:10`), `EventId` (`:13`), `AnswerValue` (`string`, `:16`), and `CreatedOn` (`DateTime`, UTC, `:19`). No behavior; it is a pure value carrier.
 - **Why it's built this way**: the export carries ids and the user's own text only, never the `EventQuestionAnswer` entity, so the document can cross the gRPC boundary and be serialized into the user's download without leaking domain types. Its session twin is [`UserConferenceSessionAnswerExportDTO`](#userconferencesessionanswerexportdto).
-- **Where it's used**: collected into [`UserConferenceExportDTO.EventFeedbackAnswers`](#userconferenceexportdto) and built by `UserConferenceExportService` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Exports/UserConferenceExportService.cs:65-75`, projected in SQL from the user's own event answers); mapped across the process boundary by `UserConferenceExportServiceGrpcAdapter`.
+- **Where it's used**: collected into [`UserConferenceExportDTO.EventFeedbackAnswers`](#userconferenceexportdto) and built by `UserConferenceExportService` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Exports/UserConferenceExportService.cs:75-85`, projected in SQL from the user's own event answers); mapped across the process boundary by `UserConferenceExportServiceGrpcAdapter`.
+
+---
+
+### UserConferenceLinkedSpeakerExportDTO
+> MMCA.ADC.Conference.Shared · `MMCA.ADC.Conference.Shared.Exports` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Exports/UserConferenceLinkedSpeakerExportDTO.cs:9` · Level 0 · record (sealed class)
+
+- **What it is**: the [`Speaker`](#speaker) profile linked to a user's account (`Speaker.LinkedUserId`), shaped for the data-subject export: the profile id, the name, the organizer-held email, and the public profile fields (tagline, bio, picture, and the four social and web links).
+- **Depends on**: nothing first-party beyond the `SpeakerIdentifierType` alias; BCL `string` otherwise.
+- **Concept**: the same id-and-values export row its answer siblings use (see [`UserConferenceEventAnswerExportDTO`](#userconferenceeventanswerexportdto)), applied to a profile rather than to authored text. `[Rubric §11, Security]` (here, the privacy side: personal data is disclosed to its subject completely): the doc comment states why the email travels in the export rather than being assumed: it is organizer-held and can differ from the account's own address (`UserConferenceLinkedSpeakerExportDTO.cs:3-8`). The service doc adds that PRIVACY.md section 12 promises a section for each kind of data held about the user, that the erasure path anonymizes the same email, and that a soft-deleted profile is not exported (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Exports/UserConferenceExportService.cs:28-34`).
+- **Walkthrough**: a `sealed record class` of init-only members. Three are `required`: `SpeakerId` (`UserConferenceLinkedSpeakerExportDTO.cs:12`), `FirstName` (`:15`), and `LastName` (`:18`). The rest are `string?`, null when the profile holds nothing: `Email` (`:21`), `TagLine` (`:24`), `Bio` (`:27`), `ProfilePicture` (`:30`), `TwitterHandle` (`:33`), `LinkedInUrl` (`:36`), `GitHubUrl` (`:39`), and `WebsiteUrl` (`:42`). No behavior; a pure value carrier.
+- **Why it's built this way**: plain strings and an id, never the `Speaker` entity or its email value object, let the row cross the gRPC boundary and serialize into the user's download without leaking domain types. Carrying the whole profile, email included, keeps export and erasure covering the same data (`UserConferenceExportService.cs:32-33`).
+- **Where it's used**: carried on [`UserConferenceExportDTO.LinkedSpeaker`](#userconferenceexportdto) (`UserConferenceExportDTO.cs:18`). Built by [`UserConferenceExportService`](group-18-conference-application.md#userconferenceexportservice)'s `GetLinkedSpeakerAsync` (`UserConferenceExportService.cs:95-123`), which loads the speaker rows whose `LinkedUserId` is the user with the soft-delete filter left on (`:101-105`), maps the lowest-id match in memory because the email is a value object behind a converter (`:99`, `:107-121`, `Email?.Value` at `:113`), and returns `null` when there is none (`:122`). On the wire, [`UserConferenceExportGrpcService`](group-20-conference-api-grpc.md#userconferenceexportgrpcservice) sends each null field as the empty string (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/UserConferenceExportGrpcService.cs:63-66`, `:71-86`) and [`UserConferenceExportServiceGrpcAdapter`](group-20-conference-api-grpc.md#userconferenceexportservicegrpcadapter) maps the empty strings back to `null` (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/UserConferenceExportServiceGrpcAdapter.cs:48-63`). Identity's [`ConferenceUserDataExportSection`](group-24-identity-module.md#conferenceuserdataexportsection) copies it field by field into its own [`UserDataExportLinkedSpeakerDTO`](group-24-identity-module.md#userdataexportlinkedspeakerdto) (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ExportUserData/ConferenceUserDataExportSection.cs:50-65`).
 
 ---
 
@@ -1205,7 +1252,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Depends on**: nothing first-party beyond the `QuestionIdentifierType` and `SessionIdentifierType` aliases.
 - **Walkthrough**: a `sealed record class` with four `required` init-only members: `QuestionId` (`UserConferenceSessionAnswerExportDTO.cs:10`), `SessionId` (`:13`), `AnswerValue` (`string`, `:16`), and `CreatedOn` (`DateTime`, UTC, `:19`). It differs from [`UserConferenceEventAnswerExportDTO`](#userconferenceeventanswerexportdto) only in the parent id.
 - **Why it's built this way**: keeping the session and event answers as two separate record types keeps each id strongly typed (`SessionIdentifierType` versus `EventIdentifierType`) instead of one generic "target id" that could be confused.
-- **Where it's used**: collected into [`UserConferenceExportDTO.SessionFeedbackAnswers`](#userconferenceexportdto) and populated by `UserConferenceExportService` from the user's own non-deleted session answers (`UserConferenceExportService.cs:51-61`).
+- **Where it's used**: collected into [`UserConferenceExportDTO.SessionFeedbackAnswers`](#userconferenceexportdto) and populated by `UserConferenceExportService` from the user's own non-deleted session answers (`UserConferenceExportService.cs:61-71`).
 
 ---
 
@@ -1217,7 +1264,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   error code a rejected lookup answers with. Every room is issued a code when it is created, and the rooms
   that predate that were backfilled once (doc comment, `RoomCheckInCodeDTO.cs:9-12`).
 - **Depends on**: [RoomCheckInSettings](#roomcheckinsettings), whose `RequireCode` flag `CodeRequired`
-  reports (`RoomCheckInCodeDTO.cs:34`); the `RoomIdentifierType` alias; BCL otherwise.
+  reports (`RoomCheckInCodeDTO.cs:36`); the `RoomIdentifierType` alias; BCL otherwise.
 - **Concept introduced, the secret kept off the public read.** `[Rubric §11, Security]` (assesses
   whether sensitive data is exposed only to callers entitled to it): the code printed on the room's QR is
   the attendee's proof of presence, so it is not a field on [RoomDTO](#roomdto). The room reads are
@@ -1229,19 +1276,19 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Walkthrough**
   - `CodeMaxLength = 64` (`RoomCheckInCodeDTO.cs:18`): the column and request cap; the issued codes are 32
     hex characters, so the cap leaves headroom (doc comment, `RoomCheckInCodeDTO.cs:17`).
-  - `RejectedErrorCode = "Room.CheckInCodeRejected"` (`RoomCheckInCodeDTO.cs:24`): the validation error
+  - `RejectedErrorCode = "Room.CheckInCodeRejected"` (`RoomCheckInCodeDTO.cs:26`): the validation error
     code a room lookup answers with when the presented code is refused, so the check-in page can tell the
-    attendee to scan the code at the door (`RoomCheckInCodeDTO.cs:20-23`). A wrong code is always
+    attendee to scan the code at the door (`RoomCheckInCodeDTO.cs:20-25`). A wrong code is always
     refused (issuing another invalidates the previous print); a check-in that presents no code, or one
     against a room that has no code, is refused only while `CodeRequired` is on (doc comment,
     `RoomCheckInCodeDTO.cs:9-12`, enforced by `Room.AcceptsCheckInCode`,
     `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/Room.cs:174-182`).
-  - `RoomId` (`RoomCheckInCodeDTO.cs:27`), `required`.
-  - `Code` (`RoomCheckInCodeDTO.cs:30`): nullable; `null` only for a room written outside the domain,
-    since the domain issues one at creation (`RoomCheckInCodeDTO.cs:29`).
-  - `CodeRequired` (`RoomCheckInCodeDTO.cs:37`): mirrors `RoomCheckInSettings.RequireCode`, whether the
+  - `RoomId` (`RoomCheckInCodeDTO.cs:29`), `required`.
+  - `Code` (`RoomCheckInCodeDTO.cs:32`): nullable; `null` only for a room written outside the domain,
+    since the domain issues one at creation (`RoomCheckInCodeDTO.cs:31`).
+  - `CodeRequired` (`RoomCheckInCodeDTO.cs:39`): mirrors `RoomCheckInSettings.RequireCode`, whether the
     server accepts only a room's current code, so the organizer page can say which mode is on. While it
-    is `false`, only a wrong code is refused (`RoomCheckInCodeDTO.cs:32-36`).
+    is `false`, only a wrong code is refused (`RoomCheckInCodeDTO.cs:34-38`).
 - **Why it's built this way**: a dedicated record (instead of a nullable `Code` on [RoomDTO](#roomdto))
   makes it structurally impossible for the anonymous, output-cached room reads to leak the code. Carrying
   `RejectedErrorCode` as a shared constant lets Engagement recognize the refusal by code across the module
@@ -1252,16 +1299,16 @@ are the primary references; the business rules themselves are catalogued in ADC'
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RotateRoomCheckInCode/RotateRoomCheckInCodeHandler.cs:55-59`);
   returned by [RoomCheckInCodesController](group-20-conference-api-grpc.md#roomcheckincodescontroller)'s
   `GET` and `POST Rooms/{id}/check-in-code`, both behind `ConferencePermissions.RoomsManage`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/RoomCheckInCodesController.cs:25`, `:37-38`, `:61`);
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/RoomCheckInCodesController.cs:25`, `:37-38`, `:61-63`);
   fetched by the UI through [IRoomUIService](group-21-conference-ui.md#iroomuiservice) and
   [RoomService](group-21-conference-ui.md#roomservice) (`RoomService.cs:51-57`) for the
   [RoomDetail](group-21-conference-ui.md#roomdetail) page. `CodeMaxLength` sizes the column in
-  [RoomConfiguration](group-19-conference-infrastructure.md#roomconfiguration) (`RoomConfiguration.cs:45`)
+  [RoomConfiguration](group-19-conference-infrastructure.md#roomconfiguration) (`RoomConfiguration.cs:46`)
   and the request cap in the Engagement
   [RoomCheckInRequestValidator](group-22-engagement-module.md#roomcheckinrequestvalidator)
   (`RoomCheckInRequestValidator.cs:20-21`). `RejectedErrorCode` is raised by
   [EventLiveValidationService](group-18-conference-application.md#eventlivevalidationservice)
-  (`EventLiveValidationService.cs:332-335`), documented on
+  (`EventLiveValidationService.cs:333-336`), documented on
   [IEventLiveValidationService](#ieventlivevalidationservice) (`IEventLiveValidationService.cs:61`), and
   matched by [RecordRoomCheckInHandler](group-22-engagement-module.md#recordroomcheckinhandler)
   (`RecordRoomCheckInHandler.cs:162`) to answer with its own "scan the code" error.
@@ -1295,8 +1342,8 @@ are the primary references; the business rules themselves are catalogued in ADC'
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:293-294`, reason at `:311-313`).
   Injected as `IOptions<RoomCheckInSettings>` into
   [EventLiveValidationService](group-18-conference-application.md#eventlivevalidationservice)
-  (`EventLiveValidationService.cs:31`), which passes `RequireCode` to `Room.AcceptsCheckInCode`
-  (`EventLiveValidationService.cs:332`), and into
+  (`EventLiveValidationService.cs:32`), which passes `RequireCode` to `Room.AcceptsCheckInCode`
+  (`EventLiveValidationService.cs:333`), and into
   [GetRoomCheckInCodeHandler](group-18-conference-application.md#getroomcheckincodehandler)
   (`GetRoomCheckInCodeHandler.cs:15`, `:42`) and
   [RotateRoomCheckInCodeHandler](group-18-conference-application.md#rotateroomcheckincodehandler)
@@ -1314,7 +1361,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Concept introduced, the server-resolved target (never trust a client-supplied id).** `[Rubric §11, Security]` (assesses whether authorization-relevant inputs are decided server-side): the attendee's device sends a **room** id, not a session id, and Conference resolves which session that room is hosting at the call instant. A tampered QR therefore cannot record a check-in against an arbitrary session. `[Rubric §9, API & Contract Design]` also applies in a subtle way: `SessionTitle` rides along so the caller can render a confirmation without a second cross-module call, and the **grace window travels in the request** rather than living on this record, because "how early does a scan count" is check-in policy owned by Engagement, not schedule data owned by Conference (doc comment, `RoomSessionInfo.cs:10-14`, and the same split restated on the interface, `IEventLiveValidationService.cs:53-56`).
 - **Walkthrough**: a positional `sealed record` with four parameters (`RoomSessionInfo.cs:20-24`), `SessionId` (the session the room is hosting at the query instant, line 19), `SessionTitle` (line 20), `EventId` (the owning event, line 21), and `IsPublished` (line 22). No behavior.
 - **Why it's built this way**: bundling the title and the published flag with the id keeps the door-scan path to a single cross-module round-trip, and keeping the grace window out of the record preserves the boundary: Conference answers the schedule question, Engagement decides the policy.
-- **Where it's used**: produced by [`EventLiveValidationService.GetCurrentRoomSessionInfoAsync`](group-18-conference-application.md#eventlivevalidationservice) (`EventLiveValidationService.cs:157`), which excludes unscheduled sessions (`EventLiveValidationService.cs:170-182`), resolves the event's zone without a fallback (`EventLiveValidationService.cs:201-205`), converts session wall-clock times through [`CalendarExportMapper.ToUtc`](group-18-conference-application.md#calendarexportmapper) (`EventLiveValidationService.cs:210-218`), and prefers an in-progress session over an upcoming one inside the grace window (`EventLiveValidationService.cs:222-229`) before building the record (`EventLiveValidationService.cs:237-241`). Carried over the wire by [`EventLiveValidationServiceGrpcAdapter`](group-20-conference-api-grpc.md#eventlivevalidationservicegrpcadapter) (`EventLiveValidationServiceGrpcAdapter.cs:152`) against the `GetCurrentRoomSessionInfo` rpc (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/Protos/event_live_validation.proto:47`). Consumed by the Engagement [`RecordRoomCheckInHandler`](group-22-engagement-module.md#recordroomcheckinhandler), which passes the configured grace window (`RecordRoomCheckInHandler.cs:84-86`, from `CheckInSettings.RoomCheckInGraceMinutes`, default 15, `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/CheckIns/CheckInSettings.cs:21`), collapses a `NotFound` into a generic "no session is starting here" message so room ids do not leak while still propagating transport failures unchanged (`RecordRoomCheckInHandler.cs:76-86`, `:98-102`), rejects an unpublished event (`RecordRoomCheckInHandler.cs:90-91`), and uses the resolved `SessionId`/`SessionTitle` for the check-in row and its response (`RecordRoomCheckInHandler.cs:93`, `:91-92`).
+- **Where it's used**: produced by [`EventLiveValidationService.GetCurrentRoomSessionInfoAsync`](group-18-conference-application.md#eventlivevalidationservice) (`EventLiveValidationService.cs:158`), which excludes unscheduled sessions (`EventLiveValidationService.cs:171-183`), resolves the event's zone without a fallback (`EventLiveValidationService.cs:202-206`), converts session wall-clock times through [`CalendarExportMapper.ToUtc`](group-18-conference-application.md#calendarexportmapper) (`EventLiveValidationService.cs:211-219`), and prefers an in-progress session over an upcoming one inside the grace window (`EventLiveValidationService.cs:223-230`) before building the record (`EventLiveValidationService.cs:238-242`). Carried over the wire by [`EventLiveValidationServiceGrpcAdapter`](group-20-conference-api-grpc.md#eventlivevalidationservicegrpcadapter) (`EventLiveValidationServiceGrpcAdapter.cs:152`) against the `GetCurrentRoomSessionInfo` rpc (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/Protos/event_live_validation.proto:47`). Consumed by the Engagement [`RecordRoomCheckInHandler`](group-22-engagement-module.md#recordroomcheckinhandler), which passes the configured grace window (`RecordRoomCheckInHandler.cs:84-86`, from `CheckInSettings.RoomCheckInGraceMinutes`, default 15, `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/CheckIns/CheckInSettings.cs:21`), collapses a `NotFound` into a generic "no session is starting here" message so room ids do not leak while still propagating transport failures unchanged (`RecordRoomCheckInHandler.cs:76-86`, `:98-102`), rejects an unpublished event (`RecordRoomCheckInHandler.cs:90-91`), and uses the resolved `SessionId`/`SessionTitle` for the check-in row and its response (`RecordRoomCheckInHandler.cs:93`, `:91-92`).
 
 ---
 
@@ -1338,18 +1385,18 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Concept introduced, the enriched cross-module session snapshot.** `[Rubric §7, Microservices Readiness]` (a single, sufficient contract crossing the boundary): the Engagement live layer must answer several questions before it lets someone open a poll or moderate a question. Is the event published and live? Who are the session's speakers, so it can grant them moderation rights (BR-236)? Is it a plenum session? What is the default status for new questions (BR-233)? Rather than force several separate cross-service calls, Conference bundles all of it into one record returned by [`GetSessionLiveInfoAsync`](#ieventlivevalidationservice). `[Rubric §12, Performance & Scalability]` (one round-trip instead of many) is the payoff of that bundling.
 - **Walkthrough**: a positional `sealed record` with seven parameters (`SessionLiveInfo.cs:17-24`), `EventId` (the owning event, line 18), `IsPublished` (line 19), `LiveWindowStartUtc` and `LiveWindowEndUtc` (lines 20-21, same live-window semantics as [`EventLiveInfo`](#eventliveinfo)), `SpeakerIds` (`IReadOnlyCollection<SpeakerIdentifierType>`, the session's non-deleted assigned speakers, line 22), `IsPlenumSession` (line 23), and `QuestionModerationDefault` (line 24). No behavior: a pure value carrier.
 - **Why it's built this way**: the producer already loads the session and its owning event to compute the window, so it enriches the same result with the speaker set, plenum flag, and moderation default instead of making the consumer chase those separately. That keeps the speaker-rights and moderation decisions on data the owning module vouches for.
-- **Where it's used**: produced by [`EventLiveValidationService.GetSessionLiveInfoAsync`](group-18-conference-application.md#eventlivevalidationservice) (`EventLiveValidationService.cs:62`, built at `:93`, and it also enforces the eligibility rules BR-49/BR-91) and by its gRPC adapter (`EventLiveValidationServiceGrpcAdapter.cs:69`). Consumed by every Engagement live-layer entry point: [`CreateLivePollHandler`](group-23-engagement-live-layer.md#createlivepollhandler) (`CreateLivePollHandler.cs:66-89`, fetched through [`LiveScopeGate`](group-22-engagement-module.md#livescopegate) at `:73`, including the "session belongs to this event" check, `CreateLivePollHandler.cs:77-84`), [`OpenLivePollHandler`](group-23-engagement-live-layer.md#openlivepollhandler) (`OpenLivePollHandler.cs:48-58`), [`CloseLivePollHandler`](group-23-engagement-live-layer.md#closelivepollhandler) (`CloseLivePollHandler.cs:46`), [`SubmitQuestionHandler`](group-23-engagement-live-layer.md#submitquestionhandler) (`SubmitQuestionHandler.cs:79`, the live-window gate at `:90`, the moderation default at `:176-178`), [`ModerateQuestionHandler`](group-23-engagement-live-layer.md#moderatequestionhandler) (`ModerateQuestionHandler.cs:61`), and [`GetModerationQueueHandler`](group-23-engagement-live-layer.md#getmoderationqueuehandler) (`GetModerationQueueHandler.cs:33`). The speaker set is what [`LivePollAuthorization`](group-23-engagement-live-layer.md#livepollauthorization) checks the caller against (`CreateLivePollHandler.cs:86-87`). The Engagement check-in path uses it too, for a session-scope check-in (`CheckInProcessor.cs:191-195`).
+- **Where it's used**: produced by [`EventLiveValidationService.GetSessionLiveInfoAsync`](group-18-conference-application.md#eventlivevalidationservice) (`EventLiveValidationService.cs:63`, built at `:93`, and it also enforces the eligibility rules BR-49/BR-91) and by its gRPC adapter (`EventLiveValidationServiceGrpcAdapter.cs:69`). Consumed by every Engagement live-layer entry point: [`CreateLivePollHandler`](group-23-engagement-live-layer.md#createlivepollhandler) (`CreateLivePollHandler.cs:66-89`, fetched through [`LiveScopeGate`](group-22-engagement-module.md#livescopegate) at `:73`, including the "session belongs to this event" check, `CreateLivePollHandler.cs:77-84`), [`OpenLivePollHandler`](group-23-engagement-live-layer.md#openlivepollhandler) (`OpenLivePollHandler.cs:48-58`), [`CloseLivePollHandler`](group-23-engagement-live-layer.md#closelivepollhandler) (`CloseLivePollHandler.cs:46`), [`SubmitQuestionHandler`](group-23-engagement-live-layer.md#submitquestionhandler) (`SubmitQuestionHandler.cs:80`, the live-window gate at `:90`, the moderation default at `:176-178`), [`ModerateQuestionHandler`](group-23-engagement-live-layer.md#moderatequestionhandler) (`ModerateQuestionHandler.cs:61`), and [`GetModerationQueueHandler`](group-23-engagement-live-layer.md#getmoderationqueuehandler) (`GetModerationQueueHandler.cs:33`). The speaker set is what [`LivePollAuthorization`](group-23-engagement-live-layer.md#livepollauthorization) checks the caller against (`CreateLivePollHandler.cs:86-87`). The Engagement check-in path uses it too, for a session-scope check-in (`CheckInProcessor.cs:191-195`).
 
 ---
 
 ### UserConferenceExportDTO
-> MMCA.ADC.Conference.Shared · `MMCA.ADC.Conference.Shared.Exports` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Exports/UserConferenceExportDTO.cs:8` · Level 1 · record (sealed class)
+> MMCA.ADC.Conference.Shared · `MMCA.ADC.Conference.Shared.Exports` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Exports/UserConferenceExportDTO.cs:9` · Level 1 · record (sealed class)
 
-- **What it is**: the Conference module's half of the cross-service data-subject export: the feedback answers a user authored, split into session answers and event answers.
-- **Depends on**: [`UserConferenceSessionAnswerExportDTO`](#userconferencesessionanswerexportdto) and [`UserConferenceEventAnswerExportDTO`](#userconferenceeventanswerexportdto).
-- **Walkthrough**: a `sealed record class` with two init-only collections, `SessionFeedbackAnswers` (`UserConferenceExportDTO.cs:11`) and `EventFeedbackAnswers` (`:14`), both `IReadOnlyList<>` defaulting to `[]`. The empty defaults mean `new UserConferenceExportDTO()` is a valid "nothing to export" document.
-- **Why it's built this way**: the empty default is what the real service returns when no attendee-feedback question exists (`UserConferenceExportService.cs:44-47`), so a caller never null-checks.
-- **Where it's used**: returned by [`IUserConferenceExportService`](#iuserconferenceexportservice), built by `UserConferenceExportService`, and consumed by Identity's `ConferenceUserDataExportSection`.
+- **What it is**: the Conference module's half of the cross-service data-subject export: the feedback answers a user authored, split into session answers and event answers, and the speaker profile linked to the account (doc comment, `UserConferenceExportDTO.cs:3-8`).
+- **Depends on**: [`UserConferenceSessionAnswerExportDTO`](#userconferencesessionanswerexportdto), [`UserConferenceEventAnswerExportDTO`](#userconferenceeventanswerexportdto), and [`UserConferenceLinkedSpeakerExportDTO`](#userconferencelinkedspeakerexportdto).
+- **Walkthrough**: a `sealed record class` with three init-only members: two collections, `SessionFeedbackAnswers` (`UserConferenceExportDTO.cs:12`) and `EventFeedbackAnswers` (`:15`), both `IReadOnlyList<>` defaulting to `[]`, and `LinkedSpeaker` (`UserConferenceLinkedSpeakerExportDTO?`, `:18`), `null` when no profile is linked. The defaults mean `new UserConferenceExportDTO()` is a valid "nothing to export" document.
+- **Why it's built this way**: the empty collections are what the real service returns when no attendee-feedback question exists; it resolves the linked speaker first, so even that early return still carries the profile (`UserConferenceExportService.cs:52-57`). A caller never null-checks the collections, and the nullable `LinkedSpeaker` states "no profile" directly.
+- **Where it's used**: returned by [`IUserConferenceExportService`](#iuserconferenceexportservice), built by [`UserConferenceExportService`](group-18-conference-application.md#userconferenceexportservice) (`UserConferenceExportService.cs:87-92`), carried over gRPC by [`UserConferenceExportGrpcService`](group-20-conference-api-grpc.md#userconferenceexportgrpcservice) and [`UserConferenceExportServiceGrpcAdapter`](group-20-conference-api-grpc.md#userconferenceexportservicegrpcadapter), and consumed by Identity's [`ConferenceUserDataExportSection`](group-24-identity-module.md#conferenceuserdataexportsection).
 
 ---
 
@@ -1366,19 +1413,19 @@ are the primary references; the business rules themselves are catalogued in ADC'
   - `Sort` (`RoomDTO.cs:37`) is a plain `int` display order that defaults to zero. Four optional members follow, `Capacity` (`int?`, line 40), `Floor` (`string?`, line 43), `Location` (`string?`, line 46), and `AccessibilityInfo` (`string?`, line 49), each null when absent.
   - `EventName` (`string?`, `RoomDTO.cs:63`, declared last in the file): the parent event's name, flattened from the `Event` navigation. It exists purely for sorting, the room grid orders by event name, and the query service maps this field to the `Event.Name` entity path so the database does the ordering rather than the client (doc comment, `RoomDTO.cs:54-62`). It is populated only when the read asks for FK navigations (`includeFKs=true`), which list reads do not, so a UI that needs to display the event name resolves it from its own lookup instead of relying on this field.
 - **Why it's built this way**: a room imported from Sessionize often has nothing beyond a name and a sort order, so everything past those is nullable. Making `EventId` required keeps a room from existing on the wire without an owning event. The constants live here so the same number reaches the database column, the domain guard, and the input counter from one declaration. `EventName` is opt-in rather than always-populated because most reads (list pages) do not need it, and always joining the event just to flatten a name would be a needless query cost on the common path. The token is the room's own rather than the parent event's because a room is a child of the event: the update stamps the stated version on the tracked room, not on the event.
-- **Where it's used**: nested in [`EventDTO.Rooms`](#eventdto) (`EventDTO.cs:103`); mapped from the [`Room`](#room) entity by [`RoomDTOMapper`](group-18-conference-application.md#roomdtomapper) (group-18). The constants are re-exported by [`EventInvariants`](#eventinvariants) as `RoomNameMaxLength`, `RoomFloorMaxLength`, `RoomLocationMaxLength`, and `RoomAccessibilityInfoMaxLength` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/EventInvariants.cs:48-58`), which the guard itself uses (`EventInvariants.cs:183`) and which `RoomConfiguration` turns into EF `HasMaxLength` calls (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/EntityConfiguration/Events/RoomConfiguration.cs:21`, `:30`); the UI reads them straight off the DTO in `RoomFormModel` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Rooms/RoomFormModel.cs:35`, `:45`, `:49`, `:53`). `EventName` is what the room grid ([`RoomList`](group-21-conference-ui.md#roomlist)) sorts and displays by. `RowVersion` is carried by the UI's `RoomEditModel` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Rooms/RoomEditModel.cs:41`), stated by the caller in the `If-Match` header of the room update on `RoomsController` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/RoomsController.cs:247`), and stamped on the tracked room by [`UpdateRoomHandler`](group-18-conference-application.md#updateroomhandler) (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/UpdateRoom/UpdateRoomHandler.cs:40`, rationale on `UpdateRoomCommand.cs:14`).
+- **Where it's used**: nested in [`EventDTO.Rooms`](#eventdto) (`EventDTO.cs:103`); mapped from the [`Room`](#room) entity by [`RoomDTOMapper`](group-18-conference-application.md#roomdtomapper) (group-18). The constants are re-exported by [`EventInvariants`](#eventinvariants) as `RoomNameMaxLength`, `RoomFloorMaxLength`, `RoomLocationMaxLength`, and `RoomAccessibilityInfoMaxLength` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/EventInvariants.cs:48-58`), which the guard itself uses (`EventInvariants.cs:183`) and which `RoomConfiguration` turns into EF `HasMaxLength` calls (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/EntityConfiguration/Events/RoomConfiguration.cs:21`, `:30`); the UI reads them straight off the DTO in `RoomFormModel` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Rooms/RoomFormModel.cs:35`, `:45`, `:49`, `:53`). `EventName` is what the room grid ([`RoomList`](group-21-conference-ui.md#roomlist)) sorts and displays by. `RowVersion` is carried by the UI's `RoomEditModel` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Rooms/RoomEditModel.cs:41`), stated by the caller in the `If-Match` header of the room update on `RoomsController` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/RoomsController.cs:247`), and stamped on the tracked room by [`UpdateRoomHandler`](group-18-conference-application.md#updateroomhandler) (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/UpdateRoom/UpdateRoomHandler.cs:40`, rationale on `UpdateRoomCommand.cs:16`).
 
 ---
 
 ### IUserConferenceExportService
 > MMCA.ADC.Conference.Shared · `MMCA.ADC.Conference.Shared.Exports` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Exports/IUserConferenceExportService.cs:14` · Level 2 · interface
 
-- **What it is**: the owned cross-module contract through which Identity's data-subject export asks Conference for the feedback answers a user authored, without referencing any Conference entity.
+- **What it is**: the owned cross-module contract through which Identity's data-subject export asks Conference for the feedback answers a user authored and the speaker profile linked to the account, without referencing any Conference entity.
 - **Depends on**: [`UserConferenceExportDTO`](#userconferenceexportdto) and the `UserIdentifierType` alias.
 - **Concept introduced, the same owned-interface boundary applied to an export.** `[Rubric §7, Microservices Readiness]`: it follows the pattern described under [`IEventLiveValidationService`](#ieventlivevalidationservice): the interface lives in Conference's `*.Shared`, the real implementation is injected when Conference is in-process, and a gRPC adapter satisfies it after extraction.
-- **Walkthrough**: one method, `GetUserConferenceExportAsync(UserIdentifierType userId, CancellationToken)` (`IUserConferenceExportService.cs:24`), returning a `Task<UserConferenceExportDTO>` (not a `Result`). Per the doc comment it returns only answers to attendee-feedback questions (`QuestionSource == "User"`); Sessionize-imported answers are programme data and are never included (`IUserConferenceExportService.cs:16-19`).
-- **Why it's built this way**: the implementation applies that rule by loading the `User`-sourced question ids first (`UserConferenceExportService.cs:35-42`) and then querying each answer table on `CreatedBy == userId` and those question ids (`UserConferenceExportService.cs:59`, `:73`), with the answers' own soft-delete query filter left on, so withdrawn or already-erased answers, and the answers of a deleted session or event, are not exported as active personal data (`UserConferenceExportService.cs:18-20`).
-- **Where it's used**: implemented by `UserConferenceExportService`, registered with `TryAddScoped` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:133`); served over gRPC by `UserConferenceExportGrpcService` and consumed via `UserConferenceExportServiceGrpcAdapter`, wired by a `Replace` in the Conference.Contracts client registration (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:96`). Identity's `ConferenceUserDataExportSection` takes it by constructor (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ExportUserData/ConferenceUserDataExportSection.cs:19`). ADR-076 covers the data-subject export.
+- **Walkthrough**: one method, `GetUserConferenceExportAsync(UserIdentifierType userId, CancellationToken)` (`IUserConferenceExportService.cs:24`), returning a `Task<UserConferenceExportDTO>` (not a `Result`). Per the doc comment it returns only answers to attendee-feedback questions (`QuestionSource == "User"`), plus the speaker profile linked to the account; Sessionize-imported answers are programme data and are never included (`IUserConferenceExportService.cs:16-19`).
+- **Why it's built this way**: the implementation applies that rule by loading the `User`-sourced question ids first (`UserConferenceExportService.cs:43-50`) and then querying each answer table on `CreatedBy == userId` and those question ids (`UserConferenceExportService.cs:69`, `:83`), with the answers' own soft-delete query filter left on, so withdrawn or already-erased answers, and the answers of a deleted session or event, are not exported as active personal data (`UserConferenceExportService.cs:17-21`). The linked profile is looked up by `Speaker.LinkedUserId`, also with the soft-delete filter on, and exported in full, its organizer-held email included (`UserConferenceExportService.cs:28-34`, `:95-123`); see [`UserConferenceLinkedSpeakerExportDTO`](#userconferencelinkedspeakerexportdto).
+- **Where it's used**: implemented by `UserConferenceExportService`, registered with `TryAddScoped` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:135`); served over gRPC by `UserConferenceExportGrpcService` and consumed via `UserConferenceExportServiceGrpcAdapter`, wired by a `Replace` in the Conference.Contracts client registration (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:96`). Identity's `ConferenceUserDataExportSection` takes it by constructor (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ExportUserData/ConferenceUserDataExportSection.cs:19`). ADR-076 covers the data-subject export.
 
 ---
 
@@ -1392,10 +1439,10 @@ are the primary references; the business rules themselves are catalogued in ADC'
   - `GetEventLiveInfoAsync` (`IEventLiveValidationService.cs:24`): returns the event's published flag and live window, or a `NotFound` failure when the event does not exist. Consumers layer their own rules on top (draft creation requires published; opening a poll requires now to be inside the window), as stated in the doc comment (`IEventLiveValidationService.cs:16-20`).
   - `GetSessionLiveInfoAsync` (`IEventLiveValidationService.cs:35`): returns a session's live facts (the owning event's window plus speakers, plenum flag, and moderation default), or a failure when the session does not exist, is a service session (BR-91), or has an ineligible status (BR-49), per the doc comment (`IEventLiveValidationService.cs:26-30`).
   - `GetSponsorLiveInfoAsync` (`IEventLiveValidationService.cs:46`): returns the sponsor's owning event id, that event's published flag, and the sponsor name, or a `NotFound` failure. The doc comment names the caller: the booth-visit flow where an attendee scans a printed deep-link QR and the server must confirm the sponsor exists and belongs to a published event before recording anything (`IEventLiveValidationService.cs:37-41`).
-  - `GetCurrentRoomSessionInfoAsync` (`IEventLiveValidationService.cs:67-71`): resolves which session a room is hosting at the call instant "so a consumer never has to trust a client-supplied session id". A session qualifies when the instant falls inside `[StartsAt - graceMinutes, EndsAt)`; an in-progress session wins over an upcoming one, and the earliest upcoming one wins among several (`IEventLiveValidationService.cs:49-52`). `graceMinutes` is a **parameter, not a Conference setting**, because it is check-in policy: Conference only answers the schedule question (`IEventLiveValidationService.cs:53-56`). The `checkInCode` parameter (`string?`, `IEventLiveValidationService.cs:69`) carries the code the scanned room QR held, if any: a room that has a check-in code answers a missing or wrong one with a `Validation` failure coded `RoomCheckInCodeDTO.RejectedErrorCode`, and a room with no code yet accepts the request without one (param doc, `IEventLiveValidationService.cs:59-63`).
-  - `GetOverlappingSessionIdsAsync` (`IEventLiveValidationService.cs:91-94`): given a reference `sessionId` and a set of `candidateSessionIds`, returns the subset whose scheduled `[StartsAt, EndsAt)` window intersects the reference session's. The windows are half-open, so back-to-back sessions do not overlap; unknown candidate ids are ignored, a session with no scheduled start or end overlaps nothing, and a missing reference session yields `NotFound` (`IEventLiveValidationService.cs:73-90`). As with the room method, what an overlap means (for example one room check-in per time slot) is the caller's policy.
+  - `GetCurrentRoomSessionInfoAsync` (`IEventLiveValidationService.cs:68-72`): resolves which session a room is hosting at the call instant "so a consumer never has to trust a client-supplied session id". A session qualifies when the instant falls inside `[StartsAt - graceMinutes, EndsAt)`; an in-progress session wins over an upcoming one, and the earliest upcoming one wins among several (`IEventLiveValidationService.cs:49-52`). `graceMinutes` is a **parameter, not a Conference setting**, because it is check-in policy: Conference only answers the schedule question (`IEventLiveValidationService.cs:53-56`). The `checkInCode` parameter (`string?`, `IEventLiveValidationService.cs:70`) carries the code the scanned room QR held, if any: a wrong code is answered with a `Validation` failure coded `RoomCheckInCodeDTO.RejectedErrorCode`, while a missing code, and any request against a room with no code, gets the same failure only while [`RoomCheckInSettings`](#roomcheckinsettings)`.RequireCode` is on (param doc, `IEventLiveValidationService.cs:59-64`).
+  - `GetOverlappingSessionIdsAsync` (`IEventLiveValidationService.cs:92-95`): given a reference `sessionId` and a set of `candidateSessionIds`, returns the subset whose scheduled `[StartsAt, EndsAt)` window intersects the reference session's. The windows are half-open, so back-to-back sessions do not overlap; unknown candidate ids are ignored, a session with no scheduled start or end overlaps nothing, and a missing reference session yields `NotFound` (`IEventLiveValidationService.cs:74-91`). As with the room method, what an overlap means (for example one room check-in per time slot) is the caller's policy.
 - **Why it's built this way**: returning [`Result`](group-01-result-error-handling.md#result) rather than throwing lets the consumer branch on `NotFound` and eligibility failures as ordinary control flow. Keeping the contract in `*.Shared`, expressed in ids and DTOs only, is what makes Conference extractable without breaking Engagement. Passing the grace window in rather than reading it from Conference config keeps policy on the consuming side of the boundary.
-- **Where it's used**: implemented in-process by [`EventLiveValidationService`](group-18-conference-application.md#eventlivevalidationservice) (Conference.Application, group-18), served over gRPC by [`EventLiveValidationGrpcService`](group-20-conference-api-grpc.md#eventlivevalidationgrpcservice) and consumed across the boundary via [`EventLiveValidationServiceGrpcAdapter`](group-20-conference-api-grpc.md#eventlivevalidationservicegrpcadapter). A host wires the remote path with `AddConferenceEventLiveValidationClient()`, which `Replace`s whatever registration is already in the container rather than `TryAdd`ing behind it (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:64-70`). Injected into the Engagement live-layer handlers (group-23) and into the check-in handlers [`RecordRoomCheckInHandler`](group-22-engagement-module.md#recordroomcheckinhandler) (`RecordRoomCheckInHandler.cs:51`, which forwards the command's `CheckInCode` and its configured grace minutes to the room method at `:75`), [`RecordSponsorVisitHandler`](group-22-engagement-module.md#recordsponsorvisithandler) (`RecordSponsorVisitHandler.cs:41`), [`ManualCheckInHandler`](group-22-engagement-module.md#manualcheckinhandler) (`ManualCheckInHandler.cs:21`), [`CheckInAttendeeHandler`](group-22-engagement-module.md#checkinattendeehandler) (`CheckInAttendeeHandler.cs:23`), and [`CheckInProcessor`](group-22-engagement-module.md#checkinprocessor) (`CheckInProcessor.cs:131`, `:162`). [`SendTicketInvitesHandler`](group-22-engagement-module.md#sendticketinviteshandler) takes it by constructor to read the event's name and start date for the invite email (`SendTicketInvitesHandler.cs:35`, `:91`), and outside Engagement the Notification service's [`LiveChannelJoinAuthorizer`](group-10-notifications.md#livechanneljoinauthorizer) takes it to gate a live-channel join on a published event or an eligible session (`LiveChannelJoinAuthorizer.cs:26-27`, `:44`).
+- **Where it's used**: implemented in-process by [`EventLiveValidationService`](group-18-conference-application.md#eventlivevalidationservice) (Conference.Application, group-18), served over gRPC by [`EventLiveValidationGrpcService`](group-20-conference-api-grpc.md#eventlivevalidationgrpcservice) and consumed across the boundary via [`EventLiveValidationServiceGrpcAdapter`](group-20-conference-api-grpc.md#eventlivevalidationservicegrpcadapter). A host wires the remote path with `AddConferenceEventLiveValidationClient()`, which `Replace`s whatever registration is already in the container rather than `TryAdd`ing behind it (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:64-70`). Injected into the Engagement live-layer handlers (group-23) and into the check-in handlers [`RecordRoomCheckInHandler`](group-22-engagement-module.md#recordroomcheckinhandler) (`RecordRoomCheckInHandler.cs:51`, which forwards the command's `CheckInCode` and its configured grace minutes to the room method at `:84-85`), [`RecordSponsorVisitHandler`](group-22-engagement-module.md#recordsponsorvisithandler) (`RecordSponsorVisitHandler.cs:41`), [`ManualCheckInHandler`](group-22-engagement-module.md#manualcheckinhandler) (`ManualCheckInHandler.cs:21`), [`CheckInAttendeeHandler`](group-22-engagement-module.md#checkinattendeehandler) (`CheckInAttendeeHandler.cs:24`), and [`CheckInProcessor`](group-22-engagement-module.md#checkinprocessor) (`CheckInProcessor.cs:131`, `:182`). [`SendTicketInvitesHandler`](group-22-engagement-module.md#sendticketinviteshandler) takes it by constructor to read the event's name and start date for the invite email (`SendTicketInvitesHandler.cs:35`, `:91`), and outside Engagement the Notification service's [`LiveChannelJoinAuthorizer`](group-10-notifications.md#livechanneljoinauthorizer) takes it to gate a live-channel join on a published event or an eligible session (`LiveChannelJoinAuthorizer.cs:26-27`, `:51`).
 ---
 
 ### SessionAssetKind
@@ -1497,12 +1544,12 @@ are the primary references; the business rules themselves are catalogued in ADC'
   not a domain value object that must guard its own invariants.
 - **Why it's built this way**: a positional record gives structural equality and immutability with no
   boilerplate, which is all a read model needs. It is the row element of [NowNextDTO](#nownextdto)
-  rather than a standalone contract, so it lives in that same file ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)
-  Wave 8, cited in the doc comment at `NowNextDTO.cs:4`).
+  rather than a standalone contract, so it lives in that same file (the parent's doc comment ties the
+  snapshot to adc-specifications section 11.10 and the Android home-screen widget, `NowNextDTO.cs:4-5`).
 - **Where it's used**: nested as the `Now` and `Next` lists on [NowNextDTO](#nownextdto); each row is
   built by the handler's private `ToRow` projection over a `Session` aggregate
   (`GetNowNextHandler.cs:81`), then served on the anonymous now-next endpoints of
-  [EventsController](group-20-conference-api-grpc.md#eventscontroller) (`EventsController.cs:124-133,140-147`).
+  [EventsController](group-20-conference-api-grpc.md#eventscontroller) (`EventsController.cs:124-133,141-148`).
 
 ### SessionStatuses
 > MMCA.ADC.Conference.Shared · `MMCA.ADC.Conference.Shared.Sessions` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Sessions/SessionStatuses.cs:15` · Level 0 · class (static)
@@ -1517,8 +1564,8 @@ are the primary references; the business rules themselves are catalogued in ADC'
   - `AllKnownStatuses` (`SessionStatuses.cs:38-46`): a `static readonly IReadOnlyList<string>` collection expression of all six, so organizer filter dropdowns do not re-list the constants by hand.
   - `IsEligible(string? status)` (`SessionStatuses.cs:55-57`): returns true when `status is null` **or** equals `Accepted` case-insensitively (`StringComparison.OrdinalIgnoreCase`). Everything else is ineligible, known and unknown alike. The null branch is not an oversight: the organizer create form sends no status, as the doc comment (`SessionStatuses.cs:48-54`) records.
 - **Why it's built this way**: keeping the eligibility predicate in `Shared`, the lowest layer the domain, the handlers and the UI can all reach, means every consumer applies the identical definition, and tightening the rule is a one-line edit here rather than a search across layers.
-- **Where it's used**: [`SessionInvariants.EnsureStatusIsEligible`](#sessioninvariants) (`SessionInvariants.cs:111`); the calendar-export filter [`SessionCalendarExport.IsExportable`](#sessioncalendarexport) (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Sessions/SessionCalendarExport.cs:26`), which [`CalendarExportMapper`](group-18-conference-application.md#calendarexportmapper) calls (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/ExportCalendar/CalendarExportMapper.cs:26`); the session-asset access check (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/SessionAssets/SessionAssetAccessService.cs:123`); the organizer session-selection dashboard's status bucketing ([`GetSessionSelectionDashboardHandler`](group-18-conference-application.md#getsessionselectiondashboardhandler), `.../DecisionSupport/GetSessionSelectionDashboard/GetSessionSelectionDashboardHandler.cs:83-87,229,285-288,314-325`), whose private category-distribution, speaker-overlap and locality passes are the only decision-support code that buckets by these constants, all G18. The public UI calls `IsEligible` directly too (`.../MMCA.ADC.Conference.UI/Pages/Public/Sessions/PublicSessionDetail.razor.cs:98`, `.../PublicSessionListView.razor.cs:128`).
-- **Caveats / not-in-source**: one consumer deliberately does *not* call `IsEligible`. [`PublicSessionStatusSpecification`](group-18-conference-application.md#publicsessionstatusspecification) restates the same rule as an expression tree, `s => s.Status == null || s.Status == SessionStatuses.Accepted` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/Specifications/PublicSessionStatusSpecification.cs:25`), because a method call cannot be translated to SQL; its own doc comment (`:17`) records the reason. The two definitions are kept in sync by hand.
+- **Where it's used**: [`SessionInvariants.EnsureStatusIsEligible`](#sessioninvariants) (`SessionInvariants.cs:111`); the calendar-export filter [`SessionCalendarExport.IsExportable`](#sessioncalendarexport) (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Sessions/SessionCalendarExport.cs:26`), which [`CalendarExportMapper`](group-18-conference-application.md#calendarexportmapper) calls (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/ExportCalendar/CalendarExportMapper.cs:27`); the session-asset access check (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/SessionAssets/SessionAssetAccessService.cs:123`); the organizer session-selection dashboard's status bucketing ([`GetSessionSelectionDashboardHandler`](group-18-conference-application.md#getsessionselectiondashboardhandler), `.../DecisionSupport/GetSessionSelectionDashboard/GetSessionSelectionDashboardHandler.cs:83-87,229,285-288,314-325`), whose private category-distribution, speaker-overlap and locality passes are the only decision-support code that buckets by these constants, all G18. The public UI calls `IsEligible` directly too (`.../MMCA.ADC.Conference.UI/Pages/Public/Sessions/PublicSessionDetail.razor.cs:98`, `.../PublicSessionListView.razor.cs:128`).
+- **Caveats / not-in-source**: one consumer deliberately does *not* call `IsEligible`. [`PublicSessionStatusSpecification`](group-18-conference-application.md#publicsessionstatusspecification) restates the same rule as an expression tree, `s => s.Status == null || s.Status == SessionStatuses.Accepted` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/Specifications/PublicSessionStatusSpecification.cs:26`), because a method call cannot be translated to SQL; its own doc comment (`:17`) records the reason. The two definitions are kept in sync by hand.
 
 ---
 
@@ -1597,14 +1644,14 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Why it's built this way**: batching `Next` as a list rather than a single session is the modelling
   decision that makes the widget correct on a multi-track schedule. Local-plus-UTC times live on the row
   type, keeping this envelope thin. The endpoint is `[AllowAnonymous]` and output-cached under the
-  `NowNextCache` policy (`EventsController.cs:161-163`) because the payload is public and changes with
+  `NowNextCache` policy (`EventsController.cs:162-164`) because the payload is public and changes with
   the clock, which is the `[Rubric §12, Performance & Scalability]` lever for a widget that polls.
 - **Where it's used**: returned as `Result<NowNextDTO>` by
   [GetNowNextHandler](group-18-conference-application.md#getnownexthandler) (`GetNowNextHandler.cs:25`)
   for [GetNowNextQuery](group-18-conference-application.md#getnownextquery); exposed by
   [EventsController](group-20-conference-api-grpc.md#eventscontroller) both per event
   (`GET {id}/now-next`, `EventsController.cs:127`) and in the id-less "current event" form the
-  home-screen widget calls (`GET now-next`, `EventsController.cs:142`). Both
+  home-screen widget calls (`GET now-next`, `EventsController.cs:143`). Both
   [NowNextWidgetProvider](group-25-adc-host-composition.md#nownextwidgetprovider) and Engagement's
   [INowNextService](group-22-engagement-module.md#inownextservice) deliberately mirror this wire shape
   locally instead of referencing the type, so neither takes a project reference on Conference.
@@ -1666,10 +1713,10 @@ are the primary references; the business rules themselves are catalogued in ADC'
   (`SessionDTO.cs:118`); produced by
   [SessionDTOMapper](group-18-conference-application.md#sessiondtomapper) and navigation populators
   ([ADR-002](https://ivanball.github.io/docs/adr/002-navigation-populators.html)); carried by
-  [AddSessionQuestionAnswerHandler](group-18-conference-application.md#addsessionquestionanswerhandler),
-  its batch sibling
   [BatchAddSessionQuestionAnswersHandler](group-18-conference-application.md#batchaddsessionquestionanswershandler)
-  (the import path, which writes many answers per session in one command) and
+  (the only create path, which upserts a caller's whole feedback form for one session in one command,
+  `BatchAddSessionQuestionAnswersHandler.cs:28`),
+  [UpdateSessionQuestionAnswerHandler](group-18-conference-application.md#updatesessionquestionanswerhandler) and
   [SessionQuestionAnswersController](group-20-conference-api-grpc.md#sessionquestionanswerscontroller).
 
 ### SessionSpeakerDTO
@@ -1793,7 +1840,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   - `IsExportable(DateTime? startsAt, DateTime? endsAt, bool isServiceSession, string? status)` (`SessionCalendarExport.cs:22-26`): true only when both `startsAt` and `endsAt` are set, the session is not a service session (break, lunch and similar), and `SessionStatuses.IsEligible(status)` holds (BR-49). The doc comment (`:11-16`) notes it is role-independent by design: the ICS document is a public-schedule artifact, so privileged callers get the same filtered export.
   - `IsExportable(SessionDTO session)` (`SessionCalendarExport.cs:31-35`): guards with `ArgumentNullException.ThrowIfNull`, then forwards `StartsAt`, `EndsAt`, `IsServiceSession` and `Status` to the primitive overload, so callers that hold a DTO and callers that hold raw fields cannot diverge.
 - **Why it's built this way**: the primitive overload exists so server-side code that has not materialized a `SessionDTO` can still call the same rule, while the DTO overload serves the UI and the handlers that already have one.
-- **Where it's used**: [`CalendarExportMapper`](group-18-conference-application.md#calendarexportmapper) delegates to it (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/ExportCalendar/CalendarExportMapper.cs:22,26`), and the export and Now/Next handlers filter with `CalendarExportMapper.IsExportable` (`.../ExportCalendar/ExportEventCalendarHandler.cs:45`, `.../NowNext/GetNowNextHandler.cs:48`), all G18.
+- **Where it's used**: [`CalendarExportMapper`](group-18-conference-application.md#calendarexportmapper) delegates to it (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/ExportCalendar/CalendarExportMapper.cs:23,27`), and the export and Now/Next handlers filter with `CalendarExportMapper.IsExportable` (`.../ExportCalendar/ExportEventCalendarHandler.cs:45`, `.../NowNext/GetNowNextHandler.cs:48`), all G18.
 - **Caveats / not-in-source**: the second consumer named in the usage scan (the UI side that decides whether to show the control) was not confirmed from source here; the claim rests on the class doc comment (`SessionCalendarExport.cs:5-6`).
 
 ### ISessionBookmarkValidationService
@@ -1882,7 +1929,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **What it is**: the richest leaf in this family: the AI-generated score for one session, bundled with enough display context (title, status, speaker localities, categories, level) that a dashboard row is self-contained. It is what the organizer sees when the AI has ranked an event's submissions.
 - **Depends on**: `SessionIdentifierType` alias (no first-party link). All other members are primitives, `string`, `DateTime`, or `IReadOnlyList<string>`.
 - **Concept introduced, the self-contained scored row.** `[Rubric §12, Performance & Scalability]` (assesses shaping the payload so the client does no secondary lookups) and `[Rubric §9, API & Contract Design]`. The interesting move is that the score does not travel alone: alongside the numbers it carries `SpeakerLocalities`, `SessionCategories`, and `SessionLevel` (lines 56-62), so the organizer dashboard can print a complete, sortable row for each session without an N+1 fetch back to the [`Session`](#session), [`Speaker`](#speaker), or [`Category`](#category) aggregates. `[Rubric §13, Observability & Operability]`: the record also records *how* the number was produced, `ModelUsed` (line 39), `PromptVersion` (line 47), and `ScoredOn` (line 50), so a score is auditable, comparable against another score, and its staleness visible.
-- **Walkthrough**: `SessionId` + `SessionTitle` (lines 9-12, required) identify the row. Then the scores, all `required decimal` on a 1.0 to 10.0 scale: an `OverallScore` (line 15) plus six dimension sub-scores, `TopicRelevanceScore`, `DescriptionQualityScore`, `NoveltyScore`, `ActionableTakeawaysScore`, `DepthOrInsightQualityScore`, `CredibilityExperienceScore` (lines 18-33). `Reasoning` (line 36, required) holds the model's free-text justification. `ModelUsed` (line 39), `PromptVersion` (line 47), and `ScoredOn` (line 50) capture provenance, all three `required`. `PromptVersion` is the reviewer-brief contract version behind the numbers, shaped `yyyy-MM-dd.N` or the sentinel `legacy` for rows written before the column existed (documented at `SessionAiScoreDTO.cs:41-46`); the value comes from the scoring service's own constant, today `"2026-09-04.1"` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Sessions/Scoring/SessionScoringService.cs:55`). The tail members are optional display context: `Status` (line 53, nullable), `SpeakerLocalities` and `SessionCategories` (lines 56-59, defaulted to `[]` so never null), and `SessionLevel` (line 62, nullable). `SpeakerLocalities` is the speaker-locality convention surfacing here: those tier names come from a [`CategoryItem`](#categoryitem) under the "Where are you traveling from" category (Sessionize id 121854), not from any geographic field on [`Speaker`](#speaker) (resolved by `SpeakerLocalityHelper` in Conference.Application, `SpeakerLocalityHelper.cs:19-33`).
+- **Walkthrough**: `SessionId` + `SessionTitle` (lines 9-12, required) identify the row. Then the scores, all `required decimal` on a 1.0 to 10.0 scale: an `OverallScore` (line 15) plus six dimension sub-scores, `TopicRelevanceScore`, `DescriptionQualityScore`, `NoveltyScore`, `ActionableTakeawaysScore`, `DepthOrInsightQualityScore`, `CredibilityExperienceScore` (lines 18-33). `Reasoning` (line 36, required) holds the model's free-text justification. `ModelUsed` (line 39), `PromptVersion` (line 47), and `ScoredOn` (line 50) capture provenance, all three `required`. `PromptVersion` is the reviewer-brief contract version behind the numbers, shaped `yyyy-MM-dd.N` or the sentinel `legacy` for rows written before the column existed (documented at `SessionAiScoreDTO.cs:41-46`); the value comes from the scoring service's own constant, today `"2026-09-04.1"` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Sessions/Scoring/SessionScoringService.cs:54`). The tail members are optional display context: `Status` (line 53, nullable), `SpeakerLocalities` and `SessionCategories` (lines 56-59, defaulted to `[]` so never null), and `SessionLevel` (line 62, nullable). `SpeakerLocalities` is the speaker-locality convention surfacing here: those tier names come from a [`CategoryItem`](#categoryitem) under the "Where are you traveling from" category (Sessionize id 121854), not from any geographic field on [`Speaker`](#speaker) (resolved by `SpeakerLocalityHelper` in Conference.Application, `SpeakerLocalityHelper.cs:19-33`).
 - **Why it's built this way**: embedding display context in the score DTO avoids per-row lookups on a dashboard that shows every session in an event at once, and recording the model id, the prompt contract version, and the timestamp keeps an AI-produced number honest and re-scorable. Two scores are only comparable when both the model and the prompt behind them match, so surfacing `PromptVersion` next to `ModelUsed` is what lets a reader tell a genuine ranking change from a change of reviewer brief.
 - **Where it's used**: nested as the `AiScores` collection on [`SessionSelectionDashboardDTO`](#sessionselectiondashboarddto); projected from the [`SessionAiScore`](#sessionaiscore) entity by `GetSessionSelectionDashboardHandler` (`GetSessionSelectionDashboardHandler.cs:376` carries `PromptVersion` across), written by `SessionScoringRunner`, the pass that `ScoreEventSessionsInternalCommandHandler` runs (`ScoreEventSessionsInternalCommandHandler.cs:53`), which stamps `aiScoringService.ModelId` and `aiScoringService.PromptVersion` (`SessionScoringRunner.cs:97`) and returns a [`ScoreEventSessionsResultDTO`](#scoreeventsessionsresultdto) summary), and read back through [`SessionSelectionController`](group-20-conference-api-grpc.md#sessionselectioncontroller).
 - **Caveats / not-in-source**: the 1.0 to 10.0 range and the status vocabulary are documented in the property comments and enforced by the scoring handler and the external model prompt, not by this record. The `legacy` sentinel is likewise a convention, not a constant on this type: rows predating the column were backfilled with it by the `AddSessionAiScorePromptVersion` migration (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/EntityConfiguration/Sessions/SessionAiScoreConfiguration.cs:59-61`).
@@ -1925,7 +1972,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **What it is**: a speaker together with the sessions they submitted (one or more), plus a flag for whether they already have an accepted talk. Despite the name it includes single-session speakers too; it is named for the review scenario it powers (organizers should accept at most one session per speaker).
 - **Depends on**: [`SpeakerSessionSummary`](#speakersessionsummary) (its `Sessions` collection); `SpeakerIdentifierType` alias (no first-party link).
 - **Concept reinforced, the review-shaped grouping.** `[Rubric §6, CQRS & Event-Driven]` and `[Rubric §12, Performance & Scalability]`. The read model is grouped by speaker (not by session) precisely because the decision it supports is per-speaker, and it precomputes `HasAcceptedSession` so the UI can immediately flag a speaker who already has a talk in, without scanning their session list client-side.
-- **Walkthrough**: six members (`SpeakerSessionOverlapDTO.cs:21-40`). `SpeakerId` and `SpeakerName` (required) identify the speaker; `IsDeleted` (line 31, optional `bool`) flags a soft-deleted speaker: speaker deletion does not cascade to session links (BR-70/BR-71), so a deleted speaker can still hold submitted sessions, and the report keeps the row (it promises every speaker) while the UI labels it (`SpeakerSessionOverlapDTO.cs:26-30`); `LocalityCategory` (line 34, nullable) is their locality tier from the "Where are you traveling from" category (id 121854), the same category-driven locality convention [`SpeakerLocalitySummary`](#speakerlocalitysummary) rolls up; `HasAcceptedSession` (required bool) is the precomputed accept flag; `Sessions` (required) is the `IReadOnlyList<SpeakerSessionSummary>` of their submissions.
+- **Walkthrough**: six members (`SpeakerSessionOverlapDTO.cs:21-40`). `SpeakerId` and `SpeakerName` (required) identify the speaker; `IsDeleted` (line 31, optional `bool`) flags a soft-deleted speaker: speaker deletion does not cascade to session links (BR-70), so a deleted speaker can still hold submitted sessions, and the report keeps the row (it promises every speaker) while the UI labels it (`SpeakerSessionOverlapDTO.cs:26-30`); `LocalityCategory` (line 34, nullable) is their locality tier from the "Where are you traveling from" category (id 121854), the same category-driven locality convention [`SpeakerLocalitySummary`](#speakerlocalitysummary) rolls up; `HasAcceptedSession` (required bool) is the precomputed accept flag; `Sessions` (required) is the `IReadOnlyList<SpeakerSessionSummary>` of their submissions.
 - **Why it's built this way**: grouping submissions under the speaker and precomputing the accept flag makes the "one talk per speaker" rule enforceable at a glance, which is the entire purpose of the overlap view.
 - **Where it's used**: nested as the `Speakers` collection on [`SpeakerSessionOverlapDTO`](#speakersessionoverlapdto); assembled by the private `ComputeSpeakerOverlap` method of [`GetSessionSelectionDashboardHandler`](group-18-conference-application.md#getsessionselectiondashboardhandler) (`GetSessionSelectionDashboardHandler.cs:217`, `:231`).
 
@@ -1987,11 +2034,11 @@ are the primary references; the business rules themselves are catalogued in ADC'
   contract without a Domain reference.
 - **Where it's used**: bound by `SpeakerLinksController.LinkUserAsync`, a `PUT /Speakers/{id}/link` gated
   by `[HasPermission(ConferencePermissions.SpeakersManage)]`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Speakers/SpeakerLinksController.cs:43-58`),
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Speakers/SpeakerLinksController.cs:44-59`),
   which forwards `request.UserId` into the
   [`LinkUserToSpeakerCommand`](group-18-conference-application.md#linkusertospeakercommand)
-  (`SpeakerLinksController.cs:51`), then evicts the `conference:speakers` output-cache tags and answers
-  `204 No Content` (`SpeakerLinksController.cs:56-57`). This endpoint moved off the speaker CRUD
+  (`SpeakerLinksController.cs:52`), then evicts the `conference:speakers` output-cache tags and answers
+  `204 No Content` (`SpeakerLinksController.cs:57-58`). This endpoint moved off the speaker CRUD
   controller onto its own sub-resource controller so `SpeakersController` stays within the repo's
   constructor-dependency ceiling; the route, verb and authorization posture are unchanged by the split
   (`SpeakerLinksController.cs:17-22`). The command's handler enforces BR-208 first (no
@@ -2048,22 +2095,24 @@ are the primary references; the business rules themselves are catalogued in ADC'
   Quality]` (configuration through typed options, not raw `IConfiguration` lookups). Two choices make
   the empty case safe rather than open:
   1. **An empty configured list means the default list, never "allow everything".** `DefaultAllowedHosts`
-     is a static `["sessionize.com"]`, the image host the Sessionize speaker import brings pictures from
-     (`SpeakerPhotoSettings.cs:14-18`), and the policy falls back to it whenever no non-blank host is
-     configured (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/Validation/SpeakerPhotoHostPolicy.cs:30-31`).
+     is a static `["sessionize.com", "cdn.sessionize.com"]`, the image hosts the Sessionize speaker
+     import brings pictures from. The feed serves every picture from `cdn.sessionize.com`, and each host
+     is named outright rather than matched as a sub-domain of `sessionize.com`
+     (`SpeakerPhotoSettings.cs:14-19`). The policy falls back to that list whenever no non-blank host is
+     configured (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/Validation/SpeakerPhotoHostPolicy.cs:31-32`).
   2. **The app's own storage host is always allowed on top of the list.** `StorageServiceUri` is not
      bound from the `Conference` section: the service host fills it after binding, from
      `FileStorage:ServiceUri`, and leaves it `null` when no storage account is configured
      (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:296-306`). The policy then appends
-     that URI's host to whichever list applies (`SpeakerPhotoHostPolicy.cs:32-33`), so an uploaded
+     that URI's host to whichever list applies (`SpeakerPhotoHostPolicy.cs:33-34`), so an uploaded
      picture never needs its own allow-list entry.
 - **Walkthrough**: one constant, one static property, two instance properties
-  (`SpeakerPhotoSettings.cs:12-32`). `SectionName = "Conference"` (line 12) is the configuration section
-  it binds from, so the key is `Conference:SpeakerPhotoAllowedHosts`. `DefaultAllowedHosts` (line 18) is
-  the fallback list. `SpeakerPhotoAllowedHosts` (line 25) is an `init`-only `IReadOnlyList<string>`
+  (`SpeakerPhotoSettings.cs:12-33`). `SectionName = "Conference"` (line 12) is the configuration section
+  it binds from, so the key is `Conference:SpeakerPhotoAllowedHosts`. `DefaultAllowedHosts` (line 19) is
+  the fallback list. `SpeakerPhotoAllowedHosts` (line 26) is an `init`-only `IReadOnlyList<string>`
   defaulted to `[]`; its hosts are matched exactly and case-insensitively, which the policy realizes as
   a trimmed, trailing-dot-stripped `FrozenSet` under `StringComparer.OrdinalIgnoreCase`
-  (`SpeakerPhotoHostPolicy.cs:35-38`). `StorageServiceUri` (line 32) is the one mutable member, a
+  (`SpeakerPhotoHostPolicy.cs:36-39`). `StorageServiceUri` (line 33) is the one mutable member, a
   `Uri?` with a `set` accessor precisely so the post-bind `Configure` callback can write it.
 - **Why it's built this way**: the type lives in `Shared` so the setting's shape is visible without
   referencing Application; the registration deliberately skips `ValidateOnStart`, because a missing
@@ -2076,9 +2125,9 @@ are the primary references; the business rules themselves are catalogued in ADC'
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Rooms/RoomCheckInSettings.cs:10`,
   `Program.cs:294,300-306`); consumed only by
   [`SpeakerPhotoHostPolicy`](group-18-conference-application.md#speakerphotohostpolicy) through
-  `IOptions<SpeakerPhotoSettings>` (`SpeakerPhotoHostPolicy.cs:25`), which checks every write path that
+  `IOptions<SpeakerPhotoSettings>` (`SpeakerPhotoHostPolicy.cs:26`), which checks every write path that
   sets a new picture (create, update, Sessionize import) and refuses another host with
-  `Speaker.ProfilePicture.HostNotAllowed` (`SpeakerPhotoHostPolicy.cs:8-20`).
+  `Speaker.ProfilePicture.HostNotAllowed` (`SpeakerPhotoHostPolicy.cs:9-21`).
 
 ---
 
@@ -2100,9 +2149,12 @@ are the primary references; the business rules themselves are catalogued in ADC'
      (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Sponsors/PublicSponsorList.razor.cs:112-116`),
      breaking ties inside a tier by `Sort` then `Name`. Renumbering a member would silently reorder the
      public page.
-  2. **It is zero-based** because CA1008 requires a zero member (`SponsorTier.cs:9-12`), which has the
-     side effect that an omitted tier defaults to the *top* package rather than to an "unknown" bucket.
-     The type's remarks call this out rather than leaving it as an accident.
+  2. **It is zero-based** because CA1008 requires a zero member (`SponsorTier.cs:9-10`), so the top tier
+     is also the default value and an omitted tier would land on `Platinum` rather than on an "unknown"
+     bucket. The type's remarks call this out and name the guard: the create and update requests declare
+     `Tier` `required`, so a body that omits it is refused (`SponsorTier.cs:10-11`;
+     `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sponsors/UseCases/Create/SponsorCreateRequest.cs:30`,
+     `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sponsors/UseCases/Update/SponsorUpdateRequest.cs:20`).
 
   Contrast this with the loose status strings elsewhere in the Conference contract (for example
   [`SessionDTO`](#sessiondto)`.Status`, a nullable `string` carrying Sessionize's vocabulary as free
@@ -2161,7 +2213,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   [`IConcurrencyAware`](group-12-api-hosting-mapping.md#iconcurrencyaware) (both from
   `MMCA.Common.Shared.DTOs`, `ActivityDTO.cs:1,15`); the aliases `ActivityIdentifierType` and
   `EventIdentifierType` (both `int`,
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:8,11`).
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:10,13`).
 - **Concept introduced, the DTO as the single source of field lengths.** `[Rubric §15, Best Practices & Code Quality]`
   (assesses whether a rule is declared once and consumed everywhere, or copied) and `[Rubric §24,
   Forms/Validation/UX Safety]`. Five `const int` caps sit at the top of this record
@@ -2174,7 +2226,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   same constant to both the input cap and the character counter
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Activities/ActivityFormFields.razor:21`)
   and to its `[MaxLength]` data annotation
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Activities/ActivityFormModel.cs:37`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Activities/ActivityFormModel.cs:38`).
   A cap can therefore never disagree between the counter a user sees, the invariant that rejects, and the
   column that truncates.
 - **Concept, the event-local wall-clock DTO.** `[Rubric §8, Data Architecture]` (assesses how time and
@@ -2305,7 +2357,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   and `[Rubric §9, API & Contract Design]`. On top of the entity-DTO pattern from
   [`CategoryItemDTO`](#categoryitemdto), this DTO implements
   [`IConcurrencyAware`](group-12-api-hosting-mapping.md#iconcurrencyaware), contributing one member:
-  `byte[] RowVersion` (`QuestionDTO.cs:38`), the SQL Server `rowversion` token of the version the client
+  `byte[] RowVersion` (`QuestionDTO.cs:45`), the SQL Server `rowversion` token of the version the client
   just read. Three details are worth reading straight off the interface
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/DTOs/IConcurrencyAware.cs:15-19`):
   1. **The token travels as an HTTP entity tag, not as a body field on the way back.** The API renders it
@@ -2323,27 +2375,33 @@ are the primary references; the business rules themselves are catalogued in ADC'
      precondition travels in the header alone.
   3. **The CA1819 suppression** that lets a property return `byte[]` is declared once on the interface
      member (`IConcurrencyAware.cs:18`), not repeated on each DTO, so implementing types stay clean.
-- **Walkthrough**: five constants then eight properties (`QuestionDTO.cs:17-56`). The first four
+- **Walkthrough**: six constants then eight properties (`QuestionDTO.cs:17-63`). The first four
   (`QuestionTextMaxLength = 1000` and three 20-character descriptors, lines 17-26) are the caps
   [`QuestionInvariants`](#questioninvariants) reads back
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Questions/QuestionInvariants.cs:16-23`).
-  The fifth, `AnswerValueMaxLength = 4000` (line 32), caps the *answer* to any question rather than the
-  question itself, and it is the shared-constant chain from [`ActivityDTO`](#activitydto) fanned out to
-  three owners: [`EventInvariants`](#eventinvariants), [`SessionInvariants`](#sessioninvariants), and
-  [`SpeakerInvariants`](#speakerinvariants) each alias it
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/EventInvariants.cs:61`,
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/SessionInvariants.cs:38`,
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/SpeakerInvariants.cs:51`),
-  the three answer-table EF configurations size their column through those aliases
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/EntityConfiguration/Events/EventQuestionAnswerConfiguration.cs:26`),
-  and the Engagement feedback form model reads the same value
-  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/Feedback/FeedbackAnswerModel.cs:33`).
-  It lives on the question DTO because the question is the one contract all three answer kinds share.
-  Then `Id` + `RowVersion` (the two contracts, lines 35 and 38), the `required` `QuestionText` (line 41),
-  and the optional descriptors `QuestionEntity` ("session" or "speaker"), `QuestionType` ("text" or
-  "select"), `Sort`, `IsRequired`, and `QuestionSource` ("Sessionize" or "User", recording whether the
-  question was imported or added in-app) at lines 44-56. The descriptors are plain nullable strings, not
-  enums: they arrive from Sessionize and the vocabulary is not ADC's to close.
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Questions/QuestionInvariants.cs:16-26`).
+  The last two cap the *answer* to a question rather than the question itself, at two widths:
+  1. **`AnswerValueMaxLength = 4000`** (line 33) is the stored column cap for an answer of any kind, and
+     it is the shared-constant chain from [`ActivityDTO`](#activitydto) fanned out to three owners:
+     [`EventInvariants`](#eventinvariants), [`SessionInvariants`](#sessioninvariants), and
+     [`SpeakerInvariants`](#speakerinvariants) each alias it
+     (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Events/EventInvariants.cs:61`,
+     `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/SessionInvariants.cs:38`,
+     `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/SpeakerInvariants.cs:52`),
+     and the three answer-table EF configurations size their column through those aliases
+     (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/EntityConfiguration/Events/EventQuestionAnswerConfiguration.cs:26`).
+  2. **`TextAnswerMaxLength = 2000`** (line 39) is the tighter cap on a Text-type answer (BR-124).
+     `QuestionInvariants` aliases it and refuses a longer text answer
+     (`QuestionInvariants.cs:29,197-201`), and the Engagement feedback form model caps its answer box
+     with the same value rather than the wider column cap, so a reader cannot type an answer the domain
+     would then refuse
+     (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/Feedback/FeedbackAnswerModel.cs:29-35`).
+
+  Both live on the question DTO because the question is the one contract all three answer kinds share.
+  Then `Id` + `RowVersion` (the two contracts, lines 42 and 45), the `required` `QuestionText` (line 48),
+  and the optional descriptors `QuestionEntity` ("Session", "Event" or "Speaker"), `QuestionType`
+  ("Rating", "Text" or "Email"), `Sort`, `IsRequired`, and `QuestionSource` ("Sessionize" or "User",
+  recording whether the question was imported or added in-app) at lines 51-63. The descriptors are plain
+  nullable strings, not enums: they arrive from Sessionize and the vocabulary is not ADC's to close.
 - **Why it's built this way**: carrying `RowVersion` on the DTO lets the API stamp an `ETag` on the read
   and the edit form send back the exact version it saw, so the concurrency check happens at the
   persistence boundary without the client tracking version state itself; the optional descriptors keep
@@ -2388,20 +2446,20 @@ are the primary references; the business rules themselves are catalogued in ADC'
   loading only the questions referenced by an answer (`GetSessionFeedbackHandler.cs:56-63`) keeps the
   second query proportional to the feedback actually received.
 - **Where it's used**: returned by `GET /Speakers/{speakerId}/sessions/{sessionId}/feedback`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Speakers/SpeakerSessionsController.cs:44-63`)
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Speakers/SpeakerSessionsController.cs:43-62`)
   via [`GetSessionFeedbackHandler`](group-18-conference-application.md#getsessionfeedbackhandler); fetched
   by [`SpeakerDashboardService`](group-21-conference-ui.md#speakerdashboardservice)
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerDashboardService.cs:64-70`)
   and rendered on the speaker dashboard. Rubric section 11, Security, is worth reading off that endpoint
   directly: it is `[Authorize]` and applies a self-or-organizer gate in the action body, requiring either
   the `Organizer` role or a `speaker_id` claim matching the route speaker before it calls the handler
-  (`SpeakerSessionsController.cs:51-54`). Its own doc comment records why it carries no output cache: free
+  (`SpeakerSessionsController.cs:50-53`). Its own doc comment records why it carries no output cache: free
   text comments are the speaker's own read, and every response is authorization-dependent, so a shared
   public cache entry would be a leak; the endpoint was briefly anonymous with a public output cache
-  before that (`SpeakerSessionsController.cs:34-40`). This read also moved off the speaker CRUD
+  before that (`SpeakerSessionsController.cs:35-41`). This read also moved off the speaker CRUD
   controller onto its own sub-resource controller so `SpeakersController` stays within the repo's
   constructor-dependency ceiling; the route, verb, authorization attributes and output-cache policy are
-  unchanged by the split (`SpeakerSessionsController.cs:17-24`).
+  unchanged by the split (`SpeakerSessionsController.cs:18-25`).
 - **Caveats / not-in-source**: the answers this report aggregates are the Conference module's
   `SessionQuestionAnswers`, not the Engagement module's
   [`SessionFeedback`](group-22-engagement-module.md#sessionfeedback) aggregate; nothing in this DTO or its
@@ -2544,7 +2602,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   [`FeatureFlagRegistry`](group-12-api-hosting-mapping.md#featureflagregistry) is what enforces that a `Permanent` flag
   never carries a `RemoveBy` date and a `Temporary` one always does.
 - **Why it's built this way**: putting the Sessionize sync and the AI scoring pass each behind a flag lets organizers turn the capability off (for example during a Sessionize API maintenance window, or a scoring provider incident or cost spike) through configuration, with no redeploy; declaring both `Permanent` with an owner records, in the attribute itself, that these are durable operational switches rather than debt to clean up later.
-- **Where it's used**: [`RefreshFromSessionizeCommand`](group-18-conference-application.md#refreshfromsessionizecommand) implements `IFeatureGated` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/RefreshFromSessionizeCommand.cs:12`) and returns `SessionizeIntegration` from its `FeatureName` property (`RefreshFromSessionizeCommand.cs:17`); `ScoreEventSessionsInternalCommand` and `SessionSelectionController` read `SessionScoring` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommand.cs`, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs`), so the pipeline decorator (G05), not the handler body, does the gating.
+- **Where it's used**: [`RefreshFromSessionizeCommand`](group-18-conference-application.md#refreshfromsessionizecommand) implements `IFeatureGated` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/RefreshFromSessionizeCommand.cs:13`) and returns `SessionizeIntegration` from its `FeatureName` property (`RefreshFromSessionizeCommand.cs:24`); `ScoreEventSessionsInternalCommand` and `SessionSelectionController` read `SessionScoring` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommand.cs`, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs`), so the pipeline decorator (G05), not the handler body, does the gating.
 
 ---
 
@@ -2612,8 +2670,9 @@ are the primary references; the business rules themselves are catalogued in ADC'
   [`IConcurrencyAware`](group-12-api-hosting-mapping.md#iconcurrencyaware),
   [`SpeakerCategoryItemDTO`](#speakercategoryitemdto),
   [`SpeakerQuestionAnswerDTO`](#speakerquestionanswerdto); the aliases `SpeakerIdentifierType` (a
-  `System.Guid`, because speakers are imported with Sessionize-assigned identity per BR-61,
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:4,24`)
+  `System.Guid`, because speaker ids are client-assigned per BR-61: the Sessionize id for an imported
+  speaker, a new one otherwise,
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:4-5,26`)
   and `UserIdentifierType` (an `int`, owned by Identity).
 - **Concept, the cross-context read DTO and the redacting mapper.** `[Rubric §7, Microservices
   Readiness]`, `[Rubric §8, Data Architecture]`, `[Rubric §11, Security]`. Three things make this DTO
@@ -2641,7 +2700,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
      (`SpeakerDTO.cs:33-37`) is the input cap and character counter the speaker-profile pages bind to.
      `BioStorageMaxLength = 8000` (`SpeakerDTO.cs:39-44`) is the ceiling every write path enforces:
      [`SpeakerInvariants`](#speakerinvariants) exposes it as its own `BioMaxLength`
-     (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/SpeakerInvariants.cs:29-33`,
+     (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/SpeakerInvariants.cs:30-34`,
      checked with error code `Speaker.Bio.TooLong` at line 98), and the request validators reuse it
      through `SpeakerBioRules<T>`
      (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/Validation/SpeakerValidationRules.cs:38-42`).
@@ -2649,14 +2708,14 @@ are the primary references; the business rules themselves are catalogued in ADC'
      and the Sessionize refresh truncates a bio over the ceiling with a warning rather than refusing the
      speaker
      ([`SpeakerSyncStrategy`](group-18-conference-application.md#speakersyncstrategy),
-     `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/SpeakerSyncStrategy.cs:158-172`).
+     `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/SpeakerSyncStrategy.cs:159-173`).
      The column itself has no EF length, so the ceiling is a rule, not a schema constraint
      (`SpeakerDTO.cs:12-16`). Every other cap follows the plain chain into `SpeakerInvariants`
-     (`SpeakerInvariants.cs:17-48`) that [`ActivityDTO`](#activitydto) introduces.
+     (`SpeakerInvariants.cs:18-49`) that [`ActivityDTO`](#activitydto) introduces.
 - **Walkthrough**: eleven constants (`SpeakerDTO.cs:22-59`) then seventeen properties
   (`SpeakerDTO.cs:62-110`). `Id` + `RowVersion` are the contracts (lines 62 and 65). The `required` name
   fields are `FirstName`, `LastName`, and `FullName` (lines 68-74); `FullName` is a computed expression
-  on the entity (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:72`)
+  on the entity (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:73`)
   flattened into a stored string here, so a client renders a display name without concatenating. Then
   the optional profile fields, `Email` (line 77, the redacted one), `Bio`, `TagLine`, `ProfilePicture`,
   the `IsTopSpeaker` flag, and the social handles `TwitterHandle`, `LinkedInUrl`, `GitHubUrl`,
@@ -2672,11 +2731,11 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Where it's used**: projected by the
   [`IEntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#ientityqueryservicetentity-tentitydto-tidentifiertype)
   injected into [`SpeakersController`](group-20-conference-api-grpc.md#speakerscontroller)
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Speakers/SpeakersController.cs:52`),
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Speakers/SpeakersController.cs:53`),
   and returned by its create and update commands; the update path is the concurrency story end to end,
   an `[Authorize]` self-or-manager action marked `[SupportsIfMatch]` that pulls the required token out of
   the request header and hands it to the command together with `SpeakerDTOMapper.CanSeeEmail`'s verdict,
-  so a caller that was shown a redacted email keeps the stored one (`SpeakersController.cs:352-383`,
+  so a caller that was shown a redacted email keeps the stored one (`SpeakersController.cs:354-385`,
   ADR-035). Rendered by the public speaker pages and by
   [`SpeakerDashboardService`](group-21-conference-ui.md#speakerdashboardservice).
 
@@ -2741,7 +2800,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   `MMCA.Common.Domain` (`EventQuestionAnswerChanged.cs:1-2`); the module identifier aliases
   `EventIdentifierType`, `EventQuestionAnswerIdentifierType`, and `QuestionIdentifierType`, all `int`
   behind a `global using`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:11`,
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:13`,
   `:12`, `:15`, see the [primer](00-primer.md)). No NuGet dependency.
 - **Concept introduced, the child-change domain event.** `[Rubric §6, CQRS & Event-Driven]` (assesses
   whether state transitions are published as typed, first-class events that typed handlers can subscribe
@@ -2783,13 +2842,13 @@ are the primary references; the business rules themselves are catalogued in ADC'
   local domain event that has a handler registered in this host for its exact type, and routes only the
   non-integration ones to in-process dispatch; a local event with no handler gets neither a row nor a
   dispatch
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:291-307`,
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:297-313`,
   `:317-320`), where [`DomainEventDispatcher`](group-03-querying-specifications.md#domaineventdispatcher)
   delivers them.
 - **Caveats / not-in-source**: no `IDomainEventHandler` subscribes to it today. In fact the Conference
   module contains no `IDomainEventHandler<>` implementation at all, so
   every event in this part is raised but neither persisted to the outbox nor dispatched, since no
-  handler exists for it (`DomainEventSaveChangesInterceptor.cs:290-291`, `:317-320`). That is a deliberate cost: the contract exists so a consumer can be added without
+  handler exists for it (`DomainEventSaveChangesInterceptor.cs:296-297`, `:317-320`). That is a deliberate cost: the contract exists so a consumer can be added without
   touching the aggregate.
 
 ---
@@ -2803,7 +2862,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   [`DomainEntityState`](group-02-domain-building-blocks.md#domainentitystate); aliases `EventIdentifierType`,
   `EventSpeakerIdentifierType`, `SpeakerIdentifierType` (the last is `System.Guid`, not `int`, because
   speakers carry Sessionize-assigned GUIDs per BR-61,
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:24`).
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:26`).
 - **Concept**: the child-change domain event introduced by
   [`EventQuestionAnswerChanged`](#eventquestionanswerchanged), here for a *join* entity.
   `[Rubric §6, CQRS & Event-Driven]`. The XML doc says "added or removed" with no update case
@@ -2937,7 +2996,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Walkthrough**: `sealed record class` with `State`, `SpeakerId`, `SpeakerCategoryItemId`, `CategoryItemId`
   (`SpeakerCategoryItemChanged.cs:13-17`).
 - **Where it's used**: raised by [`Speaker`](#speaker)'s `AddSpeakerCategoryItem` (declared at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:385`, raises at `:335`),
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:387`, raises at `:335`),
   `RestoreSpeakerCategoryItem` (`:352`, raises `Added` at `:364`), and `RemoveSpeakerCategoryItem` (`:374`,
   raises at `:382`); captured by the outbox.
 - **Caveats / not-in-source**: no handler subscribes today.
@@ -2959,7 +3018,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Walkthrough**: `sealed record class` with `State`, `SpeakerId`, `SpeakerQuestionAnswerId`, `QuestionId`
   (`SpeakerQuestionAnswerChanged.cs:13-17`).
 - **Where it's used**: raised by [`Speaker`](#speaker)'s `AddSpeakerQuestionAnswer` (declared at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:464`, raises at `:414`),
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:466`, raises at `:414`),
   `UpdateSpeakerQuestionAnswer` (`:425`, raises at `:438`), and `RemoveSpeakerQuestionAnswer` (`:448`, raises
   at `:456`); captured by the outbox.
 - **Caveats / not-in-source**: no handler subscribes today.
@@ -3171,21 +3230,21 @@ are the primary references; the business rules themselves are catalogued in ADC'
   cross-context link bookkeeping (BR-70, BR-209) does not ride on this event: the aggregate raises the
   dedicated [`SpeakerLinkedToUser`](#speakerlinkedtouser) and
   [`SpeakerUnlinkedFromUser`](#speakerunlinkedfromuser) integration events beside it, in the same save
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:187-193`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:188-194`).
   `[Rubric §7, Microservices Readiness]`.
 - **Walkthrough**: `sealed record class SpeakerChanged(DomainEntityState State, SpeakerIdentifierType SpeakerId, string FullName)`
   chaining `(State, SpeakerId)` to `EntityChangedEvent<SpeakerIdentifierType>` (`SpeakerChanged.cs:12-16`).
-  The `Delete` override (`Speaker.cs:274`) captures `LinkedUserId` into a local *before* calling
+  The `Delete` override (`Speaker.cs:275`) captures `LinkedUserId` into a local *before* calling
   `base.Delete()`, then nulls the field, raises `SpeakerChanged` with `Deleted`, and, when a user was linked,
-  raises `SpeakerUnlinkedFromUser` carrying the captured id (`Speaker.cs:277-290`); per the XML doc the outbox
-  captures that event atomically with the delete (`Speaker.cs:263-266`). `LinkUser` and `UnlinkUser` raise
-  `SpeakerChanged` with `Updated` followed by the matching link event (`Speaker.cs:314-316`, `:337-340`), so a
+  raises `SpeakerUnlinkedFromUser` carrying the captured id (`Speaker.cs:278-291`); per the XML doc the outbox
+  captures that event atomically with the delete (`Speaker.cs:264-267`). `LinkUser` and `UnlinkUser` raise
+  `SpeakerChanged` with `Updated` followed by the matching link event (`Speaker.cs:315-317`, `:337-340`), so a
   subscriber that cares about the link reads the link events, not this one.
 - **Why it's built this way**: the link snapshot lives on the integration event that needs it, so the
   lifecycle event stays a plain three-field record, and the unlink reaches Identity through the outbox in the
   same transaction as the delete instead of through a post-save domain-event handler.
 - **Where it's used**: raised by [`Speaker`](#speaker)'s `Create` (declared at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:127`, raises at `:179`),
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:128`, raises at `:179`),
   `Update` (`:207`, raises at `:257`), `Delete` (`:274`, raises at `:286`), `LinkUser` (`:303`, raises at
   `:315`), `UnlinkUser` (`:326`, raises at `:339`), and `Anonymize` (`:354`, raises at `:373`). Its `FullName`
   is classified as public conference data by the PII convention test
@@ -3311,14 +3370,14 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Why it's built this way**: it closes the loop on the eventually-consistent link, and it is the
   downstream half of a [`SpeakerChanged`](#speakerchanged) delete. That is exactly why
   [`Speaker.Delete`](#speaker) snapshots the previous link id into a local **before** the soft-delete runs
-  (`Speaker.cs:276-277`), clears `LinkedUserId` (`Speaker.cs:284`), and then raises this event itself with
-  the snapshotted id (`Speaker.cs:287-290`): read after the clear, the link would have nothing left to
+  (`Speaker.cs:277-278`), clears `LinkedUserId` (`Speaker.cs:285`), and then raises this event itself with
+  the snapshotted id (`Speaker.cs:288-291`): read after the clear, the link would have nothing left to
   carry to Identity.
 - **Where it's used**: raised on the aggregate in both directions it can happen, by `Speaker.UnlinkUser`
-  (`Speaker.cs:340`), which
+  (`Speaker.cs:342`), which
   [`UnlinkUserFromSpeakerHandler`](group-18-conference-application.md#unlinkuserfromspeakerhandler)
   calls before the save (`UnlinkUserFromSpeakerHandler.cs:44`), and by `Speaker.Delete` for the
-  speaker-delete cleanup (`Speaker.cs:289`, BR-70); either way the outbox row is written in the same
+  speaker-delete cleanup (`Speaker.cs:290`, BR-70); either way the outbox row is written in the same
   transaction as the change. Consumed on the Identity side by
   [`SpeakerUnlinkedFromUserHandler`](group-24-identity-module.md#speakerunlinkedfromuserhandler).
 
@@ -3342,15 +3401,11 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Walkthrough**: four positional members
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Sessions/IntegrationEvents/SessionFeedbackSubmitted.cs:21-26`):
   `UserId`, `SessionId`, `EventId`, and `SubmittedOnUtc`.
-- **Where it's used**: raised on the aggregate pre-save from two producers, both taking the timestamp from an
-  injected `TimeProvider`.
-  [`AddSessionQuestionAnswerHandler`](group-18-conference-application.md#addsessionquestionanswerhandler)
-  raises it on its create path
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/AddSessionQuestionAnswer/AddSessionQuestionAnswerHandler.cs:124`,
-  inside `CreateNewAnswerAsync` at `:99-117`), and
+- **Where it's used**: raised on the aggregate pre-save by one producer, which takes the timestamp from an
+  injected `TimeProvider`:
   [`BatchAddSessionQuestionAnswersHandler`](group-18-conference-application.md#batchaddsessionquestionanswershandler)
   raises one per newly created answer inside its per-answer loop
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/BatchAddSessionQuestionAnswers/BatchAddSessionQuestionAnswersHandler.cs:173-174`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/BatchAddSessionQuestionAnswers/BatchAddSessionQuestionAnswersHandler.cs:178-179`).
   The batch path is the clearest illustration of why the consumer must be idempotent: one submitted form can
   emit the event many times inside a single transaction. It is consumed by
   [`SessionFeedbackSubmittedPointsHandler`](group-22-engagement-module.md#sessionfeedbacksubmittedpointshandler),
@@ -3380,19 +3435,19 @@ are the primary references; the business rules themselves are catalogued in ADC'
      (`MMCA.Common/Source/Core/MMCA.Common.Domain/DomainEvents/BaseIntegrationEvent.cs:32`) and implements
      `IIntegrationEvent`, the marker the save-changes interceptor branches on: an integration event still gets
      an outbox row, but it is deliberately *not* dispatched in process, so its row stays unprocessed
-     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:279-280`,
-     `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:295-298`)
+     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:285-286`,
+     `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:301-304`)
      and the [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) publishes it through
      [`IMessageBus`](group-04-events-outbox.md#imessagebus) instead, wrapped in a broker-publish resilience
      pipeline
-     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:701-716`).
+     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:200-204`).
      The registered transport then decides delivery: the monolith's default `InProcessMessageBus` hands the
      event to the in-process dispatcher
-     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:414`,
+     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:424`,
      `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessMessageBus.cs:18-24`), while an
      extracted service's `AddBrokerMessaging(...)` swaps in `BrokerMessageBus`, which publishes to the broker
      the `MessageBus:Provider` setting selects through the framework's own transports
-     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:128`,
+     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:139`,
      `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs:46-51`).
   2. **It carries an explicit wire name.** `[EventName("Conference.EventFeedbackSubmitted.v1")]`
      (`EventFeedbackSubmitted.cs:19`) pins the serialized message-type name, so renaming the C# record does
@@ -3408,12 +3463,12 @@ are the primary references; the business rules themselves are catalogued in ADC'
   `UserId` (the attendee, line 21), `EventId` (the subject, line 22), and `SubmittedOnUtc` (when the answer was
   recorded, in UTC, line 23). The producer supplies that instant from an injected `TimeProvider`, never an
   ambient clock
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/AddEventQuestionAnswer/AddEventQuestionAnswerHandler.cs:114`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/BatchAddEventQuestionAnswers/BatchAddEventQuestionAnswersHandler.cs:174-175`).
 - **Why it's built this way**: the delivery semantics are the interesting part, and the XML doc states them
   (`EventFeedbackSubmitted.cs:9-14`). Event feedback is an upsert writing one row per form question (BR-107),
   so one submitted form raises this event once per *newly created* answer, and only on the create path: the
-  update branch of the same handler raises nothing (`AddEventQuestionAnswerHandler.cs:83-96` for the update
-  path versus `:96-117` for the create path). Because at-least-once outbox delivery and a multi-question form
+  update branch of the same handler raises nothing (`BatchAddEventQuestionAnswersHandler.cs:151-161` for the
+  update path versus `:163-177` for the create path). Because at-least-once outbox delivery and a multi-question form
   both mean the consumer can see the message more than once, the consumer is idempotent on its own side: it
   collapses everything onto one subject key and lets the awarder's uniqueness rule reject the duplicates
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Points/IntegrationEventHandlers/EventFeedbackSubmittedPointsHandler.cs:40-47`).
@@ -3421,8 +3476,8 @@ are the primary references; the business rules themselves are catalogued in ADC'
   and [ADR-021](https://ivanball.github.io/docs/adr/021-consumer-inbox-idempotency.html): the producer
   guarantees the fact was recorded atomically with the data, the consumer guarantees the effect happens once.
 - **Where it's used**: raised on the aggregate pre-save by
-  [`AddEventQuestionAnswerHandler`](group-18-conference-application.md#addeventquestionanswerhandler)
-  (`:112`), so the outbox captures it in the same `SaveChangesAsync`; consumed by
+  [`BatchAddEventQuestionAnswersHandler`](group-18-conference-application.md#batchaddeventquestionanswershandler)
+  (`BatchAddEventQuestionAnswersHandler.cs:174`), so the outbox captures it in the same `SaveChangesAsync`; consumed by
   [`EventFeedbackSubmittedPointsHandler`](group-22-engagement-module.md#eventfeedbacksubmittedpointshandler),
   which maps it onto an event subject key via
   [`PointsSubjectKeys`](group-22-engagement-module.md#pointssubjectkeys) and calls
@@ -3436,7 +3491,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
 > MMCA.ADC.Conference.Domain · `MMCA.ADC.Conference.Domain.Sessions` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sessions/SessionAiScore.cs:13` · Level 5 · class (sealed)
 
 - **What it is**: an aggregate root holding the AI-generated score for one session across seven criteria (overall, topic relevance, description quality, novelty, actionable takeaways, depth or insight quality, credibility and experience), plus the model's free-text `Reasoning`, the `ModelUsed` identifier, and the `PromptVersion` of the scoring contract that produced the numbers. One live score per session.
-- **Depends on**: [`AuditableAggregateRootEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype) bound to `SessionAiScoreIdentifierType`, [`IdValueGeneratedAttribute`](group-02-domain-building-blocks.md#idvaluegeneratedattribute), and [`Result`](group-01-result-error-handling.md#result) / [`Error`](group-01-result-error-handling.md#error) (G01). The alias resolves to `int` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:17`), per [ADR-048](https://ivanball.github.io/docs/adr/048-primitive-identifier-type-aliases.html).
+- **Depends on**: [`AuditableAggregateRootEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype) bound to `SessionAiScoreIdentifierType`, [`IdValueGeneratedAttribute`](group-02-domain-building-blocks.md#idvaluegeneratedattribute), and [`Result`](group-01-result-error-handling.md#result) / [`Error`](group-01-result-error-handling.md#error) (G01). The alias resolves to `int` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:19`), per [ADR-048](https://ivanball.github.io/docs/adr/048-primitive-identifier-type-aliases.html).
 - **Concept**: the private-constructor plus `static Result<T> Create` factory pattern was introduced in [G02](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype). What this type adds to the discussion is *where you validate machine output*. `[Rubric §4, DDD]` and `[Rubric §11, Security]` overlap here: the 1.0 to 10.0 range check runs inside the domain, so a hallucinated or out-of-range model response is rejected before it can reach the database, even though nothing about the data's origin is visible to the entity. The `[IdValueGenerated]` attribute (`SessionAiScore.cs:12`) marks the identity as database-generated. Storing `ModelUsed` and `PromptVersion` on the row is the governance half of the same idea: the entity cannot tell whether a number is trustworthy, so it records exactly which model and which prompt contract produced it, per [ADR-111](https://ivanball.github.io/docs/adr/111-ai-session-scoring-governance.html).
 - **Walkthrough**
   - `ReasoningMaxLength` (`SessionAiScore.cs:19`) is a `public const int` of 4000, the column width for `Reasoning`. Its doc comment (`:15-18`) states the policy: longer model output is truncated rather than rejected, because the text is display-only and refusing it would throw away a paid scoring call. [`SessionAiScoreConfiguration`](group-19-conference-infrastructure.md#sessionaiscoreconfiguration) reads the same constant for the column (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/EntityConfiguration/Sessions/SessionAiScoreConfiguration.cs:51`), so schema and entity share one number.
@@ -3461,8 +3516,8 @@ are the primary references; the business rules themselves are catalogued in ADC'
 > MMCA.ADC.Conference.Domain · `MMCA.ADC.Conference.Domain.Activities` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Activities/ActivityInvariants.cs:13` · Level 6 · class (static)
 
 - **What it is**: the domain rules for the [`Activity`](#activity) aggregate: a required name, an
-  optional description and three optional venue fields that are length-checked only, and a
-  start-before-end time range check. The
+  optional description and two optional venue text fields that are length-checked only, an optional
+  venue URL that must also be an absolute http(s) URL, and a start-before-end time range check. The
   length constants declared here are read by domain validation, by the EF configuration, and by the
   application-layer rule types, so a column width and a domain rule cannot silently diverge
   (`ActivityInvariants.cs:7-12`).
@@ -3495,24 +3550,33 @@ are the primary references; the business rules themselves are catalogued in ADC'
   - **`EnsureNameIsValid`** (`:36-39`): the standard `Result.Combine` of
     `CommonInvariants.EnsureStringIsNotEmpty` plus `CommonInvariants.EnsureStringMaxLength`, tagged with
     the stable codes `Activity.Name.Empty` and `Activity.Name.TooLong`.
-  - **`EnsureVenueNameIsValid`** (`:48-49`), **`EnsureVenueAddressIsValid`** (`:58-59`),
-    **`EnsureDescriptionIsValid`** (`:68-69`), and **`EnsureVenueUrlIsValid`** (`:78-79`): each is a
-    single expression delegating to `CommonInvariants.EnsureOptionalStringMaxLength` with its own error
-    code (`Activity.VenueName.TooLong`, `Activity.VenueAddress.TooLong`, `Activity.Description.TooLong`,
-    `Activity.VenueUrl.TooLong`). The description check's doc (`:61-64`) states why it exists at all: a
-    write path that skips the request validator is refused here rather than failing at save. Note what is
-    deliberately absent for the URL: no scheme parse, no reachability check. The doc (`:71-74`) records
-    that the value is stored as an opaque string with no fetch or upload pipeline behind it, matching the
-    sponsor website-URL precedent, so only the storage constraint is enforced here.
-  - **`EnsureTimeRangeIsValid`** (`:89-96`): delegates to the generic
+  - **`EnsureVenueNameIsValid`** (`:48-49`), **`EnsureVenueAddressIsValid`** (`:58-59`), and
+    **`EnsureDescriptionIsValid`** (`:68-69`): each is a single expression delegating to
+    `CommonInvariants.EnsureOptionalStringMaxLength` with its own error code
+    (`Activity.VenueName.TooLong`, `Activity.VenueAddress.TooLong`, `Activity.Description.TooLong`). The
+    address doc (`:51-54`) says the value is a free-text postal address handed to a maps search, so only
+    the storage constraint applies. The description check's doc (`:61-64`) states why it exists at all: a
+    write path that skips the request validator is refused here rather than failing at save.
+  - **`EnsureVenueUrlIsValid`** (`:82-85`): the one optional field that is more than a length. It is a
+    `Result.Combine` of `CommonInvariants.EnsureOptionalStringMaxLength` (`Activity.VenueUrl.TooLong`) and
+    `CommonInvariants.EnsureUrlIsWellFormed` (`Activity.VenueUrl.Invalid`), which passes a null or empty
+    value and otherwise requires an absolute http or https URL
+    (`MMCA.Common/Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs:362-366`), so both
+    violations surface together. `[Rubric §11, Security]`: the doc (`:71-78`) records that this is the same
+    domain rule the Partner, Sponsor, Speaker and session-asset link fields and Event's sponsorship packet
+    and ticketing URLs apply, so a write path that skips the request validator cannot store a link an
+    anonymous reader would follow (a `javascript:` URL, for example). It also names the exceptions: Event's
+    venue map URL and Session's live and recording URLs carry the check only in their request validators.
+    The request-side twin is `AbsoluteUrlRules<T>` (`ActivityValidationRules.cs:71`).
+  - **`EnsureTimeRangeIsValid`** (`:95-102`): delegates to the generic
     `CommonInvariants.EnsureEndIsNotBeforeStart`, failing with `Activity.TimeRange.Invalid`. The doc
-    (`:81-84`) explains why the comparison is a plain one: both values are event-local wall times, and the
+    (`:87-90`) explains why the comparison is a plain one: both values are event-local wall times, and the
     IANA zone lives on the owning [`Event`](#event), never repeated per row. A zero-length activity is
     allowed; only an inverted range is rejected.
 - **Why it's built this way**: pushing the "absent is legal" decision into the invariant, rather than
   into every caller, means a handler cannot accidentally require a venue name and the EF column cannot
-  accidentally be narrower than the rule. Delegating the mechanics (optional max length, end-not-before-
-  start) to [`CommonInvariants`](group-02-domain-building-blocks.md#commoninvariants) leaves this class
+  accidentally be narrower than the rule. Delegating the mechanics (optional max length, URL
+  well-formedness, end-not-before-start) to [`CommonInvariants`](group-02-domain-building-blocks.md#commoninvariants) leaves this class
   holding only what is genuinely Conference vocabulary: which field, which error code, which message.
   Comparing naive wall times instead of instants keeps the domain free of time-zone conversion, which
   belongs where the zone is known.
@@ -3532,7 +3596,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
 
   **The interesting detail here is which direction the constants flow.** `[Rubric §15, Best Practices & Code Quality]` (assesses whether a single change stays a single edit). Every length constant on this class is an alias for a constant on a Shared DTO, seven of them on [`SessionDTO`](#sessiondto) (`public const int TitleMaxLength = SessionDTO.TitleMaxLength;`, `SessionInvariants.cs:17`) and the answer-value width on [`QuestionDTO`](#questiondto) (`:38`). The class doc comment (`:8-13`) explains the direction: the numbers live on the DTO, "the lowest layer the UI can also reach, so markup and domain validation cannot drift apart". A Blazor `MaxLength` attribute, an EF `HasMaxLength(...)` call, and a domain length check therefore all resolve to one literal. Domain does not depend on Application here; `Conference.Shared` sits beneath both, so `[Rubric §3, Clean Architecture]` is preserved rather than bent.
 - **Walkthrough**
-  - **Length constants** (`SessionInvariants.cs:17-38`): `TitleMaxLength` (`:17`), `DescriptionMaxLength` (`:20`), `StatusMaxLength` (`:23`), `AccessibilityInfoMaxLength` (`:26`), `ResourceLinksMaxLength` (`:29`), `LiveUrlMaxLength` (`:32`), and `RecordingUrlMaxLength` (`:35`) all forward to their `SessionDTO` counterparts, whose literals are 500, 4000, 100, 500, 2000, 2000, and 2000 respectively (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Sessions/SessionDTO.cs:18-40`). `AnswerValueMaxLength` (`SessionInvariants.cs:38`) forwards to `QuestionDTO.AnswerValueMaxLength`, the literal 4000 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Questions/QuestionDTO.cs:32`): the answer value is a child-entity field with no counterpart on `SessionDTO`, so its number lives on the question contract the answers respond to. No literal is declared on this class.
+  - **Length constants** (`SessionInvariants.cs:17-38`): `TitleMaxLength` (`:17`), `DescriptionMaxLength` (`:20`), `StatusMaxLength` (`:23`), `AccessibilityInfoMaxLength` (`:26`), `ResourceLinksMaxLength` (`:29`), `LiveUrlMaxLength` (`:32`), and `RecordingUrlMaxLength` (`:35`) all forward to their `SessionDTO` counterparts, whose literals are 500, 4000, 100, 500, 2000, 2000, and 2000 respectively (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Sessions/SessionDTO.cs:18-40`). `AnswerValueMaxLength` (`SessionInvariants.cs:38`) forwards to `QuestionDTO.AnswerValueMaxLength`, the literal 4000 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Questions/QuestionDTO.cs:33`): the answer value is a child-entity field with no counterpart on `SessionDTO`, so its number lives on the question contract the answers respond to. No literal is declared on this class.
   - **Reserved id range** (`SessionInvariants.cs:45,48`): `ManualIdRangeStart` = `999_999_000` and `ManualIdRangeEnd` = `999_999_999`, both `static readonly SessionIdentifierType`. The doc comment (`:40-44`) encodes the design decision behind them: session ids are app-assigned because the int PK *is* the Sessionize id, so ids for sessions never imported from Sessionize (organizer-created and seeded samples) sit above any real Sessionize id and never collide. It mirrors [`QuestionInvariants`](#questioninvariants).
   - `EnsureTitleIsValid` (`SessionInvariants.cs:50-53`): combines a not-empty and a max-length check from `CommonInvariants`, each tagged with a stable error code (`Session.Title.Empty`, `Session.Title.TooLong`) and the caller's `source` string for tracing.
   - `EnsureOptionalTextLengthsAreValid` (`SessionInvariants.cs:68-82`): one call validating description, status, live URL, recording URL, accessibility info, and resource links against their constants. Its doc comment (`:55-59`) gives both reasons it exists: oversize input should fail as a domain validation error rather than as a database constraint violation, and the URL fields are length-checked only because the values are stored as opaque strings for Sessionize compatibility.
@@ -3540,9 +3604,9 @@ are the primary references; the business rules themselves are catalogued in ADC'
   - `EnsureNotServiceSession` (`SessionInvariants.cs:95-101`): delegates to `CommonInvariants.EnsureFlagIsFalse` and fails with `Session.IsServiceSession` when the session is a service slot such as lunch or a break (BR-91), which is how bookmarking and feedback are kept off non-content sessions.
   - `EnsureStatusIsEligible` (`SessionInvariants.cs:110-117`): delegates to [`SessionStatuses.IsEligible`](#sessionstatuses) (`:111`) and turns a false into a `Session.StatusIneligible` error carrying the offending status in its message. The eligibility allow-list stays in the Level 0 catalog: there is exactly one definition of "eligible".
   - `EnsureIsScheduled` (`SessionInvariants.cs:127-140`): requires both `startsAt` and `endsAt` to have a value before a time-gated action such as feedback submission (BR-16). When either is missing it fails with `Session.NotScheduled`, and the error `target` names whichever bound is absent (`endsAt` when only the start is set, otherwise `startsAt`).
-  - `EnsureEndsAtIsAfterStartsAt` (`SessionInvariants.cs:150-162`): a statement body, like `EnsureIsScheduled`. Both values must be non-null for the check to run (null means not yet scheduled), and `endsAt <= startsAt` fails with `Session.Duration.Invalid`, so a zero-duration session is rejected as firmly as an inverted one (BR-122).
+  - `EnsureEndsAtIsAfterStartsAt` (`SessionInvariants.cs:150-157`): a single expression delegating to the nullable overload of `CommonInvariants.EnsureEndIsAfterStart` (`MMCA.Common/Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs:266-271`). An open range (either value null, meaning not yet scheduled) passes; when both are set, `endsAt <= startsAt` fails with `Session.Duration.Invalid` targeting `endsAt`, so a zero-duration session is rejected as firmly as an inverted one (BR-122). This is the strict sibling of the `EnsureEndIsNotBeforeStart` that [`ActivityInvariants`](#activityinvariants) uses, where a zero-length range is allowed.
 - **Why it's built this way**: sharing the length constants between the DTO, the EF configuration, and the domain check keeps markup, schema, and rule in lockstep, and expressing each rule as a `Result`-returning function makes them composable: [`Session.Create`](#session) combines three of them in one `Result.Combine` and reports all failures together.
-- **Where it's used**: [`Session.Create` and `Session.Update`](#session) (`Session.cs:213-216` and `:281-284`), [`SessionQuestionAnswer.Create` / `UpdateAnswer`](#sessionquestionanswer) (`SessionQuestionAnswer.cs:61` and `:82`), the application-layer session validators (G18), and the EF entity configurations for column lengths (G19, [`SessionConfiguration`](group-19-conference-infrastructure.md#sessionconfiguration)).
+- **Where it's used**: [`Session.Create` and `Session.Update`](#session) (`Session.cs:213-216` and `:282-285`), [`SessionQuestionAnswer.Create` / `UpdateAnswer`](#sessionquestionanswer) (`SessionQuestionAnswer.cs:61` and `:83`), the application-layer session validators (G18), and the EF entity configurations for column lengths (G19, [`SessionConfiguration`](group-19-conference-infrastructure.md#sessionconfiguration)).
 - **Caveats / not-in-source**: `EnsureNotServiceSession` and the two `ManualIdRange*` values have no caller inside this file; their consumers are in the Application layer and the seeders, so their call sites are covered in G18 and G19.
 
 ---
@@ -3643,7 +3707,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   - **`Update`** (`Session.cs:266-308`): the same three-invariant combine (`:282-285`), then assigns every mutable field including the two workflow booleans and `RoomId` (`:289-303`, recomputing `Duration` at `:293` and normalizing `Status` at `:294`), and raises `SessionChanged(Updated)` (`:305`).
   - **`UnassignRoom`** (`Session.cs:317-327`): clears `RoomId` and leaves every other field alone. Its doc comment (`:310-315`) names the caller's reason (O-60): when a room is removed from the event, a session still pointing at it would fail room re-validation on every later edit. It is a no-op returning success when `RoomId` is already null (`:319-320`); otherwise it raises `SessionChanged(Updated)` (`:324`). The consumer is `RemoveRoomHandler` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RemoveRoom/RemoveRoomHandler.cs:47`).
   - **`Delete`** (`Session.cs:334-348`): one `Result.Combine` over three `DeleteChildren<TChild, TChildId>` calls and `base.Delete()` (`:338-342`), then `SessionChanged(Deleted)` only when the whole combine succeeded (`:344-345`). The comment above it (`:336-337`) records why combine rather than short-circuit: aggregating every child failure with the root's own means a failing child cannot leave earlier children and the root already flagged. The helper itself skips children that are already deleted (`AuditableAggregateRootEntity.cs:284-287`), which makes re-deleting a parent idempotent with respect to its children.
-  - **Child mutation methods**: speakers at `Session.cs:358` (`AddSessionSpeaker`), `:393` (`RestoreSessionSpeaker`), `:412` (`RemoveSessionSpeaker`); category items at `:432` (`AddSessionCategoryItem`), `:468` (`RestoreSessionCategoryItem`), `:490` (`RemoveSessionCategoryItem`); question answers at `:511` (`AddSessionQuestionAnswer`), `:533` (`UpdateSessionQuestionAnswer`), `:555` (`RemoveSessionQuestionAnswer`). Each delegates to the child's own `Create` / `UpdateAnswer` or to a base helper, mutates the private list, and raises the child-specific `*Changed` event. Every `Result<T>` these calls return is unwrapped with `TryGetValue(out var ...)` (for example `Session.cs:372`, `:416`, `:538`), the [`Result`](group-01-result-error-handling.md#result) accessor (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:206`) that tests success and binds the value in one step, so no method dereferences `.Value!` after a separate failure check.
+  - **Child mutation methods**: speakers at `Session.cs:358` (`AddSessionSpeaker`), `:393` (`RestoreSessionSpeaker`), `:412` (`RemoveSessionSpeaker`); category items at `:432` (`AddSessionCategoryItem`), `:468` (`RestoreSessionCategoryItem`), `:490` (`RemoveSessionCategoryItem`); question answers at `:511` (`AddSessionQuestionAnswer`), `:533` (`UpdateSessionQuestionAnswer`), `:555` (`RemoveSessionQuestionAnswer`). Each delegates to the child's own `Create` / `UpdateAnswer` or to a base helper, mutates the private list, and raises the child-specific `*Changed` event. Every `Result<T>` these calls return is unwrapped with `TryGetValue(out var ...)` (for example `Session.cs:372`, `:416`, `:538`), the [`Result`](group-01-result-error-handling.md#result) accessor (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:209`) that tests success and binds the value in one step, so no method dereferences `.Value!` after a separate failure check.
   - **The restore path** (`Session.cs:393-405` and `:468-483`) is the interesting one. It takes the join *instance* rather than an id, because a soft-deleted row is excluded by the global query filter and so must be resolved by the caller (remarks at `:386-390` and `:461-465`). It hands the instance to `RestoreChild<...>` along with the aggregate's own error code, `"Session.Speaker.NotDeleted"` (`:398`) or `"Session.CategoryItem.NotDeleted"` (`:475`); the helper refuses a not-deleted candidate (`AuditableAggregateRootEntity.cs:224`), calls the child's `Reactivate()` (`:234`), and re-adds it to the list only if absent (`:246`). The aggregate then raises `SessionSpeakerChanged(Added)` because the association re-enters the visible set (`Session.cs:402`). BR-135: an association that reappears in the Sessionize feed is reactivated rather than duplicated by a second row.
   - **Removal** (`Session.cs:412-422`, `:490-500`, `:555-565`): each calls `RemoveChildOrNotFound<TChild, TChildId>` and, on success, raises the matching `*Changed(Deleted)` event with the removed child's id. A missing or already-deleted id yields a `NotFound` failure from the helper rather than a null reference.
   - **Lookup helper** (`Session.cs:568-571`): a single private `GetSessionQuestionAnswerOrNotFound` routing through the base `GetChildOrNotFound<TChild, TChildId>`, used only by `UpdateSessionQuestionAnswer` (`:537`). The other two children have no update path, so they need no lookup wrapper.
@@ -3671,7 +3735,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Depends on**: [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) bound to `SessionQuestionAnswerIdentifierType`, [`IdValueGeneratedAttribute`](group-02-domain-building-blocks.md#idvaluegeneratedattribute), [`EntityTypeExtensions`](group-02-domain-building-blocks.md#entitytypeextensions), [`NavigationAttribute`](group-11-navigation-populators.md#navigationattribute), [`Result`](group-01-result-error-handling.md#result), [`Session`](#session), and [`SessionInvariants`](#sessioninvariants).
 - **Concept**: the same join-entity shape as [`SessionCategoryItem`](#sessioncategoryitem), with two differences that matter. It carries a validated payload, so unlike its two siblings its `Create` can fail; and it does **not** implement [`IReactivatable`](group-02-domain-building-blocks.md#ireactivatable) (contrast `SessionQuestionAnswer.cs:14` with `SessionCategoryItem.cs:14`), so it can never be passed to the framework's `RestoreChild` helper. That absence is the design statement: an answer is content a person wrote, not a Sessionize-fed association that may reappear, so a deleted answer is re-created rather than resurrected. `[Rubric §4, DDD]`.
 - **Walkthrough**: `QuestionId` (`SessionQuestionAnswer.cs:17`) and `AnswerValue` (`:20`), the computed `HasErasableText` (`:28`), the `Session?` navigation (`:31-32`, `[Navigation]` with a `private set` and no setter method), and the get-only `SessionId` (`:35`). The EF constructor seeds `AnswerValue` to `string.Empty` (`:38`); the private assigning constructor starts at `:40`. `Create(id?, questionId, answerValue)` (`:55`) validates through `SessionInvariants.EnsureAnswerValueIsValid` (`:61`) before touching identity, then applies the same `TryResolveId` guard as its siblings (`:65-66`) and assigns `Id = resolvedId` (`:70`). `UpdateAnswer(answerValue)` (`:81`) re-runs the identical invariant (`:83`) and mutates the field, so an update cannot bypass a rule that creation enforced.
-- **Account erasure** (GDPR right to be forgotten): `HasErasableText` (`SessionQuestionAnswer.cs:28`) delegates to `QuestionInvariants.IsErasableAnswerText` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Questions/QuestionInvariants.cs:170`), which is false for a value already equal to the `ErasedAnswerValue` sentinel `"[deleted]"` (`QuestionInvariants.cs:37`) and for a valid rating, and true for any other text. `EraseAnswerText()` (`SessionQuestionAnswer.cs:102`) overwrites `AnswerValue` with that sentinel only when `HasErasableText` holds (`:104`), so it is idempotent and a redelivered erasure finds nothing left to write. The doc comment (`:92-101`) ties the method to section 11 of the repo's `PRIVACY.md` (`:94`) and keeps it deliberately separate from the soft delete the parent aggregate performs: only the erasure is irreversible, and the row survives (anonymize-in-place, [ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html)). The caller is `UserDeletedFeedbackHandler` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Users/IntegrationEventHandlers/UserDeletedFeedbackHandler.cs:116-117`, and again at `:155-156`), which reads `HasErasableText` to decide whether the row changed before calling `EraseAnswerText()`.
+- **Account erasure** (GDPR right to be forgotten): `HasErasableText` (`SessionQuestionAnswer.cs:28`) delegates to `QuestionInvariants.IsErasableAnswerText` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Questions/QuestionInvariants.cs:177`), which is false for a value already equal to the `ErasedAnswerValue` sentinel `"[deleted]"` (`QuestionInvariants.cs:44`) and for a valid rating, and true for any other text. `EraseAnswerText()` (`SessionQuestionAnswer.cs:102`) overwrites `AnswerValue` with that sentinel only when `HasErasableText` holds (`:104`), so it is idempotent and a redelivered erasure finds nothing left to write. The doc comment (`:92-101`) ties the method to section 11 of the repo's `PRIVACY.md` (`:94`) and keeps it deliberately separate from the soft delete the parent aggregate performs: only the erasure is irreversible, and the row survives (anonymize-in-place, [ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html)). The caller is `UserDeletedFeedbackHandler` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Users/IntegrationEventHandlers/UserDeletedFeedbackHandler.cs:116-117`, and again at `:155-156`), which reads `HasErasableText` to decide whether the row changed before calling `EraseAnswerText()`.
 - **Where it's used**: managed through [`Session.AddSessionQuestionAnswer` / `UpdateSessionQuestionAnswer` / `RemoveSessionQuestionAnswer`](#session), and exposed as [`SessionQuestionAnswerDTO`](#sessionquestionanswerdto) through a dedicated authenticated controller (G20).
 
 ---
@@ -3762,7 +3826,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
     then fail on the index as a generic data conflict. The child result is unwrapped with
     `TryGetValue(out var categoryItem)` (`:147`), the
     [`Result`](group-01-result-error-handling.md#result) accessor
-    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:206`) that tests success and
+    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:209`) that tests success and
     binds the value in one step, so there is no separate `.Value!` dereference.
   - **`UpdateCategoryItem`** (`Category.cs:164-189`): trims the name the same way (`:170`), resolves the
     child through the private `GetCategoryItemOrNotFound` helper (`Category.cs:209`, which wraps the base
@@ -3864,7 +3928,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
     constants at `ConferenceCategoryDTO.cs:17`, `:20`, and `CategoryItemDTO.cs:16`. Note these are
     `public static readonly int` here rather than the `public const int` used by the other invariant
     classes in this chapter.
-  - `EnsureTitleIsValid` (`:26-29`) and `EnsureCategoryItemNameIsValid` (`:48-51`): each a `Result.Combine`
+  - `EnsureTitleIsValid` (`:26-29`) and `EnsureCategoryItemNameIsValid` (`:49-52`): each a `Result.Combine`
     of `CommonInvariants.EnsureStringIsNotEmpty` plus `CommonInvariants.EnsureStringMaxLength`, with the
     message built through `string.Create(CultureInfo.InvariantCulture, ...)` so the text does not vary by
     ambient culture. That call is needed here and not in the sibling classes precisely because the length
@@ -3873,15 +3937,18 @@ are the primary references; the business rules themselves are catalogued in ADC'
   - `EnsureTypeIsValid` (`:35-36`, documented as the M139 column cap at `:31`): a single call to
     `CommonInvariants.EnsureOptionalStringMaxLength` with code `Category.Type.TooLong`. Because `Type` is
     optional, the helper treats a null or empty value as success and only fails when the value exceeds
-    `TypeMaxLength` (`MMCA.Common/Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs:242-245`).
-  - `EnsureSortIsNotNegative` (`:45-46`): a single delegation to `CommonInvariants.EnsureIntIsNotNegative`
-    with code `Category.Sort.Negative`. Its doc (`:38-44`) frames it as parity: category items, rooms and
-    sponsors already require a non-negative display order, and this brings the category itself in line.
-  - `EnsureCategoryItemNameIsUnique` (`:61-82`): takes the existing item collection plus an optional
+    `TypeMaxLength` (`MMCA.Common/Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs:311-314`).
+  - `EnsureSortIsNotNegative` (`:46-47`): a single delegation to `CommonInvariants.EnsureIntIsNotNegative`
+    with code `Category.Sort.Negative`. Its doc (`:38-45`) draws the distinction: category items, rooms,
+    sponsors, partners and activities carry the non-negative display-order rule only in their request
+    validators, while here it is a domain invariant, so the Sessionize import, which builds categories
+    without passing through a request validator, is held to it too. The request side carries the same
+    rule under the same error code (`ConferenceCategorySortRules`, `ConferenceCategoryValidationRules.cs:28-32`).
+  - `EnsureCategoryItemNameIsUnique` (`:62-83`): takes the existing item collection plus an optional
     `excludeItemId` (so renaming an item to its own name during an update does not self-conflict). It
-    skips `IsDeleted` items and compares with `StringComparison.OrdinalIgnoreCase` (`:70-73`), returning
-    `Error.Conflict("CategoryItem.Name.Duplicate")` on a duplicate (`:75-81`). The inline comment at
-    `:67-69` records why the exclusion is modeled as a nullable rather than defaulted: defaulting to
+    skips `IsDeleted` items and compares with `StringComparison.OrdinalIgnoreCase` (`:71-74`), returning
+    `Error.Conflict("CategoryItem.Name.Duplicate")` on a duplicate (`:76-82`). The inline comment at
+    `:68-70` records why the exclusion is modeled as a nullable rather than defaulted: defaulting to
     `default(id)` would silently exclude every unsaved sibling, since a database-generated `CategoryItem`
     id is 0 until the save.
 - **Why it's built this way**: co-locating the rules per aggregate keeps the entity itself readable, and
@@ -3899,12 +3966,12 @@ are the primary references; the business rules themselves are catalogued in ADC'
   and `:28`,
   [`CategoryItemConfiguration`](group-19-conference-infrastructure.md#categoryitemconfiguration) at `:19`),
   and `TitleMaxLength` plus `CategoryItemNameMaxLength` by the FluentValidation rules in
-  `ConferenceCategoryValidationRules.cs:20` and `:34`.
+  `ConferenceCategoryValidationRules.cs:20` and `:46`.
 - **Caveats / not-in-source**: the domain now caps `Category.Type` through `EnsureTypeIsValid`, matching
   the EF column at
   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Infrastructure/Persistence/EntityConfiguration/Categories/CategoryConfiguration.cs:28`,
   but `ConferenceCategoryValidationRules` has no
-  `Type` rule (only `:20` and `:34` read the constants), so an over-long `Type` passes request validation
+  `Type` rule (only `:20` and `:46` read the constants), so an over-long `Type` passes request validation
   and is rejected by the aggregate as a domain `Result` failure.
 
 ### PartnerInvariants
@@ -3975,56 +4042,61 @@ are the primary references; the business rules themselves are catalogued in ADC'
   richer. `[Rubric §4, Domain-Driven Design]`: the closed value sets and the answer rules are expressed as
   domain logic, not as API or UI validation. The permitted values are held as **data** rather than as long
   `switch` statements: `ValidQuestionEntities`, `ValidQuestionTypes`, and `ValidQuestionSources` are
-  `private static readonly string[]` (`QuestionInvariants.cs:61`, `:64`, `:67`). Entity and type are
-  checked with `StringComparer.Ordinal` (`:101`, `:118`), source with `StringComparer.OrdinalIgnoreCase`
-  (`:133`).
+  `private static readonly string[]` (`QuestionInvariants.cs:68`, `:71`, `:74`). Entity and type are
+  checked with `StringComparer.Ordinal` (`:108`, `:125`), source with `StringComparer.OrdinalIgnoreCase`
+  (`:140`).
 - **Walkthrough**
-  - Length constants (`QuestionInvariants.cs:16-29`): `QuestionTextMaxLength` (1000) and the three 20-char
+  - Length constants (`QuestionInvariants.cs:17-29`): `QuestionTextMaxLength` (1000) and the three 20-char
     discriminator limits (`QuestionEntityMaxLength`, `QuestionTypeMaxLength`, `QuestionSourceMaxLength`),
     all forwarding to [`QuestionDTO`](#questiondto) (`QuestionDTO.cs:17-26`), plus `TextAnswerMaxLength`
-    (2000, `:29`), the one literal, because the answer cap is a BR-124 rule rather than a bound input
-    field.
-  - `ErasedAnswerValue` (`:37`, `"[deleted]"`): the placeholder written over a free-text feedback answer
-    when the account that wrote it is erased (PRIVACY.md section 11, per the doc at `:31-36`). It is
+    (`:29`), which forwards to `QuestionDTO.TextAnswerMaxLength` (2000, `QuestionDTO.cs:39`) like the
+    others. The DTO doc (`QuestionDTO.cs:35-38`) names it the BR-124 Text-answer cap that this rule
+    applies and the feedback forms' answer box reads, tighter than the 4000-char stored answer column
+    (`AnswerValueMaxLength`, `QuestionDTO.cs:33`).
+  - `MaxAnswersPerSubmit` (`:36`, 100): the most answers one feedback form submit may carry. Its doc
+    (`:31-35`) reasons that a form holds one answer per targeted question and an event's forms hold tens
+    of questions, so the batch validators refuse a longer list before the handler reads any question.
+  - `ErasedAnswerValue` (`:44`, `"[deleted]"`): the placeholder written over a free-text feedback answer
+    when the account that wrote it is erased (PRIVACY.md section 11, per the doc at `:38-43`). It is
     shared by the session and the event answer types, and is non-empty and well under both answer length
     caps, so an erased row still satisfies the answer invariants and the required, length-capped column.
-  - **Named discriminator values**: `SessionEntity`, `EventEntity` and `SpeakerEntity` (`:40`, `:43`,
-    `:46`) for `QuestionEntity`, and `SessionizeSource` and `UserSource` (`:52`, `:58`) for
-    `QuestionSource`, all `public const string`. The `UserSource` doc (`:54-57`) records M241: an
+  - **Named discriminator values**: `SessionEntity`, `EventEntity` and `SpeakerEntity` (`:47`, `:50`,
+    `:53`) for `QuestionEntity`, and `SessionizeSource` and `UserSource` (`:59`, `:65`) for
+    `QuestionSource`, all `public const string`. The `UserSource` doc (`:61-64`) records M241: an
     organizer-created question is the only source attendees may answer, and the only one erasure and
     export cover. `ValidQuestionEntities` and `ValidQuestionSources` are composed from these constants
-    (`:61`, `:67`), so a caller names the value instead of retyping the literal; `ValidQuestionTypes`
-    still holds its three literals (`:64`).
-  - The user-created id range `ManualIdRangeStart` / `ManualIdRangeEnd` (`:70`, `:73`, 999_999_000 to
+    (`:68`, `:74`), so a caller names the value instead of retyping the literal; `ValidQuestionTypes`
+    still holds its three literals (`:71`).
+  - The user-created id range `ManualIdRangeStart` / `ManualIdRangeEnd` (`:77`, `:80`, 999_999_000 to
     999_999_999), distinguishing Sessionize ids from user-created ones, the same device
     [`SessionInvariants`](#sessioninvariants) and [`EventInvariants`](#eventinvariants) use.
-  - `EnsureQuestionTextIsValid` (`:81-90`): `CommonInvariants.EnsureStringIsNotEmpty` first, returning
+  - `EnsureQuestionTextIsValid` (`:88-97`): `CommonInvariants.EnsureStringIsNotEmpty` first, returning
     its failure immediately, then max length via `CommonInvariants.EnsureStringMaxLength`. The early
     return means an empty text reports one error, not an empty error plus a length error.
-  - `EnsureQuestionEntityIsValid` (`:100-107`), `EnsureQuestionTypeIsValid` (`:117-124`), and
-    `EnsureQuestionSourceIsValid` (`:132-139`): membership tests against the closed arrays, each returning
+  - `EnsureQuestionEntityIsValid` (`:107-114`), `EnsureQuestionTypeIsValid` (`:124-131`), and
+    `EnsureQuestionSourceIsValid` (`:139-146`): membership tests against the closed arrays, each returning
     a specific `Error.Invariant` code. The entity and type checks are **ordinal**, so only the canonical
-    casing ("Session", "Rating") passes; the doc comments (`:94-95`, `:111-112`) give the reason (M143):
+    casing ("Session", "Rating") passes; the doc comments (`:101-102`, `:118-119`) give the reason (M143):
     consumers match and `switch` on the stored value case-sensitively, so a differently cased value
     accepted here would be silently unmatched downstream. The source check stays case-insensitive.
-  - `EnsureAnswerValueMatchesQuestionType` (`:149-160`): a `switch` expression on `questionType`
+  - `EnsureAnswerValueMatchesQuestionType` (`:156-167`): a `switch` expression on `questionType`
     dispatching to three private validators, because what counts as a valid answer depends on the
     question's type:
-    - `ValidateRatingAnswer` (`:174-186`): `int.TryParse` with `NumberStyles.Integer` and
+    - `ValidateRatingAnswer` (`:181-193`): `int.TryParse` with `NumberStyles.Integer` and
       `CultureInfo.InvariantCulture`, requiring 1 to 5, otherwise `Error.Validation`. The invariant culture
       is deliberate: a rating must parse identically wherever the request originates.
-    - `ValidateTextAnswer` (`:188-200`): length must not exceed `TextAnswerMaxLength` (2000).
-    - `ValidateEmailAnswer` (`:207-214`): accepts the value only when
+    - `ValidateTextAnswer` (`:195-207`): length must not exceed `TextAnswerMaxLength` (2000).
+    - `ValidateEmailAnswer` (`:214-221`): accepts the value only when
       [`Email`](group-02-domain-building-blocks.md#email)`.Create(answerValue)` succeeds, otherwise
-      `Error.Validation("Answer.Email.Invalid")`. The doc comment (`:202-206`) states the intent: the
+      `Error.Validation("Answer.Email.Invalid")`. The doc comment (`:209-213`) states the intent: the
       same email rule as every other address in ADC, so a display-name form or a dotless host is refused,
       and only the accept or reject decision comes from the value object; the answer is stored as
       submitted, not in its normalized form.
     - An unrecognized type falls through to `Error.Invariant("Question.QuestionType.Unknown")`
-      (`:155-159`). The dispatch is an ordinal `switch` on the literal strings, which is exactly the
+      (`:162-166`). The dispatch is an ordinal `switch` on the literal strings, which is exactly the
       case-sensitive consumer the ordinal `EnsureQuestionTypeIsValid` check protects: a stored type can
       only ever be one of the three canonical spellings.
-  - `IsErasableAnswerText` (`:170-172`): decides from the value alone whether an answer carries free text
+  - `IsErasableAnswerText` (`:177-179`): decides from the value alone whether an answer carries free text
     an account erasure must overwrite. A value already equal to `ErasedAnswerValue` (ordinal compare) is
     not erasable, and neither is one that passes `ValidateRatingAnswer` (an integer 1 to 5 names nobody);
     every other value (a Text or an Email answer) is erasable. Deciding from the value rather than the
@@ -4037,14 +4109,19 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Where it's used**: called from [`Question`](#question)'s `Create` and `Update`;
   `EnsureAnswerValueMatchesQuestionType` is applied by the answer-recording paths in the Application tier,
   [`EventQuestionAnswerRules`](group-18-conference-application.md#eventquestionanswerrules)
-  (`EventQuestionAnswerRules.cs:57`) and
+  (`EventQuestionAnswerRules.cs:55`) and
   [`SessionQuestionAnswerRules`](group-18-conference-application.md#sessionquestionanswerrules)
-  (`SessionQuestionAnswerRules.cs:81`); the length constants feed
+  (`SessionQuestionAnswerRules.cs:82`); the length constants feed
   [`QuestionConfiguration`](group-19-conference-infrastructure.md#questionconfiguration)
-  (`QuestionConfiguration.cs:19`, `:23`, `:27`, `:37`). `ErasedAnswerValue` and `IsErasableAnswerText`
+  (`QuestionConfiguration.cs:19`, `:23`, `:27`, `:37`). `MaxAnswersPerSubmit` caps the answer list and
+  `TextAnswerMaxLength` bounds each answer value in the two batch validators
+  (`BatchAddEventQuestionAnswersCommandValidator.cs:28`, `:40`;
+  `BatchAddSessionQuestionAnswersCommandValidator.cs:28`, `:40`), and `TextAnswerMaxLength` alone in the
+  two update validators (`UpdateEventQuestionAnswerCommandValidator.cs:23`,
+  `UpdateSessionQuestionAnswerCommandValidator.cs:23`). `ErasedAnswerValue` and `IsErasableAnswerText`
   are used by the answer entities' `HasErasableText` and `EraseAnswerText`
   ([`EventQuestionAnswer`](#eventquestionanswer), `EventQuestionAnswer.cs:28`, `:106`) and by
-  `UserDeletedFeedbackHandler` (`UserDeletedFeedbackHandler.cs:105`, `:105`).
+  `UserDeletedFeedbackHandler` (`UserDeletedFeedbackHandler.cs:105`, `:144`).
 - **Caveats / not-in-source**: `Question.Update` takes no source parameter (`Question.cs:109-114`) and
   re-checks only text, entity and type (`:116-119`), so `EnsureQuestionSourceIsValid` runs once, at
   `Create` (`Question.cs:83`).
@@ -4080,7 +4157,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
     the non-empty rule, and the comment notes the shared helper lets only null or empty through, so a
     whitespace-only value has to be skipped here before it reaches it. Otherwise it delegates to
     `CommonInvariants.EnsureUrlIsWellFormed` (`:132-137`,
-    `MMCA.Common/Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs:293`), which demands an
+    `MMCA.Common/Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs:362`), which demands an
     absolute http or https URL, with the module's own code `SessionAsset.Url.NotAbsoluteHttp`. The doc
     comment on the public method (`:38-43`) states why: the value is rendered as a download link on an
     anonymous page, so a `javascript:` or `data:` value is refused here rather than sanitized at every
@@ -4094,7 +4171,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
     `EnsureSizeIsValid(long? sizeBytes, string source)` (`:103-110`) requires a positive value or
     `null` (`SessionAsset.SizeBytes.Invalid` otherwise), and
     `EnsureSortOrderIsValid(int sortOrder, string source)` (`:119-120`) delegates to
-    `CommonInvariants.EnsureIntIsNotNegative` (`CommonInvariants.cs:426`) with the code
+    `CommonInvariants.EnsureIntIsNotNegative` (`CommonInvariants.cs:521`) with the code
     `SessionAsset.SortOrder.Negative`; neither has a matching length constant because neither is a
     string.
 - **Why it's built this way**: routing every field through a static guard keeps the aggregate's
@@ -4145,7 +4222,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
     `RoomFloorMaxLength` 100, `RoomLocationMaxLength` 255, `RoomAccessibilityInfoMaxLength` 500). The
     values are declared at `EventDTO.cs:19-46` and `RoomDTO.cs:16-25`. `AnswerValueMaxLength` (4000,
     `:61`) forwards to `QuestionDTO.AnswerValueMaxLength`
-    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Questions/QuestionDTO.cs:32`), the
+    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Questions/QuestionDTO.cs:33`), the
     same constant [`SpeakerInvariants`](#speakerinvariants) reads, so the event and speaker answer types
     share one cap.
   - **Reserved id range** (`EventInvariants.cs:63-71`): `RoomManualIdRangeStart` (999_999_000, `:68`)
@@ -4208,12 +4285,14 @@ are the primary references; the business rules themselves are catalogued in ADC'
   read by [`EventConfiguration`](group-19-conference-infrastructure.md#eventconfiguration) and
   [`RoomConfiguration`](group-19-conference-infrastructure.md#roomconfiguration) and by the
   application-layer event and room validation rules. `EnsureEventIsPublished` is called from
-  `EventQuestionAnswerRules.EnsureEventAcceptsFeedback` (`EventQuestionAnswerRules.cs:29-30`), itself
+  `EventQuestionAnswerRules.EnsureEventAcceptsFeedback` (`EventQuestionAnswerRules.cs:27-28`), itself
   invoked by
-  [`AddEventQuestionAnswerHandler`](group-18-conference-application.md#addeventquestionanswerhandler)
-  (`AddEventQuestionAnswerHandler.cs:45`) and
+  [`BatchAddEventQuestionAnswersHandler`](group-18-conference-application.md#batchaddeventquestionanswershandler)
+  (`BatchAddEventQuestionAnswersHandler.cs:100-101`) and
+  [`UpdateEventQuestionAnswerHandler`](group-18-conference-application.md#updateeventquestionanswerhandler)
+  (`UpdateEventQuestionAnswerHandler.cs:74`), and from
   [`SessionQuestionAnswerRules`](group-18-conference-application.md#sessionquestionanswerrules)
-  (`SessionQuestionAnswerRules.cs:54`). The reserved room-id range is consumed in two places:
+  (`SessionQuestionAnswerRules.cs:55`). The reserved room-id range is consumed in two places:
   [`AddRoomHandler`](group-18-conference-application.md#addroomhandler) allocates the next free id from it
   and refuses once it is exhausted (`AddRoomHandler.cs:132-140`), and
   [`RoomSyncStrategy`](group-18-conference-application.md#roomsyncstrategy) skips any Sessionize room whose
@@ -4253,7 +4332,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   is expressed once, as an attribute on the type (or its absence), and every factory reads it uniformly.
 - **Walkthrough**
   - **Scalars** (`Question.cs:16-32`): `QuestionText`, `QuestionEntity` (documented as "Session",
-    "Event" or "Speaker", `:19`, matching the closed set in `QuestionInvariants.cs:61`), `QuestionType`,
+    "Event" or "Speaker", `:19`, matching the closed set in `QuestionInvariants.cs:68`), `QuestionType`,
     `Sort`, `IsRequired`, `QuestionSource`, all with private setters. The three discriminators are plain
     strings validated against the closed sets in [`QuestionInvariants`](#questioninvariants) rather than
     enums.
@@ -4295,7 +4374,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   [`Error`](group-01-result-error-handling.md#error) (Level 2),
   [`DomainEntityState`](group-02-domain-building-blocks.md#domainentitystate) (Level 0). The identifier
   alias is `SessionAssetIdentifierType = System.Guid`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:18`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:20`).
   `EventId` and `SessionId` are scalar FKs to [`Event`](#event) and [`Session`](#session);
   `UploadedBySpeakerId` is a nullable scalar FK to [`Speaker`](#speaker).
 - **Concept, a third identity pattern.** `[Rubric §8, Data Architecture]` assesses how an aggregate's
@@ -4472,7 +4551,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
     expression.
     `RotateRoomCheckInCode` (`:474-481`) resolves the room through `GetRoomOrNotFound` and returns the
     new code from the room's `internal` `RotateCheckInCode` as a `Result<string>`. The doc comment
-    (`:466-471`) states its consequences: every QR printed with the previous code (or with no code)
+    (`:466-471`) states its consequences: every QR printed with the previous code
     stops recording room check-ins, so the door code must be re-printed, and it raises **no** domain
     event because the code is not part of any read model or cached response.
     `RestoreRoom` (`:499`) is the BR-135
@@ -4593,11 +4672,12 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Caveats / not-in-source**: nothing in this file checks that `AnswerValue` matches the referenced
   question's type. `EventInvariants.EnsureAnswerValueIsValid` (`EventInvariants.cs:185`) only enforces
   not-empty plus the 4000-character cap it reads from `QuestionDTO.AnswerValueMaxLength`
-  (`QuestionDTO.cs:32`). The BR-124 shape rule
-  (`QuestionInvariants.EnsureAnswerValueMatchesQuestionType`, `QuestionInvariants.cs:149`) is applied one
+  (`QuestionDTO.cs:33`). The BR-124 shape rule
+  (`QuestionInvariants.EnsureAnswerValueMatchesQuestionType`, `QuestionInvariants.cs:156`) is applied one
   layer up by
-  [`AddEventQuestionAnswerHandler`](group-18-conference-application.md#addeventquestionanswerhandler)'s
-  `ValidateQuestionAsync` (`AddEventQuestionAnswerHandler.cs:77-80`), where the handler has the question
+  `EventQuestionAnswerRules.EnsureAnswerIsValid` (`EventQuestionAnswerRules.cs:54-56`), which
+  [`BatchAddEventQuestionAnswersHandler`](group-18-conference-application.md#batchaddeventquestionanswershandler)'s
+  `ValidateAsync` calls once per answer (`BatchAddEventQuestionAnswersHandler.cs:116-126`), where the handler has the question
   in hand; the reason the
   check cannot live in a validator is recorded at
   `UpdateEventQuestionAnswerCommandValidator.cs:14`.
@@ -4696,7 +4776,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   `AcceptsCheckInCode` is called by
   [`EventLiveValidationService`](group-18-conference-application.md#eventlivevalidationservice) with the
   [`RoomCheckInSettings`](#roomcheckinsettings) `RequireCode` flag
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/EventLiveValidationService.cs:332`);
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/EventLiveValidationService.cs:333`);
   mapped by [`RoomConfiguration`](group-19-conference-infrastructure.md#roomconfiguration); projected to
   [`RoomDTO`](#roomdto); referenced by [`Session`](#session) scheduling.
 
@@ -4717,14 +4797,14 @@ are the primary references; the business rules themselves are catalogued in ADC'
   [`IdValueGeneratedAttribute`](group-02-domain-building-blocks.md#idvaluegeneratedattribute)
   (Level 0), [`NavigationAttribute`](group-11-navigation-populators.md#navigationattribute)
   (Level 0). The identifier alias is `PartnerIdentifierType = int`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:14`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:16`).
 - **Concept**: the aggregate-root mechanics, the flat-childless shape, and the database-generated
   identity are the same pattern [`Sponsor`](#sponsor) teaches, applied to a second, simpler kind of
   event supporter. The class carries `[IdValueGenerated]` (`:18`), so partner IDs come from the
   database rather than an externally supplied value. What is new for this part is the generic
   write-side CRUD adoption: ADC's Conference module registers `Partner` as a fourth `AddEntityCrud`
   aggregate alongside `Category`, `Activity`, and `Sponsor`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:154`),
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:156`),
   which is the mechanism ADR-099 (Generic Write-Side Entity Commands) adds: the create, update, and
   delete handlers come from the framework rather than being hand-written per aggregate, and a
   `PartnerUpdateApplier` supplies the piece that is still aggregate-specific, translating the generic
@@ -4852,7 +4932,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   would fail.
 
 ### SpeakerInvariants
-> MMCA.ADC.Conference.Domain · `MMCA.ADC.Conference.Domain.Speakers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/SpeakerInvariants.cs:15` · Level 6 · class (static)
+> MMCA.ADC.Conference.Domain · `MMCA.ADC.Conference.Domain.Speakers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/SpeakerInvariants.cs:16` · Level 6 · class (static)
 
 - **What it is**: the domain rule set for the [`Speaker`](#speaker) aggregate and its
   [`SpeakerQuestionAnswer`](#speakerquestionanswer) child. Eleven field-length constants, six
@@ -4861,16 +4941,19 @@ are the primary references; the business rules themselves are catalogued in ADC'
 - **Depends on**: [`CommonInvariants`](group-02-domain-building-blocks.md#commoninvariants) (Level 5,
   `SpeakerInvariants.cs:3`), [`Result`](group-01-result-error-handling.md#result) and
   [`Error`](group-01-result-error-handling.md#error) (Level 2, `:4`),
-  [`Email`](group-02-domain-building-blocks.md#email) (Level 4, the parameter type of
-  `EnsureEmailFitsColumn`, `SpeakerInvariants.cs:71`), and
+  [`Email`](group-02-domain-building-blocks.md#email) (Level 4, `:6`, the parameter type of
+  `EnsureEmailFitsColumn`, `SpeakerInvariants.cs:72`),
+  [`HttpsUrl`](group-08-auth.md#httpsurl) (Level 0, `:5`, the shared absolute-https predicate behind
+  the profile picture check,
+  `MMCA.Common/Source/Core/MMCA.Common.Shared/Http/HttpsUrl.cs:18`), and
   [`SpeakerDTO`](#speakerdto) (Level 2, `:2`) plus [`QuestionDTO`](#questiondto) (Level 1, `:1`) for
-  the numbers themselves. BCL `Uri.TryCreate` and `StringComparison` for the profile picture check.
+  the numbers themselves.
 - **Concept**: the invariant-class pattern itself is taught on
   [`CategoryInvariants`](#categoryinvariants). What this sibling shows is the **three-layer constant
-  chain**, and it runs one hop further than most. The class doc (`SpeakerInvariants.cs:9-14`) states
+  chain**, and it runs one hop further than most. The class doc (`SpeakerInvariants.cs:10-15`) states
   the rule: "The numbers themselves live on `SpeakerDTO`, the lowest layer the UI can also reach, so
   markup and domain validation cannot drift apart." So all eleven constants here are aliases, not
-  literals: `FirstNameMaxLength = SpeakerDTO.FirstNameMaxLength` (`:18`) forwards to
+  literals: `FirstNameMaxLength = SpeakerDTO.FirstNameMaxLength` (`:19`) forwards to
   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Speakers/SpeakerDTO.cs:22`, which is
   where `200` is actually written. `[Rubric §8, Data Architecture]` assesses whether the storage
   schema and the domain rules can drift apart: every `HasMaxLength` in
@@ -4884,62 +4967,68 @@ are the primary references; the business rules themselves are catalogued in ADC'
   `maxlength`, the validator message, the domain guard, and the column width together, because there is
   exactly one definition point.
 - **Walkthrough**
-  - **Constants** (`SpeakerInvariants.cs:18-51`): `FirstNameMaxLength` 200 (`:18`), `LastNameMaxLength`
-    200 (`:21`), `EmailMaxLength` 255 (`:24`), `TagLineMaxLength` 500 (`:27`),
-    `ProfilePictureMaxLength` 2000 (`:36`), `TwitterHandleMaxLength` 100 (`:39`),
-    `LinkedInUrlMaxLength` 2000 (`:42`), `GitHubUrlMaxLength` 2000 (`:45`), `WebsiteUrlMaxLength` 2000
-    (`:48`). The values are read from
-    [`SpeakerDTO`](#speakerdto) (`SpeakerDTO.cs:22,25,28,31,47,50,53,56,59`). `BioMaxLength` (`:33`)
+  - **Constants** (`SpeakerInvariants.cs:18-52`): `FirstNameMaxLength` 200 (`:19`), `LastNameMaxLength`
+    200 (`:22`), `EmailMaxLength` 255 (`:25`), `TagLineMaxLength` 500 (`:28`),
+    `ProfilePictureMaxLength` 2000 (`:37`), `TwitterHandleMaxLength` 100 (`:40`),
+    `LinkedInUrlMaxLength` 2000 (`:43`), `GitHubUrlMaxLength` 2000 (`:46`), `WebsiteUrlMaxLength` 2000
+    (`:49`). The values are read from
+    [`SpeakerDTO`](#speakerdto) (`SpeakerDTO.cs:22,25,28,31,47,50,53,56,59`). `BioMaxLength` (`:34`)
     is the one that does not mirror the same-named DTO constant: it forwards to
     `SpeakerDTO.BioStorageMaxLength` (8000, `SpeakerDTO.cs:44`), the server-side ceiling every write
     path enforces, while `SpeakerDTO.BioMaxLength` (4000, `SpeakerDTO.cs:37`) stays the input cap and
     character counter the profile pages bind to (DTO class doc, `SpeakerDTO.cs:12-13`). The doc comment
-    on the constant (`:29-32`) is explicit that the column stays unbounded and this constant is the rule.
-    The eleventh, `AnswerValueMaxLength` (`:51`), forwards to [`QuestionDTO`](#questiondto)`.AnswerValueMaxLength`
-    (4000, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Questions/QuestionDTO.cs:32`)
+    on the constant (`:30-33`) is explicit that the column stays unbounded and this constant is the rule.
+    The eleventh, `AnswerValueMaxLength` (`:52`), forwards to [`QuestionDTO`](#questiondto)`.AnswerValueMaxLength`
+    (4000, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Questions/QuestionDTO.cs:33`)
     rather than to `SpeakerDTO`, because it belongs to the child answer rather than to the speaker
     profile the DTO describes; [`EventInvariants`](#eventinvariants) reads the same constant, so both
     answer types share one cap.
-  - `EnsureFirstNameIsValid(string firstName, string source)` (`:53-56`): a `Result.Combine` of
+  - `EnsureFirstNameIsValid(string firstName, string source)` (`:54-57`): a `Result.Combine` of
     `CommonInvariants.EnsureStringIsNotEmpty` (error code `Speaker.FirstName.Empty`) and
     `CommonInvariants.EnsureStringMaxLength` (`Speaker.FirstName.TooLong`). Combining rather than
     short-circuiting means a caller that submits an over-long empty-ish value gets both errors in one
     round trip. The `source` parameter is the caller's method name (`nameof(Create)`), threaded into
     the error for tracing, and `nameof(firstName)` becomes the error target so a UI can bind the
     message to a field.
-  - `EnsureLastNameIsValid` (`:58-61`): identical shape against `LastNameMaxLength`, error codes
+  - `EnsureLastNameIsValid` (`:59-62`): identical shape against `LastNameMaxLength`, error codes
     `Speaker.LastName.Empty` and `Speaker.LastName.TooLong`.
-  - `EnsureEmailFitsColumn(Email? email, string source)` (`:71-72`): a single
+  - `EnsureEmailFitsColumn(Email? email, string source)` (`:72-73`): a single
     `CommonInvariants.EnsureOptionalStringMaxLength` over `email?.Value` against `EmailMaxLength`
-    (`Speaker.Email.TooLong`). The doc comment (`:63-70`) gives the reason it exists: the shared
+    (`Speaker.Email.TooLong`). The doc comment (`:64-71`) gives the reason it exists: the shared
     [`Email`](group-02-domain-building-blocks.md#email) value object admits one character more (256)
     than the 255-character column, so without this guard the domain would accept a value the column
     cannot hold and the write would fail at save instead of as a result. It runs on an email that
     `Email.Create` has already parsed, so it checks length only.
   - `EnsureOptionalFieldsAreValid(bio, tagLine, profilePicture, twitterHandle, linkedInUrl, gitHubUrl,
-    websiteUrl, source)` (`:88-107`): one `Result.Combine` of ten checks. Seven are
+    websiteUrl, source)` (`:89-108`): one `Result.Combine` of ten checks. Seven are
     `CommonInvariants.EnsureOptionalStringMaxLength`
-    (`MMCA.Common/Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs:242`), which passes a
-    null or empty value and otherwise caps it at the matching constant (`:98-104`, codes
+    (`MMCA.Common/Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs:311`), which passes a
+    null or empty value and otherwise caps it at the matching constant (`:99-105`, codes
     `Speaker.Bio.TooLong`, then `Speaker.TagLine.TooLong` through `Speaker.WebsiteUrl.TooLong`). The other three are
-    `CommonInvariants.EnsureUrlIsWellFormed` (`CommonInvariants.cs:293`) on the LinkedIn, GitHub and
-    website links (`:105-107`), which also passes an empty value and otherwise demands an absolute
-    http or https URL (`Speaker.LinkedInUrl.Invalid` and siblings). The doc comment (`:74-78`) names
+    `CommonInvariants.EnsureUrlIsWellFormed` (`CommonInvariants.cs:362`) on the LinkedIn, GitHub and
+    website links (`:106-108`), which also passes an empty value and otherwise demands an absolute
+    http or https URL (`Speaker.LinkedInUrl.Invalid` and siblings). The doc comment (`:75-79`) names
     both reasons: the caps (M139) stop SQL truncation and the URL shape (M161) stops a link a browser
     would run as script, and putting both in the domain covers every write path (API, Sessionize sync,
     seeder) rather than only the HTTP one.
-  - `EnsureProfilePictureIsHttpsUrl(string? profilePicture, string source)` (`:120-127`) and
-    `IsAcceptableProfilePicture(string? profilePicture)` (`:135-138`): the picture rule is stricter
-    than the link rule. The predicate passes null or empty (no picture) and otherwise requires
-    `Uri.TryCreate(..., UriKind.Absolute, ...)` with a scheme equal, ordinally, to `https`; the guard
-    wraps it and fails with `Speaker.ProfilePicture.Invalid`. The doc comment (`:109-116`) gives the
+  - `EnsureProfilePictureIsHttpsUrl(string? profilePicture, string source)` (`:121-127`) and
+    `IsAcceptableProfilePicture(string? profilePicture)` (`:135-136`): the picture rule is stricter
+    than the link rule, and neither method writes the check itself any more. The guard delegates to
+    `CommonInvariants.EnsureUrlIsAbsoluteHttps` (`CommonInvariants.cs:388-392`) with the code
+    `Speaker.ProfilePicture.Invalid`, the message, the `source` and `nameof(profilePicture)` as the
+    target; that framework guard passes a null or empty value and otherwise asks
+    [`HttpsUrl`](group-08-auth.md#httpsurl)`.IsAbsoluteHttps`. The predicate states the same rule at
+    the call site, `string.IsNullOrEmpty(profilePicture) || HttpsUrl.IsAbsoluteHttps(profilePicture)`
+    (`:136`). `HttpsUrl.IsAbsoluteHttps` is the one shared definition of the rule: the value must parse
+    with `Uri.TryCreate(..., UriKind.Absolute, ...)` and its scheme must equal `https` ordinally
+    (`HttpsUrl.cs:27-28`, `:35-37`). The doc comment (`:110-117`) gives the
     reason: the picture renders as an image on the public speaker pages, in the mobile app and in MCP
     results, so every visitor's client fetches it, and an `http:`, `data:` or relative value is
     refused. It is deliberately **not** part of `EnsureOptionalFieldsAreValid`: a create always runs
     it, an update runs it only when the picture changes, so a value stored before the rule existed
     never blocks an edit of the other fields. The predicate is public because the Sessionize import and
-    the request validator ask the same question (`:129-131`).
-  - `EnsureAnswerValueIsValid(string answerValue, string source)` (`:140-143`): the same shape against
+    the request validator ask the same question (`:130-131`).
+  - `EnsureAnswerValueIsValid(string answerValue, string source)` (`:138-141`): the same shape against
     `AnswerValueMaxLength`, but the error codes are namespaced to the child entity,
     `SpeakerQuestionAnswer.AnswerValue.Empty` and `SpeakerQuestionAnswer.AnswerValue.TooLong`, because
     that is the type a consumer sees the failure from.
@@ -4950,9 +5039,9 @@ are the primary references; the business rules themselves are catalogued in ADC'
   cannot reference Domain, use the identical figure. Static methods returning
   [`Result`](group-01-result-error-handling.md#result) keep the aggregate free of exceptions on the
   validation path.
-- **Where it's used**: [`Speaker.Create`](#speaker) (`Speaker.cs:151-156`, the email column guard at
-  `:154`, the picture guard at `:156`) and `Speaker.Update` (`Speaker.cs:230-241`, where the picture
-  guard runs only when the incoming value differs from the stored one, `:232-234`); [`SpeakerQuestionAnswer.Create`](#speakerquestionanswer)
+- **Where it's used**: [`Speaker.Create`](#speaker) (`Speaker.cs:152-157`, the email column guard at
+  `:155`, the picture guard at `:157`) and `Speaker.Update` (`Speaker.cs:233-242`, where the picture
+  guard runs only when the incoming value differs from the stored one, `:233-235`); [`SpeakerQuestionAnswer.Create`](#speakerquestionanswer)
   (`SpeakerQuestionAnswer.cs:52`) and `UpdateAnswer` (`SpeakerQuestionAnswer.cs:74`). The constants
   additionally feed [`SpeakerConfiguration`](group-19-conference-infrastructure.md#speakerconfiguration),
   [`SpeakerQuestionAnswerConfiguration`](group-19-conference-infrastructure.md#speakerquestionanswerconfiguration)
@@ -4960,8 +5049,8 @@ are the primary references; the business rules themselves are catalogued in ADC'
   [`SpeakerSyncStrategy`](group-18-conference-application.md#speakersyncstrategy), which pre-screens
   Sessionize links and pictures against the same caps and rules (the picture through
   `IsAcceptableProfilePicture`,
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/SpeakerSyncStrategy.cs:309`)
-  and cuts a feed bio longer than `BioMaxLength` down to it with a warning (`SpeakerSyncStrategy.cs:159-172`),
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/UseCases/RefreshFromSessionize/SpeakerSyncStrategy.cs:310`)
+  and cuts a feed bio longer than `BioMaxLength` down to it with a warning (`SpeakerSyncStrategy.cs:160-173`),
   so the domain guard does not reject the whole speaker. Covered directly by
   [`SpeakerInvariantsTests`](group-29-testing-infrastructure.md#per-project-test-rollup).
 - **Caveats / not-in-source**: `Bio` is the one capped field with no matching column width:
@@ -5045,7 +5134,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   and `TwitterHandle` is the one link-like field with no shape rule.
 
 ### Speaker
-> MMCA.ADC.Conference.Domain · `MMCA.ADC.Conference.Domain.Speakers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:29` · Level 7 · class (sealed)
+> MMCA.ADC.Conference.Domain · `MMCA.ADC.Conference.Domain.Speakers` · `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:30` · Level 7 · class (sealed)
 
 - **What it is**: the aggregate root for a conference speaker. It carries the profile (names, optional
   [`Email`](group-02-domain-building-blocks.md#email) value object, bio, tag line, picture, four social
@@ -5056,7 +5145,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   (Level 4), [`IAuditedEntity`](group-02-domain-building-blocks.md#iauditedentity) (Level 0),
   [`IAnonymizable`](group-02-domain-building-blocks.md#ianonymizable) and
   [`PiiAttribute`](group-02-domain-building-blocks.md#piiattribute) (the `[Pii]` marker on `Email`,
-  `Speaker.cs:41`),
+  `Speaker.cs:42`),
   [`SpeakerInvariants`](#speakerinvariants) (Level 6),
   [`Email`](group-02-domain-building-blocks.md#email) (Level 4),
   [`SpeakerCategoryItem`](#speakercategoryitem) and [`SpeakerQuestionAnswer`](#speakerquestionanswer)
@@ -5068,12 +5157,12 @@ are the primary references; the business rules themselves are catalogued in ADC'
   [`DomainEntityState`](group-02-domain-building-blocks.md#domainentitystate) and
   [`NavigationAttribute`](group-11-navigation-populators.md#navigationattribute) (Level 0). The
   identifier alias is `SpeakerIdentifierType = System.Guid`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:24`),
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:26`),
   the only Guid identity in the Conference module.
 - **Concept introduced, the cross-context link maintained by events rather than a foreign key.**
   `[Rubric §7, Microservices Readiness]` assesses whether a module can be lifted out without a
   relational tether to a peer, and `[Rubric §8, Data Architecture]` assesses how a relationship is
-  physically expressed. `LinkedUserId` (`Speaker.cs:69`) is a **nullable scalar**, not an EF navigation
+  physically expressed. `LinkedUserId` (`Speaker.cs:70`) is a **nullable scalar**, not an EF navigation
   property, because `User` lives in the Identity database and
   [ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html) forbids a foreign key
   across that boundary. The two-way link (`Speaker.LinkedUserId` on one side, `User.LinkedSpeakerId` on
@@ -5084,114 +5173,115 @@ are the primary references; the business rules themselves are catalogued in ADC'
   two speakers), and the propagation half is
   [`SpeakerLinkedToUser`](#speakerlinkedtouser) / [`SpeakerUnlinkedFromUser`](#speakerunlinkedfromuser)
   over the outbox ([ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html)),
-  raised by the aggregate itself in `LinkUser`, `UnlinkUser` and `Delete` (`Speaker.cs:316`, `:340`,
-  `:289`), so the event always rides the same save as the link change.
+  raised by the aggregate itself in `LinkUser`, `UnlinkUser` and `Delete` (`Speaker.cs:317`, `:342`,
+  `:290`), so the event always rides the same save as the link change.
 
   `[Rubric §11, Security]` and `[Rubric §30, Compliance, Privacy and Data Governance]`: the class is
-  tagged [`IAuditedEntity`](group-02-domain-building-blocks.md#iauditedentity) (`Speaker.cs:29`), and
-  the doc comment (`:16-20`) gives the reason rather than leaving it to convention. This row holds
+  tagged [`IAuditedEntity`](group-02-domain-building-blocks.md#iauditedentity) (`Speaker.cs:30`), and
+  the doc comment (`:18-21`) gives the reason rather than leaving it to convention. This row holds
   personal data and the link that grants a person authority over sessions, and it is written by three
   different actors (organizers, the speaker themselves, and the Sessionize sync), so a change history
   is what lets "who linked this account to this speaker" or a data-subject question be answered.
 - **Walkthrough**
-  - **Scalar state** (`Speaker.cs:32-72`), every setter `private set`: `FirstName` (`:32`), `LastName`
-    (`:35`), `Email` as an `Email?` value object (`:42`), `Bio` (`:45`), `TagLine` (`:48`),
-    `ProfilePicture` (`:51`), `TwitterHandle` (`:54`), `LinkedInUrl` (`:57`), `GitHubUrl` (`:60`),
-    `WebsiteUrl` (`:63`), `IsTopSpeaker` (`:66`), `LinkedUserId` (`:69`). `FullName` (`:72`) is a
+  - **Scalar state** (`Speaker.cs:33-73`), every setter `private set`: `FirstName` (`:33`), `LastName`
+    (`:36`), `Email` as an `Email?` value object (`:43`), `Bio` (`:46`), `TagLine` (`:49`),
+    `ProfilePicture` (`:52`), `TwitterHandle` (`:55`), `LinkedInUrl` (`:58`), `GitHubUrl` (`:61`),
+    `WebsiteUrl` (`:64`), `IsTopSpeaker` (`:67`), `LinkedUserId` (`:70`). `FullName` (`:73`) is a
     computed `$"{FirstName} {LastName}"` with no backing column; EF is told to skip it with
     `builder.Ignore(p => p.FullName)` (`SpeakerConfiguration.cs:68`).
-  - **Owned collections** (`:74-84`): two private `List<T>` backing fields exposed as
+  - **Owned collections** (`:75-85`): two private `List<T>` backing fields exposed as
     `IReadOnlyCollection<T>` through `.AsReadOnly()`, each tagged `[Navigation(IsCollection = true)]`
     for the populator ([ADR-002](https://ivanball.github.io/docs/adr/002-navigation-populators.html)).
     A caller cannot `Add` to `SpeakerCategoryItems` or `SpeakerQuestionAnswers`; the aggregate methods
     below are the only doors.
-  - **Constructors**: the EF parameterless one (`:87-91`) assigns the two non-nullable names to
+  - **Constructors**: the EF parameterless one (`:87-92`) assigns the two non-nullable names to
     `string.Empty` so they are definitely assigned before EF writes the columns; the private
-    seven-parameter one (`:93-109`) can only be reached through the factory, which guarantees validation
+    seven-parameter one (`:94-110`) can only be reached through the factory, which guarantees validation
     ran first.
-  - `Create(...)` (`:127-182`): note the ordering. The optional email is parsed into a value object
-    **first** (`:141-149`), but only when it is not blank (`!string.IsNullOrWhiteSpace(email)`, `:143`,
-    with a comment at `:142` that blank is absent, as the request validator treats it, so clearing the
+  - `Create(...)` (`:128-183`): note the ordering. The optional email is parsed into a value object
+    **first** (`:142-150`), but only when it is not blank (`!string.IsNullOrWhiteSpace(email)`, `:144`,
+    with a comment at `:143` that blank is absent, as the request validator treats it, so clearing the
     optional field saves). A malformed non-blank email returns `Result.Failure<Speaker>(emailResult.Errors)`
-    immediately, and only then are the field guards combined (`:151-156`): the two name guards,
-    [`SpeakerInvariants`](#speakerinvariants)`.EnsureEmailFitsColumn` over the parsed email (`:154`),
+    immediately, and only then are the field guards combined (`:152-157`): the two name guards,
+    [`SpeakerInvariants`](#speakerinvariants)`.EnsureEmailFitsColumn` over the parsed email (`:155`),
     `EnsureOptionalFieldsAreValid` over the bio, tag line, picture, Twitter handle and three links
-    (`:155`), and `EnsureProfilePictureIsHttpsUrl` (`:156`), so an over-long bio or email, an over-long
+    (`:156`), and `EnsureProfilePictureIsHttpsUrl` (`:157`), so an over-long bio or email, an over-long
     or non-http(s) link, or a picture that is not an absolute https URL, fails the factory rather than
     the database write. Identity resolution is the
-    interesting part (`:172`): `SpeakerIdentifierType` is a client-assigned `Guid`, so a
+    interesting part (`:173`): `SpeakerIdentifierType` is a client-assigned `Guid`, so a
     Sessionize-imported speaker carries the id the feed gave it, while
     `Id = typeof(Speaker).ResolveIdOrNewGuid(id)` generates one when the caller passes null (a supplied
     id wins, otherwise a new `Guid` for a type without `[IdValueGenerated]`;
     `MMCA.Common/Source/Core/MMCA.Common.Domain/Extensions/EntityTypeExtensions.cs:111-112`). The
-    comment above that line (`:169-171`) names the callers that rely on it: organizer-created speakers
+    comment above that line (`:170-172`) names the callers that rely on it: organizer-created speakers
     and the sample-data seeder both pass null.
-    The four social links are set through an object initializer (`:173-176`) rather than the
+    The four social links are set through an object initializer (`:174-177`) rather than the
     constructor. Finally `AddDomainEvent(new SpeakerChanged(DomainEntityState.Added, speaker.Id,
-    speaker.FullName))` (`:179`).
-  - `Update(...)` (`:207-260`): the same blank-tolerant email-then-fields validation order (`:220-241`,
-    the `IsNullOrWhiteSpace` email guard at `:222`, the email column guard at `:239`, the optional
-    field guard, bio included, at `:240`). The picture
-    rule is conditional here (`:230-234`): `EnsureProfilePictureIsHttpsUrl` runs only when the incoming
+    speaker.FullName))` (`:180`).
+  - `Update(...)` (`:208-261`): the same blank-tolerant email-then-fields validation order (`:221-244`,
+    the `IsNullOrWhiteSpace` email guard at `:223`, the email column guard at `:240`, the optional
+    field guard, bio included, at `:241`). The picture
+    rule is conditional here (`:231-235`): `EnsureProfilePictureIsHttpsUrl` runs only when the incoming
     picture differs (ordinal compare) from the stored `ProfilePicture`, so a value saved before the
     https rule existed never blocks an edit of the other fields. Then eleven scalar writes
-    (`:245-255`), then `SpeakerChanged(Updated, ...)` (`:257`). **`LinkedUserId` is deliberately
-    absent** from the parameter list, and the remarks (`:187-194`) explain the risk that drove that:
+    (`:246-256`), then `SpeakerChanged(Updated, ...)` (`:258`). **`LinkedUserId` is deliberately
+    absent** from the parameter list, and the remarks (`:188-195`) explain the risk that drove that:
     the link changes only through `LinkUser` and `UnlinkUser` (and the BR-70 clear in `Delete`), which
     raise the `SpeakerLinkedToUser` / `SpeakerUnlinkedFromUser` events that keep Identity's
     `User.LinkedSpeakerId` in sync and whose callers run the BR-208 uniqueness cross-check, whereas a
     generic update raises only `SpeakerChanged`, so writing the link here would silently
     desynchronize the two sides.
-  - `Delete()` (`:274-294`): captures `LinkedUserId` into a local **before** anything else (`:277`),
-    calls `base.Delete()` (`:279`), and on success clears the link inside the Conference context
-    (`:284`), raises `SpeakerChanged(Deleted, Id, FullName)` (`:286`) and, only when a user was linked,
-    `SpeakerUnlinkedFromUser(previousLinkedUserId.Value, Id)` (`:287-290`). The captured value is the
+  - `Delete()` (`:275-295`): captures `LinkedUserId` into a local **before** anything else (`:278`),
+    calls `base.Delete()` (`:280`), and on success clears the link inside the Conference context
+    (`:285`), raises `SpeakerChanged(Deleted, Id, FullName)` (`:287`) and, only when a user was linked,
+    `SpeakerUnlinkedFromUser(previousLinkedUserId.Value, Id)` (`:288-291`). The captured value is the
     whole point: by the time the event is built the field on the entity is already null, so the unlink
-    event has to carry the old id, and the doc comment (`:262-265`) notes the outbox captures it
-    atomically with the delete. The same comment (`:266-271`) also records a deliberate **non**
-    cascade: the child associations survive the soft-delete, because the Sessionize import reactivates
-    them in place when the speaker returns and no cascade-restore counterpart exists, and junction
-    reads follow the parent's visibility so the surviving children are not observable meanwhile.
-  - `LinkUser(UserIdentifierType userId)` (`:303-317`) and `UnlinkUser()` (`:326-342`): mirror guards.
-    Linking an already-linked speaker fails with `Speaker.AlreadyLinked` (`:305-312`), unlinking an
-    unlinked one fails with `Speaker.NotLinked` (`:328-335`). Both raise `SpeakerChanged(Updated, ...)`
-    on success (`:315`, `:339`) plus the cross-context fact: `SpeakerLinkedToUser(userId, Id)`
-    (`:316`), and `SpeakerUnlinkedFromUser` with the id captured before the clear (`:337`, `:340`). The
-    doc comments (`:296-300`, `:320-324`) state that every link path (the organizer link and the BR-207
-    auto-link) and every unlink path (the organizer unlink and the erasure) goes through these two
-    methods, so the event always rides the same save as the link change.
-  - `Anonymize()` (`:354-375`), the [`IAnonymizable`](group-02-domain-building-blocks.md#ianonymizable)
-    implementation (`Speaker.cs:29`) that runs when the linked account is erased (ADR-005). Only the
-    `Email` moves (`[Pii]` on `:41`, so the audit trail stores it redacted): name, biography and the rest
-    of the profile are the published program and are kept (class doc, `:21-26`). A speaker with no email
-    is a no-op success (`:356-359`). Otherwise the email becomes `deleted-{Id}@anonymized.invalid`
-    (`:361`), a valid `Email` on the reserved `.invalid` domain, unique per speaker and unable to match
+    event has to carry the old id, and the doc comment (`:264-267`) notes the outbox captures it
+    atomically with the delete. The same comment (`:268-272`) also records a deliberate **non**
+    cascade: the child associations survive the soft-delete, because a soft-deleted speaker is never
+    restored (the Sessionize refresh skips it, BR-136), and junction reads follow the parent's
+    visibility (BR-132), so the surviving children are not observable while the speaker is deleted.
+  - `LinkUser(UserIdentifierType userId)` (`:304-319`) and `UnlinkUser()` (`:328-344`): mirror guards.
+    Linking an already-linked speaker fails with `Speaker.AlreadyLinked` (`:306-313`), unlinking an
+    unlinked one fails with `Speaker.NotLinked` (`:330-337`). Both raise `SpeakerChanged(Updated, ...)`
+    on success (`:316`, `:341`) plus the cross-context fact: `SpeakerLinkedToUser(userId, Id)`
+    (`:317`), and `SpeakerUnlinkedFromUser` with the id captured before the clear (`:339`, `:342`). The
+    `LinkUser` doc comment (`:297-301`) states that every link path (the organizer link and the BR-207
+    auto-link) goes through it, so the event always rides the same save as the link; the `UnlinkUser`
+    doc comment (`:321-326`) states that the organizer unlink and the erasure go through it, while
+    `Delete` clears the link and raises the same event itself.
+  - `Anonymize()` (`:356-377`), the [`IAnonymizable`](group-02-domain-building-blocks.md#ianonymizable)
+    implementation (`Speaker.cs:30`) that runs when the linked account is erased (ADR-005). Only the
+    `Email` moves (`[Pii]` on `:42`, so the audit trail stores it redacted): name, biography and the rest
+    of the profile are the published program and are kept (class doc, `:24-27`). A speaker with no email
+    is a no-op success (`:358-361`). Otherwise the email becomes `deleted-{Id}@anonymized.invalid`
+    (`:363`), a valid `Email` on the reserved `.invalid` domain, unique per speaker and unable to match
     any address a person registers with, which keeps the BR-207 email auto-link from re-attaching the
     profile to anyone. Idempotent: an email already equal to the placeholder returns success without
-    raising anything (`:367-370`); a real change raises `SpeakerChanged(Updated, ...)` (`:373`).
-  - **Category-item children** (`:377-453`): `AddSpeakerCategoryItem` (`:385`) guards against a
+    raising anything (`:369-372`); a real change raises `SpeakerChanged(Updated, ...)` (`:375`).
+  - **Category-item children** (`:379-455`): `AddSpeakerCategoryItem` (`:387`) guards against a
     duplicate *live* association with `_speakerCategoryItems.Exists(sci => !sci.IsDeleted &&
-    sci.CategoryItemId == categoryItemId)` (`:389`), failing with `Speaker.CategoryItem.Duplicate`; the
+    sci.CategoryItemId == categoryItemId)` (`:391`), failing with `Speaker.CategoryItem.Duplicate`; the
     `!sci.IsDeleted` half is what leaves room for the reactivation path. It then unwraps the child
-    factory's result with `TryGetValue(out var speakerCategoryItem)` (`:399`), the same shape every add,
+    factory's result with `TryGetValue(out var speakerCategoryItem)` (`:401`), the same shape every add,
     update and remove on this type uses to bind the child in the failure check itself rather than read
     `.Value` afterward. `RestoreSpeakerCategoryItem`
-    (`:421`) takes the join **instance** rather than an id, because a soft-deleted row is excluded by
-    the global query filter and so must be resolved by the caller (remarks, `:414-418`); it delegates
+    (`:423`) takes the join **instance** rather than an id, because a soft-deleted row is excluded by
+    the global query filter and so must be resolved by the caller (remarks, `:416-420`); it delegates
     to the framework's `RestoreChild<TChild, TChildId>`
     (`MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableAggregateRootEntity.cs:213`) and
-    then raises `SpeakerCategoryItemChanged(Added, ...)` (`:433`), because the association re-enters the
-    visible set. `RemoveSpeakerCategoryItem` (`:443`) goes through `RemoveChildOrNotFound`
-    (`AuditableAggregateRootEntity.cs:159`) and raises the `Deleted` variant (`:450`).
-  - **Question-answer children** (`:455-518`): `AddSpeakerQuestionAnswer` (`:464`) has **no** duplicate
+    then raises `SpeakerCategoryItemChanged(Added, ...)` (`:435`), because the association re-enters the
+    visible set. `RemoveSpeakerCategoryItem` (`:445`) goes through `RemoveChildOrNotFound`
+    (`AuditableAggregateRootEntity.cs:159`) and raises the `Deleted` variant (`:452`).
+  - **Question-answer children** (`:457-520`): `AddSpeakerQuestionAnswer` (`:466`) has **no** duplicate
     guard, unlike the category-item side; validation lives in the child factory.
-    `UpdateSpeakerQuestionAnswer` (`:486`) resolves through the private
-    `GetSpeakerQuestionAnswerOrNotFound` helper (`:521`, over `GetChildOrNotFound` at
+    `UpdateSpeakerQuestionAnswer` (`:488`) resolves through the private
+    `GetSpeakerQuestionAnswerOrNotFound` helper (`:523`, over `GetChildOrNotFound` at
     `AuditableAggregateRootEntity.cs:106`), calls `answer.UpdateAnswer` and re-raises
-    `SpeakerQuestionAnswerChanged(Updated, ...)` (`:498`). `RemoveSpeakerQuestionAnswer` (`:508`)
+    `SpeakerQuestionAnswerChanged(Updated, ...)` (`:500`). `RemoveSpeakerQuestionAnswer` (`:510`)
     mirrors the category-item remove.
   - **No populator hooks**: the type declares no `Set...` method for either collection. The two
-    collections carry only the `[Navigation(IsCollection = true)]` marker (`:77`, `:83`), which the
+    collections carry only the `[Navigation(IsCollection = true)]` marker (`:78`, `:84`), which the
     framework's navigation metadata classifies as a child collection
     (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationMetadataProvider.cs:78`),
     so bulk replacement is not part of the aggregate's surface at all.
@@ -5213,7 +5303,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   (`.../Users/IntegrationEventHandlers/UserDeletedSpeakerErasureHandler.cs:86`);
   imported and reconciled by
   [`SpeakerSyncStrategy`](group-18-conference-application.md#speakersyncstrategy)
-  (`.../Events/UseCases/RefreshFromSessionize/SpeakerSyncStrategy.cs:135,145,188,214,218`); hydrated through the framework's
+  (`.../Events/UseCases/RefreshFromSessionize/SpeakerSyncStrategy.cs:135,146,189,215,219`); hydrated through the framework's
   [`INavigationPopulator<Speaker>`](group-11-navigation-populators.md#inavigationpopulatorin-tentity),
   which [`SpeakerEntityQueryService`](group-18-conference-application.md#speakerentityqueryservice)
   takes and hands to its base (`.../Speakers/SpeakerEntityQueryService.cs:20-22`); projected by
@@ -5243,7 +5333,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   [`IdValueGeneratedAttribute`](group-02-domain-building-blocks.md#idvaluegeneratedattribute) and
   [`NavigationAttribute`](group-11-navigation-populators.md#navigationattribute) (Level 0). Alias
   `SpeakerCategoryItemIdentifierType = int`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:23`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:25`).
 - **Concept introduced, reactivation as an explicit contract.** `[Rubric §8, Data Architecture]`
   assesses the interplay of soft delete with re-entry of the same logical row. The join implements
   [`IReactivatable`](group-02-domain-building-blocks.md#ireactivatable) (`:14`), and `Reactivate()`
@@ -5278,7 +5368,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   the join is a child of the speaker root, not a root of its own, because it has no lifecycle
   independent of the speaker.
 - **Where it's used**: created, restored and removed only through [`Speaker`](#speaker)
-  (`Speaker.cs:385,421,443`); reconciled against the feed by
+  (`Speaker.cs:387,423,445`); reconciled against the feed by
   [`SpeakerSyncStrategy.SyncCategoryItems`](group-18-conference-application.md#speakersyncstrategy)
   (`.../RefreshFromSessionize/SpeakerSyncStrategy.cs:202`, the restore at `:214`), which is the only caller of
   `RestoreSpeakerCategoryItem`; projected by
@@ -5301,7 +5391,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   [`IdValueGeneratedAttribute`](group-02-domain-building-blocks.md#idvaluegeneratedattribute) and
   [`NavigationAttribute`](group-11-navigation-populators.md#navigationattribute) (Level 0). Alias
   `SpeakerQuestionAnswerIdentifierType = int`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:25`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:27`).
 - **Concept**: the same child-entity shape as [`SpeakerCategoryItem`](#speakercategoryitem), with one
   difference that is worth naming. This child **does** carry a mutable payload (`AnswerValue`), so it
   owns a validating `UpdateAnswer` method and re-runs the guard on every write. It does **not**
@@ -5330,7 +5420,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   including the Sessionize import, which never touches a FluentValidation validator, is held to the
   same 4000-character rule.
 - **Where it's used**: added, updated and removed only through [`Speaker`](#speaker)
-  (`Speaker.cs:464,486,508`); populated from the feed by
+  (`Speaker.cs:466,488,510`); populated from the feed by
   [`SpeakerSyncStrategy.SyncQuestionAnswers`](group-18-conference-application.md#speakersyncstrategy)
   (`.../RefreshFromSessionize/SpeakerSyncStrategy.cs:227`, the update-or-add at `:237-238`), which updates a live answer in place
   when one exists for the question and adds otherwise; projected by
@@ -5355,7 +5445,7 @@ are the primary references; the business rules themselves are catalogued in ADC'
   [`IdValueGeneratedAttribute`](group-02-domain-building-blocks.md#idvaluegeneratedattribute) (Level 0),
   [`NavigationAttribute`](group-11-navigation-populators.md#navigationattribute) (Level 0). The
   identifier alias is `SponsorIdentifierType = int`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:26`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/MMCA.ADC.Conference.GlobalUsings.IdentifierType.cs:28`).
 - **Concept**: the aggregate-root mechanics are taught on [`Category`](#category); this section covers
   what is different here. `[Rubric §4, Domain-Driven Design]` (assesses whether each aggregate owns a
   consistency boundary sized to a real transaction): `Sponsor` is a **flat, childless aggregate**. It

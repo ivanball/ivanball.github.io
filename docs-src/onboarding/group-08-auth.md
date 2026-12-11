@@ -132,11 +132,11 @@ default, `TokenService.cs:190-193`, `JwtSettings.cs:104`), both produced by
 [`TokenService`](#tokenservice)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:29`). The access token
 carries a fixed claim spine: `sub`, `jti`, `iat`, plus name, email, and role
-(`TokenService.cs:148-157`), and the app adds its own claims (for example `speaker_id` or
+(`TokenService.cs:151-156`), and the app adds its own claims (for example `speaker_id` or
 `customer_id`) through the `additionalClaims` parameter (`TokenService.cs:159-162`). `sub` is the
 single carrier of the user identifier: the duplicate custom claim that used to ride alongside it is
 gone, because two values that can disagree is two claim names every reader has to know
-(`TokenService.cs:145-147`). The port [`ITokenService`](#itokenservice)
+(`TokenService.cs:145`). The port [`ITokenService`](#itokenservice)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ITokenService.cs:8`)
 publishes both lifetimes as abstract properties (`ITokenService.cs:58`, `ITokenService.cs:64`), so
 every implementation, a hand-written test double included, states the expiry it reports, and the
@@ -221,64 +221,70 @@ already-expired token during refresh.
 
 Login, registration, refresh, revocation, and device listing are not re-implemented per app. They
 live once in [`AuthenticationServiceBase<TUser>`](#authenticationservicebasetuser)
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:78`), an abstract
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:70`), an abstract
 base each app's Identity module seals over its concrete `User` aggregate. The base owns the sequence;
 the sealed subclass supplies the genuinely app-specific pieces through abstract and virtual hooks:
 `EmailExistsAsync` (the app decides whether soft-deleted accounts count,
-`AuthenticationServiceBase.cs:757-761`; the sign-in lookup itself is the shared untracked
+`AuthenticationServiceBase.cs:141-145`; the sign-in lookup itself is the shared untracked
 `UserEmailLookup.FindUntrackedByEmailAsync` over `IEmailIdentifiedUser.Email`,
 `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UserEmailLookup.cs:38-43`,
-`AuthenticationServiceBase.cs:187-190`),
-`CreateUser` (`AuthenticationServiceBase.cs:764`), `CreateAccessToken`
-(`AuthenticationServiceBase.cs:803`), the two optional candidate gates
-(`AuthenticationServiceBase.cs:911-916`), the post-commit `OnUserRegisteredAsync`
-(`AuthenticationServiceBase.cs:922`), and the overridable "refresh user vanished" error
-(`AuthenticationServiceBase.cs:930`, 401 by default because a token for a deleted user is
+`AuthenticationServiceBase.Login.cs:61-64`),
+`CreateUser` (`AuthenticationServiceBase.cs:148`), `CreateAccessToken`
+(`AuthenticationServiceBase.cs:151`), the two optional candidate gates
+(`AuthenticationServiceBase.SignInGates.cs:103-108`), the post-commit `OnUserRegisteredAsync`
+(`AuthenticationServiceBase.cs:157`), and the overridable "refresh user vanished" error
+(`AuthenticationServiceBase.cs:165`, 401 by default because a token for a deleted user is
 indistinguishable from an invalid one). What the base does *not* own is the session: it decides who is
 signed in and hands everything about what they are given to
 [`IAuthSessionIssuer`](#iauthsessionissuer), a constructor dependency
-(`AuthenticationServiceBase.cs:51-54`, `AuthenticationServiceBase.cs:83`), so the workflow never
+(`AuthenticationServiceBase.cs:43-46`, `AuthenticationServiceBase.cs:75`), so the workflow never
 touches a session row. Even the token service a subclass mints through is the issuer's
-(`AuthenticationServiceBase.cs:124`), which is how the `sid` and `mfa` claims reach an app's token
+(`AuthenticationServiceBase.cs:118`), which is how the `sid` and `mfa` claims reach an app's token
 without the app's claim code knowing they exist (see the refresh-session section below).
 
-`LoginAsync` (`AuthenticationServiceBase.cs:156`) shows the shape. It validates the request first,
+`LoginAsync` (`AuthenticationServiceBase.Login.cs:30`) shows the shape. It validates the request first,
 then runs the [ADR-029](https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html)
-lockout check (`AuthenticationServiceBase.cs:171-179`), then does the **dual-fetch**: an untracked,
-no-change-tracking query to verify the password cheaply (`AuthenticationServiceBase.cs:185-190`,
-`AuthenticationServiceBase.cs:207`), and only on success a second *tracked* re-fetch of the instance
+lockout check (`AuthenticationServiceBase.Login.cs:45-53`), then does the **dual-fetch**: an untracked,
+no-change-tracking query to verify the password cheaply (`AuthenticationServiceBase.Login.cs:59-64`,
+`AuthenticationServiceBase.Login.cs:81`), and only on success a second *tracked* re-fetch of the instance
 the app's `CreateAccessToken` hook mints from, which is also what turns a race that deleted the
-account between the two steps into a clean 404 (`AuthenticationServiceBase.cs:253-266`). The email is
+account between the two steps into a clean 404 (`AuthenticationServiceBase.Login.cs:127-141`). The email is
 normalized through the [`Email`](group-02-domain-building-blocks.md#email) value object before the
 query so the EF predicate compares same-typed converted values
-(`AuthenticationServiceBase.cs:181-183`). Soft-deleted accounts fall out through EF global query filters
-and return the same generic 401 as a wrong password (`AuthenticationServiceBase.cs:185-215`), and so
-does an account with no stored credential at all (the external-OAuth shape), which also pays one
-throwaway key derivation so its 401 does not come back measurably faster than a real check
-(`AuthenticationServiceBase.cs:192-205`, `AuthenticationServiceBase.cs:960-968`): the API never
-reveals whether an email exists. The app's candidate gate, the email-confirmation gate and the
-second-factor challenge all run *after* the password check (`AuthenticationServiceBase.cs:217-251`),
-and a successful login clears the attempt counters (`AuthenticationServiceBase.cs:269`) before
-handing off to the shared token-issue path (`AuthenticationServiceBase.cs:271-281`).
+(`AuthenticationServiceBase.Login.cs:55-57`). Soft-deleted accounts fall out through EF global query filters
+and return the same generic 401 as a wrong password (`AuthenticationServiceBase.Login.cs:59-89`), and so
+does an account with no stored credential at all (the external-OAuth shape) or a machine client's
+service account, which also pays one throwaway key derivation so its 401 does not come back
+measurably faster than a real check (`AuthenticationServiceBase.Login.cs:66-79`,
+`AuthenticationServiceBase.Login.cs:174-181`, `AuthenticationServiceBase.Login.cs:183-205`): the API
+never reveals whether an email exists. The "has a stored password" half of that test is public as
+[`AuthUserCredentialExtensions`](#authusercredentialextensions)`.HasStoredPassword`
+(`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/Credentials/AuthUserCredentialExtensions.cs:8`,
+`AuthUserCredentialExtensions.cs:17-21`), which answers through the same `PasswordCredential.IsStored`
+definition the sign-in uses (a non-empty hash and a non-empty salt), so an app never keeps a second
+copy that could drift from it (`AuthUserCredentialExtensions.cs:3-6`, `AuthUserCredentialExtensions.cs:10-13`). The app's candidate gate, the email-confirmation gate and the
+second-factor challenge all run *after* the password check (`AuthenticationServiceBase.Login.cs:91-125`),
+and a successful login clears the attempt counters (`AuthenticationServiceBase.Login.cs:144`) before
+handing off to the shared token-issue path (`AuthenticationServiceBase.Login.cs:146-161`).
 
-The last step of a sign-in is a best-effort password rehash (`AuthenticationServiceBase.cs:290`): when
+The last step of a sign-in is a best-effort password rehash (`AuthenticationServiceBase.Login.cs:165`): when
 the tokens were issued, the app's `User` implements
 [`IPasswordRehashableUser`](#ipasswordrehashableuser), and the hasher reports `NeedsRehash`, the base
 re-derives the hash from the plaintext it still holds and saves it on its own through the unit of work
-(`AuthenticationServiceBase.cs:1006-1037`). It runs after issue so the session save never carries the
+(`AuthenticationServiceBase.Login.cs:243-274`). It runs after issue so the session save never carries the
 user row, and on `CancellationToken.None` with every failure contained, so a refused invariant, a
 concurrency conflict or a dropped connection cannot fail a sign-in that has already succeeded: the
-record is simply upgraded on a later sign-in (`AuthenticationServiceBase.cs:994-1002`). A refusal by
+record is simply upgraded on a later sign-in (`AuthenticationServiceBase.Login.cs:225-239`). A refusal by
 the aggregate is logged through [`AuthenticationServiceLog`](#authenticationservicelog)
-(`AuthenticationServiceBase.cs:1053`), an internal source-generated companion with two warnings:
+(`AuthenticationServiceBase.cs:173`), an internal source-generated companion with two warnings:
 `PasswordRehashRejected` carries the user id and the error codes, never password material
-(`AuthenticationServiceBase.cs:1058-1061`), and `SignInFailed` is the one line every failed password
+(`AuthenticationServiceBase.cs:178-181`), and `SignInFailed` is the one line every failed password
 sign-in writes, carrying the outcome and a 12-hex-character hash of the normalized address, never the
-address (`AuthenticationServiceBase.cs:1056`, `AuthenticationServiceBase.cs:1063-1065`), alongside the
-failure count on the `MMCA.Common.Auth` meter (`AuthenticationServiceBase.cs:978-986`); it is a separate non-generic class so the public base does not
-have to be `partial` (`AuthenticationServiceBase.cs:1049-1052`). Any other failure is logged and counted
+address (`AuthenticationServiceBase.cs:176`, `AuthenticationServiceBase.cs:183-185`), alongside the
+failure count on the `MMCA.Common.Auth` meter (`AuthenticationServiceBase.Login.cs:207-223`); it is a separate non-generic class so the public base does not
+have to be `partial` (`AuthenticationServiceBase.cs:169-172`). Any other failure is logged and counted
 on the `MMCA.Common.BestEffort` meter under the `password-rehash` operation name
-(`AuthenticationServiceBase.cs:89`, `AuthenticationServiceBase.cs:1013-1015`). The logger is
+(`AuthenticationServiceBase.cs:81`, `AuthenticationServiceBase.Login.cs:250-251`). The logger is
 [`AuthenticationValidators`](#authenticationvalidators)`.Logger`, created from the injected
 `ILoggerFactory` under the fixed `MMCA.Common.Application.Auth.AuthenticationService` category and
 carried on that dependency bundle rather than as another constructor parameter
@@ -286,24 +292,26 @@ carried on that dependency bundle rather than as another constructor parameter
 derivation above is the hasher's own `BurnVerificationCost`, which costs what verifying the most
 expensive record the hasher can have stored costs (for the shipped hasher, the larger of its current
 and legacy work factors), so an unknown address costs the same as an account still on an older record
-(`AuthenticationServiceBase.cs:951-959`, `AuthenticationServiceBase.cs:967`).
+(`AuthenticationServiceBase.Login.cs:188-196`, `AuthenticationServiceBase.Login.cs:204`).
 
-`RegisterAsync` (`AuthenticationServiceBase.cs:296`) first refuses a request that did not accept the
-Terms of Service when the host configures a current terms version (`AuthenticationServiceBase.cs:311-314`,
+`RegisterAsync` (`AuthenticationServiceBase.Registration.cs:20`) first refuses a request that did not accept the
+Terms of Service when the host configures a current terms version (`AuthenticationServiceBase.Registration.cs:35-38`,
 covered in the Terms of Service section below), then rate-limits by source IP, rejects a duplicate
-email as a conflict, hashes the password, saves, and only then runs the app's post-commit hook, counts
-the registration, and opens the session (`AuthenticationServiceBase.cs:316-392`), unless the
+email as a conflict, hashes the password, gives a new account with no stored language the culture the
+request was made in (so the confirmation email, composed later in the recipient's stored culture, is
+not sent in the default language; `AuthenticationServiceBase.Registration.cs:119-134`), saves, and only then runs the app's post-commit hook, counts
+the registration, and opens the session (`AuthenticationServiceBase.Registration.cs:40-116`), unless the
 email-confirmation gate would refuse the new account's sign-in, in which case it returns
-`RegistrationOutcome.ConfirmationPending` with no session (`AuthenticationServiceBase.cs:382-388`). The up-front email
+`RegistrationOutcome.ConfirmationPending` with no session (`AuthenticationServiceBase.Registration.cs:106-112`). The up-front email
 check is a check-then-act, so two concurrent registrations for the same address both pass it and the
 loser only fails on the insert. The save is therefore wrapped in a deliberately broad catch that
 re-checks the address and, if it now exists, returns the *same* conflict the serialized path would
-have produced, rethrowing anything else (`AuthenticationServiceBase.cs:345-373`); the shared failure
-factory keeps the two paths indistinguishable to the caller (`AuthenticationServiceBase.cs:1044`). The
+have produced, rethrowing anything else (`AuthenticationServiceBase.Registration.cs:69-97`); the shared failure
+factory keeps the two paths indistinguishable to the caller (`AuthenticationServiceBase.Registration.cs:160-162`). The
 catch is broad because the Application layer has no EF Core dependency by layer rule and cannot name
 `DbUpdateException`; the re-check is what narrows it, and it deliberately runs on
 `CancellationToken.None` so a cancelled save can still be classified
-(`AuthenticationServiceBase.cs:365-367`). The password rule a registration is validated against is
+(`AuthenticationServiceBase.Registration.cs:89-91`). The password rule a registration is validated against is
 defined exactly once, in [`PasswordComplexity`](#passwordcomplexity)
 (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/PasswordComplexity.cs:18`): 8 to 128 UTF-16 code
 units (`PasswordComplexity.cs:21`, `PasswordComplexity.cs:24`) with an uppercase letter, a lowercase
@@ -312,19 +320,21 @@ timeout, so an accented or CJK letter counts as a letter and never as the specia
 (`PasswordComplexity.cs:12-16`, `PasswordComplexity.cs:27-43`), combined in `Evaluate`
 (`PasswordComplexity.cs:52-57`). It lives in Shared because both sides read it: the server's
 `StrongPasswordRules` matches the same four patterns and the same ceiling
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:256-260`), and
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:264-268`), and
 the client form attribute calls `Evaluate`
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/PasswordComplexityAttribute.cs:25`), so the
 two cannot give different verdicts for one input, which is the validation-parity point of rubric §24
 the type's own remarks cite (`PasswordComplexity.cs:5-10`).
 
-`RefreshTokenAsync` (`AuthenticationServiceBase.cs:396`) extracts claims from the *expired* access
-token (signature still verified, only lifetime skipped, `AuthenticationServiceBase.cs:408-410`), reads
+`RefreshTokenAsync` (`AuthenticationServiceBase.Sessions.cs:19`) extracts claims from the *expired* access
+token (signature still verified, only lifetime skipped, `AuthenticationServiceBase.Sessions.cs:31-38`), reads
 the identifier off `sub` through [`ClaimsPrincipalExtensions`](#claimsprincipalextensions)
-(`AuthenticationServiceBase.cs:417-420`), carries the `mfa` claim the user already earned across the
+(`AuthenticationServiceBase.Sessions.cs:40-48`), carries the `mfa` claim the user already earned across the
 rotation so a signed-in session is not quietly demoted every fifteen minutes
-(`AuthenticationServiceBase.cs:440-445`), and then hands the presented refresh token to the issuer's
-`RotateAsync` (`AuthenticationServiceBase.cs:455-461`). Every failure path returns a
+(`AuthenticationServiceBase.Sessions.cs:63-68`), carries the sign-in instant (`auth_time`) across
+unchanged, because a refresh is not a sign-in and a stolen refresh token must not make its session look
+recently signed in (`AuthenticationServiceBase.Sessions.cs:70-73`), and then hands the presented refresh token to the issuer's
+`RotateAsync` (`AuthenticationServiceBase.Sessions.cs:76-84`). Every failure path returns a
 [`Result`](group-01-result-error-handling.md#result) rather than throwing, matching the framework-wide
 Result pattern (see [primer §2](00-primer.md#2-architectural-styles-this-codebase-commits-to)).
 
@@ -344,18 +354,18 @@ token-less success value that lets `RegisterAsync` keep its return type, and the
 answers `202 Accepted` with a [`RegistrationPendingResponse`](#registrationpendingresponse)
 (`AuthenticationResponse.cs:21`) instead of `201`. Password sign-in outcomes are counted on an
 OpenTelemetry meter, [`AuthSignInMetrics`](#authsigninmetrics)
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:1101`), whose tags
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:221`), whose tags
 carry only the low-cardinality outcome, never an address, a user id or a client IP. The same meter
 carries the untagged `mmca.auth.refresh_reuse` counter in
-[`AuthSecurityMetrics`](#authsecuritymetrics) (`AuthenticationServiceBase.cs:1161`,
-`AuthenticationServiceBase.cs:1164-1167`), one increment per presented refresh token that had already
+[`AuthSecurityMetrics`](#authsecuritymetrics) (`AuthenticationServiceBase.cs:284`,
+`AuthenticationServiceBase.cs:287-290`), one increment per presented refresh token that had already
 been rotated and so revoked its whole family. Several of them mark boundaries worth noting: password change is
 dispatched straight through its command handler at the controller layer rather than brokered by
 [`IAuthenticationService`](#iauthenticationservice)
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:12`), the same is
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:14`), the same is
 true of the forgot/reset pair below ([`ForgotPasswordRequest`](#forgotpasswordrequest),
 [`ResetPasswordRequest`](#resetpasswordrequest)), and `ExternalLoginAsync` is an abstract member with
-no default body, so every implementation supplies it (`IAuthenticationService.cs:163-170`), because
+no default body, so every implementation supplies it (`IAuthenticationService.cs:167-174`), because
 OAuth account linking stays coupled to the app's own `User` factory. `OAuthCodeExchangeRequest` carries only an
 opaque single-use code
 (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/OAuthCodeExchangeRequest.cs:11`) precisely so the
@@ -390,27 +400,27 @@ request validators (`RegisterRequestValidator.cs:16-17`, `ChangePasswordRequestV
 
 A refresh token is no longer a column on the user row. Every issue opens its own
 [`RefreshSession`](#refreshsession)
-(`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:46`), so signing in on a phone
+(`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:48`), so signing in on a phone
 leaves a laptop signed in, and the store holds only the token's digest: `Create` hashes on the way in
-so the plaintext never reaches a property (`RefreshSession.cs:184-286`), and `HashToken` is an
+so the plaintext never reaches a property (`RefreshSession.cs:186-288`), and `HashToken` is an
 unsalted, deterministic SHA-256 rendered as 64 upper-case hex characters precisely because lookups are
-*by* hash (`RefreshSession.cs:301-305`, width constant at `RefreshSession.cs:49`). The encoding is
+*by* hash (`RefreshSession.cs:303-307`, width constant at `RefreshSession.cs:51`). The encoding is
 part of the contract, not an implementation detail: the type's own remarks give the byte-for-byte SQL
-Server equivalent a consumer's data migration has to reproduce (`RefreshSession.cs:292-298`). The row
+Server equivalent a consumer's data migration has to reproduce (`RefreshSession.cs:294-300`). The row
 is deliberately *not* an aggregate: no audit stamps, no soft-delete flag, no concurrency token, like
 `OutboxMessage` and `AuditTrailEntry`, because a row is edited only to be revoked or anonymized, is
 deleted only by the retention sweep, and no global query filter may hide a revoked row from the reuse
-check while it is kept (`RefreshSession.cs:27-37`). `Revoke` is idempotent by refusal, so the first
-reason and instant recorded are the ones kept (`RefreshSession.cs:315-330`), and the five reason
+check while it is kept (`RefreshSession.cs:27-39`). `Revoke` is idempotent by refusal, so the first
+reason and instant recorded are the ones kept (`RefreshSession.cs:317-332`), and the five reason
 constants (`Rotated`, `SignedOut`, `ReuseDetected`, `SessionCapExceeded`, `AccountDeleted`,
-`RefreshSession.cs:67-79`) are what an operator reads afterwards. The row is also an `IAnonymizable`
-(`RefreshSession.cs:46`): the captured `IpAddress` and `UserAgent` are personal data
-(`RefreshSession.cs:39-44`, `RefreshSession.cs:123`, `RefreshSession.cs:130`), so `Anonymize` clears
+`RefreshSession.cs:69-81`) are what an operator reads afterwards. The row is also an `IAnonymizable`
+(`RefreshSession.cs:48`): the captured `IpAddress` and `UserAgent` are personal data
+(`RefreshSession.cs:41-46`, `RefreshSession.cs:125`, `RefreshSession.cs:132`), so `Anonymize` clears
 both for an erasure while the hashes and the revocation chain stay, which keeps reuse detection working
-on an anonymized row (`RefreshSession.cs:339-351`).
+on an anonymized row (`RefreshSession.cs:341-353`).
 
 Rotation leaves a chain, and the chain is the security mechanism. Using a session revokes it and
-records the successor in `ReplacedByTokenHash` (`RefreshSession.cs:103`), so presenting an
+records the successor in `ReplacedByTokenHash` (`RefreshSession.cs:105`), so presenting an
 already-rotated token lands on a *revoked* row rather than on nothing: that is the
 [ADR-050](https://ivanball.github.io/docs/adr/050-jwt-refresh-token-rotation.html) reuse signal, and
 [`AuthSessionIssuer`](#authsessionissuer) answers it by revoking every live session the user holds
@@ -438,34 +448,34 @@ inside the grace is a 409, and anything else is answered exactly like a replay
 (`AuthSessionIssuer.cs:571-589`).
 
 [`IRefreshSessionStore`](#irefreshsessionstore)
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs:21`) is the narrow
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs:23`) is the narrow
 persistence port: add, find by hash (revoked and expired rows included, which is load-bearing for
-reuse detection, `IRefreshSessionStore.cs:28-37`), list a user's un-revoked sessions
-(`IRefreshSessionStore.cs:45`), list *every* row a user holds, revoked and expired included, because
-account erasure has to anonymize them all (`IRefreshSessionStore.cs:49-61`), return the distinct users
+reuse detection, `IRefreshSessionStore.cs:30-39`), list a user's un-revoked sessions
+(`IRefreshSessionStore.cs:47`), list *every* row a user holds, revoked and expired included, because
+account erasure has to anonymize them all (`IRefreshSessionStore.cs:51-63`), return the distinct users
 holding a live session and count each requested user's live sessions in one grouped query, both
-evaluated in the store against a caller-supplied `now` (`IRefreshSessionStore.cs:85-99`,
-`IRefreshSessionStore.cs:116-128`), find one of a user's sessions by id with the owner *inside* the query
-so another account's id is indistinguishable from a nonexistent one (`IRefreshSessionStore.cs:130-143`),
-re-read one session by id *untracked* for the rotation loser above (`IRefreshSessionStore.cs:145-159`,
+evaluated in the store against a caller-supplied `now` (`IRefreshSessionStore.cs:87-101`,
+`IRefreshSessionStore.cs:118-130`), find one of a user's sessions by id with the owner *inside* the query
+so another account's id is indistinguishable from a nonexistent one (`IRefreshSessionStore.cs:132-145`),
+re-read one session by id *untracked* for the rotation loser above (`IRefreshSessionStore.cs:147-161`,
 an abstract member; a null answer reads as "cannot tell" and is met with the conservative family
-revocation), save, and `TryRotateAsync` (`IRefreshSessionStore.cs:195`).
+revocation), save, and `TryRotateAsync` (`IRefreshSessionStore.cs:198`).
 Implementations must return **tracked** instances from every lookup except that read-only re-read,
 because revocation is a mutation on an instance the store handed out and a no-tracking read would drop
-it at save time (`IRefreshSessionStore.cs:15-20`). The default `TryRotateAsync` body
+it at save time (`IRefreshSessionStore.cs:17-22`). The default `TryRotateAsync` body
 (revoke in memory, add, save) is atomic only per instance, which is all an in-memory or test store can
 offer; the shipped EF implementation
 [`EFRefreshSessionStore`](group-07-persistence-ef-core.md#efrefreshsessionstore) overrides it with a
 conditional `ExecuteUpdateAsync` the database arbitrates
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:332-357`).
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:333-358`).
 That is the [Rubric §8, Data Architecture] half of the story, and the store is registered scoped
 alongside the unit of work it shares a `DbContext` with, so a login and its session insert commit
-together (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:185-191`).
+together (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:191-197`).
 
 The workflow around the port lives in [`AuthSessionIssuer`](#authsessionissuer)
 (`AuthSessionIssuer.cs:42`), not in the authentication base, and is small and worth reading end to
-end. `IssueTokensAsync` (`AuthenticationServiceBase.cs:703`), through its private core
-`IssueTokensCoreAsync` (`AuthenticationServiceBase.cs:737-755`), hands the user's id and a minting callback
+end. `IssueTokensAsync` (`AuthenticationServiceBase.Sessions.cs:189`), through its private core
+`IssueTokensCoreAsync` (`AuthenticationServiceBase.Sessions.cs:223`), hands the user's id and a minting callback
 to the issuer's `IssueAsync` (`AuthSessionIssuer.cs:86`), which opens the session *before* it mints
 the access token, because the token carries the session's id and a session only has an id once it has
 been created (`AuthSessionIssuer.cs:76-89`). `OpenSessionAsync` (`AuthSessionIssuer.cs:494`) mints the
@@ -479,9 +489,9 @@ claim, stamped by [`SessionStampingTokenService`](#sessionstampingtokenservice)
 (`AuthSessionIssuer.cs:766`), a private pass-through `ITokenService` that the issuer exposes as its
 `TokenService` (`AuthSessionIssuer.cs:67-77`) and arms through `MintForSession` for the duration of the
 app's `CreateAccessToken` call (`AuthSessionIssuer.cs:133-148`, reached from
-`AuthenticationServiceBase.cs:823-824`). Doing it with a wrapper rather than by changing the hook's
+`AuthenticationServiceBase.Sessions.cs:261-262`). Doing it with a wrapper rather than by changing the hook's
 signature is what makes the claim additive: every existing subclass keeps compiling and starts
-emitting `sid` with no edit. `GetSessionsAsync` (`AuthenticationServiceBase.cs:505`) delegates to the
+emitting `sid` with no edit. `GetSessionsAsync` (`AuthenticationServiceBase.Sessions.cs:128`) delegates to the
 issuer's `ListActiveAsync` (`AuthSessionIssuer.cs:261`), which projects the
 user's live sessions into [`RefreshSessionSummaryResponse`](#refreshsessionsummaryresponse)
 (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Responses/RefreshSessionSummaryResponse.cs:28`), newest first,
@@ -489,18 +499,18 @@ flagging the caller's own device by comparing against the session id the caller 
 `sid` (`AuthSessionIssuer.cs:269-283`); the response deliberately omits the token hash and the
 rotation link, since nothing a client does with a session needs anything but its id
 (`RefreshSessionSummaryResponse.cs:6-11`). `RevokeSessionByIdAsync`
-(`AuthenticationServiceBase.cs:533`, delegating to `AuthSessionIssuer.cs:318`) signs one device out
+(`AuthenticationServiceBase.Sessions.cs:156`, delegating to `AuthSessionIssuer.cs:318`) signs one device out
 and treats an already-revoked row as a success that writes nothing, because a device list clicked
 twice is the most ordinary duplicate in the feature (`AuthSessionIssuer.cs:333-340`), while
-`RevokeTokenAsync` (`AuthenticationServiceBase.cs:471`, delegating to `AuthSessionIssuer.cs:193`)
+`RevokeTokenAsync` (`AuthenticationServiceBase.Sessions.cs:94`, delegating to `AuthSessionIssuer.cs:193`)
 degrades to signing every device out when the presented token does not identify a live session of
 this user's (`AuthSessionIssuer.cs:203-217`). Those methods
-surface on [`IAuthenticationService`](#iauthenticationservice) (`IAuthenticationService.cs:69`,
-`IAuthenticationService.cs:98`, `IAuthenticationService.cs:134`) and are exposed by
+surface on [`IAuthenticationService`](#iauthenticationservice) (`IAuthenticationService.cs:71`,
+`IAuthenticationService.cs:101`, `IAuthenticationService.cs:138`) and are exposed by
 [`AuthControllerBase`](group-12-api-hosting-mapping.md#authcontrollerbase) as `revoke`, `my-sessions`,
 and a per-session route
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:223`,
-`AuthControllerBase.cs:284`, `AuthControllerBase.cs:472`).
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:224`,
+`AuthControllerBase.cs:285`, `AuthControllerBase.cs:473`).
 
 [`RefreshSessionSettings`](#refreshsessionsettings)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:9`) is where a host
@@ -522,7 +532,7 @@ treats every returning rotated token as reuse (`RefreshSessionSettings.cs:82-96`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs:53`)
 is registered only when the flag is set, so a service with no `RefreshSessions` table never starts a
 sweep over a table it does not have
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:237-245`), and the mapping
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:243-251`), and the mapping
 itself is opt-in through
 [`RefreshSessionModelBuilderExtensions`](group-07-persistence-ef-core.md#refreshsessionmodelbuilderextensions)`.ApplyRefreshSessionConfiguration`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:50`).
@@ -583,7 +593,7 @@ section below).
 and theme plus a single `UpdatePreferences` mutator that always replaces *both* fields
 (`IUserPreferences.cs:13-25`); the shared workflow is what preserves the other preference, passing the
 stored value for any field the request left null
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePreferences/ChangePreferencesHandlerBase.cs:53-55`),
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePreferences/ChangePreferencesHandlerBase.cs:63-65`),
 which is the null-means-unchanged contract stated on
 [`ChangePreferencesRequest`](#changepreferencesrequest) and mirrored by
 [`UserPreferencesResponse`](#userpreferencesresponse)
@@ -633,7 +643,7 @@ Verification accepts exactly those two shapes and nothing else: a salt of the wr
 other length, or a versioned hash whose stored count falls outside 100,000 to 2,000,000 verifies
 nothing (`PasswordHasher.cs:99-102`, `PasswordHasher.cs:143-159`). That closes two holes at once: an
 empty hash and salt (the external-OAuth account shape) can no longer compare two empty spans as equal
-(`PasswordHasher.cs:92-98`), and a tampered row can neither lower the cost of guessing its password nor
+(`PasswordHasher.cs:93-99`), and a tampered row can neither lower the cost of guessing its password nor
 turn a sign-in into a CPU denial of service (`PasswordHasher.cs:48-58`). That is a compact
 [Rubric §11, Security] story: a modern KDF, a self-describing work factor and a constant-time compare
 in one small type, all behind the [`IPasswordHasher`](#ipasswordhasher) port
@@ -656,11 +666,11 @@ else a real password change triggers, such as revoking sessions or notifying the
 as it is (`IPasswordRehashableUser.cs:8-9`).
 
 [`LoginProtectionService`](#loginprotectionservice)
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:42`) adds the
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:44`) adds the
 [ADR-029](https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html) gates on
 top, backed by [`ICacheService`](group-09-caching.md#icacheservice) rather than a database so the
 counters are cheap and self-expiring. Counter keys are built from an `Email`-normalized identity
-(`LoginProtectionService.cs:82`, `LoginProtectionService.cs:84`), so `User@x.com`, `user@x.com`, and a padded variant collapse onto
+(`LoginProtectionService.Lockout.cs:287`, `LoginProtectionService.Lockout.cs:302`), so `User@x.com`, `user@x.com`, and a padded variant collapse onto
 one lockout instead of handing an attacker three independent budgets. The normalization itself lives
 once, in the internal [`EmailIdentity`](#emailidentity) helper
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailIdentity.cs:14`), which every
@@ -671,24 +681,38 @@ never carries the address itself: `KeySegment` is a 64-character hex SHA-256 of 
 because a key travels further than the entry it names (Redis key names, the two-level cache's read-fault
 warnings, Redis client exception messages) and none of those places may carry an email address
 (`EmailIdentity.cs:16-26`); the registration counter hashes the client IP, normalized by
-`ClientAddressKey.For`, for the same reason (`LoginProtectionService.cs:284-287`). After
+`ClientAddressKey.For`, for the same reason (`LoginProtectionService.cs:145-148`). After
 [`LoginProtectionSettings`](#loginprotectionsettings)`.MaxFailedAttempts` consecutive failures
 (default 5,
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionSettings.cs:18`) it applies an
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionSettings.cs:20`) of one account
+from one client network (IPv4 /24, IPv6 /64, hashed like every other key segment), it applies an
 exponential-backoff lockout capped at `MaxLockoutSeconds` (default 300,
-`LoginProtectionSettings.cs:24`), with a deliberately clamped shift exponent so a persistent attacker
-cannot wrap the TTL back to something small (`LoginProtectionService.cs:174`), and it rate-limits
-registrations per source IP (default 10 per 60-minute window, `LoginProtectionSettings.cs:37-43`,
-`LoginProtectionService.cs:214-269`). Every setting carries a `[Range]` attribute, which is what makes
-the clamp argument airtight: `MaxLockoutSeconds` cannot exceed 3600 (`LoginProtectionSettings.cs:23`),
+`LoginProtectionSettings.cs:36`) to that account on that network only; a second, much higher
+per-account ceiling, `MaxFailedAttemptsPerAccount` (default 50, `LoginProtectionSettings.cs:30`),
+locks the account on every network. Each scope is a private
+[`LockoutScope`](#lockoutscope) value: its attempt counter, lockout flag, lockout-until stamp and
+marker keys plus the threshold that locks it
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:347-353`,
+built at `LoginProtectionService.Lockout.cs:284-310`, network segment at
+`LoginProtectionService.Lockout.cs:318-344`), and the lockout check reads the network scope first and
+the account scope second (`LoginProtectionService.Lockout.cs:44-58`). That split keeps an attacker on
+one network from locking the real owner out everywhere with a handful of guesses, while a run
+spread across many networks still meets the account ceiling. The shift exponent is deliberately
+clamped so a persistent attacker cannot wrap the TTL back to something small
+(`LoginProtectionService.Lockout.cs:232-238`), and the service also rate-limits registrations per
+source IP (default 10 per 60-minute window, `LoginProtectionSettings.cs:49-55`,
+`LoginProtectionService.cs:77-129`). Every setting carries a `[Range]` attribute, which is what makes
+the clamp argument airtight: `MaxLockoutSeconds` cannot exceed 3600 (`LoginProtectionSettings.cs:35`),
 and `1 << 30` already dwarfs that. The [`ILoginProtectionService`](#iloginprotectionservice) port
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ILoginProtectionService.cs:10`) is what the
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ILoginProtectionService.cs:23`) is what the
 workflow depends on, and it calls the gates at exactly the right points (increment on failed login,
 reset on success), so the protection is centralized rather than sprinkled through each app's
-controller. One documented trade-off is stated in source: the attempt increment is a
-read-modify-write rather than an atomic counter, because the native Redis `INCR` path wrote a key shape
-`IDistributedCache` could not read back (`LoginProtectionService.cs:102-110`). Sequential guessing, which
-is what a credential-stuffing run looks like, still trips the lockout.
+controller. The overload of `CheckLockoutAsync` that takes no client address is kept only so existing
+callers compile and is marked `[Obsolete]`, because without the address a lockout cannot be scoped to
+the network the failures came from (`LoginProtectionService.Lockout.cs:37-42`). The attempt increment
+is atomic in the counter store, so a burst of genuinely concurrent guesses counts every one, and the
+counting window is fixed by the first failure, so later failures never extend it
+(`LoginProtectionService.Lockout.cs:206-215`).
 
 ## The second factor: one optional step in the same sign-in
 
@@ -787,10 +811,10 @@ codes: `Authentication.TwoFactorRequired` when a code was needed and none arrive
 `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/TwoFactorErrors.cs:18`,
 `TwoFactorErrors.cs:21`). Which method satisfied the challenge is what the issued token records:
 [`AuthClaimTypes`](#authclaimtypes) names the `mfa` claim and its two values, `otp` and `recovery`
-(`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:63`, `AuthClaimTypes.cs:66`,
-`AuthClaimTypes.cs:69`), read back through
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:64`, `AuthClaimTypes.cs:67`,
+`AuthClaimTypes.cs:70`), read back through
 [`ClaimsPrincipalExtensions`](#claimsprincipalextensions)`.HasMultiFactor` and `FindMultiFactorMethod`
-(`ClaimsPrincipalExtensions.cs:161`, `ClaimsPrincipalExtensions.cs:180`), which is how a presence check
+(`ClaimsPrincipalExtensions.cs:191`, `ClaimsPrincipalExtensions.cs:210`), which is how a presence check
 stays out of [`ICurrentUserService`](#icurrentuserservice). The wire shapes are
 [`TwoFactorCodeRequest`](#twofactorcoderequest) with its
 [`TwoFactorCodeRequestValidator`](#twofactorcoderequestvalidator),
@@ -841,7 +865,7 @@ encoded (`PasswordResetTokenService.cs:41`, `PasswordResetTokenService.cs:86`), 
 expired, mismatched, attempt-capped) collapses into one generic failure
 (`PasswordResetTokenService.cs:188-192`). The settings bind from the `PasswordReset` configuration
 section and the service is registered scoped in Infrastructure DI (`PasswordResetSettings.cs:13`,
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:179-183`).
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:185-189`).
 
 The workflow around the port lives in the group-14 handler bases, and it is where the
 anti-enumeration rule is enforced.
@@ -870,19 +894,19 @@ opens a replay window; a token burned by a later invariant failure costs the use
 request, `ResetPasswordHandlerBase.cs:74-84`), hashes through [`IPasswordHasher`](#ipasswordhasher)
 and writes the credential through the aggregate's `ChangePassword`
 (`ResetPasswordHandlerBase.cs:110-111`), then clears the login-protection counters so a user who reset
-*because* of a lockout is not left locked out (`ResetPasswordHandlerBase.cs:120`).
+*because* of a lockout is not left locked out (`ResetPasswordHandlerBase.cs:122`).
 [`ResetPasswordRequestValidator`](#resetpasswordrequestvalidator)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/ResetPasswordRequestValidator.cs:12`)
 includes the same [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest) that
 registration and change-password use (`ResetPasswordRequestValidator.cs:23`), so a reset is not a way
 around the complexity policy. The endpoints are
 [`PasswordResetAuthControllerBase<TForgotPasswordCommand, TResetPasswordCommand>`](group-12-api-hosting-mapping.md#passwordresetauthcontrollerbasetforgotpasswordcommand-tresetpasswordcommand)
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:43`):
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:45`):
 both actions are `[AllowAnonymous]` and rate-limited per IP exactly as login and register are
-(`PasswordResetAuthControllerBase.cs:77-78`, `PasswordResetAuthControllerBase.cs:101-102`),
-`forgot-password` answers 202 for any well-formed request (`PasswordResetAuthControllerBase.cs:79`,
-`PasswordResetAuthControllerBase.cs:92`), and `reset-password` collapses every rejection into a single
-401 (`PasswordResetAuthControllerBase.cs:105`).
+(`PasswordResetAuthControllerBase.cs:82-83`, `PasswordResetAuthControllerBase.cs:106-107`),
+`forgot-password` answers 202 for any well-formed request (`PasswordResetAuthControllerBase.cs:84`,
+`PasswordResetAuthControllerBase.cs:97`), and `reset-password` collapses every rejection into a single
+401 (`PasswordResetAuthControllerBase.cs:110`).
 
 ## Email confirmation: the same token shape, a different prefix
 
@@ -953,7 +977,7 @@ Recording consent to a host's Terms of Service is opt-in the same way, and unset
 [`LegalAcceptanceOptions`](#legalacceptanceoptions)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Legal/LegalAcceptanceOptions.cs:12`) binds from
 the `Legal` section (`LegalAcceptanceOptions.cs:15`) through `AddLegalAcceptance(configuration)`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:148-154`) and carries a
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:150-156`) and carries a
 single value, `CurrentTermsVersion` (`LegalAcceptanceOptions.cs:21`). With no version configured,
 registration does not ask, the read endpoint reports every user as current, and the accept endpoint
 has nothing to accept (`LegalAcceptanceOptions.cs:7-11`); changing the version asks every signed-in
@@ -982,22 +1006,22 @@ Registration reads the version without a new constructor dependency:
 exposes `CurrentTermsVersion` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationValidators.cs:38`,
 `AuthenticationValidators.cs:84`), which
 [`AuthenticationServiceBase<TUser>`](#authenticationservicebasetuser) surfaces to its subclasses
-(`AuthenticationServiceBase.cs:145`). When a version is configured and the plain `AcceptedTerms` flag
+(`AuthenticationServiceBase.cs:139`). When a version is configured and the plain `AcceptedTerms` flag
 on [`RegisterRequest`](#registerrequest)
 (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/RegisterRequest.cs:26`) is false,
 `RegisterAsync` fails before the rate limit with
 [`LegalAcceptanceErrors`](#legalacceptanceerrors)`.TermsNotAccepted`
-(`AuthenticationServiceBase.cs:311-314`,
+(`AuthenticationServiceBase.Registration.cs:35-38`,
 `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Legal/LegalAcceptanceErrors.cs:22-25`); it is a
 flag rather than a version because the anonymous register page cannot read the version
-(`AuthenticationServiceBase.cs:308-310`). The app's `CreateUser` override then stamps the configured
+(`AuthenticationServiceBase.Registration.cs:32-34`). The app's `CreateUser` override then stamps the configured
 version on a user that implements [`ILegalAcceptingUser`](#ilegalacceptinguser)
-(`AuthenticationServiceBase.cs:137-140`), a Domain contract of two read-only properties and a
+(`AuthenticationServiceBase.cs:131-134`), a Domain contract of two read-only properties and a
 `Result`-returning `AcceptTerms` that should treat the version already on record as an ordinary repeat
 (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ILegalAcceptingUser.cs:21`,
 `ILegalAcceptingUser.cs:24`, `ILegalAcceptingUser.cs:27`, `ILegalAcceptingUser.cs:29-37`). A user
 created outside `RegisterAsync` (the external-login path) is left unstamped and asked by the UI's
-acceptance gate on first sign-in (`AuthenticationServiceBase.cs:141-142`).
+acceptance gate on first sign-in (`AuthenticationServiceBase.cs:135-136`).
 
 After registration the standing is read and recorded through
 [`ILegalAcceptanceService`](#ilegalacceptanceservice)
@@ -1028,13 +1052,13 @@ the [Rubric §30, Compliance/Privacy/Data Governance] reading of this cluster.
 Once a request is authenticated, downstream code needs the caller's identity without re-parsing the
 JWT, and it needs one answer no matter which pipeline produced the principal. That is the job of
 [`ClaimsPrincipalExtensions`](#claimsprincipalextensions)
-(`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:18`): `FindUserIdValue`
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:19`): `FindUserIdValue`
 reads the raw `sub` claim and falls back to the `ClaimTypes.NameIdentifier` form the JWT bearer
-handler maps it onto (`ClaimsPrincipalExtensions.cs:26-28`), `GetUserId` parses that value through
+handler maps it onto (`ClaimsPrincipalExtensions.cs:27-29`), `GetUserId` parses that value through
 `IParsable<T>` in the invariant culture so the solution-wide identifier alias can change shape without
-editing any reader (`ClaimsPrincipalExtensions.cs:40-44`), and `FindSessionId` reads the `sid` claim,
+editing any reader (`ClaimsPrincipalExtensions.cs:41-45`), and `FindSessionId` reads the `sid` claim,
 treating absence as an ordinary "the caller's own device is unknown" rather than an error
-(`ClaimsPrincipalExtensions.cs:143-147`). [`AuthClaimTypes`](#authclaimtypes)
+(`ClaimsPrincipalExtensions.cs:172-176`). [`AuthClaimTypes`](#authclaimtypes)
 (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:9`) names the three claim types
 this group cares about: the framework-custom `"permission"` (`AuthClaimTypes.cs:24`) used by the
 authorization model below, plus the standard `sub` (`AuthClaimTypes.cs:34`) and `sid`
@@ -1094,14 +1118,15 @@ for everything else (`PermissionPolicyProvider.cs:31-47`). The requirement it at
 [`PermissionRequirement`](#permissionrequirement)
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionRequirement.cs:10`), is
 evaluated by [`PermissionAuthorizationHandler`](#permissionauthorizationhandler)
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:14`),
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:13`),
 which grants access when the principal holds the permission directly (a `permission` claim) *or*
 derives it from one of its roles via [`IPermissionRegistry`](#ipermissionregistry)
-(`PermissionAuthorizationHandler.cs:30-32`,
-`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/IPermissionRegistry.cs:14`), reading the
-caller's roles through [`ClaimsPrincipalExtensions`](#claimsprincipalextensions)`.GetRoleValues`
-(`PermissionAuthorizationHandler.cs:30`,
-`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:60`), which is the one
+(`PermissionAuthorizationHandler.cs:24`,
+`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/IPermissionRegistry.cs:14`). The test itself
+is the shared [`ClaimsPrincipalExtensions`](#claimsprincipalextensions)`.HoldsPermission`
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:154-160`), which reads the
+caller's roles through `GetRoleValues` (`ClaimsPrincipalExtensions.cs:61`,
+`ClaimsPrincipalExtensions.cs:160`), the one
 place the three claim-type spellings the JWT middleware may produce are reconciled. The registry itself
 ([`PermissionRegistry`](#permissionregistry),
 `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/PermissionRegistry.cs:16`) is an immutable, frozen
@@ -1131,7 +1156,7 @@ Identity module and no grants would fail to activate every handler in the pipeli
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/UnconfiguredPermissionRegistry.cs:20`) exists to
 prevent: it is registered with `TryAdd`, so a host that called `AddAuthorizationPolicies()` keeps its
 own registry and never constructs this one
-(`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:154`). It grants nothing, so a
+(`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:158`). It grants nothing, so a
 permission-gated request is *denied* rather than allowed (`UnconfiguredPermissionRegistry.cs:37`,
 `UnconfiguredPermissionRegistry.cs:44`), and it says so exactly once, through an interlocked one-shot
 flag, in a log message naming the call that would fix it (`UnconfiguredPermissionRegistry.cs:25`,
@@ -1172,13 +1197,13 @@ controllers use to narrow *collection* endpoints to the caller's own rows
 
 Compiled grants are the baseline, not the ceiling. A host that needs an operator to move a capability
 between roles without a redeploy calls `AddStoredPermissionGrants(configuration)`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:183`), which binds
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:185`), which binds
 [`PermissionGrantSettings`](#permissiongrantsettings)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Permissions/PermissionGrantSettings.cs:12`,
-bound at `DependencyInjection.Auth.cs:185-188`), registers the EF-backed
-[`IPermissionGrantStore`](#ipermissiongrantstore) (`DependencyInjection.Auth.cs:194`), and decorates the
+bound at `DependencyInjection.Auth.cs:187-190`), registers the EF-backed
+[`IPermissionGrantStore`](#ipermissiongrantstore) (`DependencyInjection.Auth.cs:196`), and decorates the
 compiled registry with [`LayeredPermissionRegistry`](#layeredpermissionregistry)
-(`DependencyInjection.Auth.cs:216-227`). The layering rule is a union with **no deny row**: a role holds a
+(`DependencyInjection.Auth.cs:218-229`). The layering rule is a union with **no deny row**: a role holds a
 permission when either the compiled registry or the stored grants say so
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Permissions/LayeredPermissionRegistry.cs:30`,
 `LayeredPermissionRegistry.cs:55-65`), so a bad edit can add a capability but can never take away one
@@ -1193,18 +1218,18 @@ edit reaches other replicas within `CacheSeconds` (default 300, `PermissionGrant
 `DataSourceName` naming the one database that carries the rows (`PermissionGrantSettings.cs:42`),
 exactly as [`RefreshSessionSettings`](#refreshsessionsettings) does. The row itself,
 [`PermissionGrant`](#permissiongrant)
-(`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/PermissionGrant.cs:24`), is a two-column identity
-(`PermissionGrant.cs:39`, `PermissionGrant.cs:45`) trimmed and length-validated in a
-`Result`-returning factory (`PermissionGrant.cs:64`, widths at `PermissionGrant.cs:27` and
-`PermissionGrant.cs:30`), and its table is mapped only for the host that opted in, through a model gate
-whose mere registration is the opt-in the context reads (`DependencyInjection.Auth.cs:190-192`).
+(`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/PermissionGrant.cs:26`), is a two-column identity
+(`PermissionGrant.cs:41`, `PermissionGrant.cs:47`) trimmed and length-validated in a
+`Result`-returning factory (`PermissionGrant.cs:69`, widths at `PermissionGrant.cs:29` and
+`PermissionGrant.cs:32`), and its table is mapped only for the host that opted in, through a model gate
+whose mere registration is the opt-in the context reads (`DependencyInjection.Auth.cs:192-194`).
 
 The administration API sits on top of the same grants.
 [`IRoleAdministrationService`](#iroleadministrationservice)
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:35`)
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:40`)
 lists roles, reads one role, returns the catalog of role and permission names, and replaces a role's
-*stored* grants (`IRoleAdministrationService.cs:43`, `IRoleAdministrationService.cs:51`,
-`IRoleAdministrationService.cs:64`, `IRoleAdministrationService.cs:84`); it ships filled in as
+*stored* grants (`IRoleAdministrationService.cs:48`, `IRoleAdministrationService.cs:56`,
+`IRoleAdministrationService.cs:69`, `IRoleAdministrationService.cs:89`); it ships filled in as
 [`StoredPermissionRoleAdministrationService`](#storedpermissionroleadministrationservice)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:62`,
 its four methods at `:72`, `:98`, `:111`, `:133`) because both halves of that surface are
@@ -1240,8 +1265,8 @@ is read-only (it never revokes) and offers a user's live sessions newest first, 
 sign-ins, a roster's "signed in" filter (a predicate over the user entity that runs as one database
 subquery when users and sessions share a data source, and otherwise carries a bounded id list that
 fails rather than answer from a cut list), and a per-user live-session count for one roster page
-(`IUserSessionsAdministrationService.cs:23`, `IUserSessionsAdministrationService.cs:36`,
-`IUserSessionsAdministrationService.cs:40-59`, `IUserSessionsAdministrationService.cs:72`). Its default
+(`IUserSessionsAdministrationService.cs:23`, `IUserSessionsAdministrationService.cs:37`,
+`IUserSessionsAdministrationService.cs:41-60`, `IUserSessionsAdministrationService.cs:73`). Its default
 [`UserSessionsAdministrationService`](#usersessionsadministrationservice)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserSessionsAdministrationService.cs:19`)
 sits directly on [`IRefreshSessionStore`](#irefreshsessionstore) and a `TimeProvider`: it drops expired
@@ -1264,16 +1289,16 @@ The last piece of the authorization wiring is defensive rather than declarative.
 `AddAuthorizationPolicies()` installs a **fallback policy**, so an endpoint carrying no authorization
 metadata at all is denied rather than served. The requirement is its own type,
 [`FallbackAuthorizationRequirement`](#fallbackauthorizationrequirement)
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationRequirement.cs:16`),
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationRequirement.cs:17`),
 and [`FallbackAuthorizationHandler`](#fallbackauthorizationhandler)
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:35`)
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:36`)
 grants it to an authenticated caller, to a request whose path matches one of the exempt prefixes, to
 a request that matched no endpoint and names no web-root file (so the host's not-found page renders a
 404 instead of a sign-in redirect), and to a request routed to an API-versioning rejection endpoint
 (so the caller gets the 400 version error rather than a 401 challenge)
-(`FallbackAuthorizationHandler.cs:49-54`, rationale at `FallbackAuthorizationHandler.cs:19-31`). A bare `RequireAuthenticatedUser()` would not do, because a
+(`FallbackAuthorizationHandler.cs:50-56`, rationale at `FallbackAuthorizationHandler.cs:13-31`). A bare `RequireAuthenticatedUser()` would not do, because a
 Blazor host maps endpoint-routed static and framework surfaces that carry no metadata of their own and
-would be gated along with everything else (`FallbackAuthorizationRequirement.cs:11-15`), which is why
+would be gated along with everything else (`FallbackAuthorizationRequirement.cs:12-16`), which is why
 the requirement is path-aware. [`FallbackAuthorizationOptions`](#fallbackauthorizationoptions)
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationOptions.cs:14`)
 carries the `Enabled` switch (on by default, `FallbackAuthorizationOptions.cs:52`) and the editable
@@ -1343,7 +1368,7 @@ attestation `none`), and [`PasskeysServiceCollectionExtensions`](#passkeysservic
 (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs:10`) registers the
 pieces through `AddPasskeys`. [`PasskeySettings`](#passkeysettings) (`PasskeySettings.cs:19`) binds the
 `Passkeys` section and is validated at startup by [`PasskeySettingsValidator`](#passkeysettingsvalidator)
-(`MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs:12`); a credential is bound to
+(`MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs:20`); a credential is bound to
 the relying-party id, so changing the domain orphans every passkey.
 [`PasskeyCredential`](#passkeycredential)
 (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/PasskeyCredential.cs:20`) is one registered credential,
@@ -1443,9 +1468,9 @@ read it. The command decorator refuses every command;
 explicit, unverifiable assertion that a POST endpoint (a read that fans out over gRPC, say) performs no
 write, and it relaxes the method rule only. On a web host with the same-origin proxy,
 [`ViewAsOverlayCookie`](#viewasoverlaycookie)
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/ViewAsOverlayCookie.cs:35`) holds the
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/ViewAsOverlayCookie.cs:37`) holds the
 view-as token in a separate short-lived HttpOnly cookie (`mmca_view_as`, its value protected with
-DataProtection under its own purpose, `ViewAsOverlayCookie.cs:38`, `ViewAsOverlayCookie.cs:46`) that, while unexpired, wins over the session
+DataProtection under its own purpose, `ViewAsOverlayCookie.cs:40`, `ViewAsOverlayCookie.cs:48`) that, while unexpired, wins over the session
 access token everywhere the browser's identity is read (including
 [`CookieTokenReader`](#cookietokenreader)) and leaves the staff user's own session cookies untouched.
 The wire shapes are [`StartViewAsRequest`](#startviewasrequest) and
@@ -1513,7 +1538,7 @@ sessions because the role travels in the access token. Locking an account also w
 deleted-or-locked marker that blocks its already-issued access tokens, through
 [`ISoftDeletedUserMarkerWriter`](#isoftdeletedusermarkerwriter) and
 [`SoftDeletedUserMarkerWriter`](#softdeletedusermarkerwriter)
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/ISoftDeletedUserMarkerWriter.cs:9`,
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/ISoftDeletedUserMarkerWriter.cs:10`,
 `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/SoftDeletedUserMarkerWriter.cs:13`),
 which sizes the marker from the host's access-token lifetime through
 [`SoftDeletedUserCache`](#softdeletedusercache)`.MarkerDurationFor` and removes it on unlock. The write
@@ -1521,7 +1546,7 @@ and the clear are best effort: the account change is already saved, so a cache f
 warning and the call still succeeds.
 
 A few Shared wire contracts sit beside this surface. [`AuditHistoryEntryDTO`](#audithistoryentrydto)
-(`MMCA.Common/Source/Core/MMCA.Common.Shared/Auditing/AuditHistoryEntryDTO.cs:12`) is one recorded change
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Auditing/AuditHistoryEntryDTO.cs:13`) is one recorded change
 as the audit-history endpoint serves it, deliberately minimal, with values in their invariant string
 forms and personal-data values read as the redaction placeholder.
 [`ImportConventions`](#importconventions)
@@ -1549,21 +1574,21 @@ The final cluster solves a Blazor-specific problem: an interactive Blazor app ke
 browser memory, but a *cold* server-side render (a new tab, an F5, an external deep link) has no memory
 to read, so an `[Authorize]` page would bounce to `/login` before the interactive phase starts. The fix
 is a pair of HttpOnly cookies (`mmca_auth_access`, `mmca_auth_refresh`,
-`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:23-24`).
+`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:24-25`).
 The server is their only writer: no endpoint takes a token from the browser
-(`SessionCookieEndpoints.cs:16-18`). Server components that obtain tokens themselves (the same-origin
+(`SessionCookieEndpoints.cs:17-19`). Server components that obtain tokens themselves (the same-origin
 API proxy) store them through the [`ISessionCookieStore`](#isessioncookiestore) port
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/ISessionCookieStore.cs:17`, `Write`
 and `Clear` at `ISessionCookieStore.cs:23` and `ISessionCookieStore.cs:27`), implemented by the internal
 [`SessionCookieStore`](#sessioncookiestore) (`ISessionCookieStore.cs:31-43`), and the server-side
 refresher below writes the rotated pair itself. [`SessionCookieEndpoints`](#sessioncookieendpoints)
-(`SessionCookieEndpoints.cs:21`, mapped at `SessionCookieEndpoints.cs:36-114`) exposes only a
+(`SessionCookieEndpoints.cs:22`, mapped at `SessionCookieEndpoints.cs:37-115`) exposes only a
 `DELETE /auth/session-cookie` that clears the jar at logout, anonymous by declaration so it runs whether
 or not the session is still valid and refused when `Sec-Fetch-Site` says cross-site so another site
-cannot sign the user out (`SessionCookieEndpoints.cs:40-71`), plus the token endpoint described below.
+cannot sign the user out (`SessionCookieEndpoints.cs:41-72`), plus the token endpoint described below.
 Before clearing, that delete ends the server-side session too when an
-[`ICookieSessionEnder`](#icookiesessionender) is registered (`SessionCookieEndpoints.cs:49`,
-`SessionCookieEndpoints.cs:56-58`): the web head holds the HttpOnly refresh cookie but not the session
+[`ICookieSessionEnder`](#icookiesessionender) is registered (`SessionCookieEndpoints.cs:50`,
+`SessionCookieEndpoints.cs:57-59`): the web head holds the HttpOnly refresh cookie but not the session
 store, so [`CookieSessionEnder`](#cookiesessionender)
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionEnder.cs:28`) posts the
 token server-to-server to the identity endpoint's anonymous `auth/session/end` as an
@@ -1582,13 +1607,13 @@ else 7 days, because a cookie must not outlive the credential it carries,
 `SessionCookieJar.cs:76-93`, `SessionCookieJar.cs:105-118`, `SessionCookieSettings.cs:28`). The access
 cookie value is protected with ASP.NET Core DataProtection under a fixed purpose and unprotected on every
 read, so a value that does not unprotect reads as no cookie; the refresh cookie is stored as issued
-(`SessionCookieEndpoints.cs:32`, `SessionCookieJar.cs:33-36`, `SessionCookieJar.cs:45`,
+(`SessionCookieEndpoints.cs:33`, `SessionCookieJar.cs:33-36`, `SessionCookieJar.cs:45`,
 `SessionCookieJar.cs:57-67`). During prerender the cookies are read by
 [`CookieTokenReader`](#cookietokenreader)
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieTokenReader.cs:17`), which
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieTokenReader.cs:18`), which
 returns a live view-as overlay's token first ([`ViewAsOverlayCookie`](#viewasoverlaycookie), see the
 view-as section above), then a token the refresher just minted, then the unprotected access cookie
-(`CookieTokenReader.cs:46-57`).
+(`CookieTokenReader.cs:47-58`).
 [`SessionCookieAuthenticationHandler`](#sessioncookieauthenticationhandler)
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieAuthenticationHandler.cs:25`)
 is a custom authentication scheme that reads the cookie JWT, checks only its expiry against the
@@ -1607,53 +1632,53 @@ registered by [`CookieSessionRefreshMiddlewareExtensions`](#cookiesessionrefresh
 at `CookieSessionRefreshMiddleware.cs:35`) runs *before* `UseAuthentication` on qualifying navigations
 (GET plus an `Accept` header containing `text/html`, `CookieSessionRefreshMiddleware.cs:28-31`) and
 delegates to [`CookieSessionRefresher`](#cookiesessionrefresher)
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:80`) through
-the [`ICookieSessionRefresher`](#icookiesessionrefresher) port (`CookieSessionRefresher.cs:34`). The
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:81`) through
+the [`ICookieSessionRefresher`](#icookiesessionrefresher) port (`CookieSessionRefresher.cs:35`). The
 refresher first tries to read a still-valid expiry out of the access cookie with a 30-second skew
-allowance (`CookieSessionRefresher.cs:91`, `CookieSessionRefresher.cs:270-299`); failing that it
+allowance (`CookieSessionRefresher.cs:92`, `CookieSessionRefresher.cs:271-300`); failing that it
 exchanges the refresh cookie at the API's `auth/refresh` endpoint server-to-server
-(`CookieSessionRefresher.cs:212-218`), so the refresh token never reaches browser JS. That call carries
+(`CookieSessionRefresher.cs:213-219`), so the refresh token never reaches browser JS. That call carries
 the browser's user-agent and IP, captured from the triggering request by the private
 [`BrowserOrigin`](#browserorigin) before the lock is taken, so the rotated session records the real
-device instead of this host's empty user-agent and loopback address (`CookieSessionRefresher.cs:143`,
-`CookieSessionRefresher.cs:216`, `CookieSessionRefresher.cs:321-344`). It then writes
+device instead of this host's empty user-agent and loopback address (`CookieSessionRefresher.cs:144`,
+`CookieSessionRefresher.cs:217`, `CookieSessionRefresher.cs:323-346`). It then writes
 the rotated pair back as cookies and stashes the fresh access token on `HttpContext.Items`
-(`CookieSessionRefresher.cs:150-154`) so the *current* request's authentication reads the new token:
+(`CookieSessionRefresher.cs:151-155`) so the *current* request's authentication reads the new token:
 [`CookieTokenReader`](#cookietokenreader) checks that item before falling back to the request cookie
-(`CookieTokenReader.cs:26`, `CookieTokenReader.cs:51-57`). Concurrent refreshes are collapsed into a
+(`CookieTokenReader.cs:27`, `CookieTokenReader.cs:52-58`). Concurrent refreshes are collapsed into a
 single flight by a [`KeyedSemaphoreStripe`](#keyedsemaphorestripe) keyed on the refresh token plus a
 10-second rotation-grace `IMemoryCache` entry keyed by the **old** refresh token
-(`CookieSessionRefresher.cs:92`, `CookieSessionRefresher.cs:94`, `CookieSessionRefresher.cs:158-176`,
-`CookieSessionRefresher.cs:235`), so a queued herd of requests cannot double-rotate. Both keys are a
+(`CookieSessionRefresher.cs:93`, `CookieSessionRefresher.cs:95`, `CookieSessionRefresher.cs:159-177`,
+`CookieSessionRefresher.cs:236`), so a queued herd of requests cannot double-rotate. Both keys are a
 lowercase hex SHA-256 of the refresh token, so no credential sits in a cache key
-(`CookieSessionRefresher.cs:301-303`). The entry is a private
+(`CookieSessionRefresher.cs:302-304`). The entry is a private
 [`RotationGraceEntry`](#rotationgraceentry) record pairing the rotated response with the
-`BrowserOrigin` that triggered it (`CookieSessionRefresher.cs:319`), and a lookup is a hit only when
+`BrowserOrigin` that triggered it (`CookieSessionRefresher.cs:321`), and a lookup is a hit only when
 the origin matches: the same refresh token from another IP or user-agent misses and goes to the identity
 endpoint, which refuses the already-rotated token, rather than this cache handing a stranger the
-successor pair (`CookieSessionRefresher.cs:178-191`). Striping rather
+successor pair (`CookieSessionRefresher.cs:179-192`). Striping rather
 than one process-wide lock is deliberate and stated in source: the lock is held across an outbound HTTP
 call, so a single semaphore serialized every unrelated user's cold navigation behind whichever refresh
-was in flight (`CookieSessionRefresher.cs:73-78`); two unrelated tokens sharing a stripe is harmless
+was in flight (`CookieSessionRefresher.cs:74-79`); two unrelated tokens sharing a stripe is harmless
 because the grace cache is re-checked per token after acquiring
-(`CookieSessionRefresher.cs:169-173`). Failures are kept apart as a
+(`CookieSessionRefresher.cs:170-174`). Failures are kept apart as a
 [`SessionRefreshOutcome`](#sessionrefreshoutcome) carrying a
 [`SessionRefreshStatus`](#sessionrefreshstatus): only a 400, 401 or 403 from the identity endpoint is
 `Rejected` (the session is over), while anything else, including the 409 `Auth.RefreshSuperseded`
 answer to a rotation race, is `Unavailable`, so a caller that clears cookies on failure does so only
-for a session that is really dead (`CookieSessionRefresher.cs:121-133`, `CookieSessionRefresher.cs:43-51`).
+for a session that is really dead (`CookieSessionRefresher.cs:122-134`, `CookieSessionRefresher.cs:44-52`).
 A transport failure, including the resilience pipeline's own refusals, is not cached and renders the
-request anonymously rather than throwing a 500 out of SSR (`CookieSessionRefresher.cs:198-204`,
-`CookieSessionRefresher.cs:238-246`). The same refresher backs the same-origin
+request anonymously rather than throwing a 500 out of SSR (`CookieSessionRefresher.cs:199-205`,
+`CookieSessionRefresher.cs:239-247`). The same refresher backs the same-origin
 `POST /auth/session/token` endpoint the browser polls to hydrate its in-memory claims
-(`SessionCookieEndpoints.cs:78-111`), guarded by the cookies' configured `SameSite` plus a
-`Sec-Fetch-Site` cross-site rejection (`SessionCookieEndpoints.cs:85-88`, `SessionCookieEndpoints.cs:120-122`).
+(`SessionCookieEndpoints.cs:79-112`), guarded by the cookies' configured `SameSite` plus a
+`Sec-Fetch-Site` cross-site rejection (`SessionCookieEndpoints.cs:86-89`, `SessionCookieEndpoints.cs:135-137`).
 A live view-as overlay is answered first, without touching the staff user's own session
-(`SessionCookieEndpoints.cs:90-96`); otherwise the endpoint refreshes as needed and answers a JSON 401
-`no_session` when there is no valid session (`SessionCookieEndpoints.cs:98-102`). Either way the browser
+(`SessionCookieEndpoints.cs:91-97`); otherwise the endpoint refreshes as needed and answers a JSON 401
+`no_session` when there is no valid session (`SessionCookieEndpoints.cs:99-103`). Either way the browser
 gets an unsigned copy of the claims built by [`SessionClaimsToken`](#sessionclaimstoken), never the
-credential (`SessionCookieEndpoints.cs:104-107`), carried in
-[`SessionTokenResponse`](#sessiontokenresponse) (`CookieSessionRefresher.cs:25`), the browser-safe
+credential (`SessionCookieEndpoints.cs:105-108`), carried in
+[`SessionTokenResponse`](#sessiontokenresponse) (`CookieSessionRefresher.cs:26`), the browser-safe
 counterpart of the internal [`SessionTokenResult`](#sessiontokenresult)
 (`CookieSessionRefresher.cs:19`), which holds the access token but deliberately omits the refresh token. This whole cluster is
 [ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html)'s server half; the
@@ -1700,9 +1725,9 @@ which forces a choice between two defects: removing the entry on release opens a
 caller waits on a semaphore no longer in the table while another creates a fresh one, and never
 removing it lets caller-supplied keys grow the table without bound
 (`KeyedSemaphoreStripe.cs:7-16`). Its consumers today are
-[`CookieSessionRefresher`](#cookiesessionrefresher) (above, `CookieSessionRefresher.cs:94`),
+[`CookieSessionRefresher`](#cookiesessionrefresher) (above, `CookieSessionRefresher.cs:95`),
 the [`IdempotencyFilter`](group-12-api-hosting-mapping.md#idempotencyfilter)
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:93`),
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:94`),
 [`CachingQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#cachingquerydecoratortquery-tresult)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingQueryDecorator.cs:266`),
 and the `GetOrCreateAsync` lock table on
@@ -1746,13 +1771,21 @@ equality it cannot deliver (`ConcurrencyETag.cs:12-18`), and the parse side tole
 and the quotes while treating a blank value, the `*` wildcard, and a non-base64 payload alike as "no
 concrete token" for the caller to classify (`ConcurrencyETag.cs:27-33`, `ConcurrencyETag.cs:52-60`).
 [`ProblemDetailsResultReader`](#problemdetailsresultreader)
-(`MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:59`) is the client-side
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:62`) is the client-side
 inverse of the API's error contract: it turns a response body back into
 [`Error`](group-01-result-error-handling.md#error) values, synthesizing a status-derived code
-(`Http.404` and friends, `ProblemDetailsResultReader.cs:66`) when the payload carries no
+(`Http.404` and friends, `ProblemDetailsResultReader.cs:69`) when the payload carries no
 machine-readable code, and it is explicit that the reverse mapping is lossy for 400, where Validation
 and Invariant both collapse onto one status and the reader picks Validation
-(`ProblemDetailsResultReader.cs:50-57`). [`ModuleNameConventions`](#modulenameconventions)
+(`ProblemDetailsResultReader.cs:53-60`). [`HttpsUrl`](#httpsurl)
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Http/HttpsUrl.cs:18`) is the one "absolute https URL"
+predicate for a value a browser or mobile client fetches on every visitor's behalf (a profile picture,
+a tracking link): absolute so it never resolves against the page that renders it, and `https` so it
+never downgrades the page to mixed content or carries a `javascript:`, `data:` or `http:` value
+(`HttpsUrl.cs:5-11`). Its two `IsAbsoluteHttps` overloads take the untrusted text or a `Uri`
+(`HttpsUrl.cs:27`, `HttpsUrl.cs:35`), and as a pure predicate it answers `false` for null or empty, so an
+optional field says so at the call site or goes through `CommonInvariants.EnsureUrlIsAbsoluteHttps`,
+which lets an absent value pass (`HttpsUrl.cs:12-17`). [`ModuleNameConventions`](#modulenameconventions)
 (`MMCA.Common/Source/Core/MMCA.Common.Shared/Conventions/ModuleNameConventions.cs:10`) derives a type's
 owning module from its namespace under the `MMCA.{App}.{Module}.{Layer}` convention
 (`ModuleNameConventions.cs:38-45`); it lives in Shared because both persistence (schema and data-source
@@ -1765,6 +1798,15 @@ Infrastructure (`ModuleNameConventions.cs:6-8`). Its layer list deliberately omi
 calendar (`.ics`) exports from UTC-normalized event times, with 75-octet line folding and CRLF endings
 (`IcsCalendarBuilder.cs:14` for the `MaxLineOctets` budget; the folding and the `\r\n` writes both live
 in `AppendLine`, `IcsCalendarBuilder.cs:83-104`).
+[`UtcDateTimeExtensions`](#utcdatetimeextensions)
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Time/UtcDateTimeExtensions.cs:15`) states the one rule the
+framework stores and transports instants by: `AsUtc` keeps a UTC value, converts a local one, and
+stamps an unspecified one as UTC rather than converting it (`UtcDateTimeExtensions.cs:3-8`,
+`UtcDateTimeExtensions.cs:20`, with a nullable overload at `UtcDateTimeExtensions.cs:35`), because every
+instant the system writes is UTC and a value read back from JSON or a database column typically
+arrives unspecified, so treating it as local would shift it by the host's offset; the result
+serializes with the `Z` marker, which is how a data export or a webhook payload states its clock
+(`UtcDateTimeExtensions.cs:9-14`).
 
 Two further Shared clusters land here the same way. The **feature-flag lifecycle metadata** closes the
 flag-debt trade-off of
@@ -1835,7 +1877,7 @@ them identically.
 
 Two genuine auth members sit at the edge of the group.
 [`ISoftDeletedUserValidator`](#isoftdeleteduservalidator)
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ISoftDeletedUserValidator.cs:7`)
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ISoftDeletedUserValidator.cs:8`)
 is the small contract the API's
 [`SoftDeletedUserMiddleware`](group-12-api-hosting-mapping.md#softdeletedusermiddleware) uses to reject
 an otherwise-valid token whose backing account has since been soft-deleted (BR-133,
@@ -1958,7 +2000,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   [`AuthorizationExtensions.AddAuthorizationPolicies`](#authorizationextensions).
 
 ### FallbackAuthorizationRequirement
-> MMCA.Common.API · `MMCA.Common.API.Authorization.Fallback` · `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationRequirement.cs:16` · Level 0 · class (sealed)
+> MMCA.Common.API · `MMCA.Common.API.Authorization.Fallback` · `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationRequirement.cs:17` · Level 0 · class (sealed)
 
 - **What it is**: the marker `IAuthorizationRequirement` attached to the framework's fallback
   authorization policy.
@@ -1969,7 +2011,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   [`PermissionRequirement`](#permissionrequirement), this requirement carries no permission string: the
   whole type is a one-line marker,
   `public sealed class FallbackAuthorizationRequirement : IAuthorizationRequirement;`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationRequirement.cs:16`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationRequirement.cs:17`).
 - **Walkthrough**: no members; presence in a policy's requirement list is the entire signal
   [`FallbackAuthorizationHandler`](#fallbackauthorizationhandler) reacts to.
 - **Why it's built this way**: a data-free requirement is enough here because the decision (is the
@@ -2086,7 +2128,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   evaluated by [`PermissionAuthorizationHandler`](#permissionauthorizationhandler).
 
 ### FallbackAuthorizationHandler
-> MMCA.Common.API · `MMCA.Common.API.Authorization.Fallback` · `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:35` · Level 1 · class (sealed)
+> MMCA.Common.API · `MMCA.Common.API.Authorization.Fallback` · `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:36` · Level 1 · class (sealed)
 
 - **What it is**: the `AuthorizationHandler<FallbackAuthorizationRequirement>` that decides whether an
   endpoint carrying no authorization metadata of its own should be allowed through: it succeeds for an
@@ -2095,7 +2137,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Depends on**: [`FallbackAuthorizationRequirement`](#fallbackauthorizationrequirement),
   [`FallbackAuthorizationOptions`](#fallbackauthorizationoptions) (the exempt path prefixes, taken as
   `IOptions<FallbackAuthorizationOptions>` on the primary constructor,
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:35`);
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:36`);
   `Microsoft.AspNetCore.Http`, `Microsoft.AspNetCore.Authorization`.
 - **Concept introduced, path-based exemption over endpoint routing's ambient resource.** `[Rubric §11,
   Security]` (assesses whether the fail-closed default still lets framework and static surfaces
@@ -2103,51 +2145,51 @@ live in later groups; this chapter is the engine those endpoints call into.
   authorization metadata) and `[Rubric §7, Microservices Readiness]` (assesses whether the handler
   works without extra DI plumbing; it needs no `IHttpContextAccessor`).
 - **Walkthrough**: `HandleRequirementAsync`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:42-58`)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:43-59`)
   null-guards both arguments and succeeds the requirement when any of
   `context.User.Identity?.IsAuthenticated == true`, `IsExemptPath(context.Resource)`,
   `IsUnmatchedRequest(context.Resource)` or `IsApiVersioningRejection(context.Resource)` holds
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:49-52`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:50-53`);
   otherwise it returns without calling `context.Succeed`, leaving the requirement unmet.
   `IsUnmatchedRequest`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:79-96`)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:80-97`)
   returns `false` for a non-HTTP resource or any request that matched an endpoint
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:81-84`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:82-85`);
   for an unmatched request it consults the `IWebHostEnvironment.WebRootFileProvider` and passes only when
   neither a file nor a directory exists at the path (or no web root is available)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:88-95`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:89-96`).
   Nothing sits behind such a request, and challenging it would turn an unknown URL into a sign-in
   redirect instead of letting the host's not-found re-execute render the 404; a request for an existing
   web-root file keeps the gate because `UseStaticFiles` would still serve it.
   `IsApiVersioningRejection`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:67-74`)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:68-75`)
   recognizes Asp.Versioning's client-error endpoints (no metadata, request delegate declared in the
   `Asp.Versioning.Routing` namespace, constant at
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:39`),
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:40`),
   so an anonymous caller with a bad api-version gets the 400 version error rather than a 401
   (rationale comment at
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:60-66`).
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:61-67`).
   `IsExemptPath` has one body per framework line, chosen by `#if NET11_0_OR_GREATER`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:98-127`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:99-128`).
   On .NET 11 it switches on the resource: an `HttpContext` is used as is, a SignalR
   `HubInvocationContext` yields the connection's own `HttpContext` through
   `invocation.Context.GetHttpContext()`, and anything else is not exempt
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:106-116`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:107-117`).
   The comment above it
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:99-105`)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:100-106`)
   gives the reason: .NET 11 SignalR authorizes a hub method whenever the method carries any attribute
   (a compiler `NullableContextAttribute` is enough), so the fallback policy also runs per invocation;
   Blazor's circuit hub hits this on `ConnectCircuit`, and without the branch a signed-out visitor's
   reconnect after a dropped connection was refused. An invocation is therefore decided by the path the
   connection itself was admitted on. On .NET 10, which never ran the fallback for a hub invocation, the
   `#else` body keeps the plain `HttpContext` pattern match and returns `false` for anything else
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:118-126`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:119-127`).
   Both bodies end in `IsExemptRequestPath`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:129-132`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:130-133`),
   which checks the path against the non-empty entries of `options.Value.ExemptPathPrefixes` with
   `StartsWithSegments(prefix, StringComparison.OrdinalIgnoreCase)`.
   The comment above `IsUnmatchedRequest`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:76-78`)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationHandler.cs:77-79`)
   explains why no `IHttpContextAccessor` is needed: under endpoint routing the authorization resource
   IS the `HttpContext`, and a non-HTTP resource (a SignalR hub invocation) is never an unmatched request,
   so it falls through to the exempt-path and authenticated-user rules.
@@ -2198,7 +2240,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   declares through [`AuthorizationExtensions.AddPermissions`](#authorizationextensions).
 
 ### PermissionAuthorizationHandler
-> MMCA.Common.API · `MMCA.Common.API.Authorization` · `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:14` · Level 1 · class (sealed)
+> MMCA.Common.API · `MMCA.Common.API.Authorization` · `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:13` · Level 1 · class (sealed)
 
 - **What it is**: the `AuthorizationHandler<PermissionRequirement>` that decides whether the current
   principal satisfies a [`PermissionRequirement`](#permissionrequirement), either because it carries
@@ -2206,54 +2248,58 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Depends on**: [`PermissionRequirement`](#permissionrequirement),
   [`IPermissionRegistry`](#ipermissionregistry) (the role-to-permission map, taken as a primary
   constructor parameter at
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:14`),
-  and the shared `ClaimsPrincipal` extension methods `HasPermissionClaim` / `GetRoleValues`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:31-32`).
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:13`),
+  and the shared [`ClaimsPrincipalExtensions.HoldsPermission`](#claimsprincipalextensions) extension
+  that makes the actual decision
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:154-160`).
 - **Concept introduced, resolving a permission through claim-or-role.** `[Rubric §11, Security]`
   (assesses correctness of the grant decision; there are two independent grant paths, a direct
   permission claim and a role-derived one) and `[Rubric §7, Microservices Readiness]` (assesses whether
   a service stands alone; the role lookup used by `GetRoleValues()` reads out of the token regardless of
   how the JWT middleware mapped the role claim type, so it survives inbound-claim mapping being on or
   off).
-- **Walkthrough**: the decision lives in the `internal static` method `Holds(ClaimsPrincipal user,
-  IPermissionRegistry? permissionRegistry, string permission)`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:29-32`),
-  which its doc comment
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:17-28`)
-  calls the one evaluation of "this principal holds this permission" every API-side check shares. It
-  is `true` only for an authenticated principal (so an anonymous caller never holds anything) that
-  *either* carries the permission as a claim (`user.HasPermissionClaim(permission)`, a direct grant)
-  *or* holds a role the registry grants it to
-  (`permissionRegistry?.HasPermission(user.GetRoleValues(), permission) == true`, a role-derived
-  grant). The registry parameter is nullable: when the host registered none, the permission claim alone
-  decides. `HandleRequirementAsync`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:35`)
+- **Walkthrough**: the handler is a thin adapter. `HandleRequirementAsync`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:17-30`)
   null-guards both arguments
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:39-40`)
-  and succeeds the requirement when `Holds(context.User, permissionRegistry, requirement.Permission)`
-  is true
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:42-45`).
-  The handler carries no role-gathering helper of its own: the three-claim-type role lookup (the
-  standard `ClaimTypes.Role` URI plus the raw `"role"`/`"roles"` claims) lives once, on the shared
-  `ClaimsPrincipalExtensions.GetRoleValues()` used by both this handler and
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:21-22`)
+  and succeeds the requirement when
+  `context.User.HoldsPermission(permissionRegistry, requirement.Permission)` is true
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:24-27`).
+  The decision itself lives in the Shared-layer extension `HoldsPermission(this ClaimsPrincipal?
+  principal, IPermissionRegistry? permissionRegistry, string permission)`
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:154-160`), whose
+  remarks call it the framework's ONE registry-OR-claim rule
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:140-146`). It is
+  `true` only for an authenticated principal (so an anonymous or null principal never holds anything)
+  that *either* carries the permission as a claim (`principal.HasPermissionClaim(permission)`, a direct
+  grant) *or* holds a role the registry grants it to
+  (`permissionRegistry?.HasPermission(principal.GetRoleValues(), permission) == true`, a role-derived
+  grant). The registry parameter is nullable: when the host registered none, the permission claim alone
+  decides. The handler carries no role-gathering helper of its own: the three-claim-type role lookup
+  (the standard `ClaimTypes.Role` URI plus the raw `"role"`/`"roles"` claims) lives once, on the shared
+  `ClaimsPrincipalExtensions.GetRoleValues()` used by both `HoldsPermission` and
   [`ICurrentUserService.Roles`](#icurrentuserservice), so the two call sites cannot restate the
   predicate and drift.
 - **Why it's built this way**: never calling `context.Fail()` (only `context.Succeed`) is the
   ASP.NET Core convention that lets multiple handlers vote independently: this handler abstains rather
-  than vetoes when it cannot grant. Lifting the grant test into the static `Holds` lets every other
-  API-side permission check reuse the exact predicate the authorization middleware applies instead of
-  restating it.
+  than vetoes when it cannot grant. Placing the grant test in the Shared layer rather than on the
+  handler lets every other permission check, the CQRS authorization gate in the Application layer
+  included, reuse the exact predicate the authorization middleware applies instead of restating it, so
+  a grant honored at one boundary cannot be denied at another.
 - **Where it's used**: registered as an `IAuthorizationHandler` singleton by
   [`AuthorizationExtensions.AddAuthorizationPolicies`](#authorizationextensions)
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs:75-76`);
   invoked by the authorization middleware for every policy that carries a
-  [`PermissionRequirement`](#permissionrequirement). `Holds` is called directly by
-  [`MultiFactorRoleAuthorizationHandler`](#multifactorroleauthorizationhandler)
+  [`PermissionRequirement`](#permissionrequirement). The same `HoldsPermission` rule is called
+  directly by [`MultiFactorRoleAuthorizationHandler`](#multifactorroleauthorizationhandler)
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/MultiFactor/MultiFactorRoleAuthorizationHandler.cs:56`),
-  by `PublicEndpointOutputCachePolicy` for its bypass permissions
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:257`),
+  by [`AuthorizationGate`](group-05-cqrs-pipeline.md#authorizationgate) for the CQRS pipeline
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:48`),
+  by [`PublicEndpointOutputCachePolicy`](group-12-api-hosting-mapping.md#publicendpointoutputcachepolicy)
+  for its bypass permissions
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:256`),
   and by `UsersAdminControllerBase` when checking that the caller holds every permission of a role
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:433`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:432-433`).
 
 ### PermissionPolicyProvider
 > MMCA.Common.API · `MMCA.Common.API.Authorization` · `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionPolicyProvider.cs:13` · Level 1 · class (sealed)
@@ -2562,7 +2608,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   `AddPermissions(...)` is called by each module that owns permissions: in MMCA.ADC by Conference
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/DependencyInjection.cs:41`), Engagement
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/DependencyInjection.cs:57`), Identity
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/DependencyInjection.cs:39`) and Notification
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/DependencyInjection.cs:40`) and Notification
   (`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/DependencyInjection.cs:37`), and in
   MMCA.Store by Catalog
   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/DependencyInjection.cs:41`), Sales
@@ -2602,9 +2648,9 @@ live in later groups; this chapter is the engine those endpoints call into.
     to `currentUserService.IsInRole(bypassRole)`
     (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/OwnershipHelper.cs:27`), so it
     checks every role the caller holds, the same check a controller makes inline. `Role` is only the
-    first role claim, so comparing against it alone would have treated a caller holding the bypass role
-    second as non-privileged
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/OwnershipHelper.cs:18-22`).
+    first role claim, so comparing against it alone would treat a caller holding the bypass role
+    second as non-privileged while an inline check says otherwise
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/OwnershipHelper.cs:19-22`).
     `bypassRole` has no default argument: every caller supplies its own, normally sourced from
     [`OwnerOrAdminFilterOptions.BypassRole`](#owneroradminfilteroptions), so the framework itself
     declares no role names
@@ -2667,11 +2713,12 @@ live in later groups; this chapter is the engine those endpoints call into.
   and `OrdersController` does the same
   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrdersController.cs:66-68,80-85`),
   also routing its mutating endpoints through `ValidateOwnershipAsync`
-  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrdersController.cs:353-357`).
+  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrdersController.cs:339-355`,
+  called at `OrdersController.cs:235,292,326`).
   In MMCA.ADC, `EventQuestionAnswersController` and `SessionQuestionAnswersController` scope by user
   id with `GetOwnershipSpecification` and gate with `RequireResolvableOwner`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventQuestionAnswersController.cs:112,140`,
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionQuestionAnswersController.cs:112,140`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventQuestionAnswersController.cs:97,124`,
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionQuestionAnswersController.cs:97,124`).
   `IsAdmin` also decides the export override `AllowUnscopedExport` on all four controllers (for
   example
   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrdersController.cs:249`) and is
@@ -2761,9 +2808,9 @@ live in later groups; this chapter is the engine those endpoints call into.
   options keeps a single filter reusable across hosts, and checking the route before the bound arguments
   means a conventional `/{id}` route costs one dictionary lookup.
 - **Where it's used**: registered scoped by `AddAPI`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:88`, next to
-  `IdempotencyFilter` at `DependencyInjection.cs:87`; scoped because this filter takes the scoped
-  `ICurrentUserService`, per the comment at `DependencyInjection.cs:84-86`) and
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:91`, next to
+  `IdempotencyFilter` at `DependencyInjection.cs:90`; scoped because this filter takes the scoped
+  `ICurrentUserService`, per the comment at `DependencyInjection.cs:87-89`) and
   applied as `[ServiceFilter(typeof(OwnerOrAdminFilter))]`, per the remarks at
   `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/OwnerOrAdminFilter.cs:25-30`. MMCA.Store
   applies it at controller level on `ShoppingCartsController`
@@ -2805,7 +2852,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Walkthrough**:
   - `Apply(ClaimsPrincipal?, IServiceProvider?)` (`MultiFactorRoleWithholding.cs:38`) returns at once when the principal is null or the request services yield no non-empty `RequiredForRoles` (`MultiFactorRoleWithholding.cs:40-44`), then delegates with the resolved `IPermissionRegistry`, which may be null (`MultiFactorRoleWithholding.cs:46`).
   - `Apply(principal, requiredForRoles, permissionRegistry)` (`MultiFactorRoleWithholding.cs:56`) builds a case-insensitive set of non-blank role names (`MultiFactorRoleWithholding.cs:61-63`) and returns when it is empty or the principal is not subject to the rule (`MultiFactorRoleWithholding.cs:64-67`).
-  - It removes every listed role claim from every identity (`MultiFactorRoleWithholding.cs:71-72`) and stops if none was present (`MultiFactorRoleWithholding.cs:73-76`). A claim counts as a role through the shared predicate `claim.IsRoleClaim(includeIdentityRoleClaimType: true)`: the three spellings `ClaimTypes.Role`, `"role"`, `"roles"` plus whatever type the claim's own identity names as its `RoleClaimType`, which is what `ClaimsPrincipal.IsInRole` reads, so no spelling of a listed role survives (`MultiFactorRoleWithholding.cs:69-70`, `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:85`, `ClaimsPrincipalExtensions.cs:92-94`).
+  - It removes every listed role claim from every identity (`MultiFactorRoleWithholding.cs:71-72`) and stops if none was present (`MultiFactorRoleWithholding.cs:73-76`). A claim counts as a role through the shared predicate `claim.IsRoleClaim(includeIdentityRoleClaimType: true)`: the three spellings `ClaimTypes.Role`, `"role"`, `"roles"` plus whatever type the claim's own identity names as its `RoleClaimType`, which is what `ClaimsPrincipal.IsInRole` reads, so no spelling of a listed role survives (`MultiFactorRoleWithholding.cs:69-70`, `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:86`, `ClaimsPrincipalExtensions.cs:93-95`).
   - It then removes every permission claim except those the remaining roles still grant through the registry; with no remaining role or no registry, every permission claim goes (`MultiFactorRoleWithholding.cs:80-83`). The comment explains why: the token carries one permission claim per granted permission, so leaving them would keep the role's power in place (`MultiFactorRoleWithholding.cs:78-79`).
   - It adds one `MultiFactorWithheldRole` marker per distinct withheld role and one `MultiFactorWithheldPermission` marker per distinct withheld permission to the primary `ClaimsIdentity` (`MultiFactorRoleWithholding.cs:85-89`).
   - `IsSubjectToTheRule` requires an authenticated principal that is not a machine client (`token_use` = machine) and carries no second factor (`MultiFactorRoleWithholding.cs:93-96`). `RemoveClaims` copies the matches before removing them, because an identity's claim list cannot change while it is enumerated (`MultiFactorRoleWithholding.cs:107-118`).
@@ -2825,15 +2872,15 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Caveats / not-in-source**: a non-bearer scheme (a cookie session) is not touched (`MultiFactorBearerWithholding.cs:16-17`); [`MultiFactorRoleAuthorizationHandler`](#multifactorroleauthorizationhandler) is the backstop for a principal this path did not reach.
 
 ### MultiFactorRoleAuthorizationHandler
-> MMCA.Common.API · `MMCA.Common.API.Authorization.MultiFactor` · `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/MultiFactor/MultiFactorRoleAuthorizationHandler.cs:33` · Level 2 · class (internal, sealed)
+> MMCA.Common.API · `MMCA.Common.API.Authorization.MultiFactor` · `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/MultiFactor/MultiFactorRoleAuthorizationHandler.cs:33` · Level 1 · class (internal, sealed)
 
 - **What it is**: an `AuthorizationHandler<PermissionRequirement>` that fails a permission requirement with the coded reason `AuthErrorCodes.MultiFactorRequired` when the permission was withheld along with a listed role, or when a listed role is still held without a second factor. It never succeeds a requirement (`MultiFactorRoleAuthorizationHandler.cs:9-13`).
-- **Depends on**: [`PermissionRequirement`](#permissionrequirement), [`PermissionAuthorizationHandler`](#permissionauthorizationhandler) (`Holds`), [`IPermissionRegistry`](#ipermissionregistry), [`MultiFactorAuthorizationSettings`](#multifactorauthorizationsettings), [`AuthClaimTypes`](#authclaimtypes), [`AuthErrorCodes`](#autherrorcodes), [`ClaimsPrincipalExtensions`](#claimsprincipalextensions); external `Microsoft.AspNetCore.Authorization`.
+- **Depends on**: [`PermissionRequirement`](#permissionrequirement), [`IPermissionRegistry`](#ipermissionregistry), [`MultiFactorAuthorizationSettings`](#multifactorauthorizationsettings), [`AuthClaimTypes`](#authclaimtypes), [`AuthErrorCodes`](#autherrorcodes), [`ClaimsPrincipalExtensions`](#claimsprincipalextensions) (`HoldsPermission`); external `Microsoft.AspNetCore.Authorization`.
 - **Concept**: the refusal half of the rule introduced at [`MultiFactorAuthorizationSettings`](#multifactorauthorizationsettings). `[Rubric §11, Security]` (assesses defense in depth): the withholding already makes the plain permission check refuse; this handler only codes the refusal, and also catches a principal the withholding did not reach, so the rule never depends on one path alone (`MultiFactorRoleAuthorizationHandler.cs:71-73`).
 - **Walkthrough**:
   - The primary constructor takes the registry and the bound settings (`MultiFactorRoleAuthorizationHandler.cs:33-35`).
   - `HandleRequirementAsync` (`MultiFactorRoleAuthorizationHandler.cs:38`) returns at once when `RequiredForRoles` is empty (`MultiFactorRoleAuthorizationHandler.cs:45-48`) or the user is not authenticated (`MultiFactorRoleAuthorizationHandler.cs:50-54`).
-  - It asks `PermissionAuthorizationHandler.Holds` whether the user holds the permission (`MultiFactorRoleAuthorizationHandler.cs:56`). If it does, it fails only when the user still carries a listed role without a second factor; if it does not, it fails only when the permission was withheld (`MultiFactorRoleAuthorizationHandler.cs:57-60`). The failure carries an `AuthorizationFailureReason` whose handler is `this` and whose message is `AuthErrorCodes.MultiFactorRequired` (`MultiFactorRoleAuthorizationHandler.cs:59`).
+  - It asks the `ClaimsPrincipalExtensions.HoldsPermission` extension (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:154`) whether the user holds the permission (`MultiFactorRoleAuthorizationHandler.cs:56`), the same check [`PermissionAuthorizationHandler`](#permissionauthorizationhandler) runs (`PermissionAuthorizationHandler.cs:24`). If it does, it fails only when the user still carries a listed role without a second factor; if it does not, it fails only when the permission was withheld (`MultiFactorRoleAuthorizationHandler.cs:57-60`). The failure carries an `AuthorizationFailureReason` whose handler is `this` and whose message is `AuthErrorCodes.MultiFactorRequired` (`MultiFactorRoleAuthorizationHandler.cs:59`).
   - `WasWithheld` requires a withheld-role marker and either a matching withheld-permission marker or a registry grant of the permission to a withheld role (`MultiFactorRoleAuthorizationHandler.cs:66-69`).
   - `HoldsThroughAnUnwithheldListedRole` requires no second factor, not a machine client, and any non-blank listed role held (`MultiFactorRoleAuthorizationHandler.cs:74-77`).
 - **Why it's built this way**: a caller whose withheld role would not have granted the permission keeps the plain `403` and never learns about the step-up, matching the CQRS authorization gate (`MultiFactorRoleAuthorizationHandler.cs:25-26`); a principal with no marker gets exactly the answer the permission check gives (`MultiFactorRoleAuthorizationHandler.cs:26-28`). Never succeeding means it cannot widen access. Permission model: [ADR-020](https://ivanball.github.io/docs/adr/020-permission-based-authorization.html).
@@ -2856,7 +2903,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Caveats / not-in-source**: when no `IAuthorizationMiddlewareResultHandler` is registered, the wrap is skipped (`AuthorizationExtensions.cs:173-176`); the code comment states `AddAuthorization()` always TryAdds the framework default first (`AuthorizationExtensions.cs:158-159`).
 
 ### BrowserOrigin
-> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:321` · Level 0 · record struct
+> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:323` · Level 0 · record struct
 
 - **What it is**: a private nested value type inside [`CookieSessionRefresher`](#cookiesessionrefresher)
   that captures the browser's user-agent and remote IP from the triggering request, so the refresher's
@@ -2865,7 +2912,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   readonly record struct`, so nothing outside the refresher can name it.
 - **Concept introduced, carry the real device through a server-side hop.** [Rubric §11, Security]
   assesses whether session records describe the true client. The type comment
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:313-318`)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:314-320`)
   explains that the origin is captured before the lock is taken, so the rotated session records the real
   device and IP instead of this host's own (empty user-agent, loopback address), and that the identity
   endpoint trusts `X-Forwarded-For` through `CommonForwardedHeaders`.
@@ -2878,7 +2925,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   before the lock is taken, and a `readonly record struct` gives value equality and no per-refresh heap
   allocation for two strings' worth of state.
 - **Where it's used**: created by the refresher's `GetOrRefreshAsync` path
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:143`), passed
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:144`), passed
   through `RefreshAsync` (`:152`) and `CallRefreshAsync` (`:171`), and applied to the `auth/refresh`
   request at `:190`. No ADR names it and no usage exists outside the defining file.
 
@@ -2900,7 +2947,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   cookies alone would leave the refresh session alive at the identity endpoint. The web head
   therefore posts the token server-to-server to the identity endpoint's anonymous
   `auth/session/end` before the cookies go. The comment above the `DELETE` route
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:40-48`)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:41-49`)
   adds why this is the only place it can happen: a Server circuit signing out during a view-as never
   holds the staff user's own access token.
 - **Walkthrough**: the member doc (`:16-21`) is the contract: best effort, never throwing for a
@@ -2920,9 +2967,9 @@ live in later groups; this chapter is the engine those endpoints call into.
   bound keeps a slow identity service from holding the cookie delete, and reusing the refresher's
   client means the identity base address is configured once.
 - **Where it's used**: registered as a singleton by `AddServerAuthSessionCookie`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:198`, comment `:196-197`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:201`, comment `:196-197`).
   The `DELETE /auth/session-cookie` route of [`SessionCookieEndpoints`](#sessioncookieendpoints)
-  resolves it optionally (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:56-59`),
+  resolves it optionally (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:57-60`),
   so a host without `AddServerAuthSessionCookie` keeps the cookie-only delete. Pinned by
   `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/SessionCookies/SessionCookieEndOnDeleteTests.cs`:
   a refresh cookie ending its session and deleting the cookies (`:26`), a refusal (`:49`) or an
@@ -2955,14 +3002,14 @@ live in later groups; this chapter is the engine those endpoints call into.
   writer of the cookies on a proxied host and needs a supported way to write them that cannot drift
   from the endpoints' own writes.
 - **Where it's used**: registered as a singleton by `AddServerAuthSessionCookie`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:209`); injected into
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:213`); injected into
   [`SameOriginApiProxyEndpoint`](group-15-common-ui-framework.md#sameoriginapiproxyendpoint)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:34`),
   [`SameOriginProxyTransformer`](group-15-common-ui-framework.md#sameoriginproxytransformer)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginProxyTransformer.cs:40`)
   and the handoff route of
   [`SessionHandoffEndpoints`](group-15-common-ui-framework.md#sessionhandoffendpoints)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:59`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:66`).
 
 ### SessionClaimsToken
 > MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionClaimsToken.cs:14` · Level 0 · class
@@ -2991,7 +3038,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   ([ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html)).
 - **Where it's used**: the `/auth/session/token` route of
   [`SessionCookieEndpoints`](#sessioncookieendpoints), for both the view-as overlay answer
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:95`) and the
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:96`) and the
   session answer (`:84-86`),
   the proxy's response rewrite
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginProxyTransformer.cs:259`)
@@ -3033,17 +3080,17 @@ live in later groups; this chapter is the engine those endpoints call into.
   `ArgumentOutOfRangeException` for a zero or negative value (`:43`). A call that runs past it is
   abandoned and answered as unavailable, so the cookies are kept and the next navigation retries.
 - **Why it's built this way**: the defaults are the long-standing cookie behavior (the comment at
-  `DependencyInjection.cs:200-201` says so), so a host that never opts in keeps `Lax` cookies; the
+  `DependencyInjection.cs:203-204` says so), so a host that never opts in keeps `Lax` cookies; the
   proxy tightens `SameSite` in one place
   ([ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html)). `RefreshTimeout`
   exists because the refresh runs under a lock stripe shared with other users' refreshes: the doc
   (`:30-37`) notes that without its own bound a hung identity call would hold that stripe for as
   long as the HTTP client's resilience pipeline allows, up to 90 seconds under the service defaults.
 - **Where it's used**: registered with defaults by `AddServerAuthSessionCookie`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:202`, comment at `:200-201`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:205`, comment at `:200-201`).
   [`CookieSessionRefresher`](#cookiesessionrefresher) builds its refresh call's
   `CancellationTokenSource` from `RefreshTimeout` and the injected `TimeProvider`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:209`,
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:210`,
   comment `:205-208`), so a timeout lands in its `OperationCanceledException` path as unavailable.
   The proxy's registration in
   [`SameOriginApiProxyServiceExtensions`](group-15-common-ui-framework.md#sameoriginapiproxyserviceextensions)
@@ -3074,12 +3121,12 @@ live in later groups; this chapter is the engine those endpoints call into.
   or an unreadable body, where the cookies may still hold a live session and must be kept for a retry
   (`:18-22`). A caller that clears cookies on any failure would sign a user out over a gateway blip.
 - **Where it's used**: produced by [`CookieSessionRefresher`](#cookiesessionrefresher) (its
-  `ClassifyFailure`, `CookieSessionRefresher.cs:130-133`) and branched on by the proxy's
+  `ClassifyFailure`, `CookieSessionRefresher.cs:131-134`) and branched on by the proxy's
   `FailRefreshAsync`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:300`).
 
 ### SessionTokenResponse
-> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:25` · Level 0 · record
+> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:26` · Level 0 · record
 
 - **What it is**: the JSON body returned by `POST /auth/session/token`: the access token and its UTC
   expiry, and nothing else.
@@ -3090,13 +3137,13 @@ live in later groups; this chapter is the engine those endpoints call into.
   the access token, which the SPA holds in memory for its Bearer calls, and deliberately omits the
   refresh token, which stays exclusively in the HttpOnly cookie. The doc comment states the rule
   outright
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:21-24`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:21-25`).
 - **Walkthrough**: `public sealed record SessionTokenResponse(string AccessToken, DateTime
   AccessTokenExpiry)` (`:20`). It is the serialized projection of the internal
   [`SessionTokenResult`](#sessiontokenresult), which is why the two types carry the same two members
   and different visibility of intent.
 - **Where it's used**: constructed and returned by the `/auth/session/token` handler
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:85`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:86`).
 
 ### SessionTokenResult
 > MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:19` · Level 0 · record struct
@@ -3118,10 +3165,10 @@ live in later groups; this chapter is the engine those endpoints call into.
   [`ICookieSessionRefresher.GetOrRefreshAsync`](#icookiesessionrefresher) (`:36`); constructed by
   [`CookieSessionRefresher`](#cookiesessionrefresher) at `:71` (cookie still valid) and `:92` (after a
   rotation); unwrapped by [`SessionCookieEndpoints`](#sessioncookieendpoints) at
-  `SessionCookieEndpoints.cs:85`.
+  `SessionCookieEndpoints.cs:86`.
 
 ### ViewAsOverlayCookie
-> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/ViewAsOverlayCookie.cs:35` · Level 0 · class
+> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/ViewAsOverlayCookie.cs:37` · Level 0 · class
 
 - **What it is**: a static helper for the view-as overlay cookie, `mmca_view_as`: a separate,
   short-lived HttpOnly cookie that carries a read-only view-as access token, protected with ASP.NET
@@ -3183,9 +3230,9 @@ live in later groups; this chapter is the engine those endpoints call into.
   ([ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html),
   [ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html)).
 - **Where it's used**: read by [`CookieTokenReader`](#cookietokenreader)`.ReadAccessToken`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieTokenReader.cs:46`) and by the
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieTokenReader.cs:47`) and by the
   `/auth/session/token` route of [`SessionCookieEndpoints`](#sessioncookieendpoints)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:93`), both
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:94`), both
   passing the injected clock's `GetUtcNow()`; that type's `DELETE /auth/session-cookie` route also
   expires a present overlay at sign-out (`:62-65`). On
   the proxy side,
@@ -3198,7 +3245,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   deletes it (`:105`) and writes it from a grant response, passing `TimeProvider.System.GetUtcNow()`
   as `now` (`:212`), and
   [`SessionHandoffEndpoints`](group-15-common-ui-framework.md#sessionhandoffendpoints) prefers it
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:40`)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:42`)
   and deletes a present one (`:79-81`).
   The protection is pinned by
   `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/SessionCookies/ViewAsOverlayCookieTests.cs`:
@@ -3212,12 +3259,12 @@ live in later groups; this chapter is the engine those endpoints call into.
   deleted (`:191`).
 - **Caveats / not-in-source**: the remarks (`:19-20`) say only the proxy's end-view-as and sign-out
   paths delete the overlay, but the code also expires it from the API package's
-  `DELETE /auth/session-cookie` (`SessionCookieEndpoints.cs:62-65`) and from the handoff endpoints
-  (`SessionHandoffEndpoints.cs:79-81`); the code is the authority. The proxy-side readers and the
+  `DELETE /auth/session-cookie` (`SessionCookieEndpoints.cs:63-66`) and from the handoff endpoints
+  (`SessionHandoffEndpoints.cs:86-88`); the code is the authority. The proxy-side readers and the
   grant write pass `TimeProvider.System`, not an injected clock.
 
 ### RotationGraceEntry
-> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:319` · Level 1 · record
+> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:321` · Level 1 · record
 
 - **What it is**: the private memory-cache value [`CookieSessionRefresher`](#cookiesessionrefresher)
   stores after a successful rotation: the rotated `AuthenticationResponse` paired with the
@@ -3230,7 +3277,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   browser often carry the same expired access cookie at once; the first rotates the refresh token, so
   the second would present an already-rotated token. The grace entry lets that late sibling reuse the
   rotated pair instead, but only when its origin matches: the comment at
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:178-180`
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:179-181`
   states that the same refresh token from another IP or user agent is a miss, so it goes to the
   identity endpoint, which refuses the already-rotated token instead of this cache handing over the
   successor pair.
@@ -3248,7 +3295,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   ([ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html)).
 - **Where it's used**: only inside `CookieSessionRefresher.cs` (`:183`, `:232`); the cache itself is
   the `IMemoryCache` injected at `:82` and registered by `AddServerAuthSessionCookie`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:187`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:190`).
 
 ### SessionRefreshOutcome
 > MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionRefreshOutcome.cs:32` · Level 9 · class
@@ -3278,7 +3325,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   ([ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html)).
 
 ### ICookieSessionRefresher
-> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:34` · Level 10 · interface
+> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:35` · Level 10 · interface
 
 - **What it is**: the "validate-or-refresh over the HttpOnly session cookies" port. It returns a
   currently-valid access token for the request, rotating from the refresh cookie when the access
@@ -3290,7 +3337,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   Its only implementation is [`CookieSessionRefresher`](#cookiesessionrefresher).
 - **Concept introduced, server-side refresh that browser script never sees.** [Rubric §11, Security]
   assesses where the long-lived credential lives. The type comment
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:27-33`) is
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:28-34`) is
   the contract in prose: if the access cookie's JWT is still valid it is returned as-is; otherwise the
   refresh cookie is exchanged at the API's `auth/refresh` endpoint server-to-server, so the refresh
   token never reaches browser JS; the rotated pair is written back as HttpOnly cookies; and the fresh
@@ -3319,14 +3366,16 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Where it's used**: `GetOrRefreshAsync` by
   [`CookieSessionRefreshMiddleware`](#cookiesessionrefreshmiddleware) (which runs before
   authentication on navigations), by the `/auth/session/token` handler
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:98`) and by
-  [`SessionHandoffEndpoints`](group-15-common-ui-framework.md#sessionhandoffendpoints)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:45`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:99`);
   `ValidateOrRefreshAsync` and `RefreshAsync` by
+  [`SessionHandoffEndpoints`](group-15-common-ui-framework.md#sessionhandoffendpoints), which takes
+  `RefreshAsync` only for a forced `?refresh=1` renewal and validate-or-refresh otherwise
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:51-53`),
+  and by
   [`SameOriginApiProxyEndpoint`](group-15-common-ui-framework.md#sameoriginapiproxyendpoint)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:105`,
   `:321`, `:358`). Registered as a singleton at
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:194`.
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:197`.
 
 ### CookieSessionRefreshMiddleware
 > MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefreshMiddleware.cs:13` · Level 2 · class
@@ -3371,7 +3420,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   rather than failing loudly.
 
 ### SessionCookieEndpoints
-> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:21` · Level 3 · class
+> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:22` · Level 3 · class
 
 - **What it is**: the minimal-API mapper for the two session-cookie routes: `DELETE
   /auth/session-cookie` (end the refresh session and clear the HttpOnly cookies, plus any view-as
@@ -3379,7 +3428,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   same-origin validate-or-refresh the browser calls to hydrate its in-memory claims, answered with a
   claims-only token, never the credential). No route takes a token from the browser: the server is
   the only writer of the cookies (doc comment,
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:12-20`).
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:13-21`).
   It also owns the cookie-name constants, the access-cookie protection purpose and the cross-site
   guard.
 - **Depends on**: [`SessionCookieJar`](#sessioncookiejar),
@@ -3392,48 +3441,54 @@ live in later groups; this chapter is the engine those endpoints call into.
   [`CookieSessionRefresher`](#cookiesessionrefresher) and read back by
   [`CookieTokenReader`](#cookietokenreader).
 - **Concept introduced, the cookie names are the shared contract.** `AccessTokenCookieName =
-  "mmca_auth_access"` and `RefreshTokenCookieName = "mmca_auth_refresh"` (`:23-24`) are `public
+  "mmca_auth_access"` and `RefreshTokenCookieName = "mmca_auth_refresh"` (`:24-25`) are `public
   const`, and every other type in this feature (the jar, the reader, the refresher, the ender, the
   proxy) references them instead of a string literal, so the names have exactly one definition.
-  `AccessTokenCookieProtectionPurpose = "MMCA.Common.API.SessionCookies.AccessTokenCookie"` (`:32`,
-  doc `:26-31`) is the DataProtection purpose the access cookie is protected under: the server writes
+  `AccessTokenCookieProtectionPurpose = "MMCA.Common.API.SessionCookies.AccessTokenCookie"` (`:33`,
+  doc `:27-32`) is the DataProtection purpose the access cookie is protected under: the server writes
   it protected and unprotects it on every read, and a value that does not unprotect reads as no access
   cookie. [Rubric §9, API & Contract Design] is the other lens: two tightly-scoped routes, both
-  excluded from OpenAPI (`ExcludeFromDescription` at `:69` and `:109`) because they are browser
+  excluded from OpenAPI (`ExcludeFromDescription` at `:70` and `:110`) because they are browser
   plumbing, not public API surface.
 - **Walkthrough**: the mapping method lives inside an `extension(IEndpointRouteBuilder endpoints)`
-  block (`:34`), the C# extension-member syntax this codebase uses for fluent registration
+  block (`:35`), the C# extension-member syntax this codebase uses for fluent registration
   ([primer §2](00-primer.md#2-architectural-styles-this-codebase-commits-to)), so hosts call
-  `app.MapSessionCookieEndpoints()`. Inside `MapSessionCookieEndpoints` (`:36-114`): the async
-  `DELETE /auth/session-cookie` (`:49-71`) refuses a cross-site request with `403` (`:51-54`). It then
+  `app.MapSessionCookieEndpoints()`. Inside `MapSessionCookieEndpoints` (`:37-115`): the async
+  `DELETE /auth/session-cookie` (`:50-72`) refuses a cross-site request with `403` through the
+  private `Forbidden` helper (`:52-55`). It then
   resolves an [`ICookieSessionEnder`](#icookiesessionender) from `RequestServices` and, when one is
-  registered, awaits its best-effort `EndAsync` (`:56-59`), calls `SessionCookieJar.Delete` with the
-  configured `SameSite` (`:61`), expires a present view-as overlay with the same `SameSite`
-  (`:62-65`) and returns `204` (`:67`); it is excluded from description, `AllowAnonymous()` and
-  `DisableAntiforgery()` (`:69-71`). The comment above it (`:40-48`) explains each choice: it clears
+  registered, awaits its best-effort `EndAsync` (`:57-60`), calls `SessionCookieJar.Delete` with the
+  configured `SameSite` (`:62`), expires a present view-as overlay with the same `SameSite`
+  (`:63-66`) and returns `204` (`:68`); it is excluded from description, `AllowAnonymous()` and
+  `DisableAntiforgery()` (`:70-72`). The comment above it (`:41-49`) explains each choice: it clears
   the jar whether or not the session is still valid, so it must declare anonymity explicitly because
   the default fallback authorization policy (SEC-Common-16) requires an authenticated caller on any
   undeclared endpoint; the cross-site refusal stops another site from signing the user out; the
   overlay goes too, so the next sign-in never opens on the viewed account; and the refresh session is
   ended first because a Server circuit signing out during a view never holds the staff user's own
   access token, while a host without `AddServerAuthSessionCookie` keeps the cookie-only delete. The
-  `/auth/session/token` `POST` (`:78-111`) takes `ICookieSessionRefresher`, `IDataProtectionProvider`
-  and a `[FromServices] TimeProvider` (`:79-83`) and first rejects an obvious cross-site request with
-  `403` (`:85-88`). Next, a live view-as overlay
+  `/auth/session/token` `POST` (`:79-112`) takes `ICookieSessionRefresher`, `IDataProtectionProvider`
+  and a `[FromServices] TimeProvider` (`:80-84`) and first rejects an obvious cross-site request with
+  the same `Forbidden` `403` (`:86-89`). Next, a live view-as overlay
   ([`ViewAsOverlayCookie`](#viewasoverlaycookie)`.TryRead`, judged at `timeProvider.GetUtcNow()`,
-  `:93`) is answered directly with a claims-only copy of its token and its expiry (`:95`); the comment
-  at `:90-92` explains that this answer never touches the staff user's session and is never
+  `:94`) is answered directly with a claims-only copy of its token and its expiry (`:96`); the comment
+  at `:91-93` explains that this answer never touches the staff user's session and is never
   refreshed, so an expired overlay, or one that does not unprotect, falls through to the session
-  path. That path awaits `refresher.GetOrRefreshAsync` (`:98`); a `null` result becomes a `401` JSON
-  body `{ error = "no_session" }` (`:101`). Otherwise the answer is a
+  path. That path awaits `refresher.GetOrRefreshAsync` (`:99`); a `null` result becomes a `401` JSON
+  body `{ error = "no_session" }` (`:102`). Otherwise the answer is a
   [`SessionTokenResponse`](#sessiontokenresponse) carrying `SessionClaimsToken.Create(...) ??
-  string.Empty` and the access token's expiry (`:105-107`, comment `:104`: the browser gets an
-  unsigned copy of the claims, never the credential). That route is `AllowAnonymous()` (`:110`)
-  because it authenticates via the cookies themselves. The private `IsCrossSite` (`:120-122`)
-  inspects the `Sec-Fetch-Site` request header and treats a missing header as allowed, which the
-  comment at `:117-119` attributes to older browsers.
+  string.Empty` and the access token's expiry (`:106-108`, comment `:105`: the browser gets an
+  unsigned copy of the claims, never the credential). That route is `AllowAnonymous()` (`:111`)
+  because it authenticates via the cookies themselves. The private `Forbidden` (`:122-130`) disables
+  the request's `IStatusCodePagesFeature` when one is present (`:124-127`) and then answers
+  `403`; the comment at `:118-121` explains why: a Blazor Web host re-executes a bodiless error status
+  as its /not-found page, which turned the refused `DELETE` into a `302` to `/login` (the fallback
+  challenge) and the refused `POST` into a `400` (the component endpoint's antiforgery check), and the
+  same-origin API proxy switches status pages off the same way. The private `IsCrossSite`
+  (`:135-137`) inspects the `Sec-Fetch-Site` request header and treats a missing header as allowed,
+  which the comment at `:132-134` attributes to older browsers.
 - **Why it's built this way**: CSRF is defended in depth rather than by antiforgery tokens. The comments
-  at `:73-77` and `:117-119` spell it out: the cookies' configured `SameSite` (which already blocks
+  at `:74-78` and `:132-134` spell it out: the cookies' configured `SameSite` (which already blocks
   cross-site cookie attachment on a POST or DELETE; the comments name `Lax` as the default and `Strict`
   on the same-origin proxy, both set through [`SessionCookieSettings`](#sessioncookiesettings)), and
   the `Sec-Fetch-Site` check together stop a cross-site page from driving these endpoints, which is
@@ -3451,11 +3506,12 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:212`), so no
   host maps it by hand. The routes are exercised end to end by
   `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/SessionCookies/SessionCookieEndpointsTests.cs`,
-  whose `CreateHostAsync` (`:225`) builds a real pipeline around the mapper; the cases that matter most
+  whose `CreateHostAsync` (`:245`) builds a real pipeline around the mapper; the cases that matter most
   are the cross-site `403` on the `DELETE` that clears nothing (`:23`) and on the token route (`:90`),
-  the `DELETE` expiring a view-as overlay too (`:72`), the no-session `401` (`:121`), the claims-only
-  answer that never carries the refresh token (`:134`), and a forged raw overlay ignored in favor of
-  the session (`:170`). The sign-out revoke through the ender is pinned by
+  the `403` still answered on a host that re-executes status pages (`:232`), the `DELETE` expiring a
+  view-as overlay too (`:72`), the no-session `401` (`:121`), the claims-only answer that never
+  carries the refresh token (`:134`), and a forged raw overlay ignored in favor of the session
+  (`:170`). The sign-out revoke through the ender is pinned by
   `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/SessionCookies/SessionCookieEndOnDeleteTests.cs`
   (`:26`, `:49`, `:62`, `:87`).
   `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/SessionCookies/ClaimsOnlySessionCookieEndpointsTests.cs`
@@ -3522,11 +3578,11 @@ live in later groups; this chapter is the engine those endpoints call into.
   ([ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html)). The
   `Lax`-defaulting overloads keep the long-standing call shape for callers with no settings in hand.
 - **Where it's used**: [`SessionCookieEndpoints`](#sessioncookieendpoints) (clear at
-  `SessionCookieEndpoints.cs:61`), [`CookieSessionRefresher`](#cookiesessionrefresher) (protector at
-  `CookieSessionRefresher.cs:95`, reads at `:104` and `:117`, rewrite after rotation at `:150`),
+  `SessionCookieEndpoints.cs:62`), [`CookieSessionRefresher`](#cookiesessionrefresher) (protector at
+  `CookieSessionRefresher.cs:96`, reads at `:104` and `:117`, rewrite after rotation at `:150`),
   [`SessionCookieStore`](#sessioncookiestore) (protector at `ISessionCookieStore.cs:36`, write at
   `:39`, clear at `:42`), the write and clear paths all passing `SessionCookieSettings.SameSite`, and
-  [`CookieTokenReader`](#cookietokenreader) (protector at `CookieTokenReader.cs:30`, read at `:53`). Its
+  [`CookieTokenReader`](#cookietokenreader) (protector at `CookieTokenReader.cs:31`, read at `:53`). Its
   `BuildOptions` is also named in the culture cookie's conditional `Secure` suppression
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationExtensions.cs:109`), as the
   rule that cookie follows: `Secure` always outside Development and in Development whenever the
@@ -3590,12 +3646,12 @@ live in later groups; this chapter is the engine those endpoints call into.
   JWT signature (`SessionCookieJar.cs:16-23`). [Rubric §11, Security].
 - **Where it's used**: registered as the singleton `ISessionCookieStore` by
   `AddServerAuthSessionCookie`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:209`), right after
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:213`), right after
   `services.AddDataProtection()` (`:203`, with the multi-replica key-ring note at `:199-202`); see
   [`ISessionCookieStore`](#isessioncookiestore) for the proxy types that consume it.
 
 ### CookieTokenReader
-> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieTokenReader.cs:17` · Level 4 · class
+> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieTokenReader.cs:18` · Level 4 · class
 
 - **What it is**: the read side of the cookie feature. It pulls the access JWT and the refresh token
   out of the request cookies the server wrote (or out of a live view-as overlay, or the
@@ -3603,7 +3659,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   prerender, when JS interop and therefore `localStorage` are unreachable.
 - **Depends on**: `IHttpContextAccessor`, `IDataProtectionProvider` and `TimeProvider` (primary
   constructor,
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieTokenReader.cs:17-20`, params
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieTokenReader.cs:18-21`, params
   documented at `:11-16`), [`SessionCookieJar`](#sessioncookiejar) for the protector and the
   unprotecting read, the cookie-name constants on
   [`SessionCookieEndpoints`](#sessioncookieendpoints), plus
@@ -3641,9 +3697,9 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Where it's used**: injected into
   [`SessionCookieAuthenticationHandler`](#sessioncookieauthenticationhandler)
   (`SessionCookieAuthenticationHandler.cs:29`) and into the UI host's server-side token store
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:50`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:55`).
   Registered scoped by `AddServerAuthSessionCookie`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:188`), which also
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:191`), which also
   registers the system `TimeProvider` with `TryAdd` (`:214`) for a host that has no other clock
   registration. Covered by
   `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/SessionCookies/CookieTokenReaderTests.cs`,
@@ -3701,7 +3757,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   the proof that expiry is judged by the handler's `TimeProvider` rather than the system clock (`:112`).
 
 ### CookieSessionRefresher
-> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:80` · Level 5 · class
+> MMCA.Common.API · `MMCA.Common.API.SessionCookies` · `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:81` · Level 5 · class
 
 - **What it is**: the singleton implementation of
   [`ICookieSessionRefresher`](#icookiesessionrefresher). It unprotects the access cookie and validates
@@ -3713,9 +3769,9 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Depends on**: `IHttpClientFactory`, `IMemoryCache`, `IWebHostEnvironment`,
   `ILogger<CookieSessionRefresher>`, `TimeProvider`, `IOptions<SessionCookieSettings>` and
   `IDataProtectionProvider` (primary constructor,
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:80-87`);
-  [`KeyedSemaphoreStripe`](#keyedsemaphorestripe) (`:94`); [`SessionCookieJar`](#sessioncookiejar),
-  which also supplies the access-token protector (`:95`);
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:81-88`);
+  [`KeyedSemaphoreStripe`](#keyedsemaphorestripe) (`:95`); [`SessionCookieJar`](#sessioncookiejar),
+  which also supplies the access-token protector (`:96`);
   [`SessionCookieSettings`](#sessioncookiesettings) for the cookie `SameSite` and the
   `RefreshTimeout` bound on the outbound call;
   [`SessionRefreshOutcome`](#sessionrefreshoutcome) and [`SessionRefreshStatus`](#sessionrefreshstatus);
@@ -3727,71 +3783,71 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept introduced, single-flight refresh under a thundering herd.** [Rubric §12, Performance &
   Scalability] assesses behavior under concurrent load. When an access token expires, many queued
   navigations can arrive at once; rotating for each would burn the refresh token repeatedly and log the
-  user out. The type comment (`:65-79`) states the design: the lock is a **striped**
+  user out. The type comment (`:66-80`) states the design: the lock is a **striped**
   [`KeyedSemaphoreStripe`](#keyedsemaphorestripe) keyed by refresh token rather than one process-wide
   semaphore, because the lock is held across an outbound HTTP call and a single semaphore would
   serialize every unrelated user's cold navigation behind whichever refresh happened to be in flight.
   Two unrelated tokens can still land on the same one of the stripe's 256 lanes
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Concurrency/KeyedSemaphoreStripe.cs:25`), which the
   comment calls out as harmless precisely because the rotation-grace cache is re-checked per token
-  after acquiring. Alongside the lock, a 10-second `RotationGrace` (`:92`) caches the rotated pair
-  keyed by a SHA-256 hash of the OLD refresh token (`:235`, key built at `:307-308`), so a
+  after acquiring. Alongside the lock, a 10-second `RotationGrace` (`:93`) caches the rotated pair
+  keyed by a SHA-256 hash of the OLD refresh token (`:236`, key built at `:308-309`), so a
   slightly-late sibling carrying the same expired pair gets the same result instead of rotating
-  again. Each entry is a private `RotationGraceEntry` (`:319`) that also records the
-  `BrowserOrigin` that rotated it, and `TryGetGraceEntry` (`:181-191`) answers only when the
-  caller's origin matches (`:183`): the same refresh token arriving from another IP or user agent is
-  a miss and goes to the identity endpoint, which refuses the already-rotated token, so a stolen
-  refresh token replayed inside the grace window does not receive the successor pair (comments
-  `:70-72`, `:178-180`). [Rubric §11, Security].
-- **Walkthrough**: `GetOrRefreshAsync` (`:97-98`) is a projection: it awaits `ValidateOrRefreshAsync`
-  and returns its `.Session`, so every failure becomes `null`. `ValidateOrRefreshAsync` (`:100-111`)
-  reads the access cookie through `SessionCookieJar.ReadAccessToken` with the protector (`:104`),
+  again. Each entry is a private `RotationGraceEntry` (`:321`) that pairs the rotated pair with the
+  `BrowserOrigin` that rotated it (its doc at `:314-320` opens by saying exactly that), and
+  `TryGetGraceEntry` (`:182-192`) answers only when the caller's origin matches (`:184`): the same
+  refresh token arriving from another IP or user agent is a miss and goes to the identity endpoint,
+  which refuses the already-rotated token, so a stolen refresh token replayed inside the grace window
+  does not receive the successor pair (comments `:71-73`, `:179-181`). [Rubric §11, Security].
+- **Walkthrough**: `GetOrRefreshAsync` (`:98-99`) is a projection: it awaits `ValidateOrRefreshAsync`
+  and returns its `.Session`, so every failure becomes `null`. `ValidateOrRefreshAsync` (`:101-112`)
+  reads the access cookie through `SessionCookieJar.ReadAccessToken` with the protector (`:105`),
   which returns `null` for a missing cookie or one that does not unprotect
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieJar.cs:57-73`), and,
-  if `TryReadValidExpiry` passes, returns a `Refreshed` outcome around it untouched (`:105-108`,
+  if `TryReadValidExpiry` passes, returns a `Refreshed` outcome around it untouched (`:106-109`,
   wrapped in `Task.FromResult`); otherwise it returns the task from `RefreshFromCookiesAsync`
-  (`:110`) directly. Both are non-`async` methods that return a `Task` without awaiting it, so they
-  add no state machine of their own. The public `RefreshAsync` (`:113-119`) reads the cookie the same
-  way (`:117`), skips the validity check and returns `RefreshFromCookiesAsync` (`:118`), which is the
-  forced rotation the interface promises. `RefreshFromCookiesAsync` (`:135-156`) returns `Rejected`
-  when there is no refresh cookie (`:137-141`), captures the browser's identity with
-  `BrowserOrigin.From(context)` (`:143`), calls the private `RefreshAsync` (`:144`) and passes its
-  failure through (`:145-148`), writes the rotated pair with `SessionCookieJar.Append`, the protector
-  and the configured `SameSite` (`:150`), stashes the fresh (unprotected) access token on
-  `context.Items[CookieTokenReader.FreshAccessTokenItemKey]` (`:154`, with the reason at `:152-153`),
+  (`:111`) directly. Both are non-`async` methods that return a `Task` without awaiting it, so they
+  add no state machine of their own. The public `RefreshAsync` (`:114-120`) reads the cookie the same
+  way (`:118`), skips the validity check and returns `RefreshFromCookiesAsync` (`:119`), which is the
+  forced rotation the interface promises. `RefreshFromCookiesAsync` (`:136-157`) returns `Rejected`
+  when there is no refresh cookie (`:138-142`), captures the browser's identity with
+  `BrowserOrigin.From(context)` (`:144`), calls the private `RefreshAsync` (`:145`) and passes its
+  failure through (`:146-149`), writes the rotated pair with `SessionCookieJar.Append`, the protector
+  and the configured `SameSite` (`:151`), stashes the fresh (unprotected) access token on
+  `context.Items[CookieTokenReader.FreshAccessTokenItemKey]` (`:155`, with the reason at `:153-154`),
   and returns a `Refreshed` outcome around the new [`SessionTokenResult`](#sessiontokenresult)
-  (`:155`). The private `RefreshAsync` (`:158-176`) is textbook double-checked locking: it computes the
-  hashed key once (`:161`), a same-origin grace hit returns immediately (`:162-165`), otherwise it
-  acquires the stripe for that key (`:167`) and re-checks the grace entry before doing any work
-  (`:170-173`). `CallRefreshAsync` (`:193-247`) creates the named client (`:196`), creates its own
+  (`:156`). The private `RefreshAsync` (`:159-177`) is textbook double-checked locking: it computes the
+  hashed key once (`:162`), a same-origin grace hit returns immediately (`:163-166`), otherwise it
+  acquires the stripe for that key (`:168`) and re-checks the grace entry before doing any work
+  (`:171-174`). `CallRefreshAsync` (`:194-248`) creates the named client (`:197`), creates its own
   `CancellationTokenSource` from `cookieSettings.Value.RefreshTimeout` and the injected
-  `TimeProvider` (`:209`), builds an `HttpRequestMessage` POST to the relative `auth/refresh` URI
-  carrying a [`RefreshTokenRequest`](#refreshtokenrequest) as JSON content (`:212-215`), lets the
-  captured origin stamp its headers (`:216`), and sends it with that source's token rather than the
-  request's (`:218`). The comment at `:205-208` gives both halves of the reason: once the lock is
+  `TimeProvider` (`:210`), builds an `HttpRequestMessage` POST to the relative `auth/refresh` URI
+  carrying a [`RefreshTokenRequest`](#refreshtokenrequest) as JSON content (`:213-216`), lets the
+  captured origin stamp its headers (`:217`), and sends it with that source's token rather than the
+  request's (`:219`). The comment at `:206-209` gives both halves of the reason: once the lock is
   held the rotation must complete and write its cookies even if the triggering request was aborted,
   but it must also be bounded, because the lock stripe it holds is shared with other users'
-  refreshes. A non-success status goes through `ClassifyFailure` (`:220-225`): `Rejected`, or
+  refreshes. A non-success status goes through `ClassifyFailure` (`:221-226`): `Rejected`, or
   `Unavailable` carrying the parsed `Retry-After`. The body is read under the same bounded token
-  (`:227`), and an empty access token is `Unavailable` (`:228-231`). Success caches a
+  (`:228`), and an empty access token is `Unavailable` (`:229-232`). Success caches a
   `RotationGraceEntry` pairing the [`AuthenticationResponse`](#authenticationresponse) with the
-  origin, under the hashed old refresh token, for `RotationGrace` (`:235`). `ClassifyFailure` (`:130-133`) is `internal static`: 400, 401
+  origin, under the hashed old refresh token, for `RotationGrace` (`:236`). `ClassifyFailure` (`:131-134`) is `internal static`: 400, 401
   and 403 are the identity endpoint refusing the token, so `Rejected`; anything else (5xx, 429, 408, a
   404 from a misrouted gateway, and a 409) says nothing about the token, so `Unavailable` (doc
-  `:121-129`). The 409 case is
+  `:122-130`). The 409 case is
   `Auth.RefreshSuperseded`: another request (a second tab, or the same browser served by another
   replica) rotated this token a moment ago, inside `RefreshSessions:ReuseGraceSeconds`, and the browser
   picks up the winner's cookie on its next request, so the session is kept
   ([ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html)).
-  `ReadRetryAfter` (`:249-268`) accepts either form of the header, a delta (`:256-259`) or a date
-  measured against the injected `TimeProvider` (`:261-265`), and clamps a negative result to zero.
-  `TryReadValidExpiry` (`:270-299`) rejects a blank token, refuses anything `JwtSecurityTokenHandler`
-  cannot read (`:279-282`), treats the token as expired when
-  `jwt.ValidTo <= timeProvider.GetUtcNow().UtcDateTime + ClockSkew` (`:287`, with `ClockSkew` a
-  30-second margin at `:91`), and swallows only `ArgumentException`/`FormatException` (`:295-298`); it
-  is an instance method because it reads the injected clock. `CacheKey` (`:307-308`) builds
+  `ReadRetryAfter` (`:250-269`) accepts either form of the header, a delta (`:257-260`) or a date
+  measured against the injected `TimeProvider` (`:262-266`), and clamps a negative result to zero.
+  `TryReadValidExpiry` (`:271-300`) rejects a blank token, refuses anything `JwtSecurityTokenHandler`
+  cannot read (`:280-283`), treats the token as expired when
+  `jwt.ValidTo <= timeProvider.GetUtcNow().UtcDateTime + ClockSkew` (`:288`, with `ClockSkew` a
+  30-second margin at `:92`), and swallows only `ArgumentException`/`FormatException` (`:296-299`); it
+  is an instance method because it reads the injected clock. `CacheKey` (`:308-309`) builds
   `mmca:session-refresh:` followed by the lowercase hex SHA-256 of the refresh token, the string that
-  is both the cache key and the striping key; the doc at `:301-306` explains the hash (no credential
+  is both the cache key and the striping key; the doc at `:302-307` explains the hash (no credential
   sits in a cache key, since diagnostics and cache dumps list keys) and that it is `internal` rather
   than `private` so a concurrency test can pick two refresh tokens that do not collide on a stripe, which is a nice example of a testability
   affordance that costs nothing at runtime. [Rubric §14, Testability]: the injected `TimeProvider` is
@@ -3801,11 +3857,12 @@ live in later groups; this chapter is the engine those endpoints call into.
   and [Rubric §13, Observability & Operability] apply to what the identity endpoint records. Because
   this host, not the browser, calls `auth/refresh`, a bare call would stamp the rotated session with
   the host's own empty user-agent and loopback address. The private `BrowserOrigin` record struct
-  (`:321-345`) is captured from the triggering request before the lock is taken (`:143`, doc
-  `:313-318`, which sits above `RotationGraceEntry` at `:319`): `From` reads the `User-Agent` header,
-  treating blank as `null`, and the connection's remote IP (`:323-329`). `ApplyTo` (`:331-344`) adds
-  `User-Agent` and `X-Forwarded-For` to the outbound request with `TryAddWithoutValidation` (`:337`,
-  `:342`), because a real browser user-agent
+  (`:323-347`) is captured from the triggering request before the lock is taken (`:144`; the reason
+  is in the doc at `:314-320` on `RotationGraceEntry` (`:321`), which describes the entry first and
+  then the origin it records): `From` reads the `User-Agent` header,
+  treating blank as `null`, and the connection's remote IP (`:325-331`). `ApplyTo` (`:333-346`) adds
+  `User-Agent` and `X-Forwarded-For` to the outbound request with `TryAddWithoutValidation` (`:339`,
+  `:344`), because a real browser user-agent
   does not always parse as a strict product-token list and the value is informational only. The
   identity endpoint trusts `X-Forwarded-For` through `CommonForwardedHeaders`. Capturing it before
   `RefreshAsync` matters because the work that follows runs under the lock and cache, where the
@@ -3814,7 +3871,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   Reliability & Business Continuity] and [Rubric §13, Observability & Operability] apply to the
   outbound call. `CallRefreshAsync` wraps the POST in a `try` whose filter narrows to
   `HttpRequestException`, `OperationCanceledException`, `JsonException`, `NotSupportedException` and
-  `Polly.ExecutionRejectedException` (`:241-242`); the comment at `:238-240` explains the last one: the
+  `Polly.ExecutionRejectedException` (`:242-243`); the comment at `:239-241` explains the last one: the
   resilience pipeline's own refusals (a timed-out attempt, an open circuit, a rate-limited call) throw
   it, for example `TimeoutRejectedException` with the gateway down, which is neither transport
   exception. A call that outlives `RefreshTimeout` (10 seconds by default, a non-positive value
@@ -3823,13 +3880,13 @@ live in later groups; this chapter is the engine those endpoints call into.
   cancelled and lands in the same catch as an `OperationCanceledException`; the property doc
   (`SessionCookieSettings.cs:30-36`) notes that without it a hung identity call would hold the shared
   stripe for as long as the client's resilience pipeline allows. The catch logs one warning through
-  the source-generated `LogRefreshCallFailed` (`:244`, declared with `[LoggerMessage]` at
-  `:310-311`, which is why the class is `partial` at `:80`) and returns `Unavailable` (`:245`). The
-  comment at `:198-204` gives the reasoning: this code runs during
+  the source-generated `LogRefreshCallFailed` (`:245`, declared with `[LoggerMessage]` at
+  `:311-312`, which is why the class is `partial` at `:81`) and returns `Unavailable` (`:246`). The
+  comment at `:199-205` gives the reasoning: this code runs during
   SSR, so an escaping exception would turn a signed-in user's navigation into a `500` instead of an
   anonymous render; it is `Unavailable`, not `Rejected`, because nothing said the refresh token is
   dead, so a caller that clears cookies must keep them. The failure is deliberately not cached (only a
-  successful rotation reaches `cache.Set` at `:235`), so the next navigation retries, and a missing
+  successful rotation reaches `cache.Set` at `:236`), so the next navigation retries, and a missing
   `BaseAddress` raises `InvalidOperationException` and is left to propagate because that is a host
   misconfiguration rather than a runtime condition.
 - **Why it's built this way**: keying the grace cache by the OLD token's hash is what lets a
@@ -3846,15 +3903,16 @@ live in later groups; this chapter is the engine those endpoints call into.
   endpoint, and by the same-origin proxy
   ([`SameOriginApiProxyEndpoint`](group-15-common-ui-framework.md#sameoriginapiproxyendpoint),
   [`SessionHandoffEndpoints`](group-15-common-ui-framework.md#sessionhandoffendpoints)). Its named
-  `HttpClient`, `RefreshClientName = "SessionCookieRefreshClient"` (`:89`), is configured with the API
+  `HttpClient`, `RefreshClientName = "SessionCookieRefreshClient"` (`:90`), is configured with the API
   base address in `AddServerAuthSessionCookie`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:190-191`), which also
-  registers the refresher as a singleton (`:194`) with an inline note (`:193`) that a shared instance
-  across requests is what makes single-flight work at all, registers DataProtection for the
-  access-cookie protector (`:208`, with the multi-replica key-ring note at `:204-207`), and registers
-  `TimeProvider.System` with `TryAdd` (`:214`) because a Blazor Web host calling only this method has
-  no other clock registration (comment `:211-213`). The same named client also carries the sign-out
-  revoke of [`CookieSessionEnder`](#cookiesessionender). The validate, rotate, grace-cache and failure
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:193-194`), which also
+  registers the refresher as a singleton with `TryAddSingleton` (`:197`) with an inline note (`:196`)
+  that a shared instance across requests is what makes single-flight work at all, registers
+  DataProtection for the access-cookie protector (`:211`, with the multi-replica key-ring note at
+  `:207-210`), and registers `TimeProvider.System` with `TryAdd` (`:218`) because a Blazor Web host
+  calling only this method has no other clock registration (comment `:215-217`). The same named
+  client also carries the sign-out revoke of [`CookieSessionEnder`](#cookiesessionender) (`:199-201`).
+  The validate, rotate, grace-cache and failure
   paths are covered by
   `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/SessionCookies/CookieSessionRefresherTests.cs`,
   including refusal as `Rejected` (`:419`, `:434`), undecidable statuses as `Unavailable` with no
@@ -3884,7 +3942,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   sign-out actually ends server-side state. The refresh cookie is HttpOnly and the Blazor web head
   does not own the session store, so deleting the cookies alone would leave a live refresh session
   at the identity endpoint; the interface doc (`:7-13`) states the split, and the delete endpoint's
-  comment (`SessionCookieEndpoints.cs:40-48`) adds that a Server circuit signing out during a
+  comment (`SessionCookieEndpoints.cs:41-49`) adds that a Server circuit signing out during a
   view-as never holds the staff user's own access token, so this call is the only place that
   session can be revoked. [Rubric §29, Resilience, Reliability & Business Continuity] covers the
   other half: the revoke is a courtesy to the session store, so it is bounded and can never fail
@@ -3906,7 +3964,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   ([ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html)). The
   identity side, `EndSessionAsync` on
   [`AuthControllerBase`](group-12-api-hosting-mapping.md#authcontrollerbase)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:201-215`), is
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:202-216`), is
   anonymous and always answers `204`, revoking a live matching session through
   [`IAuthSessionIssuer`](#iauthsessionissuer) (`:213`) and changing nothing for an unknown, expired
   or already-revoked token, so the answer reveals nothing about the token (remarks `:190-196`). That
@@ -3914,9 +3972,9 @@ live in later groups; this chapter is the engine those endpoints call into.
   own expiry, which is what a cookie-only delete would have done anyway.
 - **Where it's used**: registered as the singleton `ICookieSessionEnder` by
   `AddServerAuthSessionCookie`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:198`, comment
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:201`, comment
   `:196-197`), and resolved optionally by the `DELETE /auth/session-cookie` endpoint before it
-  deletes the cookies (`SessionCookieEndpoints.cs:56-59`), so a host without that registration keeps
+  deletes the cookies (`SessionCookieEndpoints.cs:57-60`), so a host without that registration keeps
   the cookie-only delete. Covered by
   `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/SessionCookies/SessionCookieEndOnDeleteTests.cs`:
   the session ended and the cookies deleted (`:26`), a refusal or an unreachable endpoint still
@@ -3953,10 +4011,10 @@ live in later groups; this chapter is the engine those endpoints call into.
 
 - **What it is**: the bound options object for the forgot-password workflow: where the reset page lives, how long a token stays redeemable, how many wrong guesses a token tolerates, and how often one address may ask for a reset (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/PasswordResetSettings.cs:6-9`).
 - **Depends on**: `System.ComponentModel.DataAnnotations` for the range attributes and `System.Diagnostics.CodeAnalysis` for one scoped suppression (BCL, `:1-2`). Nothing first-party. Read by the implementation behind [IPasswordResetTokenService](#ipasswordresettokenservice) and by the shared [ForgotPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#forgotpasswordhandlerbasetuser-tcommand).
-- **Concept: validated options whose defaults keep an unconfigured host bootable.** `[Rubric §17, DevOps & Deployment]` assesses whether policy knobs are configuration rather than constants buried in a handler, and `[Rubric §11, Security]` assesses whether the security-relevant knobs (token lifetime, attempt cap, request throttle) are bounded rather than free-form. Every numeric member carries a `[Range]` attribute, and the host binds the section with `ValidateDataAnnotations().ValidateOnStart()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:179-182`), so a typo such as `TokenLifetimeMinutes: 0` fails the host at startup instead of silently issuing tokens that are already expired.
+- **Concept: validated options whose defaults keep an unconfigured host bootable.** `[Rubric §17, DevOps & Deployment]` assesses whether policy knobs are configuration rather than constants buried in a handler, and `[Rubric §11, Security]` assesses whether the security-relevant knobs (token lifetime, attempt cap, request throttle) are bounded rather than free-form. Every numeric member carries a `[Range]` attribute, and the host binds the section with `ValidateDataAnnotations().ValidateOnStart()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:185-188`), so a typo such as `TokenLifetimeMinutes: 0` fails the host at startup instead of silently issuing tokens that are already expired.
 - **Walkthrough**: `const string SectionName = "PasswordReset"` (`:13`) names the configuration section the host binds. `ResetUrl` (`:25`) defaults to `string.Empty` and is **deliberately not** `[Required]`: the doc comment (`:15-20`) records that a host which has not configured a UI base must still boot, and an empty value degrades to a token-only email the user pastes into the reset page by hand. That degradation is visible in the caller, which emits the bare token when the URL is blank and otherwise appends the escaped address and token as a URL **fragment**, `#email=...&token=...` (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:186-189`). A fragment is never sent to the server in the HTTP request, which is the reason the doc comment gives (`:16-17`): the live token never reaches a server or proxy access log the way a query string would. The property carries a scoped `CA1056` suppression (`:21-24`) explaining why it is a `string` and not a `System.Uri`: it is bound from `PasswordReset__ResetUrl`, concatenated with a URL fragment, and the empty default is not a valid `Uri`. The four numeric knobs follow: `TokenLifetimeMinutes` (`:29`, `[Range(1, 1440)]`, default 30), `MaxValidationAttempts` (`:36`, `[Range(1, 100)]`, default 5), `MaxRequestsPerEmail` (`:40`, `[Range(1, 100)]`, default 3), and `RequestWindowMinutes` (`:44`, `[Range(1, 1440)]`, default 60). All five members are `init`-only, so the bound instance is immutable afterwards.
 - **Why it's built this way**: the defaults are a working policy on their own, so adopting the feature costs a registration call and no configuration at all, while the `[Range]` bounds plus `ValidateOnStart` make the one genuinely dangerous class of misconfiguration (a zero or negative lifetime, an unbounded attempt cap) unreachable. The decision to keep the whole reset credential in configuration and cache rather than in schema is [ADR-091](https://ivanball.github.io/docs/adr/091-cache-backed-password-reset.html).
-- **Where it's used**: bound in the framework's Infrastructure registration (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:179-182`, immediately before the token service that reads it is registered at `:171`); consumed by [PasswordResetTokenService](#passwordresettokenservice) as a snapshot field (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:47`) for the request window, the throttle ceiling, the token lifetime, and the attempt cap; and exposed to the shared forgot-password handler as a protected `Settings` property (`ForgotPasswordHandlerBase.cs:77`) that states the expiry in the email body (`:160`, `:167`) and renders the fragment link (`:186-189`).
+- **Where it's used**: bound in the framework's Infrastructure registration (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:185-188`, immediately before the token service that reads it is registered at `:171`); consumed by [PasswordResetTokenService](#passwordresettokenservice) as a snapshot field (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:47`) for the request window, the throttle ceiling, the token lifetime, and the attempt cap; and exposed to the shared forgot-password handler as a protected `Settings` property (`ForgotPasswordHandlerBase.cs:77`) that states the expiry in the email body (`:160`, `:167`) and renders the fragment link (`:186-189`).
 
 ### RefreshSessionSettings
 > MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:9` · Level 0 · class (sealed)
@@ -3966,15 +4024,15 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept introduced: a flag that places a table rather than switching a feature.** `[Rubric §8, Data Architecture]` assesses whether each table has exactly one owning database, and `[Rubric §7, Microservices Readiness]` assesses whether that ownership survives splitting a modular host into services. The doc comment on `Enabled` states the distinction precisely (`:20-23`): the flag "gates the model, not the workflow". The workflow always issues, rotates and revokes sessions; `Enabled` decides which host maps the table, runs its migrations, and sweeps it. In a modular host the service that owns identity sets it to `true` and every other service leaves it `false`, which is what keeps one table in one database instead of one per service. The `Scheduler:Enabled` precedent is named in the same comment as the pattern being followed.
 - **Walkthrough**: eight members, all `init`-only apart from the constant.
   - `const string SectionName = "RefreshSessions"` (`:12`) names the configuration section.
-  - `Enabled` (`:25`) defaults to `false`. Two places read it: the model gate in [RefreshSessionModelContributor](group-07-persistence-ef-core.md#refreshsessionmodelcontributor), which enables the table only when the flag is set **and** the context instance's physical source name equals `DataSourceName` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:146-148`, a contributor [ApplicationDbContext](group-07-persistence-ef-core.md#applicationdbcontext) keeps only when its `AppliesTo` passes, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:550-553`), and the hosted-service registration, which starts the retention sweep only when the flag is set (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:237-245`, whose comment explains that registering it unconditionally would start a sweep in every service of a modular host, all but one of which has no table to sweep).
+  - `Enabled` (`:25`) defaults to `false`. Two places read it: the model gate in [RefreshSessionModelContributor](group-07-persistence-ef-core.md#refreshsessionmodelcontributor), which enables the table only when the flag is set **and** the context instance's physical source name equals `DataSourceName` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:146-148`, a contributor [ApplicationDbContext](group-07-persistence-ef-core.md#applicationdbcontext) keeps only when its `AppliesTo` passes, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:64-68`), and the hosted-service registration, which starts the retention sweep only when the flag is set (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:243-251`, whose comment explains that registering it unconditionally would start a sweep in every service of a modular host, all but one of which has no table to sweep).
   - `MaxActiveSessionsPerUser` (`:35`, `[Range(1, 1000)]`, default 10) caps live sessions per user. The comment (`:28-33`) records the deliberate behavior at the ceiling: signing in on device number cap + 1 **revokes the oldest live session rather than refusing the login**, so the table is bounded without a legitimate sign-in ever failing.
   - `DataSourceName` (`:52`, `[MinLength(1)]`, default `"Default"`) names the logical data source whose database holds the table. The comment (`:37-49`) is worth reading in full: the value answers two questions that must agree, which context *maps* the table and which context the shipped [IRefreshSessionStore](#irefreshsessionstore) reads and writes through, and naming a source that does not exist fails loudly on the first session query rather than reading the wrong database. It is ignored for routing when the consumer ships its own entity configuration for the session entity.
   - `RetentionDays` (`:72`, `[Range(0, 3650)]`, default 30) is measured from the instant a session died (its revocation, or its expiry when never revoked), so a live session is never a sweep candidate. The comment (`:59-66`) states the constraint that makes the number security-relevant: retention **bounds reuse detection**, because BR-206 catches a replayed refresh token by landing on its revoked row, and a swept row turns that replay into an unknown token that fails alone instead of revoking the family. Thirty days sits well past the seven-day refresh-token lifetime for exactly that reason. `0` keeps every row forever (`:67-69`).
   - `CleanupIntervalHours` (`:80`, `[Range(1, 168)]`, default 6) is how often the sweep runs, ignored when `RetentionDays` is `0`, and matches the outbox sweep cadence because the deadline is measured in days (`:74-77`).
   - `ReuseGraceSeconds` (`:99`, `[Range(0, 300)]`, default 10) is how long after a session was rotated a second presentation of its token counts as a **rotation race** rather than reuse (`:82-97`). Two tabs, or one browser served by two replicas, can present the same refresh token a moment apart; the later request is answered `409 Conflict` (`Auth.RefreshSuperseded`) with nothing revoked, and the client retries with the winner's token. The default matches the cookie refresher's rotation grace. The comment is explicit that this is a **security trade-off**: a stolen-token replay arriving inside the window gets a 409 instead of the BR-206 family revocation. Only a row revoked as `Rotated` qualifies: a row already flagged as reuse fails that request alone, without revoking the family a second time, however recent (`:92-94`), and `0` treats every rotated token that comes back as reuse.
   - `LostResponseRecoveryMinutes` (`:123`, `[Range(0, 1440)]`, default `0`, which is off) is how long after a rotation a client that never received the rotation's response can still recover its session by presenting the old token again (`:101-121`). The case is a mobile client whose refresh succeeded on the server while the response was lost (the app suspended mid-request, or the network dropped): it presents the old pair minutes later and BR-206 would revoke every session the user holds. With a window set, that presentation is recovered instead when, and only when, the presented row was revoked as `Rotated` inside the window **and** its successor is still live, meaning nobody ever presented the successor; the successor is then rotated in its place through the normal rotation claim (`:106-112`). The comment names this a security trade-off as well (`:114-120`): a thief replaying inside the window while the legitimate client is idle is handed a session, and the legitimate client's next refresh presents a successor that was rotated away, which is reuse, so the whole family, thief included, is revoked. Detection is delayed by one refresh, never lost, and a successor that was already used is never recovered.
-- **Why it's built this way**: the same `AddOptions(...).Bind(...).ValidateDataAnnotations().ValidateOnStart()` treatment as every other settings class in the framework (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:187-190`) means an out-of-range cap, a negative retention window or a recovery window past a day fails the host at startup, not at the first login. Defaulting `Enabled` to `false` is the safe direction for a multi-service host: a service that never opts in never grows a table it does not own. Defaulting `LostResponseRecoveryMinutes` to `0` keeps the strict BR-206 answer unless a host with mobile clients chooses the trade-off.
-- **Where it's used**: bound at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:187-190`; injected as `IOptions<RefreshSessionSettings>` into [AuthSessionIssuer](#authsessionissuer) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:57`, read for the reuse grace at `:601`, the lost-response recovery window at `:624` and the cap at `:707`), into [EFRefreshSessionStore](group-07-persistence-ef-core.md#efrefreshsessionstore) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:38`, which routes by `DataSourceName` at `:357`), and into [RefreshSessionCleanupService](group-07-persistence-ef-core.md#refreshsessioncleanupservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs:56`, snapshotted at `:55`). The design-time context helper supplies an instance (with `Enabled = true` and `DataSourceName` set to the context's physical source) to the refresh-session model contributor when `EnableRefreshSessions` is set, so `dotnet ef` can build a model that includes the table (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:196-197`). The app Identity services do not take it: the issuer owns it, so ADC's `AuthenticationService` has no reference to it.
+- **Why it's built this way**: the same `AddOptions(...).Bind(...).ValidateDataAnnotations().ValidateOnStart()` treatment as every other settings class in the framework (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:193-196`) means an out-of-range cap, a negative retention window or a recovery window past a day fails the host at startup, not at the first login. Defaulting `Enabled` to `false` is the safe direction for a multi-service host: a service that never opts in never grows a table it does not own. Defaulting `LostResponseRecoveryMinutes` to `0` keeps the strict BR-206 answer unless a host with mobile clients chooses the trade-off.
+- **Where it's used**: bound at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:193-196`; injected as `IOptions<RefreshSessionSettings>` into [AuthSessionIssuer](#authsessionissuer) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:57`, read for the reuse grace at `:601`, the lost-response recovery window at `:624` and the cap at `:707`), into [EFRefreshSessionStore](group-07-persistence-ef-core.md#efrefreshsessionstore) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:39`, which routes by `DataSourceName` at `:357`), and into [RefreshSessionCleanupService](group-07-persistence-ef-core.md#refreshsessioncleanupservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs:56`, snapshotted at `:55`). The design-time context helper supplies an instance (with `Enabled = true` and `DataSourceName` set to the context's physical source) to the refresh-session model contributor when `EnableRefreshSessions` is set, so `dotnet ef` can build a model that includes the table (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:196-197`). The app Identity services do not take it: the issuer owns it, so ADC's `AuthenticationService` has no reference to it.
 
 ### SoftDeletedUserCache
 > MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs:19` · Level 1 · class (static)
@@ -3992,8 +4050,8 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `MarkDeletedForAsync(ICacheService cache, UserIdentifierType userId, TimeSpan duration, CancellationToken cancellationToken = default)` (`:100-120`) is the one writer, with an explicit lifetime the caller sizes through `MarkerDurationFor`. It null-guards the cache (`:106`), then writes `true` under `KeyFor(userId)` (`:111`) and **reads it back** through `ICacheService.GetFromSharedStoreAsync<bool?>` (`:112`), the same read the middleware makes, up to two attempts (`:109-116`). If the shared store still does not hold the marker it throws `InvalidOperationException` (`:118-119`). The remarks (`:92-99`) give the reason: a two-level cache does not report a failed shared-store write (HybridCache logs the L2 fault and keeps only this process's local copy, which no middleware reads), so without the read-back a lock or erasure during a shared-store fault would look written while every already-issued token kept working. The exception lets the caller surface it.
   - `ClearMarkerAsync(cache, userId, ...)` (`:137-145`) removes the marker through `ICacheService.RemoveAsync` (`:144`), so a token issued after an unlock is accepted at once. The remarks (`:130-136`) explain why that is enough on every replica: another replica may still hold a local copy, but the middleware never reads one, it reads the marker through `GetFromSharedStoreAsync`.
 - **Why it's built this way**: publishing the key shape and the TTL as framework API is what keeps the writers and the reader honest, and it is a precondition for the module boundary in [ADR-047](https://ivanball.github.io/docs/adr/047-soft-deleted-user-session-revocation.html): Identity owns the delete and the lock, every service hosts the middleware, and the only thing they share is a cache entry rather than a database. `[Rubric §7, Microservices Readiness]` applies directly: an extracted service can enforce the revocation without a reference to the Identity database.
-- **Where it's used**: read by [SoftDeletedUserMiddleware](group-12-api-hosting-mapping.md#softdeletedusermiddleware), which builds the key (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:85`) and, when it caches a deleted answer itself, sizes it with `MarkerDurationFor(tokens.AccessTokenLifetime, ...)` or falls back to `MarkerDuration` when no [ITokenService](#itokenservice) is registered (`:177-180`). Written through [SoftDeletedUserMarkerWriter](#softdeletedusermarkerwriter), the default [ISoftDeletedUserMarkerWriter](#isoftdeletedusermarkerwriter), which writes through `MarkDeletedForAsync` for `MarkerDurationFor(tokenService.AccessTokenLifetime)` and clears through `ClearMarkerAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/SoftDeletedUserMarkerWriter.cs:17-25`). The shared delete workflow calls that writer (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:207`) and catches any non-cancellation fault, the unconfirmed-write exception included, logging it (`:209-211`) so a failed marker cannot turn a committed erasure into an error the caller would retry. [MachineClientService](#machineclientservice) writes the marker for a revoked client's service account with a lifetime computed from its own token lifetime (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientService.cs:261-263`).
-- **Caveats / not-in-source**: the marker is best effort at the reader by design: the middleware fails **open** on a cache fault (`SoftDeletedUserMiddleware.cs:98`). At the writer the read-back turns a silently lost write into an exception, and what happens next is the caller's choice: the delete workflow logs it and continues (`DeleteUserHandlerBase.cs:209`). The exposure a lost marker leaves is bounded by the access-token lifetime, which is the trade-off ADR-047 accepts explicitly.
+- **Where it's used**: read by [SoftDeletedUserMiddleware](group-12-api-hosting-mapping.md#softdeletedusermiddleware), which builds the key (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:86`) and, when it caches a deleted answer itself, sizes it with `MarkerDurationFor(tokens.AccessTokenLifetime, ...)` or falls back to `MarkerDuration` when no [ITokenService](#itokenservice) is registered (`:177-180`). Written through [SoftDeletedUserMarkerWriter](#softdeletedusermarkerwriter), the default [ISoftDeletedUserMarkerWriter](#isoftdeletedusermarkerwriter), which writes through `MarkDeletedForAsync` for `MarkerDurationFor(tokenService.AccessTokenLifetime)` and clears through `ClearMarkerAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/SoftDeletedUserMarkerWriter.cs:17-25`). The shared delete workflow calls that writer (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:207`) and catches any non-cancellation fault, the unconfirmed-write exception included, logging it (`:209-211`) so a failed marker cannot turn a committed erasure into an error the caller would retry. [MachineClientService](#machineclientservice) writes the marker for a revoked client's service account with a lifetime computed from its own token lifetime (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientService.cs:261-263`).
+- **Caveats / not-in-source**: the marker is best effort at the reader by design: the middleware fails **open** on a cache fault (`SoftDeletedUserMiddleware.cs:99`). At the writer the read-back turns a silently lost write into an exception, and what happens next is the caller's choice: the delete workflow logs it and continues (`DeleteUserHandlerBase.cs:209`). The exposure a lost marker leaves is bounded by the access-token lifetime, which is the trade-off ADR-047 accepts explicitly.
 
 ### UnconfiguredPermissionRegistry
 > MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/UnconfiguredPermissionRegistry.cs:20` · Level 1 · class (internal sealed partial)
@@ -4008,23 +4066,25 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `HasPermission(IEnumerable<string> roles, string permission)` (`:242-249`) argument-guards both parameters (`:244-245`) before warning and returning `false`, so a caller bug still surfaces as an `ArgumentException` rather than being swallowed by the stub.
   - `WarnOnce()` (`:256-262`) uses `Interlocked.Exchange(ref _warned, 1) == 0` (`:258`) so concurrent requests produce exactly one log line. The comment (`:251-255`) explains why the warning is deferred to the first permission check instead of emitted at startup: a host with no permission-gated request is **correctly** configured and simply never needs a registry, so warning at boot would cry wolf. Reading the catalog properties never triggers the warning, only `GetPermissions`/`HasPermission` do.
   - `LogNoPermissionsConfigured` (`:264-267`) is a `[LoggerMessage]` source-generated `Warning`, which is why the class is `partial`.
-- **Why it's built this way**: it is registered with `TryAddSingleton` from inside `AddApplicationDecorators()` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:154`), and the surrounding comment (`:119-123`) states both halves of the rule: `TryAdd` so a host that already declared its grants (via `AddAuthorizationPolicies()` or `AddPermissions(...)`, both of which run before this call) keeps its own registry and never constructs this type, and *here* rather than in `AddApplication()` so the registration lands exactly where the decorators that need it are wired. Adding [IPermissionCatalog](#ipermissioncatalog) to the same fallback type, rather than a second stub class, means the one `TryAddSingleton` call keeps both ports covered from the same no-op instance.
+- **Why it's built this way**: it is registered with `TryAddSingleton` from inside `AddApplicationDecorators()` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:158`), and the surrounding comment (`:119-123`) states both halves of the rule: `TryAdd` so a host that already declared its grants (via `AddAuthorizationPolicies()` or `AddPermissions(...)`, both of which run before this call) keeps its own registry and never constructs this type, and *here* rather than in `AddApplication()` so the registration lands exactly where the decorators that need it are wired. Adding [IPermissionCatalog](#ipermissioncatalog) to the same fallback type, rather than a second stub class, means the one `TryAddSingleton` call keeps both ports covered from the same no-op instance.
 - **Where it's used**: reached through the [IPermissionRegistry](#ipermissionregistry) dependency of the authorization command and query decorators in the CQRS pipeline (see [group 05](group-05-cqrs-pipeline.md)), and through the [IPermissionCatalog](#ipermissioncatalog) dependency of [IRoleAdministrationService](#iroleadministrationservice)'s `GetCatalogAsync` on a host that never configured a registry.
 - **Caveats / not-in-source**: `internal`, so it is not part of the framework's public API and cannot be referenced or asserted against from a consumer's code.
 
 ### ILoginProtectionService
-> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ILoginProtectionService.cs:10` · Level 3 · interface
+> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ILoginProtectionService.cs:23` · Level 3 · interface
 
-- **What it is**: the application-layer contract for **brute-force and rate-limit protection** on authentication endpoints: lockout checks, failed-attempt increments, successful-login resets, and registration rate-limiting per IP address.
+- **What it is**: the application-layer contract for **brute-force and rate-limit protection** on authentication endpoints: lockout checks, failed-attempt increments and post-proof resets per account and client network, and registration rate-limiting per IP address.
 - **Depends on**: [Result](group-01-result-error-handling.md#result) from `MMCA.Common.Shared.Abstractions` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ILoginProtectionService.cs:1`).
-- **Concept introduced: rate limiting as a first-class application concern.** `[Rubric §11, Security]` assesses brute-force protection on auth flows, and `[Rubric §12, Performance & Scalability]` assesses whether such a policy is extracted to a port so the application layer can reason about it without coupling to a specific store (the doc comment at `:7-8` names both a distributed and an in-memory cache as valid backers). Returning [Result](group-01-result-error-handling.md#result) from `CheckLockoutAsync` (`:18`) and `CheckRegistrationRateLimitAsync` (`:42`) makes "account is locked out" a normal control-flow branch rather than a thrown exception.
-- **Walkthrough**: five async methods in two scopes.
-  - **Email-scoped (failed-login lockout):** `CheckLockoutAsync` (`:18`) returns a failure result when the email is currently locked; `IncrementFailedAttemptsAsync` (`:26`) records a failure and, per the doc comment (`:20-22`), applies **exponential-backoff lockout** once the maximum is exceeded; `ResetFailedAttemptsAsync` (`:33`) clears the counter after a successful login.
-  - **IP-scoped (registration flood):** `CheckRegistrationRateLimitAsync` (`:42`) and `IncrementRegistrationCountAsync` (`:49`) throttle account creation per client IP. Both accept a nullable `ipAddress` and **skip** the check when it is null, so a host that cannot resolve the caller IP degrades to no limit rather than blocking everyone; `CheckRegistrationRateLimitAsync` returns `Result.Success()` in that case (doc comment, `:36-37`).
+- **Concept introduced: rate limiting as a first-class application concern.** `[Rubric §11, Security]` assesses brute-force protection on auth flows, and `[Rubric §12, Performance & Scalability]` assesses whether such a policy is extracted to a port so the application layer can reason about it without coupling to a specific store (the doc comment at `:7-8` names both a distributed and an in-memory cache as valid backers). Returning [Result](group-01-result-error-handling.md#result) from `CheckLockoutAsync` (`:34`, `:47`) and `CheckRegistrationRateLimitAsync` (`:108`) makes "account is locked out" a normal control-flow branch rather than a thrown exception.
 
-  All five take a `CancellationToken` with a `default` argument, per convention.
-- **Why it's built this way**: keeping the protection policy behind an interface lets the shared authentication workflow compose it in while the concrete cache mechanics stay in the implementation; the null-IP skip keeps the limiter from becoming an availability hazard ([ADR-029](https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html)).
-- **Where it's used**: injected into [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) (constructor parameter at `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:81`), which calls all five across its login and registration flows: `CheckLockoutAsync` (`:184`), `IncrementFailedAttemptsAsync` on both the unknown-email and wrong-password branches (`:211`, `:221`), `ResetFailedAttemptsAsync` on success (`:281`), `CheckRegistrationRateLimitAsync` (`:329`) and `IncrementRegistrationCountAsync` (`:392`). The concrete, cache-backed [LoginProtectionService](#loginprotectionservice) (tuned by [LoginProtectionSettings](#loginprotectionsettings), bound at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:173-176`) implements it, and the framework registers that pairing at `:165`.
+  The second concept is **a port that grows without breaking its implementers.** The remarks (`:10-22`, STRIDE-D-002) explain the shape: the overloads that take `clientIpAddress` count failures per account AND client network, so a lockout tripped from one network refuses only that network, while a separate, much higher per-account ceiling still stops a guesser spread across many networks. The email-only overloads are marked `[Obsolete]` (`:32`, `:59`, `:81`) and, per the remarks, forward a `null` address, which counts in the account's shared "unknown network" bucket (`:14-16`). The client-address overloads carry **default interface bodies** that call the email-only ones (`:47-50`, `:70-73`, `:96-99`), so an implementation written against an earlier version keeps compiling and keeps its email-only behavior (`:19-20`). `[Rubric §1, SOLID]` (open/closed) applies.
+- **Walkthrough**: eight async methods in two scopes.
+  - **Account-scoped (failed-attempt lockout)**, three operations in two overloads each. `CheckLockoutAsync(email, clientIpAddress)` (`:47-50`) fails when the account is locked out for the client's network, or everywhere by the per-account ceiling (`:37-38`). `IncrementFailedAttemptsAsync(email, clientIpAddress)` (`:70-73`) records the failure against the account on the client's network and against the per-account ceiling, and applies an **exponential-backoff lockout** to whichever reaches its limit (`:64-65`). `ResetFailedAttemptsAsync(email, clientIpAddress)` (`:96-99`) clears the account's failures and lockout on the client's network and its per-account count after the caller proved the account (a sign-in, a password reset, a claim, `:86-87`); a lockout on another network is not lifted but simply expires, at most `LoginProtectionSettings.MaxLockoutSeconds` later (remarks, `:89-92`). A `null` `clientIpAddress` is counted in one shared "unknown network" bucket per account (`:41-44`). The obsolete email-only forms sit beside each (`:34`, `:61`, `:83`).
+  - **IP-scoped (registration flood):** `CheckRegistrationRateLimitAsync` (`:108`) and `IncrementRegistrationCountAsync` (`:115`) throttle account creation per client IP. Both accept a nullable `ipAddress` and **skip** the check when it is null, so a host that cannot resolve the caller IP degrades to no limit rather than blocking everyone; `CheckRegistrationRateLimitAsync` returns `Result.Success()` in that case (doc comment, `:102-103`).
+
+  All eight take a `CancellationToken` with a `default` argument, per convention.
+- **Why it's built this way**: keeping the protection policy behind an interface lets the shared authentication workflow compose it in while the concrete cache mechanics stay in the implementation; the null-IP skip keeps the registration limiter from becoming an availability hazard, and keying the failed-attempt counter by network as well as account keeps a flood from one network from locking the owner out everywhere while the per-account ceiling still bounds a distributed guesser ([ADR-029](https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html)).
+- **Where it's used**: injected into [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) (constructor parameter at `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:73`), which calls the client-address overloads with the request's `ipAddress`: `CheckLockoutAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:46`), `IncrementFailedAttemptsAsync` on the no-usable-credential and wrong-password branches (`:73`, `:83`) and on a wrong second-factor code (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.SignInGates.cs:79`), `ResetFailedAttemptsAsync` on success (`AuthenticationServiceBase.Login.cs:144`), and `CheckRegistrationRateLimitAsync` and `IncrementRegistrationCountAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Registration.cs:41`, `:104`). The other proof-of-account flows call the client-address overloads with `clientIpAddress: null`: the account claim (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/EmailConfirmation/AccountClaimService.cs:39`), password change (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:104`), password reset (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:122`), and the two-factor confirm, disable and recovery-code handlers (for example `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/ConfirmTwoFactorEnrollmentHandlerBase.cs:78`). The concrete, cache-backed [LoginProtectionService](#loginprotectionservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:49`, tuned by [LoginProtectionSettings](#loginprotectionsettings), bound at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:179-180`) implements it, and the framework registers that pairing at `:183`.
 
 ### IPasswordResetTokenService
 > MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IPasswordResetTokenService.cs:10` · Level 3 · interface
@@ -4038,28 +4098,28 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `Task<Result<string>> IssueAsync(string email, UserIdentifierType userId, CancellationToken cancellationToken = default)` (`:23`) returns the **raw** token to email, or a failure when the per-email request throttle has been exceeded. The doc comment (`:12-15`) states the replace semantics: issuing overwrites any token already outstanding for that address, so requesting a new link immediately stops the older one from working. The `userId` parameter is what the token resolves back to at redeem time, which is why the redeem call never has to trust an identifier supplied by the caller.
   - `Task<Result<UserIdentifierType>> ValidateAndConsumeAsync(string email, string token, CancellationToken cancellationToken = default)` (`:36`) validates the presented token against the outstanding record and **consumes it on success**, so a token never redeems twice (`:25-28`), returning the account the token belongs to.
 - **Why it's built this way**: taking `email` on both methods, rather than treating the token as self-describing, is what lets the implementation key its records by address and enforce the per-address throttle and the one-active-token rule at the same key. Returning `Result<UserIdentifierType>` rather than a boolean means the redeem handler gets the account identity from the token store itself. See [PasswordResetTokenService](#passwordresettokenservice) for the mechanics the port hides: a 32-byte random token (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:41`), only its digest stored, an attempt counter, and an address normalized through [Email](group-02-domain-building-blocks.md#email) before it becomes a cache key (`:34-45`) so `User@x.com` and `user@x.com` cannot hold independent tokens for one account.
-- **Where it's used**: injected into the shared [ForgotPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#forgotpasswordhandlerbasetuser-tcommand) (constructor parameter at `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:65`, called at `:124`, where a throttled issue is logged and still answered as success at `:127-128`) and into [ResetPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#resetpasswordhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:45`, redeemed at `:61-62`). Both apps' sealed subclasses take the same dependency, for example ADC's [ForgotPasswordHandler](group-24-identity-module.md#forgotpasswordhandler) and [ResetPasswordHandler](group-24-identity-module.md#resetpasswordhandler). The framework registers the concrete as scoped at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:183`.
+- **Where it's used**: injected into the shared [ForgotPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#forgotpasswordhandlerbasetuser-tcommand) (constructor parameter at `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:65`, called at `:124`, where a throttled issue is logged and still answered as success at `:127-128`) and into [ResetPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#resetpasswordhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:45`, redeemed at `:61-62`). Both apps' sealed subclasses take the same dependency, for example ADC's [ForgotPasswordHandler](group-24-identity-module.md#forgotpasswordhandler) and [ResetPasswordHandler](group-24-identity-module.md#resetpasswordhandler). The framework registers the concrete as scoped at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:189`.
 
 ### AuthSignInMetrics
-> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:1101` · Level 3 · class (internal static)
+> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:221` · Level 3 · class (internal static)
 
-- **What it is**: the OpenTelemetry instrument for password sign-in outcomes: the `MMCA.Common.Auth` meter instance of the Application assembly, carrying one counter, `mmca.auth.signin`, tagged by a low-cardinality `outcome`. It is declared in the same file as [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser), after the log companion (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:1094-1101`).
-- **Depends on**: `System.Diagnostics.Metrics` for `Meter` and `Counter<long>` (BCL, `AuthenticationServiceBase.cs:2`), [Error](group-01-result-error-handling.md#error) and [TwoFactorErrors](#twofactorerrors) (its `TwoFactorRequiredCode`) for classifying a second-factor failure. Nothing else.
-- **Concept introduced: an outcome tag, never an identity, on a security metric.** `[Rubric §13, Observability]` assesses whether the system exposes the signals an operator needs, and `[Rubric §11, Security]` assesses whether telemetry leaks personal data. The doc comment (`:1094-1100`) sets the rule in one line: tags carry only the low-cardinality outcome, never an address, a user id or a client IP. Seven fixed values keep the series count bounded however many accounts exist, and a rise in `invalid_credentials` or `locked_out` is visible without the metric pipeline ever holding who was attempted. The same comment records a packaging consequence: a host exports the meter by registering its name, the Aspire service defaults already do, and the name is duplicated there as a literal because MMCA.Common.Aspire has no reference to Application (`:1095-1098`).
+- **What it is**: the OpenTelemetry instrument for password sign-in outcomes: the `MMCA.Common.Auth` meter instance of the Application assembly, carrying one counter, `mmca.auth.signin`, tagged by a low-cardinality `outcome`. It is declared in `AuthenticationServiceBase.cs`, the main file of the [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) partial class, after the log companion (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:214-221`).
+- **Depends on**: `System.Diagnostics.Metrics` for `Meter` and `Counter<long>` (BCL, `AuthenticationServiceBase.cs:1`), [Error](group-01-result-error-handling.md#error) and [TwoFactorErrors](#twofactorerrors) (its `TwoFactorRequiredCode`) for classifying a second-factor failure. Nothing else.
+- **Concept introduced: an outcome tag, never an identity, on a security metric.** `[Rubric §13, Observability]` assesses whether the system exposes the signals an operator needs, and `[Rubric §11, Security]` assesses whether telemetry leaks personal data. The doc comment (`:214-220`) sets the rule in one line: tags carry only the low-cardinality outcome, never an address, a user id or a client IP. Seven fixed values keep the series count bounded however many accounts exist, and a rise in `invalid_credentials` or `locked_out` is visible without the metric pipeline ever holding who was attempted. The same comment records a packaging consequence: a host exports the meter by registering its name, the Aspire service defaults already do, and the name is duplicated there as a literal because MMCA.Common.Aspire has no reference to Application (`:215-217`).
 - **Walkthrough**: eleven internal members.
-  - `MeterName = "MMCA.Common.Auth"` (`:1104`).
-  - Seven outcome constants (`:1107-1125`): `Success` ("success", a token pair was issued), `InvalidCredentials` ("invalid_credentials": unknown address, wrong password, no password credential, or a request that failed validation), `LockedOut` ("locked_out"), `SecondFactorRequired` ("second_factor_required": the password verified and no code was supplied), `SecondFactorFailed` ("second_factor_failed"), `EmailNotConfirmed` ("email_not_confirmed") and `Rejected` ("rejected": the app gate or the issuance refused the account).
-  - The `Meter` built from `MeterName` (`:1130`), `internal` rather than private because it is this assembly's one instance of the meter and [AuthSecurityMetrics](#authsecuritymetrics) creates its counter on it (doc comment, `:1127-1129`), and the `SignIns` counter (`:1133-1136`), created as `mmca.auth.signin` with unit `{attempt}`, one count per `LoginAsync` call.
-  - `ForSecondFactorFailure(IEnumerable<Error> errors)` (`:1145-1146`) maps a failed challenge to `second_factor_required` when any error carries `TwoFactorErrors.TwoFactorRequiredCode` (no code supplied) and to `second_factor_failed` for anything else, a wrong code, a replay, or a redemption that could not be persisted.
-  - `Record(string outcome)` (`:1150-1151`) adds 1 to the counter with the single `outcome` tag.
-- **Why it's built this way**: a static class with a static meter matches how .NET metrics are meant to be created (one instrument per process, recorded from anywhere), and keeping it `internal` beside the workflow means the outcome vocabulary changes in the same file as the branches that emit it. Counting a validation failure as `invalid_credentials` rather than adding an eighth value keeps the tag set small and matches what the caller is told. Sharing the one `Meter` instance with the reuse counter keeps a second instance of the same name out of the assembly.
-- **Where it's used**: recorded only by [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser)'s `LoginAsync`, which records `Success` once the tokens are issued (`AuthenticationServiceBase.cs:288`) and routes every failure through the private `SignInFailed` helper (`:978-986`), which calls `Record` (`:983`) and then writes the matching Warning through [AuthenticationServiceLog](#authenticationservicelog). The second-factor branch picks its tag through `ForSecondFactorFailure` (`:248`). Its `Meter` also backs [AuthSecurityMetrics](#authsecuritymetrics)'s counter (`:1164`). No usage outside the defining file; the background is [ADR-041](https://ivanball.github.io/docs/adr/041-observability-and-telemetry.html).
+  - `MeterName = "MMCA.Common.Auth"` (`:224`).
+  - Seven outcome constants (`:226-248`): `Success` ("success", a token pair was issued), `InvalidCredentials` ("invalid_credentials": an unknown address or an account that vanished between the two reads, a wrong password, no password credential, a service account, or a request that failed validation, `:229-233`), `LockedOut` ("locked_out"), `SecondFactorRequired` ("second_factor_required": the password verified and no code was supplied), `SecondFactorFailed` ("second_factor_failed"), `EmailNotConfirmed` ("email_not_confirmed") and `Rejected` ("rejected": the app gate or the issuance refused the account).
+  - The `Meter` built from `MeterName` (`:253`), `internal` rather than private because it is this assembly's one instance of the meter and [AuthSecurityMetrics](#authsecuritymetrics) creates its counter on it (doc comment, `:250-252`), and the `SignIns` counter (`:256-259`), created as `mmca.auth.signin` with unit `{attempt}`, one count per `LoginAsync` call.
+  - `ForSecondFactorFailure(IEnumerable<Error> errors)` (`:268-269`) maps a failed challenge to `second_factor_required` when any error carries `TwoFactorErrors.TwoFactorRequiredCode` (no code supplied) and to `second_factor_failed` for anything else, a wrong code, a replay, or a redemption that could not be persisted.
+  - `Record(string outcome)` (`:273-274`) adds 1 to the counter with the single `outcome` tag.
+- **Why it's built this way**: a static class with a static meter matches how .NET metrics are meant to be created (one instrument per process, recorded from anywhere), and keeping it `internal` inside the workflow's own partial class means the outcome vocabulary changes alongside the branches that emit it. Counting a validation failure, a vanished account or a service account as `invalid_credentials` rather than adding more values keeps the tag set small and matches what the caller is told. Sharing the one `Meter` instance with the reuse counter keeps a second instance of the same name out of the assembly.
+- **Where it's used**: recorded only by [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser)'s `LoginAsync`, which records `Success` once the tokens are issued (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:163`) and routes every failure through the private `SignInFailed` helper (`:215-223`), which calls `Record` (`:220`) and then writes the matching Warning through [AuthenticationServiceLog](#authenticationservicelog) (`:221`). The second-factor branch picks its tag through `ForSecondFactorFailure` (`:122`). Its `Meter` also backs [AuthSecurityMetrics](#authsecuritymetrics)'s counter (`AuthenticationServiceBase.cs:287`). No usage outside the `AuthenticationServiceBase` partial files; the background is [ADR-041](https://ivanball.github.io/docs/adr/041-observability-and-telemetry.html).
 
 ### AuthSecurityMetrics
-> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:1161` · Level 4 · class (internal static)
+> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:284` · Level 4 · class (internal static)
 
-- **What it is**: the refresh-token reuse counter, `mmca.auth.refresh_reuse`, created on the same `MMCA.Common.Auth` meter as [AuthSignInMetrics](#authsigninmetrics)'s `mmca.auth.signin`. It is declared last in the same file as [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:1154-1171`).
-- **Depends on**: `System.Diagnostics.Metrics` for `Counter<long>` (BCL, `AuthenticationServiceBase.cs:2`) and the `AuthSignInMetrics.Meter` instance it creates its counter on (`:1164`). Nothing else.
+- **What it is**: the refresh-token reuse counter, `mmca.auth.refresh_reuse`, created on the same `MMCA.Common.Auth` meter as [AuthSignInMetrics](#authsigninmetrics)'s `mmca.auth.signin`. It is declared last in the same file as [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:277-294`).
+- **Depends on**: `System.Diagnostics.Metrics` for `Counter<long>` (BCL, `AuthenticationServiceBase.cs:1`) and the `AuthSignInMetrics.Meter` instance it creates its counter on (`:253`). Nothing else.
 - **Concept introduced: one meter name, several assemblies, no tags.** `[Rubric §13, Observability]` assesses whether the security signals an operator needs are exported, and `[Rubric §11, Security]` whether they leak identity. The doc comment (`:1154-1160`) lays out the layout: the `MMCA.Common.Auth` meter name also carries `mmca.auth.lockout` (recorded by the Infrastructure login protection) and `mmca.auth.admin_action` (recorded by the API administration controllers), each declared in the assembly that records it, so an exporter subscribed to the one name sees all of them. The counter carries no tag at all: never an address, a user id or a client IP. A rise in reuse detections (a rotated refresh token presented again, BR-206) is a theft signal an operator can alert on without the pipeline knowing whose token it was.
 - **Walkthrough**: two internal members.
   - `RefreshReuse` (`:1164-1167`), a `Counter<long>` named `mmca.auth.refresh_reuse` with unit `{event}`, created on `AuthSignInMetrics.Meter`; its doc comment (`:1163`) defines the event: a presented refresh token had already been rotated, so its whole family was revoked.
@@ -4068,10 +4128,10 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Where it's used**: recorded once, by [AuthSessionIssuer](#authsessionissuer)'s private `RevokeFamilyOnReuseAsync`, after the family is revoked and saved and the reuse Warning is logged (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:699`). Background: [ADR-050](https://ivanball.github.io/docs/adr/050-jwt-refresh-token-rotation.html) (rotation and reuse detection) and [ADR-041](https://ivanball.github.io/docs/adr/041-observability-and-telemetry.html).
 
 ### AuthenticationServiceLog
-> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:1053` · Level 5 · class (internal static partial)
+> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:173` · Level 5 · class (internal static partial)
 
-- **What it is**: the source-generated log-message companion of [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser), declared in the same file after the base closes. It carries two messages, `PasswordRehashRejected` and `SignInFailed`, and the `EmailLogHash` helper that makes an address safe to put in the second (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:1053-1092`).
-- **Depends on**: `Microsoft.Extensions.Logging` for `ILogger`, `LogLevel` and the `[LoggerMessage]` generator (`AuthenticationServiceBase.cs:6`), `System.Security.Cryptography` and `System.Text` for the SHA-256 digest (`:4-5`), the [Email](group-02-domain-building-blocks.md#email) value object for normalizing the address, and the solution-wide `UserIdentifierType` alias for the user-id parameter (`:1059`).
+- **What it is**: the source-generated log-message companion of [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser), declared in the same file after the base closes. It carries two messages, `PasswordRehashRejected` and `SignInFailed`, and the `EmailLogHash` helper that makes an address safe to put in the second (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:173-212`).
+- **Depends on**: `Microsoft.Extensions.Logging` for `ILogger`, `LogLevel` and the `[LoggerMessage]` generator (`AuthenticationServiceBase.cs:4`), `System.Security.Cryptography` and `System.Text` for the SHA-256 digest (`:2-3`), the [Email](group-02-domain-building-blocks.md#email) value object for normalizing the address, and the solution-wide `UserIdentifierType` alias for the user-id parameter (`:181`).
 - **Concept: a non-generic log companion beside a generic base, and an address that never reaches a log.** `[Rubric §13, Observability]` assesses structured, allocation-free logging with stable message templates, and `[Rubric §15, Best Practices & Code Quality]` covers keeping a public type's shape free of incidental requirements. The `[LoggerMessage]` source generator needs a `partial` method on a `partial` type. Putting it on the public abstract base would force that base to be `partial` and make the generated method generic over `TUser`; the doc comment (`:1047-1050`) names the alternative taken: "a separate non-generic companion so the public base does not have to be partial". The class is `internal`, so it is not part of the framework's public surface. `[Rubric §11, Security]` applies to the sign-in line: a failed sign-in is logged with a 12-hex-character (48-bit) prefix of the SHA-256 of the normalized address, never the address, and the comment (`:1065-1071`) gives both halves of the reasoning: it is the same digest the login-protection counters key on, so the two log streams correlate, and a 48-bit prefix matches too many addresses to name one.
 - **Walkthrough**: three members and one private constant.
   - `EmailLogHashLength = 12` (`:1054`), private, the number of hex characters a log line carries.
@@ -4079,14 +4139,14 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `SignInFailed(ILogger logger, string outcome, string emailHash)` (`:1062-1063`) logs at `Warning` with "Password sign-in failed ({Outcome}) for address hash {EmailHash}", where `Outcome` is one of the [AuthSignInMetrics](#authsigninmetrics) tag values.
   - `EmailLogHash(string? email)` (`:1074-1089`) normalizes a blank address to the empty string (`:1077-1080`), otherwise takes `Email.Create(email)`'s normalized value and falls back to `Trim().ToLowerInvariant()` for a malformed address (`:1084`, under a scoped CA1308 suppression that names the RFC 5321 lowercase rule it matches, `:1083`), and returns the first 12 uppercase hex characters of the SHA-256 digest (`:1088`).
 - **Why it's built this way**: a refused rehash is a domain answer (the aggregate's `RehashPassword` returned a failure), not an exception, so it never reaches the best-effort wrapper's own failure log and metric; that message is what makes the branch visible. Logging the error codes joined with `", "` rather than the error messages keeps the line free of any user-facing text. A failed sign-in needs a per-address handle for an investigation (the same address failing repeatedly) without writing personal data, which is what the truncated digest gives. The background is [ADR-133](https://ivanball.github.io/docs/adr/133-versioned-password-hash-work-factor.html) (the stored hash carries its work factor and is upgraded on sign-in), [ADR-096](https://ivanball.github.io/docs/adr/096-best-effort-side-effects.html) (best-effort side effects never fail the primary operation) and [ADR-041](https://ivanball.github.io/docs/adr/041-observability-and-telemetry.html).
-- **Where it's used**: `PasswordRehashRejected` is called once, from the private `RehashPasswordIfNeededAsync` of [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) when `IPasswordRehashableUser.RehashPassword` fails (`AuthenticationServiceBase.cs:1025-1032`). `SignInFailed` and `EmailLogHash` are called together from the base's private `SignInFailed` helper (`:982`), which every failing branch of `LoginAsync` returns through. Both use the base's overridable `Logger` property as the sink, which defaults to `NullLogger.Instance` (`:153`), so the lines are emitted only by an app subclass that overrides `Logger` with an injected logger. No usage outside the defining file.
+- **Where it's used**: `PasswordRehashRejected` is called once, from the private `RehashPasswordIfNeededAsync` of [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) when `IPasswordRehashableUser.RehashPassword` fails (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:262-269`). `SignInFailed` and `EmailLogHash` are called together from the base's private `SignInFailed` helper (`:982`), which every failing branch of `LoginAsync` returns through. Both use the base's overridable `Logger` property as the sink, which defaults to `NullLogger.Instance` (`:153`), so the lines are emitted only by an app subclass that overrides `Logger` with an injected logger. No usage outside the defining file.
 
 ### AuthenticationValidators
 > MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationValidators.cs:33` · Level 5 · class (sealed)
 
 - **What it is**: a tiny **parameter object** that bundles the three FluentValidation validators the authentication workflow needs (login, registration, refresh), the authentication service's logger, the optional Terms of Service version registration requires, and, when the host registered one, the sign-in second-factor challenge, into one injectable dependency.
 - **Depends on**: FluentValidation's `IValidator<T>` (NuGet, `:1`) over the request DTOs [LoginRequest](#loginrequest), [RegisterRequest](#registerrequest), and [RefreshTokenRequest](#refreshtokenrequest) (all in `MMCA.Common.Shared.Auth`), `ILoggerFactory` and `ILogger` from `Microsoft.Extensions.Logging` (`:2`) for the service's logger, `IOptions<LegalAcceptanceOptions>` and `LegalAcceptancePolicy` from `MMCA.Common.Application.Auth.Legal` for the terms check, and [ITwoFactorAuthenticator](#itwofactorauthenticator) for the optional challenge.
-- **Concept introduced: the parameter object as a constructor-arity guardrail.** `[Rubric §1, SOLID]` assesses whether a class stays a single, cohesive responsibility rather than sprawling into a god class, and `[Rubric §15, Best Practices & Code Quality]` assesses whether cross-cutting dependencies are grouped so a class can grow without exploding its constructor. The doc comment (`:10-16`) states the exact motive: collapsing three closely-related dependencies into one keeps the app's `AuthenticationService` **below the application-service constructor-arity ceiling** (a god-class analyzer guardrail) without giving up per-request validation. Because the request DTOs already live in `MMCA.Common.Shared.Auth`, the bundle is app-agnostic, which is why it could be hoisted out of the apps into the framework. The same move is now used three more times: the logger, the terms options and the second-factor authenticator ride in here, so each reaches every app's subclass through the container with no constructor change (the `loggerFactory` parameter doc, `:20-25`, says so for the logger: the failed sign-in Warnings are written by default). The pressure is real rather than theoretical: ADC's subclass already carries a long primary constructor (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:52-69`, the bundle at `:56`).
+- **Concept introduced: the parameter object as a constructor-arity guardrail.** `[Rubric §1, SOLID]` assesses whether a class stays a single, cohesive responsibility rather than sprawling into a god class, and `[Rubric §15, Best Practices & Code Quality]` assesses whether cross-cutting dependencies are grouped so a class can grow without exploding its constructor. The doc comment (`:10-16`) states the exact motive: collapsing three closely-related dependencies into one keeps the app's `AuthenticationService` **below the application-service constructor-arity ceiling** (a god-class analyzer guardrail) without giving up per-request validation. Because the request DTOs already live in `MMCA.Common.Shared.Auth`, the bundle is app-agnostic, which is why it could be hoisted out of the apps into the framework. The same move is now used three more times: the logger, the terms options and the second-factor authenticator ride in here, so each reaches every app's subclass through the container with no constructor change (the `loggerFactory` parameter doc, `:20-25`, says so for the logger: the failed sign-in Warnings are written by default). The pressure is real rather than theoretical: ADC's subclass already carries a long primary constructor (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:54-71`, the bundle at `:56`).
 - **Walkthrough**: two constructors, one constant and six get-only members.
   - The primary constructor (`:33-38`) takes the three `IValidator<T>` instances, a required `ILoggerFactory loggerFactory`, and an optional `IOptions<LegalAcceptanceOptions>? legalAcceptance = null`.
   - `LoggerCategory` (`:41`) is the public constant `"MMCA.Common.Application.Auth.AuthenticationService"`, the category of the logger the bundle creates.
@@ -4097,31 +4157,31 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `TwoFactor` (`:91`) is the sign-in challenge, or `null` when the host registered none. Its doc comment (`:86-90`) fixes precedence: `AuthenticationServiceBase` uses it only when its own `twoFactor` constructor argument is null, so an explicit argument wins.
   Beyond the resolver call and the logger creation the type has no logic.
 - **Why it's built this way**: a `sealed` grouping type with get-only properties is the cheapest way to fold cohesive dependencies into one constructor slot, so the workflow base can validate each request shape, log its failures, and challenge a second factor, without pushing its constructor or the app's over the arity limit; DI resolves the underlying services and composes them into this one object, choosing the constructor by what is registered. Two of the three validators ([LoginRequestValidator](#loginrequestvalidator), [RefreshTokenRequestValidator](#refreshtokenrequestvalidator)) come from the framework assembly, while `IValidator<RegisterRequest>` is satisfied by the app's own `RegisterRequestValidator`, so the bundle is the point where framework and app validation meet.
-- **Where it's used**: injected into [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) (constructor parameter at `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:82`), whose `LoginAsync`, `RegisterAsync`, and `RefreshTokenAsync` call `validators.Login` (`:162`), `validators.Register` (`:302`), and `validators.Refresh` (`:402`) respectively before doing any work, which re-exposes `CurrentTermsVersion` as a protected property (`:145`) that `RegisterAsync` tests (`:311`), whose `SignInFailed` helper and password rehash log through `validators.Logger` (`:984`, `:1015`, `:1028`), and whose `ChallengeSecondFactorAsync` resolves `twoFactor ?? validators.TwoFactor` (`:864`). It is registered by each app's Identity module rather than by the framework, since one of its dependencies is app-owned: `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:36` and `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:42`, both `TryAddScoped<AuthenticationValidators>()`. `AddTwoFactorAuthentication` registers the authenticator the longer constructor picks up (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:66`, with the by-type registration precondition stated at `:38-40`), and the terms options are bound by the opt-in `AddLegalAcceptance(configuration)` (`DependencyInjection.Auth.cs:148-154`).
+- **Where it's used**: injected into [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) (constructor parameter at `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:74`), whose `LoginAsync`, `RegisterAsync`, and `RefreshTokenAsync` call `validators.Login` (`:162`), `validators.Register` (`:302`), and `validators.Refresh` (`:402`) respectively before doing any work, which re-exposes `CurrentTermsVersion` as a protected property (`:145`) that `RegisterAsync` tests (`:311`), whose `SignInFailed` helper and password rehash log through `validators.Logger` (`:984`, `:1015`, `:1028`), and whose `ChallengeSecondFactorAsync` resolves `twoFactor ?? validators.TwoFactor` (`:864`). It is registered by each app's Identity module rather than by the framework, since one of its dependencies is app-owned: `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:36` and `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:42`, both `TryAddScoped<AuthenticationValidators>()`. `AddTwoFactorAuthentication` registers the authenticator the longer constructor picks up (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:68`, with the by-type registration precondition stated at `:38-40`), and the terms options are bound by the opt-in `AddLegalAcceptance(configuration)` (`DependencyInjection.Auth.cs:150-156`).
 
 ### IAuthenticationService
-> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:12` · Level 5 · interface
+> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:14` · Level 5 · interface
 
-- **What it is**: the application-layer contract for the Identity module's authentication workflows: login, registration, token refresh, per-device and global session revocation, session and sign-in history listing, external (OAuth) login, and the two credential-proved sign-ins (a redeemed sign-in link and a verified passkey).
+- **What it is**: the application-layer contract for the Identity module's authentication workflows: login, registration, token refresh, per-device and global session revocation, session and sign-in history listing, external (OAuth) login, the two credential-proved sign-ins (a redeemed sign-in link and a verified passkey), and the check that an account keeps a sign-in method besides passkeys (doc comment, `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:7-13`).
 - **Depends on**: [LoginRequest](#loginrequest), [RefreshTokenRequest](#refreshtokenrequest), [RegisterRequest](#registerrequest), [AuthenticationResponse](#authenticationresponse), [RegistrationOutcome](#registrationoutcome), [RefreshSessionSummaryResponse](#refreshsessionsummaryresponse), [SignInSummaryResponse](#signinsummaryresponse), [SignInLinkErrors](#signinlinkerrors) and [PasskeyErrors](#passkeyerrors) (the defaults' failures), [Result](group-01-result-error-handling.md#result), [Error](group-01-result-error-handling.md#error), and the `UserIdentifierType` alias.
-- **Concept introduced: default interface methods for optional capabilities.** `[Rubric §1, SOLID]` (interface segregation and dependency inversion): three members ship a **default implementation** in the interface itself, so an implementation that has not adopted a capability inherits a safe answer and need not override anything. `SignInVerifiedEmailOwnerAsync` (`:186-192`) and `SignInWithPasskeyAsync` (`:209-215`) reject through `SignInLinkErrors.NotSupported` and `PasskeyErrors.NotSupported`, so an implementation that has not adopted sign-in links ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)) or passkeys ([ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html)) keeps compiling and never opens a session through that path; and `HasSignInMethodBesidesPasskeysAsync` (`:229-232`) answers `false`, which the remarks (`:226-227`) justify as the recoverable direction: refusing to delete the last passkey can be undone, a locked-out account cannot. The counter-example is just as deliberate: `ExternalLoginAsync` (`:163-170`, [ADR-036](https://ivanball.github.io/docs/adr/036-external-oauth-login.html)) has **no** default body, and the remarks (`:144-149`) say why: `AuthenticationServiceBase` declares it abstract, so an implementation whose signature drifts from the interface's fails to compile instead of being silently bypassed by a default. `[Rubric §11, Security]`: every sign-in member returns `Result<AuthenticationResponse>`, so auth outcomes flow as values and no exception leaks credential detail to the caller.
+- **Concept introduced: default interface methods for optional capabilities.** `[Rubric §1, SOLID]` (interface segregation and dependency inversion): three members ship a **default implementation** in the interface itself, so an implementation that has not adopted a capability inherits a safe answer and need not override anything. `SignInVerifiedEmailOwnerAsync` (`:190-196`) and `SignInWithPasskeyAsync` (`:213-219`) reject through `SignInLinkErrors.NotSupported` and `PasskeyErrors.NotSupported`, so an implementation that has not adopted sign-in links ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)) or passkeys ([ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html)) keeps compiling and never opens a session through that path; and `HasSignInMethodBesidesPasskeysAsync` (`:233-236`) answers `false`, which the remarks (`:230-231`) justify as the recoverable direction: refusing to delete the last passkey can be undone, a locked-out account cannot. The counter-example is just as deliberate: `ExternalLoginAsync` (`:167-174`, [ADR-036](https://ivanball.github.io/docs/adr/036-external-oauth-login.html)) has **no** default body, and the remarks (`:148-153`) say why: `AuthenticationServiceBase` declares it abstract, so an implementation whose signature drifts from the interface's fails to compile instead of being silently bypassed by a default. `[Rubric §11, Security]`: every sign-in member returns `Result<AuthenticationResponse>`, so auth outcomes flow as values and no exception leaks credential detail to the caller.
 
-  The second concept the signatures teach is that a session is a **device**, not a user. `LoginAsync`, `RegisterAsync` and `RefreshTokenAsync` all take optional `ipAddress` and `userAgent` (`:25-26`, `:41-42`, `:56-57`) recorded on the session row, and the doc comments state the invariant each time: signing in opens a session for the calling device and leaves the user's other devices signed in (`:15-16`), and refreshing rotates the presenting device's session only (`:46-47`).
+  The second concept the signatures teach is that a session is a **device**, not a user. `LoginAsync`, `RegisterAsync` and `RefreshTokenAsync` all take optional `ipAddress` and `userAgent` (`:21-22`, `:37-38`, `:52-53`) recorded on the session row, and the doc comments state the invariant each time: signing in opens a session for the calling device and leaves the user's other devices signed in (`:17-18`), and refreshing rotates the presenting device's session only (`:48-49`).
 - **Walkthrough**: twelve methods, all async, all ending in a `CancellationToken`.
-  - `LoginAsync(LoginRequest, string? ipAddress = null, string? userAgent = null, ...)` returns `Result<AuthenticationResponse>` (`:23-27`).
-  - `RegisterAsync(RegisterRequest, string? ipAddress = null, string? userAgent = null, ...)` (`:39-43`); the `ipAddress` does double duty, feeding [ILoginProtectionService](#iloginprotectionservice)'s registration rate limit and the new session row (`:35`). The summary (`:30-32`) adds one outcome to the contract: when the host requires a confirmed address and the new account is unconfirmed, the result is a **success** carrying `RegistrationOutcome.ConfirmationPending` and no session is opened.
-  - `RefreshTokenAsync(RefreshTokenRequest, string? ipAddress = null, string? userAgent = null, ...)` (`:54-58`) exchanges an expired access token plus a valid refresh token for a rotated pair, recording the caller's IP and user agent on the rotated session.
-  - `RevokeTokenAsync(UserIdentifierType userId, string? refreshToken = null, ...)` (`:69-72`) signs **one device** out. The documented fallback is the interesting part (`:61-63`): passing no token, or one that does not belong to this user, revokes every session the user holds, which the comment calls the safe reading of "log me out" from a caller that cannot produce its refresh token.
-  - `RevokeAllSessionsAsync(UserIdentifierType userId, ...)` (`:81-83`) signs every device out: a password change, an admin lockout, or an explicit "sign out everywhere".
-  - `GetSessionsAsync(UserIdentifierType userId, Guid? currentSessionId = null, ...)` (`:98-101`) lists live sessions newest first with the caller's own device marked. `currentSessionId` is the caller token's `sid` claim and is used only to set `RefreshSessionSummaryResponse.IsCurrent`; passing `null` marks no row (`:92-94`).
-  - `GetSignInsAsync(UserIdentifierType userId, Guid? currentSessionId = null, ...)` (`:115-118`) lists the user's sign-in **history**: one row per sign-in however often its refresh token rotated, ended sign-ins included with how they ended, newest first, capped at the newest 50, over what the session store retains (`RefreshSessions:RetentionDays`, 30 by default) (`:104-106`). `currentSessionId` sets `SignInSummaryResponse.IsCurrent` the same way.
-  - `RevokeSessionByIdAsync(UserIdentifierType userId, Guid sessionId, ...)` (`:134-137`) revokes one named device. The remarks (`:124-128`) fix two behaviors as contract: an unknown id and another account's id both return `NotFound` and are indistinguishable, so a caller cannot probe for another user's sessions; and revoking an **already-revoked** session changes nothing and also returns `NotFound` with the code `Auth.SessionAlreadyRevoked` (`:126-128`), so a device list can tell the user the device was already signed out instead of claiming this request signed it out.
-  - `ExternalLoginAsync(loginProvider, providerKey, email, firstName, lastName, bool emailVerified, ...)` (`:163-170`), the OAuth path. `emailVerified` is whether the provider asserted the address as verified (its `email_verified` claim as the framework's provider registrations map it, `false` when it asserted nothing, `:156-160`), and the remarks (`:144-149`) make it the **only** proof of the address the call receives: an implementation marks a new account's address confirmed, and links the login to an existing account found by address, only when it is `true`; otherwise a new account starts unconfirmed and an existing account is never linked by the address alone.
-  - `SignInVerifiedEmailOwnerAsync(UserIdentifierType userId, string? ipAddress = null, string? userAgent = null, ...)` (`:186-192`) opens a session for an account whose owner has just redeemed a single-use sign-in link; the caller has already spent the token, and this member applies the same account gates a password sign-in does and mints the pair (`:173-175`).
-  - `SignInWithPasskeyAsync(UserIdentifierType userId, ...)` (`:209-215`) does the same after a verified passkey assertion, and the resulting access token carries `mfa=passkey` (`:195-198`).
-  - `HasSignInMethodBesidesPasskeysAsync(UserIdentifierType userId, ...)` (`:229-232`) asks whether the account still has a password or an external login, before its last passkey is deleted (`:218-220`).
+  - `LoginAsync(LoginRequest, string? ipAddress = null, string? userAgent = null, ...)` returns `Result<AuthenticationResponse>` (`:25-29`).
+  - `RegisterAsync(RegisterRequest, string? ipAddress = null, string? userAgent = null, ...)` (`:41-45`); the `ipAddress` does double duty, feeding [ILoginProtectionService](#iloginprotectionservice)'s registration rate limit and the new session row (`:37`). The summary (`:32-34`) adds one outcome to the contract: when the host requires a confirmed address and the new account is unconfirmed, the result is a **success** carrying `RegistrationOutcome.ConfirmationPending` and no session is opened.
+  - `RefreshTokenAsync(RefreshTokenRequest, string? ipAddress = null, string? userAgent = null, ...)` (`:56-60`) exchanges an expired access token plus a valid refresh token for a rotated pair, recording the caller's IP and user agent on the rotated session.
+  - `RevokeTokenAsync(UserIdentifierType userId, string? refreshToken = null, ...)` (`:71-74`) signs **one device** out. The documented fallback is the interesting part (`:63-65`): passing no token, or one that names no un-revoked session of this user, revokes every session the user holds, which the comment calls the safe reading of "log me out" from a caller that cannot produce its refresh token.
+  - `RevokeAllSessionsAsync(UserIdentifierType userId, ...)` (`:84-86`) signs every device out; the summary lists the callers it serves: a "sign out everywhere" action, a sign-out with no session id, a sign-in link that claims an unconfirmed account holding a password, and a two-factor change (`:77-79`).
+  - `GetSessionsAsync(UserIdentifierType userId, Guid? currentSessionId = null, ...)` (`:101-104`) lists live sessions newest first with the caller's own device marked. `currentSessionId` is the caller token's `sid` claim and is used only to set `RefreshSessionSummaryResponse.IsCurrent`; passing `null` marks no row (`:95-97`).
+  - `GetSignInsAsync(UserIdentifierType userId, Guid? currentSessionId = null, ...)` (`:119-122`) lists the user's sign-in **history**: one row per sign-in however often its refresh token rotated, ended sign-ins included with how they ended, over what the session store retains (`RefreshSessions:RetentionDays`, 30 by default) and, when view-as is enabled, one view-as row per support grant on the account, newest first and capped together at the newest 50 (`:107-110`). `currentSessionId` sets `SignInSummaryResponse.IsCurrent` the same way.
+  - `RevokeSessionByIdAsync(UserIdentifierType userId, Guid sessionId, ...)` (`:138-141`) revokes one named device. The remarks (`:128-132`) fix two behaviors as contract: an unknown id and another account's id both return `NotFound` and are indistinguishable, so a caller cannot probe for another user's sessions; and revoking an **already-revoked** session changes nothing and also returns `NotFound` with the code `Auth.SessionAlreadyRevoked` (`:130-132`), so a device list can tell the user the device was already signed out instead of claiming this request signed it out.
+  - `ExternalLoginAsync(loginProvider, providerKey, email, firstName, lastName, bool emailVerified, ...)` (`:167-174`), the OAuth path. `emailVerified` is whether the provider asserted the address as verified (its `email_verified` claim as the framework's provider registrations map it, `false` when it asserted nothing, `:160-164`), and the remarks (`:148-153`) make it the **only** proof of the address the call receives: an implementation marks a new account's address confirmed, and links the login to an existing account found by address, only when it is `true`; otherwise a new account starts unconfirmed and an existing account is never linked by the address alone.
+  - `SignInVerifiedEmailOwnerAsync(UserIdentifierType userId, string? ipAddress = null, string? userAgent = null, ...)` (`:190-196`) opens a session for an account whose owner has just redeemed a single-use sign-in link; the caller has already spent the token, and this member applies the same account gates a password sign-in does and mints the pair (`:177-179`).
+  - `SignInWithPasskeyAsync(UserIdentifierType userId, ...)` (`:213-219`) does the same after a verified passkey assertion, and the resulting access token carries `mfa=passkey` (`:199-202`).
+  - `HasSignInMethodBesidesPasskeysAsync(UserIdentifierType userId, ...)` (`:233-236`) asks whether the account still has a password or an external login, before its last passkey is deleted (`:222-224`).
 
-  The doc comment (`:6-9`) also records a scope decision: **password change is not on this interface**. It is dispatched directly through its own command handler at the controller layer.
+  The doc comment (`:11-12`) also records a scope decision: **password change is not on this interface**. It is dispatched directly through its own command handler at the controller layer.
 - **Why it's built this way**: concentrating the token-issuing and session-management workflows behind one port keeps the Identity controllers thin and lets the protection and rate-limit policy ([ILoginProtectionService](#iloginprotectionservice)) compose in; the defaulted members keep the contract stable across hosts that do and do not enable sign-in links or passkeys, the abstract-in-the-base external login forces every app to answer social login explicitly (an implementation or a refusal), and every credential-proved sign-in routes through the same account gates and issuance. Encoding the anti-probing and idempotent-revoke rules in `remarks` rather than leaving them to an implementation makes them testable expectations of every implementer.
 - **Where it's used**: implemented by [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) (which realises every member except `ExternalLoginAsync`, declared abstract there so the app supplies it) and, through it, by each app's sealed [AuthenticationService](group-24-identity-module.md#authenticationservice); consumed by the API controller bases (`AuthControllerBase`, `OAuthControllerBase`, `TwoFactorControllerBase`), by `RedeemSignInLinkHandlerBase` for the sign-in link redemption, and by the passkey sign-in flow.
 
@@ -4133,34 +4193,34 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept introduced: a sign-in is a rotation chain, not a row.** `[Rubric §8, Data Architecture]` assesses whether read shapes match what the data means, and `[Rubric §12, Performance & Scalability]` assesses whether a read stays bounded as data grows. Every refresh rotates a session into a new row, so a user who stayed signed in for a month owns hundreds of rows for one sign-in. This record is the unit a sign-in history needs: one entry per chain, its start, and only its newest row. `SignInId` is the chain's shared `RefreshSession.SignInId`, or, for a row written before that column existed, the row's own `Id` (`:10-13`), so older data still lists. `Head` is read-only: a store may return it untracked, so a mutation on it is never persisted (`:15-18`).
 - **Walkthrough**: a positional `sealed record` with three members (`:19`): `Guid SignInId`, `DateTime StartedAt` (the UTC issue instant of the earliest retained session, `:14`) and `RefreshSession Head`. Value equality and immutability come from the record; there is no behavior.
 - **Why it's built this way**: aggregating in the store, and handing back this small projection, is what lets [IRefreshSessionStore](#irefreshsessionstore)'s `GetRecentSignInsAsync` bound its read by the number of sign-ins requested rather than by the user's total row count, so a sign-in that rotated a thousand times costs one entry. Carrying the whole head rather than a flattened DTO leaves the response shaping (device, end reason, current marker) to the application layer.
-- **Where it's used**: returned by `IRefreshSessionStore.GetRecentSignInsAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs:80-83`); produced by [EFRefreshSessionStore](group-07-persistence-ef-core.md#efrefreshsessionstore) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:96`) and by the test double [InMemoryRefreshSessionStore](group-29-testing-infrastructure.md#inmemoryrefreshsessionstore); consumed by [SignInHistory](#signinhistory) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/SignInHistory.cs:45`), which sits behind the issuer's `ListSignInsAsync` that [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser)'s `GetSignInsAsync` calls. Background: [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html).
+- **Where it's used**: returned by `IRefreshSessionStore.GetRecentSignInsAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs:82-85`); produced by [EFRefreshSessionStore](group-07-persistence-ef-core.md#efrefreshsessionstore) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:97`) and by the test double [InMemoryRefreshSessionStore](group-29-testing-infrastructure.md#inmemoryrefreshsessionstore); consumed by [SignInHistory](#signinhistory) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/SignInHistory.cs:45`), which sits behind the issuer's `ListSignInsAsync` that [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser)'s `GetSignInsAsync` calls. Background: [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html).
 
 ### IRefreshSessionStore
-> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs:21` · Level 6 · interface
+> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs:23` · Level 6 · interface
 
 - **What it is**: persistence for [RefreshSession](#refreshsession) rows, one hashed refresh session per signed-in device (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs:5-6`). Sessions are added, looked up by token hash or by id, listed per user (live, unrevoked, all, or aggregated into sign-ins), counted per user, rotated, and saved.
 - **Depends on**: [RefreshSession](#refreshsession) from `MMCA.Common.Domain.Auth` (`:1`), [RefreshSessionSignIn](#refreshsessionsignin) for the sign-in aggregate, and the `UserIdentifierType` alias. The shipped implementation is [EFRefreshSessionStore](group-07-persistence-ef-core.md#efrefreshsessionstore); the test double is [InMemoryRefreshSessionStore](group-29-testing-infrastructure.md#inmemoryrefreshsessionstore) (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Support/InMemoryRefreshSessionStore.cs:27`).
-- **Concept introduced: a repository whose contract is deliberately missing an `Update`.** `[Rubric §1, SOLID]` assesses interface segregation, and `[Rubric §8, Data Architecture]` assesses whether the persistence contract expresses the aggregate's rules. The doc comment (`:8-14`) explains the shape: sessions are mutated only through `RefreshSession.Revoke` on instances **this store returned**, so an implementation that tracks its entities persists a revocation with no update method at all, and `TryRotateAsync` is the one exception because rotation is a claim, not a mutation. The requirement that makes that safe is stated as a contract obligation, not left implicit: implementations must return **tracked** instances from every lookup **except** `FindByIdUntrackedAsync`, which is untracked by design and for reading only, because a no-tracking read anywhere else would accept revocations and rotations and drop them silently at save time (`:15-19`). This is the same trap called out for composed EF queries elsewhere in the framework, promoted here to interface documentation.
+- **Concept introduced: a repository whose contract is deliberately missing an `Update`.** `[Rubric §1, SOLID]` assesses interface segregation, and `[Rubric §8, Data Architecture]` assesses whether the persistence contract expresses the aggregate's rules. The doc comment (`:8-15`) explains the shape: sessions are mutated only through `RefreshSession.Revoke`, `RefreshSession.RecordDevice` and (for an erasure) `RefreshSession.Anonymize` on instances **this store returned**, so an implementation that tracks its entities persists those changes with no update method at all, and `TryRotateAsync` is the one exception because rotation is a claim, not a mutation. The requirement that makes that safe is stated as a contract obligation, not left implicit: implementations must return **tracked** instances from every lookup **except** `FindByIdUntrackedAsync`, which is untracked by design and for reading only, because a no-tracking read anywhere else would accept revocations and rotations and drop them silently at save time (`:17-21`). This is the same trap called out for composed EF queries elsewhere in the framework, promoted here to interface documentation.
 
-  The second concept is **lookup by hash, never by token** (`:8`, `:37`). The store never sees plaintext: callers hash first with `RefreshSession.HashToken` and search on the digest, which is what lets the table hold only digests. `[Rubric §11, Security]` applies directly.
+  The second concept is **lookup by hash, never by token** (`:8`, `:39`). The store never sees plaintext: callers hash first with `RefreshSession.HashToken` and search on the digest, which is what lets the table hold only digests. `[Rubric §11, Security]` applies directly.
 - **Walkthrough**: twelve members, none with a default body.
-  - `AddAsync(RefreshSession session, ...)` (`:26`) stages an insert.
-  - `FindByTokenHashAsync(string tokenHash, ...)` (`:37`) finds by digest **including revoked and expired rows**, and the comment (`:29-32`) marks that as load-bearing: a rotated token that comes back is found on its revoked row, which is the BR-206 reuse signal, so a store that filtered revoked rows out would report a replay as "unknown token" and never revoke the family.
-  - `GetUnrevokedByUserAsync(UserIdentifierType userId, ...)` (`:45-47`) returns the user's un-revoked sessions oldest first, expired ones included since they still occupy a row, which is what makes both family revocation and cap eviction deterministic (`:40-41`).
-  - `GetAllByUserAsync(UserIdentifierType userId, ...)` (`:59-61`) returns **every** session row the user holds, revoked and expired included, oldest first, as tracked instances. Account erasure needs the whole set: a revoked row still carries the IP address and user agent captured at issue time, so anonymizing only the un-revoked rows would leave the rest behind (`:50-54`).
-  - `GetRecentSignInsAsync(UserIdentifierType userId, int maxSignIns, ...)` (`:80-83`) returns the user's newest `maxSignIns` sign-ins as [RefreshSessionSignIn](#refreshsessionsignin) entries, newest first by `StartedAt`, **aggregated in the store**: one entry per `RefreshSession.SignInId` with its earliest issue instant and only its newest row (`:64-68`). A row with no `SignInId` (written before the column existed) is its own sign-in unless it was rotated away, in which case its successor stands for it (`:68-69`). Two obligations follow (`:71-73`): the returned heads are for reading only (the shipped EF store reads them untracked), and an implementation must bound what it reads by `maxSignIns`, never by the user's total row count.
-  - `GetUserIdsWithLiveSessionsAsync(DateTime now, int limit, ...)` (`:96-99`) returns each user holding at least one **live** session at `now` exactly once, at most `limit` of them, where live means not revoked and `ExpiresAt` strictly after `now` (`RefreshSession.IsActiveAt`). The query is evaluated **and bounded** in the store, and a caller that must know whether the set was cut asks for one more than it accepts (`:86-90`).
-  - `QueryUserIdsWithLiveSessions(Type userEntityType, DateTime now)` (`:114`) returns the same set as an **unexecuted** `IQueryable<UserIdentifierType>?` that composes into a query over the user entity, so a roster filter runs as one subquery in the database instead of shipping every signed-in id to the server (`:102-109`). Composition is only valid when both tables sit behind the same context instance, so the store answers `null` whenever the user entity does not resolve to the same physical data source as the sessions (a database-per-service host can split them) or it cannot compose at all, and the caller falls back to the bounded id list. `[Rubric §8, Data Architecture]` applies: the contract states the one condition under which a cross-table query is legal.
-  - `CountLiveSessionsByUserAsync(IReadOnlyCollection<UserIdentifierType> userIds, DateTime now, ...)` (`:125-128`) counts live sessions for many users in one grouped query, never one per user; a requested user with no live session is absent from the result and duplicates count once (`:117-121`). The EF store implements the three live-session members at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:222`, `:243` and `:264`.
-  - `FindByIdAsync(Guid id, UserIdentifierType userId, ...)` (`:140-143`) takes the owner as part of the **query** rather than as a check the caller performs afterwards. The comment (`:131-134`) gives the reason: a session id is a value a client hands back, so scoping the query to the owner is what makes another account's id indistinguishable from a nonexistent one. That is an authorization decision encoded in a signature.
-  - `FindByIdUntrackedAsync(Guid id, ...)` (`:159`) re-reads a session as the database holds it **now**, bypassing any tracked copy, revoked and expired rows included (`:146-154`). The rotation loser needs it: its tracked instance was read before the winner's conditional update and still shows the row live, so only a fresh read can say when and why the row was revoked. The instance is for reading only, so a mutation on it is never persisted. A `null` answer is read by the caller as "cannot tell" and met with the conservative BR-206 family revocation (`:151-154`), so a store that can re-read answers with the row; the shipped EF store does so with a no-tracking query (`EFRefreshSessionStore.cs:305`).
-  - `SaveChangesAsync(...)` (`:164`) persists staged inserts and revocations.
-  - `TryRotateAsync(RefreshSession presented, RefreshSession successor, DateTime revokedAt, ...)` (`:195-199`) is the one exception to the no-update rule: it atomically claims the presented session for rotation (revoking it as `RefreshSession.ReasonRotated`, linked to the successor), then stages and persists the successor. The `bool` return is the whole point (`:171-178`): two requests presenting the same still-live token both read an un-revoked row, so a check-then-act rotation would mint two successors from one token and the presented row could never fire reuse detection again. Returning `false` tells the caller it lost the claim. The caller then re-reads the row through `FindByIdUntrackedAsync` to tell a sibling rotation inside the reuse grace (a 409 with nothing revoked) or a sign-out or cap eviction (that request fails alone) from a genuine replay (the family is revoked). The remarks (`:179-184`) put the arbitration where the rows live: the shipped EF store issues a conditional `ExecuteUpdateAsync` the database decides (`EFRefreshSessionStore.cs:332`, the update at `:350`), and an in-memory store revokes the one instance every reader shares. A revoke on a tracked copy followed by a save is explicitly **not** a claim, since two requests holding two copies both succeed at it, which is why the member carries no default body.
+  - `AddAsync(RefreshSession session, ...)` (`:28`) stages an insert.
+  - `FindByTokenHashAsync(string tokenHash, ...)` (`:39`) finds by digest **including revoked and expired rows**, and the comment (`:31-34`) marks that as load-bearing: a rotated token that comes back is found on its revoked row, which is the BR-206 reuse signal, so a store that filtered revoked rows out would report a replay as "unknown token" and never revoke the family.
+  - `GetUnrevokedByUserAsync(UserIdentifierType userId, ...)` (`:47-49`) returns the user's un-revoked sessions oldest first, expired ones included since they still occupy a row, which is what makes both family revocation and cap eviction deterministic (`:42-43`).
+  - `GetAllByUserAsync(UserIdentifierType userId, ...)` (`:61-63`) returns **every** session row the user holds, revoked and expired included, oldest first, as tracked instances. Account erasure needs the whole set: a revoked row still carries the IP address and user agent captured at issue time, so anonymizing only the un-revoked rows would leave the rest behind (`:52-56`).
+  - `GetRecentSignInsAsync(UserIdentifierType userId, int maxSignIns, ...)` (`:82-85`) returns the user's newest `maxSignIns` sign-ins as [RefreshSessionSignIn](#refreshsessionsignin) entries, newest first by `StartedAt`, **aggregated in the store**: one entry per `RefreshSession.SignInId` with its earliest issue instant and only its newest row (`:66-70`). A row with no `SignInId` (written before the column existed) is its own sign-in unless it was rotated away, in which case its successor stands for it (`:70-71`). Two obligations follow (`:73-75`): the returned heads are for reading only (the shipped EF store reads them untracked), and an implementation must bound what it reads by `maxSignIns`, never by the user's total row count.
+  - `GetUserIdsWithLiveSessionsAsync(DateTime now, int limit, ...)` (`:98-101`) returns each user holding at least one **live** session at `now` exactly once, at most `limit` of them, where live means not revoked and `ExpiresAt` strictly after `now` (`RefreshSession.IsActiveAt`). The query is evaluated **and bounded** in the store, and a caller that must know whether the set was cut asks for one more than it accepts (`:88-92`).
+  - `QueryUserIdsWithLiveSessions(Type userEntityType, DateTime now)` (`:116`) returns the same set as an **unexecuted** `IQueryable<UserIdentifierType>?` that composes into a query over the user entity, so a roster filter runs as one subquery in the database instead of shipping every signed-in id to the server (`:104-111`). Composition is only valid when both tables sit behind the same context instance, so the store answers `null` whenever the user entity does not resolve to the same physical data source as the sessions (a database-per-service host can split them) or it cannot compose at all, and the caller falls back to the bounded id list. `[Rubric §8, Data Architecture]` applies: the contract states the one condition under which a cross-table query is legal.
+  - `CountLiveSessionsByUserAsync(IReadOnlyCollection<UserIdentifierType> userIds, DateTime now, ...)` (`:127-130`) counts live sessions for many users in one grouped query, never one per user; a requested user with no live session is absent from the result and duplicates count once (`:119-123`). The EF store implements the three live-session members at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:223`, `:244` and `:265`.
+  - `FindByIdAsync(Guid id, UserIdentifierType userId, ...)` (`:142-145`) takes the owner as part of the **query** rather than as a check the caller performs afterwards. The comment (`:133-136`) gives the reason: a session id is a value a client hands back, so scoping the query to the owner is what makes another account's id indistinguishable from a nonexistent one. That is an authorization decision encoded in a signature.
+  - `FindByIdUntrackedAsync(Guid id, ...)` (`:161`) re-reads a session as the database holds it **now**, bypassing any tracked copy, revoked and expired rows included (`:148-156`). The rotation loser needs it: its tracked instance was read before the winner's conditional update and still shows the row live, so only a fresh read can say when and why the row was revoked. The instance is for reading only, so a mutation on it is never persisted. A `null` answer is read by the caller as "cannot tell" and met with the conservative BR-206 family revocation (`:154-155`), so a store that can re-read answers with the row; the shipped EF store does so with a no-tracking query (`EFRefreshSessionStore.cs:306`).
+  - `SaveChangesAsync(...)` (`:166`) persists staged inserts, revocations and device records (`:163`).
+  - `TryRotateAsync(RefreshSession presented, RefreshSession successor, DateTime revokedAt, ...)` (`:198-202`) is the one exception to the no-update rule: it atomically claims the presented session for rotation (revoking it as `RefreshSession.ReasonRotated`, linked to the successor), then stages and persists the successor. The `bool` return is the whole point (`:173-180`): two requests presenting the same still-live token both read an un-revoked row, so a check-then-act rotation would mint two successors from one token and the presented row could never fire reuse detection again. Returning `false` tells the caller it lost the claim. The caller then re-reads the row through `FindByIdUntrackedAsync` to tell a sibling rotation inside the reuse grace (a 409 with nothing revoked) or a sign-out, cap eviction or earlier reuse sweep (that request fails alone) from a genuine replay (the family is revoked). The remarks (`:183-186`) put the arbitration where the rows live: the shipped EF store issues a conditional `ExecuteUpdateAsync` the database decides (`EFRefreshSessionStore.cs:333`, the update at `:351`), and an in-memory store revokes the one instance every reader shares. A revoke on a tracked copy followed by a save is explicitly **not** a claim, since two requests holding two copies both succeed at it, which is why the member carries no default body.
 - **Why it's built this way**: hashed-at-rest, per-device session rows are what turn refresh-token rotation into something a user can inspect and revoke per device, and what let reuse detection revoke a whole family ([ADR-050](https://ivanball.github.io/docs/adr/050-jwt-refresh-token-rotation.html), BR-205/206). Keeping the contract in Application means the workflow that uses it is independent of EF, so an extracted Identity service can bring its own store. Making rotation a *claim* rather than a mutation is the difference between a race that mints two live tokens and a race one side of which is answered as a replay. Pushing the sign-in aggregation into the store keeps a history page's cost proportional to the page, not to how often the user's tokens rotated.
-- **Where it's used**: registered as scoped against the EF implementation at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:191`, scoped, like the unit of work it shares a `DbContext` with, so a login and its session insert commit together. Consumed by [AuthSessionIssuer](#authsessionissuer), not by `AuthenticationServiceBase` (injected at `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:56`) for the owner-scoped lookups behind targeted revocation (`:323`, `:363`), the unrevoked-session reads behind sign-out and family revocation (`:267`, `:710`), cap eviction (`:735`), the insert of a new session (`:516`), the rotation claim and the loser's untracked re-read (`:559`, `:569`) and the successor lookup of a lost-response recovery (`:659`). The sign-in aggregate is read by [SignInHistory](#signinhistory) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/SignInHistory.cs:45`), the all-sessions read behind account erasure by [RefreshSessionRevocation](#refreshsessionrevocation) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:82`), and the live-session reads by [UserSessionsAdministrationService](#usersessionsadministrationservice), which tries the composed query first (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserSessionsAdministrationService.cs:95`), falls back to the bounded id list asking for one more than it accepts (`:105`), and counts per-user devices in one grouped call (`:135`).
+- **Where it's used**: registered as scoped against the EF implementation at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:197`, scoped, like the unit of work it shares a `DbContext` with, so a login and its session insert commit together. Consumed by [AuthSessionIssuer](#authsessionissuer), not by `AuthenticationServiceBase` (injected at `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:56`) for the owner-scoped lookups behind targeted revocation (`:323`, `:363`), the unrevoked-session reads behind sign-out and family revocation (`:267`, `:710`), cap eviction (`:735`), the insert of a new session (`:516`), the rotation claim and the loser's untracked re-read (`:559`, `:569`) and the successor lookup of a lost-response recovery (`:659`). The sign-in aggregate is read by [SignInHistory](#signinhistory) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/SignInHistory.cs:45`), the all-sessions read behind account erasure by [RefreshSessionRevocation](#refreshsessionrevocation) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:84`), and the live-session reads by [UserSessionsAdministrationService](#usersessionsadministrationservice), which tries the composed query first (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserSessionsAdministrationService.cs:95`), falls back to the bounded id list asking for one more than it accepts (`:105`), and counts per-user devices in one grouped call (`:135`).
 
 ### RefreshSessionRevocation
-> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:22` · Level 6 · class (public static)
+> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:24` · Level 6 · class (public static)
 
 - **What it is**: a shared static helper with two steps. `RevokeAllAsync` (public) revokes every un-revoked refresh session a user holds; `RevokeAndAnonymizeAllAsync` (internal) is the account-erasure step. Used wherever a credential-rotation path needs to make sure a stale token cannot keep authenticating after the event that should have invalidated it.
 - **Depends on**: [IRefreshSessionStore](#irefreshsessionstore) (nullable: a host that never registered one, because refresh sessions are opt-in, is a no-op), [RefreshSession](#refreshsession) (`.Revoke`, `RefreshSession.ReasonSignedOut`), and the BCL `TimeProvider`.
@@ -4172,36 +4232,36 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Where it's used**: the documented mechanism behind [IUserAdministrationService<TUserDto>](#iuseradministrationservicetuserdto)'s `SetLockedAsync` obligation (see that type); also `ChangePasswordHandlerBase` (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs`) and `ResetPasswordHandlerBase` (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs`).
 
 ### AuthenticationServiceBase<TUser>
-> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:78` · Level 8 · class (abstract)
+> MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.AlternateSignIn.cs:12` · Level 8 · class (abstract, partial)
 
-- **What it is**: the **shared authentication workflow** (password login, registration, refresh-token rotation, per-device and global revocation, session and sign-in history listing, and the sign-in-link and passkey sign-ins) hoisted once into the framework, generic over the app's `User` aggregate. It realises [IAuthenticationService](#iauthenticationservice) and leaves the genuinely app-specific decisions to a small set of `abstract` and `virtual` hooks a sealed subclass overrides (class doc comment, `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:29-56`).
-- **Depends on**: [IUnitOfWork](group-07-persistence-ef-core.md#iunitofwork) and [IRepository<TEntity, TIdentifierType>](group-07-persistence-ef-core.md#irepositorytentity-tidentifiertype) (persistence, G07), [IPasswordHasher](#ipasswordhasher), [ILoginProtectionService](#iloginprotectionservice), [AuthenticationValidators](#authenticationvalidators) and [IAuthSessionIssuer](#iauthsessionissuer) (the five required constructor parameters, `:79-83`), and two optional ones: an [ITwoFactorAuthenticator](#itwofactorauthenticator)`?` and `IOptions<`[EmailConfirmationSettings](#emailconfirmationsettings)`>?` (`:84-85`, both default `null` so a subclass that adopts neither passes nothing), the [IAuthUser](#iauthuser) credential contract, [IEmailIdentifiedUser](#iemailidentifieduser) and [AuditableAggregateRootEntity<TIdentifierType>](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype) as the `TUser` constraint (`:86`), [UserEmailLookup](group-14-module-system-composition.md#useremaillookup) for the sign-in lookup by address (class doc, `:35-37`) and, where a host adopts the matching feature, [IEmailConfirmableUser](#iemailconfirmableuser) (matched in `CheckEmailConfirmed`), [IPasswordRehashableUser](#ipasswordrehashableuser) (matched in the sign-in rehash) and [IUserPreferences](#iuserpreferences) (matched when seeding the registration culture), [PasswordCredential](#passwordcredential) (the stored-credential test), [BestEffort](group-03-querying-specifications.md#besteffort), the companions [AuthenticationServiceLog](#authenticationservicelog) and [AuthSignInMetrics](#authsigninmetrics), [ITokenService](#itokenservice) (reached only through the issuer's `TokenService` property), [TwoFactorOutcome](#twofactoroutcome), [TwoFactorErrors](#twofactorerrors) and [AuthClaimTypes](#authclaimtypes) (the `mfa` claim values), [SignInLinkErrors](#signinlinkerrors) and [PasskeyErrors](#passkeyerrors), [RegistrationOutcome](#registrationoutcome), [Email](group-02-domain-building-blocks.md#email) (normalizing the login and register address), [ClaimsPrincipalExtensions](#claimsprincipalextensions) (`principal.GetUserId()`, `principal.FindMultiFactorMethod()` and `principal.FindAuthTime()`), [Result](group-01-result-error-handling.md#result) and [Error](group-01-result-error-handling.md#error), and the request and response DTOs. The base itself takes no session store, no session settings, no clock and no logger (`:78-85`): the first three belong to the issuer, and the logger rides in on the validators bundle (`AuthenticationValidators.Logger`).
-- **Concept introduced: the Template Method that de-duplicates a whole vertical slice.** `[Rubric §2, Design Patterns]` assesses idiomatic pattern use: this is a textbook **Template Method**, the invariant sequence of an operation living in the base while the variable steps are deferred to subclass hooks, and the class doc comment lists the hooks with what each app supplies (`:34-46`). `[Rubric §15, Best Practices & Code Quality]` (DRY across services) and `[Rubric §1, SOLID]` also apply: a fix to the lockout order or the rotation logic is written once for every app. `[Rubric §11, Security]`: the base encodes the security posture directly, validate first, an [ILoginProtectionService](#iloginprotectionservice) lockout and rate-limit gate ([ADR-029](https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html)), an untracked-then-tracked dual fetch ([ADR-004](https://ivanball.github.io/docs/adr/004-authentication-dual-fetch.html)), an opt-in upgrade of an outdated password hash on sign-in ([ADR-133](https://ivanball.github.io/docs/adr/133-versioned-password-hash-work-factor.html)), a refusal of every interactive sign-in for a machine client's service account ([ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)), and, through [IAuthSessionIssuer](#iauthsessionissuer), refresh-token rotation with **reuse detection** ([ADR-050](https://ivanball.github.io/docs/adr/050-jwt-refresh-token-rotation.html), BR-205/206). `[Rubric §13, Observability]`: every password sign-in is counted by outcome and every failure logged without the address. `[Rubric §7, Microservices Readiness]`: the workflow depends only on ports, so it runs unchanged whether the Identity module is in-monolith or its own service.
+- **What it is**: the **shared authentication workflow** (password login, registration, refresh-token rotation, per-device and global revocation, session and sign-in history listing, and the sign-in-link and passkey sign-ins) hoisted once into the framework, generic over the app's `User` aggregate. It realises [IAuthenticationService](#iauthenticationservice) and leaves the genuinely app-specific decisions to a small set of `abstract` and `virtual` hooks a sealed subclass overrides (class doc comment, `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:21-48`). The class is `partial`, split by concern across six files, each opening with a `<content>` note: the declaration, constructor, fields, abstract hooks and the log and metric companions in `AuthenticationServiceBase.cs` (`:70`), password sign-in in `AuthenticationServiceBase.Login.cs` (`:15-18`), registration in `AuthenticationServiceBase.Registration.cs` (`:14-16`), refresh, revocation, the lists and the issuance in `AuthenticationServiceBase.Sessions.cs` (`:12-15`), the sign-in gates and second-factor helpers in `AuthenticationServiceBase.SignInGates.cs` (`:10`), and external, sign-in-link and passkey sign-in in `AuthenticationServiceBase.AlternateSignIn.cs` (`:12`).
+- **Depends on**: [IUnitOfWork](group-07-persistence-ef-core.md#iunitofwork) and [IRepository<TEntity, TIdentifierType>](group-07-persistence-ef-core.md#irepositorytentity-tidentifiertype) (persistence, G07), [IPasswordHasher](#ipasswordhasher), [ILoginProtectionService](#iloginprotectionservice), [AuthenticationValidators](#authenticationvalidators) and [IAuthSessionIssuer](#iauthsessionissuer) (the five required constructor parameters, `AuthenticationServiceBase.cs:71-75`), and two optional ones: an [ITwoFactorAuthenticator](#itwofactorauthenticator)`?` and `IOptions<`[EmailConfirmationSettings](#emailconfirmationsettings)`>?` (`:76-77`, both default `null` so a subclass that adopts neither passes nothing), the [IAuthUser](#iauthuser) credential contract, [IEmailIdentifiedUser](#iemailidentifieduser) and [AuditableAggregateRootEntity<TIdentifierType>](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype) as the `TUser` constraint (`:78`), [UserEmailLookup](group-14-module-system-composition.md#useremaillookup) for the sign-in lookup by address (class doc, `:27-29`) and, where a host adopts the matching feature, [IEmailConfirmableUser](#iemailconfirmableuser) (matched in `CheckEmailConfirmed`), [IPasswordRehashableUser](#ipasswordrehashableuser) (matched in the sign-in rehash) and [IUserPreferences](#iuserpreferences) (matched when seeding the registration culture), [PasswordCredential](#passwordcredential) (the stored-credential test), [BestEffort](group-03-querying-specifications.md#besteffort), the companions [AuthenticationServiceLog](#authenticationservicelog) and [AuthSignInMetrics](#authsigninmetrics), [ITokenService](#itokenservice) (reached only through the issuer's `TokenService` property), [TwoFactorOutcome](#twofactoroutcome), [TwoFactorErrors](#twofactorerrors) and [AuthClaimTypes](#authclaimtypes) (the `mfa` claim values), [SignInLinkErrors](#signinlinkerrors) and [PasskeyErrors](#passkeyerrors), [RegistrationOutcome](#registrationoutcome), [Email](group-02-domain-building-blocks.md#email) (normalizing the login and register address), [ClaimsPrincipalExtensions](#claimsprincipalextensions) (`principal.GetUserId()`, `principal.FindMultiFactorMethod()` and `principal.FindAuthTime()`), [Result](group-01-result-error-handling.md#result) and [Error](group-01-result-error-handling.md#error), and the request and response DTOs. The base itself takes no session store, no session settings, no clock and no logger (`:70-77`): the first three belong to the issuer, and the logger rides in on the validators bundle (`AuthenticationValidators.Logger`).
+- **Concept introduced: the Template Method that de-duplicates a whole vertical slice.** `[Rubric §2, Design Patterns]` assesses idiomatic pattern use: this is a textbook **Template Method**, the invariant sequence of an operation living in the base while the variable steps are deferred to subclass hooks, and the class doc comment lists the hooks with what each app supplies (`AuthenticationServiceBase.cs:26-38`). `[Rubric §15, Best Practices & Code Quality]` (DRY across services) and `[Rubric §1, SOLID]` also apply: a fix to the lockout order or the rotation logic is written once for every app. `[Rubric §11, Security]`: the base encodes the security posture directly, validate first, an [ILoginProtectionService](#iloginprotectionservice) lockout and rate-limit gate keyed by account and client network ([ADR-029](https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html), STRIDE-D-002), an untracked-then-tracked dual fetch ([ADR-004](https://ivanball.github.io/docs/adr/004-authentication-dual-fetch.html)), an opt-in upgrade of an outdated password hash on sign-in ([ADR-133](https://ivanball.github.io/docs/adr/133-versioned-password-hash-work-factor.html)), a refusal of every interactive sign-in for a machine client's service account ([ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)), and, through [IAuthSessionIssuer](#iauthsessionissuer), refresh-token rotation with **reuse detection** ([ADR-050](https://ivanball.github.io/docs/adr/050-jwt-refresh-token-rotation.html), BR-205/206). `[Rubric §13, Observability]`: every password sign-in is counted by outcome and every failure logged without the address. `[Rubric §7, Microservices Readiness]`: the workflow depends only on ports, so it runs unchanged whether the Identity module is in-monolith or its own service.
 
-  **The division of labour is the other concept to absorb before reading the code** (`:50-55`): this class decides **who** is signed in, and [IAuthSessionIssuer](#iauthsessionissuer) decides **what they are handed**. Once a caller is proved, the multi-device refresh sessions (hashed at rest), BR-205 rotation with BR-206 reuse detection, the per-user session cap, and the `sid` and `mfa` claims on the minted access token are the issuer's job, so this workflow never touches a [RefreshSession](#refreshsession) row. Every session-shaped member below is a single delegation to the issuer; the reuse, replay, expiry and cap rules are taught on [AuthSessionIssuer](#authsessionissuer).
+  **The division of labour is the other concept to absorb before reading the code** (`:42-47`): this class decides **who** is signed in, and [IAuthSessionIssuer](#iauthsessionissuer) decides **what they are handed**. Once a caller is proved, the multi-device refresh sessions (hashed at rest), BR-205 rotation with BR-206 reuse detection, the per-user session cap, and the `sid`, `mfa` and `auth_time` claims on the minted access token are the issuer's job, so this workflow never touches a [RefreshSession](#refreshsession) row. Every session-shaped member below is a single delegation to the issuer; the reuse, replay, expiry and cap rules are taught on [AuthSessionIssuer](#authsessionissuer).
 - **Walkthrough** (members in teaching order):
-  - **Constructor, arming fields and protected accessors** (`:78-145`): a primary constructor takes the five required collaborators plus the two optional ones; when `twoFactor` is null the challenge falls back to `AuthenticationValidators.TwoFactor`, and an explicit argument wins (parameter doc, `:66-72`). A private constant `PasswordRehashOperation = "password-rehash"` (`:89`) is the best-effort operation name and metric tag for the sign-in rehash. Two private fields arm the minted token for one request: `_multiFactorMethod` (`:101`), the second-factor method that satisfied this request (a plain field because the service is scoped and one request issues one token pair, remarks `:97-100`), and `_authenticatedAt` (`:109`), the sign-in instant (`auth_time`) a presented token carried, armed only by `RefreshTokenAsync` so the rotated token keeps it unchanged; a sign-in leaves it null and the issuer stamps the instant of the session it opens (`:103-108`). Protected read-only properties re-expose `UnitOfWork` (`:112`), `TokenService` (`:124`), which returns `sessionIssuer.TokenService`, the issuer's stamping instance, so minting through it is what puts `sid` on the token (remarks, `:116-122`), and a `Repository` resolved lazily as `unitOfWork.GetRepository<TUser, UserIdentifierType>()` (`:127-128`). A protected `CurrentTermsVersion` (`:145`) forwards `validators.CurrentTermsVersion`, so adopting Terms of Service acceptance adds no constructor dependency here or in the app's subclass; when it is non-null, `RegisterAsync` has already refused a request whose `AcceptedTerms` is false before `CreateUser` runs, so a `CreateUser` override stamps that version on the new user (doc comment `:130-144`). There is no logger member: the failed sign-in Warnings and the rehash lines go to `validators.Logger`, the bundle's logger under the `AuthenticationValidators.LoggerCategory` category, so every app writes them with no override and no constructor change. Token lifetimes and the session cap are not members of this class: they are configuration read by the issuer.
-  - **`LoginAsync`** (`:156-293`): every call is counted once on the `MMCA.Common.Auth` meter by outcome, and every outcome but `success` writes one Warning through `AuthenticationValidators.Logger` carrying the outcome and a truncated hash of the normalized address (remarks, `:147-155`). Each failing branch returns through the private `SignInFailed(outcome, request.Email, failure)` helper (`:978-986`), which records the [AuthSignInMetrics](#authsigninmetrics) outcome and logs through [AuthenticationServiceLog](#authenticationservicelog) before handing the failure back unchanged. The sequence: validate the request (a failure counts as `invalid_credentials`, `:162-169`), check lockout (ADR-029 and BR-212, `locked_out`, `:171-179`), normalize the raw email into an [Email](group-02-domain-building-blocks.md#email) value object (`:183`) so the EF predicate compares same-typed converted values (an invalid address yields a null value object that simply matches no user). **Step 1** is an *untracked* fetch through the framework's own lookup, `unitOfWork.GetReadRepository<TUser, UserIdentifierType>().FindUntrackedByEmailAsync(loginEmail, ...)` (`:187-190`), which reads the app's `IEmailIdentifiedUser.Email`, to verify credentials without change-tracker overhead. The gate is `CanSignInWithPassword(untracked)` (`:196`, private helper at `:943-944`): the account must exist, must not be a machine client's service account (ADR-140), and must carry stored password material (`HasStoredCredential`, `:937`, through `PasswordCredential.IsStored`); an external-OAuth account (ADR-036) carries none. All three refusals answer the identical generic 401 after the identical `BurnPasswordVerificationCost(request.Password)` call (`:198`) and `IncrementFailedAttemptsAsync` (`:199`), so none of them can be told apart, by status or by timing, from an unknown address (comment, `:192-195`). `passwordHasher.VerifyPassword` runs next (`:207`) and fails the same way on a wrong password. Only after the password check does the app gate (`ValidateLoginCandidateAsync`, `:221`, outcome `rejected`) run, deliberately: reaching it proves the caller owns the account, so its distinct status message (for example a deactivated-account rejection) is told to the account's owner rather than to anyone sweeping addresses, and running it first would make account state readable with no credential at all and skip the failed-attempt counter (comment, `:217-220`). Two more gates follow the same rule, for the same reason: `CheckEmailConfirmed(untracked)` (`:234`, outcome `email_not_confirmed`, hook at `:834-844`), off unless the host both supplied `EmailConfirmationSettings.RequireConfirmedEmail` and the app's `User` implements [IEmailConfirmableUser](#iemailconfirmableuser), and `ChallengeSecondFactorCountingFailuresAsync(untracked.Id, request, cancellationToken)` (`:243-244`, private helper at `:878-891`, outcome chosen by `AuthSignInMetrics.ForSecondFactorFailure`). That helper runs the overridable `ChallengeSecondFactorAsync` hook (`:860-866`) and counts a `TwoFactorErrors.TwoFactorInvalidCode` failure against the account through `IncrementFailedAttemptsAsync` exactly like a wrong password (`:885-888`), so the lockout at the top of the method throttles code guessing per account; a missing code is the ordinary first leg of the challenge and is not counted (`:868-873`). **Step 2** is a *tracked* re-fetch by id (`:257`), purely about the instance the app's `CreateAccessToken` hook mints from, and the second lookup turns a race that deleted the account between the two steps into a clean 404, counted as `invalid_credentials` because it reads as an unknown address (`:258-266`). Then `ResetFailedAttemptsAsync` (`:269`), and `_multiFactorMethod = MultiFactorMethodFor(secondFactor.Value)` (`:272`, private helper at `:899-908`, mapping a verified TOTP or recovery code to the `mfa` claim value and any unrecognized outcome to `null`) arms the field in a `try`/`finally` around the private `IssueTokensCoreAsync` (`:273-281`), which does not repeat the challenge this request already ran (`:275-276`), so the claim lands only on this response and disarms whether or not the call throws. A refused issuance is counted as `rejected` (`:283-286`), a success is recorded (`:288`), and then `RehashPasswordIfNeededAsync(issued, user, request.Password)` (`:290`) runs before `return issued` (`:292`).
-  - **`RegisterAsync`** (`:296-393`): validate (`:302`), refuse unaccepted terms when a version is configured (`:311-314`, returning `LegalAcceptanceErrors.TermsNotAccepted`), IP rate-limit (ADR-029 and BR-213, `:317-321`), reject a duplicate email through the `EmailExistsAsync` hook (`:323-328`), hash the password (`:330`), build the user through the `CreateUser` hook and unwrap it with `TryGetValue` (`:331-335`), seed the account's language from the request culture (`SeedRegistrationCulture`, `:337-341`, private helpers at `:773-781` and `:790-800`), `AddAsync` and save (`:343-348`), run the `OnUserRegisteredAsync` post-commit hook to pick up the instance the first access token is minted from (`:377`), and increment the IP registration count (`:380`). The culture seed exists because the confirmation email is composed later, outside this request, in the recipient's **stored** culture ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)); it applies only to a `User` that implements [IUserPreferences](#iuserpreferences) and has no culture yet, and stores nothing for the invariant culture, the pseudo-locale or a culture that resolves to the default (doc comments, `:766-772`, `:783-789`). Next, registration opens **no session** exactly when sign-in would refuse the new account: if `CheckEmailConfirmed(tokenUser)` fails, the result is a success carrying `RegistrationOutcome.ConfirmationPending` (`:385-388`), and because the same virtual gate decides both, a subclass override moves them together. Otherwise the session is opened last (`:392`): it carries the user id, which a store-generated key only has once the insert has run.
+  - **Constructor, arming fields and protected accessors** (`AuthenticationServiceBase.cs:70-139`): a primary constructor takes the five required collaborators plus the two optional ones; when `twoFactor` is null the challenge falls back to `AuthenticationValidators.TwoFactor`, and an explicit argument wins (parameter doc, `:58-64`). A private constant `PasswordRehashOperation = "password-rehash"` (`:81`) is the best-effort operation name and metric tag for the sign-in rehash. Two private fields arm the minted token for one request: `_multiFactorMethod` (`:93`), the second-factor method that satisfied this request (a plain field because the service is scoped and one request issues one token pair, remarks `:89-92`), and `_authenticatedAt` (`:101`), the sign-in instant (`auth_time`) a presented token carried, armed only by `RefreshTokenAsync` so the rotated token keeps it unchanged; a sign-in leaves it null and the issuer stamps the instant of the session it opens (`:95-100`). Protected read-only properties re-expose `UnitOfWork` (`:104`), `TokenService` (`:118`), which returns `sessionIssuer.TokenService`, the issuer's stamping instance, so minting through it is what puts `sid`, `mfa` and `auth_time` on the token, and a subclass that mints from its own `ITokenService` gets a valid token with none of them, which passkey registration and two-factor enrollment refuse (doc, `:106-117`), and a `Repository` resolved lazily as `unitOfWork.GetRepository<TUser, UserIdentifierType>()` (`:121-122`). A protected `CurrentTermsVersion` (`:139`) forwards `validators.CurrentTermsVersion`, so adopting Terms of Service acceptance adds no constructor dependency here or in the app's subclass; when it is non-null, `RegisterAsync` has already refused a request whose `AcceptedTerms` is false before `CreateUser` runs, so a `CreateUser` override stamps that version on the new user (doc comment `:124-138`). There is no logger member: the failed sign-in Warnings and the rehash lines go to `validators.Logger`, the bundle's logger under the `AuthenticationValidators.LoggerCategory` category, so every app writes them with no override and no constructor change. Token lifetimes and the session cap are not members of this class: they are configuration read by the issuer.
+  - **`LoginAsync`** (`AuthenticationServiceBase.Login.cs:30-168`): every call is counted once on the `MMCA.Common.Auth` meter by outcome, and every outcome but `success` writes one Warning through `AuthenticationValidators.Logger` carrying the outcome and a truncated hash of the normalized address (remarks, `:22-29`). Each failing branch returns through the private `SignInFailed(outcome, request.Email, failure)` helper (`:215-223`), which records the [AuthSignInMetrics](#authsigninmetrics) outcome and logs through [AuthenticationServiceLog](#authenticationservicelog) before handing the failure back unchanged. The sequence: validate the request (a failure counts as `invalid_credentials`, `:36-43`), check lockout for the account on the caller's network through `loginProtection.CheckLockoutAsync(request.Email, ipAddress, ...)` (ADR-029 and BR-212, `locked_out`, `:45-53`), normalize the raw email into an [Email](group-02-domain-building-blocks.md#email) value object (`:57`) so the EF predicate compares same-typed converted values (an invalid address yields a null value object that simply matches no user). **Step 1** is an *untracked* fetch through the framework's own lookup, `unitOfWork.GetReadRepository<TUser, UserIdentifierType>().FindUntrackedByEmailAsync(loginEmail, ...)` (`:60-63`), which reads the app's `IEmailIdentifiedUser.Email`, to verify credentials without change-tracker overhead. The gate is `CanSignInWithPassword(untracked)` (`:70`, private helper at `:180-181`): the account must exist, must not be a machine client's service account (ADR-140), and must carry stored password material (`HasStoredCredential`, `:174`, through `PasswordCredential.IsStored`); an external-OAuth account (ADR-036) carries none. All three refusals answer the identical generic 401 after the identical `BurnPasswordVerificationCost(request.Password)` call (`:72`) and `IncrementFailedAttemptsAsync(request.Email, ipAddress, ...)` (`:73`), so none of them can be told apart, by status or by timing, from an unknown address (comment, `:66-69`). `passwordHasher.VerifyPassword` runs next (`:81`) and fails the same way on a wrong password (`:83`). Only after the password check does the app gate (`ValidateLoginCandidateAsync`, `:95`, outcome `rejected`) run, deliberately: reaching it proves the caller owns the account, so its distinct status message (for example a deactivated-account rejection) is told to the account's owner rather than to anyone sweeping addresses, and running it first would make account state readable with no credential at all and skip the failed-attempt counter (comment, `:91-94`). Two more gates follow the same rule, for the same reason (comment, `:104-107`): `CheckEmailConfirmed(untracked)` (`:108`, outcome `email_not_confirmed`, hook at `AuthenticationServiceBase.SignInGates.cs:24-34`), off unless the host both supplied `EmailConfirmationSettings.RequireConfirmedEmail` and the app's `User` implements [IEmailConfirmableUser](#iemailconfirmableuser), and `ChallengeSecondFactorCountingFailuresAsync(untracked.Id, request, ipAddress, cancellationToken)` (`AuthenticationServiceBase.Login.cs:117-118`, private helper at `AuthenticationServiceBase.SignInGates.cs:69-83`, outcome chosen by `AuthSignInMetrics.ForSecondFactorFailure` at `AuthenticationServiceBase.Login.cs:122`). That helper runs the overridable `ChallengeSecondFactorAsync` hook (`AuthenticationServiceBase.SignInGates.cs:50-56`) and counts a `TwoFactorErrors.TwoFactorInvalidCode` failure against the account on the caller's network through `IncrementFailedAttemptsAsync` exactly like a wrong password (`:77-80`), so the lockout at the top of the method throttles code guessing per account; a missing code is the ordinary first leg of the challenge and is not counted (doc, `:58-68`). **Step 2** is a *tracked* re-fetch by id (`AuthenticationServiceBase.Login.cs:131`), purely about the instance the app's `CreateAccessToken` hook mints from, and the second lookup turns a race that deleted the account between the two steps into a clean 404, counted as `invalid_credentials` because it reads as an unknown address (`:127-140`). Then `ResetFailedAttemptsAsync(request.Email, ipAddress, ...)` (`:144`), and `_multiFactorMethod = MultiFactorMethodFor(secondFactor.Value)` (`:147`, private helper at `AuthenticationServiceBase.SignInGates.cs:91-100`, mapping a verified TOTP or recovery code to the `mfa` claim value and any unrecognized outcome to `null`) arms the field in a `try`/`finally` around the private `IssueTokensCoreAsync` (`AuthenticationServiceBase.Login.cs:148-156`), which does not repeat the challenge this request already ran (`:150`), so the claim lands only on this response and disarms whether or not the call throws. A refused issuance is counted as `rejected` (`:158-161`), a success is recorded (`:163`), and then `RehashPasswordIfNeededAsync(issued, user, request.Password)` (`:165`) runs before `return issued` (`:167`).
+  - **`RegisterAsync`** (`AuthenticationServiceBase.Registration.cs:20-117`): validate (`:26`), refuse unaccepted terms when a version is configured (`:32-38`, returning `LegalAcceptanceErrors.TermsNotAccepted`), IP rate-limit (ADR-029 and BR-213, `:40-46`), reject a duplicate email through the `EmailExistsAsync` hook (`:48-52`), hash the password (`:54`), build the user through the `CreateUser` hook and unwrap it with `TryGetValue` (`:55-59`), seed the account's language from the request culture (`SeedRegistrationCulture`, `:61-65`, private helpers at `:126` and `:143`), `AddAsync` and save (`:67-71`), run the `OnUserRegisteredAsync` post-commit hook to pick up the instance the first access token is minted from (`:101`), and increment the IP registration count (`:104`). The culture seed exists because the confirmation email is composed later, outside this request, in the recipient's **stored** culture ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)); it applies only to a `User` that implements [IUserPreferences](#iuserpreferences) and has no culture yet, and stores nothing for the invariant culture, the pseudo-locale or a culture that resolves to the default (doc comments, `:119-125`, `:136-142`). Next, registration opens **no session** exactly when sign-in would refuse the new account: if `CheckEmailConfirmed(tokenUser)` fails, the result is a success carrying `RegistrationOutcome.ConfirmationPending` (`:106-112`), and because the same virtual gate decides both, a subclass override moves them together. Otherwise the session is opened last (`:116`): it carries the user id, which a store-generated key only has once the insert has run (`:114-115`).
 
-    The save is wrapped in a deliberately **broad** `catch (Exception)` (`:350`) whose comment (`:353-366`) is the teaching material. The email lookup above is a check-then-act: two concurrent registrations for the same address both pass it, and the loser only fails on the insert, against the unique index every consumer puts on `Email` (ADC unfiltered, Store filtered on `IsDeleted`). Without the catch, that race surfaces as a generic 500 instead of the 409 a serialized pair would have produced. The catch cannot name `DbUpdateException`, because Application has no EF Core dependency by layer rule, so the **re-check is what narrows it** (`:367-372`): if the address exists now, the concurrent registration is the cause and the caller gets the same conflict the serial path returns through the shared `EmailAlreadyExistsFailure()` helper; anything else rethrows untouched and still reaches the exception middleware. The re-check passes `CancellationToken.None` on purpose: it has to run even when the caller's token is what aborted the save, or a cancelled save could never be classified.
-  - **`RefreshTokenAsync`** (`:396-468`): validate (`:402`), pull claims from the *expired* JWT via `TokenService.GetPrincipalFromExpiredToken` (`:410`, the issuer's instance; signature still checked, only lifetime skipped), read the identifier with `principal.GetUserId()` (`:420`, rides the standard `sub` claim, also accepts the `NameIdentifier` form the bearer handler maps it to, and parses through `IParsable` so the identifier alias can change shape without editing this file), load the tracked user (`:427`, a missing user answered by `CreateRefreshUserMissingError`, `:430`), run the refresh app gate (`:434`), and hand the presented refresh token to `sessionIssuer.RotateAsync` (`:455-461`) together with a mint callback over `CreateAccessTokenForSession`. The issuer resolves the session behind the token (reuse detection included), rotates it, and answers with a token pair whose access token carries the **successor's** `sid`. Two claims ride the rotation, both read off the presented access token, whose signature was already validated, and both armed in one `try`/`finally` around the successor mint and cleared together (`:463-467`): the step-up the user already performed, `_multiFactorMethod = principal.FindMultiFactorMethod()` (`:445`; dropping it would quietly demote a signed-in session every access-token lifetime and make every role that requires a second factor unreachable without a fresh sign-in, comment `:440-444`), and the sign-in instant, `_authenticatedAt = principal.FindAuthTime()` (`:450`), carried **unchanged** because a refresh is not a sign-in, so a stolen refresh token cannot make its session look recently signed in; a token with no `auth_time` rotates into one with none (comment, `:447-449`, ADR-139).
-  - **`RevokeTokenAsync`** (`:471-485`): load the user (a `NotFound` when absent), then delegate to `sessionIssuer.SignOutAsync(userId, refreshToken, ...)` (`:482`). Only a **live session belonging to this user** identifies the device to sign out; when the token is absent or identifies no live session of this user, the issuer revokes every live session instead, rather than reporting success for a revocation that reached nothing.
-  - **`RevokeAllSessionsAsync`** (`:488-501`): the unconditional form of the same thing, through `sessionIssuer.SignOutEverywhereAsync` (`:498`).
-  - **`GetSessionsAsync`** (`:505-513`) and **`GetSignInsAsync`** (`:517-525`): no user lookup, so each is one call to the issuer, `sessionIssuer.ListActiveAsync` (`:510`) for live devices and `sessionIssuer.ListSignInsAsync` (`:522`) for the sign-in history, wrapped in a success (remarks, `:504`, `:516`).
-  - **`RevokeSessionByIdAsync`** (`:533-537`): an expression-bodied delegation to `sessionIssuer.RevokeSessionAsync`. Ownership is checked by the issuer's store query, so another account's id and a nonexistent id produce the same `NotFound` (remarks, `:528-532`); an already-revoked session writes nothing and returns `NotFound` with `Auth.SessionAlreadyRevoked`, matching the interface contract (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:126-128`).
-  - **`ExternalLoginAsync`** (`:544-551`): declared `abstract` here, with the interface's `bool emailVerified` parameter. The remarks (`:540-543`) and the class doc (`:47-49`) give the reason: OAuth linking is coupled to the app's `User` factory, so the app implements it, or refuses it explicitly when it offers no external sign-in, and a signature change is a compile error in every app rather than a silent fall-through to a default.
-  - **`SignInVerifiedEmailOwnerAsync`** (`:567-595`): the sign-in-link path. A missing account or a service account reads as an invalid link (`:574-579`), the app gate runs (`:581`), and the second factor is challenged with **no code** (`:587`): any outcome other than `NotEnrolled` is refused with `SignInLinkErrors.SecondFactorRequired` (`:588-592`), because the link proves only mailbox access and honoring it would let that alone bypass an enrolled factor (remarks, `:562-564`). The email-confirmation gate is skipped on purpose: redeeming the link is the proof that gate asks for (`:558-559`). It then mints through `IssueTokensCoreAsync` (`:594`).
-  - **`SignInWithPasskeyAsync`** (`:613-642`): the passkey path. A missing account or a service account answers `PasskeyErrors.AssertionFailed` (`:620-625`), the app gate runs (`:627`), and with **no second-factor challenge** `_multiFactorMethod` is armed to `AuthClaimTypes.MultiFactorMethodPasskey` around the issuance (`:633-641`): a passkey is possession of the authenticator plus its own user verification, so it satisfies the second factor itself, and `RefreshTokenAsync` carries `mfa=passkey` across rotations like `otp` (remarks, `:606-610`).
-  - **`HasSignInMethodBesidesPasskeysAsync`** (`:650-662`): a vanished account answers `false` (`:655-658`); otherwise a non-empty stored password hash counts, and so does the virtual `HasExternalLoginAsync` (`:660-661`, hook at `:673-674`, default `false`).
-  - **`IssueTokensAsync`** (`:703-725`): the protected open-and-respond an app-level sign-in that proves no factor (external login) mints through. It null-guards the user (`:709`) and, for anyone but a service account, runs the second-factor challenge with no code first, refusing an enrolled account with `TwoFactorErrors.TwoFactorRequired` and opening no session (`:710-722`; doc `:688-696`). It ends in the private **`IssueTokensCoreAsync`** (`:737-755`), the core every framework sign-in (password, registration, sign-in link, passkey) calls directly once it has settled the factor itself. The core refuses a service account with the generic `Auth.InvalidCredentials` 401 (`:743-747`), which makes it the backstop behind every path-specific refusal (doc `:680-687`), and otherwise delegates to `sessionIssuer.IssueAsync(user.Id, sessionId => CreateAccessTokenForSession(user, sessionId), ...)` (`:749-754`): the access token is a callback because it carries the session's id, which exists only once the issuer has opened the session.
-  - **The private mechanics** are login-side only. `ChallengeSecondFactorCountingFailuresAsync` (`:878-891`) is the counting wrapper described under `LoginAsync`. `MultiFactorMethodFor` (`:899-908`) maps an unrecognized outcome to `null`, so an enum that grew cannot silently mint an `mfa` claim. `HasStoredCredential` (`:937`) delegates to `PasswordCredential.IsStored`, and `CanSignInWithPassword` (`:943-944`) adds the existence and service-account checks. `BurnPasswordVerificationCost` (`:960-968`) skips a blank password and otherwise calls the hasher's own `passwordHasher.BurnVerificationCost(password)` (`:967`), so a branch that never reaches the real check still pays the key-derivation cost. The remarks (`:951-959`) explain both choices: the burn costs what verifying the most expensive record the hasher can have stored costs (for the shipped hasher, the larger of its current and legacy work factors), so an unknown address costs the same as an account still on an older record, and it does not verify against fixed decoy material because a hasher that rejects wrong-sized material before deriving anything (the shipped one does) would answer a decoy instantly and silently reopen the timing gap. `SignInFailed` (`:978-986`) is the record-and-log helper above; it logs through `validators.Logger` (`:984`).
+    The save is wrapped in a deliberately **broad** `catch (Exception)` (`:74`) whose comment (`:77-90`) is the teaching material. The email lookup above is a check-then-act: two concurrent registrations for the same address both pass it, and the loser only fails on the insert, against the unique index every consumer puts on `Email` (filtered on `IsDeleted`, so only live accounts collide). Without the catch, that race surfaces as a generic 500 instead of the 409 a serialized pair would have produced. The catch cannot name `DbUpdateException`, because Application has no EF Core dependency by layer rule, so the **re-check is what narrows it** (`:91-96`): if the address exists now, the concurrent registration is the cause and the caller gets the same conflict the serial path returns through the shared `EmailAlreadyExistsFailure()` helper; anything else rethrows untouched and still reaches the exception middleware. The re-check passes `CancellationToken.None` on purpose: it has to run even when the caller's token is what aborted the save, or a cancelled save could never be classified.
+  - **`RefreshTokenAsync`** (`AuthenticationServiceBase.Sessions.cs:19-91`): validate (`:25`), pull claims from the *expired* JWT via `TokenService.GetPrincipalFromExpiredToken` (`:33`, the issuer's instance; signature still checked, only lifetime skipped), read the identifier with `principal.GetUserId()` (`:43`, rides the standard `sub` claim, also accepts the `NameIdentifier` form the bearer handler maps it to, and parses through `IParsable` so the identifier alias can change shape without editing this file, comment `:40-42`), load the tracked user (`:50`, a missing user answered by `CreateRefreshUserMissingError`, `:53`), run the refresh app gate (`:57`), and hand the presented refresh token to `sessionIssuer.RotateAsync` (`:78-85`) together with a mint callback over `CreateAccessTokenForSession`. The issuer resolves the session behind the token (reuse detection included), rotates it, and answers with a token pair whose access token carries the **successor's** `sid`. Two claims ride the rotation, both read off the presented access token, whose signature was already validated, and both armed before one `try`/`finally` around the successor mint and cleared together (`:74-90`): the step-up the user already performed, `_multiFactorMethod = principal.FindMultiFactorMethod()` (`:68`; dropping it would quietly demote a signed-in session every fifteen minutes and make every role that requires a second factor unreachable without a fresh sign-in, comment `:63-67`), and the sign-in instant, `_authenticatedAt = principal.FindAuthTime()` (`:73`), carried **unchanged** because a refresh is not a sign-in, so a stolen refresh token cannot make its session look recently signed in; a token with no `auth_time` rotates into one with none (comment, `:70-72`, ADR-139).
+  - **`RevokeTokenAsync`** (`:94-108`): load the user (a `NotFound` when absent, `:102`), then delegate to `sessionIssuer.SignOutAsync(userId, refreshToken, ...)` (`:105`). Only an un-revoked session of this user identifies the device to sign out; when the token is absent or names no such session, every session the user holds is revoked instead, rather than reporting success for a revocation that reached nothing (the interface contract, `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:63-65`).
+  - **`RevokeAllSessionsAsync`** (`AuthenticationServiceBase.Sessions.cs:111-124`): the unconditional form of the same thing, through `sessionIssuer.SignOutEverywhereAsync` (`:121`).
+  - **`GetSessionsAsync`** (`:128-136`) and **`GetSignInsAsync`** (`:140-148`): no user lookup, so each is one call to the issuer, `sessionIssuer.ListActiveAsync` (`:133`) for live devices and `sessionIssuer.ListSignInsAsync` (`:145`) for the sign-in history, wrapped in a success (remarks, `:127`, `:139`).
+  - **`RevokeSessionByIdAsync`** (`:156-160`): an expression-bodied delegation to `sessionIssuer.RevokeSessionAsync`. Ownership is checked by the issuer's store query, so another account's id and a nonexistent id produce the same `NotFound` (remarks, `:151-155`); an already-revoked session writes nothing and returns `NotFound` with `Auth.SessionAlreadyRevoked`, matching the interface contract (`IAuthenticationService.cs:130-132`).
+  - **`ExternalLoginAsync`** (`AuthenticationServiceBase.AlternateSignIn.cs:19-26`): declared `abstract` here, with the interface's `bool emailVerified` parameter. The remarks (`:15-18`) and the class doc (`AuthenticationServiceBase.cs:39-41`) give the reason: OAuth linking is coupled to the app's `User` factory, so the app implements it, or refuses it explicitly when it offers no external sign-in, and a signature change is a compile error in every app rather than a silent fall-through to a default.
+  - **`SignInVerifiedEmailOwnerAsync`** (`AuthenticationServiceBase.AlternateSignIn.cs:42-70`): the sign-in-link path. A missing account or a service account reads as an invalid link (`:49-54`), the app gate runs (`:56`), and the second factor is challenged with **no code** (`:62`): any outcome other than `NotEnrolled` is refused with `SignInLinkErrors.SecondFactorRequired` (`:63-67`), because the link proves only mailbox access and honoring it would let that alone bypass an enrolled factor (remarks, `:37-39`). The email-confirmation gate is skipped on purpose: redeeming the link is the proof that gate asks for (`:33-34`). It then mints through `IssueTokensCoreAsync` (`:69`).
+  - **`SignInWithPasskeyAsync`** (`:88-117`): the passkey path. A missing account or a service account answers `PasskeyErrors.AssertionFailed` (`:95-100`), the app gate runs (`:102`), and with **no second-factor challenge** `_multiFactorMethod` is armed to `AuthClaimTypes.MultiFactorMethodPasskey` around the issuance (`:108-116`): a passkey is possession of the authenticator plus its own user verification, so it satisfies the second factor itself, and `RefreshTokenAsync` carries `mfa=passkey` across rotations like `otp` (remarks, `:81-86`). The email-confirmation gate is skipped here too, because a passkey can only have been registered by a signed-in account that already passed it (`:84-86`).
+  - **`HasSignInMethodBesidesPasskeysAsync`** (`:125-137`): a vanished account answers `false` (`:130-133`); otherwise a non-empty stored password hash counts, and so does the virtual `HasExternalLoginAsync` (`:135-136`, hook at `:148-149`, default `false`).
+  - **`IssueTokensAsync`** (`AuthenticationServiceBase.Sessions.cs:189-211`): the protected open-and-respond an app-level sign-in that proves no factor (external login) mints through. It null-guards the user (`:195`) and, for anyone but a service account, runs the second-factor challenge with no code first, refusing an enrolled account with `TwoFactorErrors.TwoFactorRequired` and opening no session (`:196-209`; doc `:175-182`). It ends in the private **`IssueTokensCoreAsync`** (`:223-241`), the core every framework sign-in (password, registration, sign-in link, passkey) calls directly once it has settled the factor itself (doc `:213-217`). The core refuses a service account with the generic `Auth.InvalidCredentials` 401 (`:229-233`), which makes it the backstop behind every path-specific refusal (doc `:166-173`), and otherwise delegates to `sessionIssuer.IssueAsync(user.Id, sessionId => CreateAccessTokenForSession(user, sessionId), ...)` (`:235-240`): the access token is a callback because it carries the session's id, which exists only once the issuer has opened the session.
+  - **The private mechanics** are login-side only. `ChallengeSecondFactorCountingFailuresAsync` (`AuthenticationServiceBase.SignInGates.cs:69-83`) is the counting wrapper described under `LoginAsync`. `MultiFactorMethodFor` (`:91-100`) maps an unrecognized outcome to `null`, so an enum that grew cannot silently mint an `mfa` claim. `HasStoredCredential` (`AuthenticationServiceBase.Login.cs:174`) delegates to `PasswordCredential.IsStored`, and `CanSignInWithPassword` (`:180-181`) adds the existence and service-account checks. `BurnPasswordVerificationCost` (`:197-205`) skips a blank password and otherwise calls the hasher's own `passwordHasher.BurnVerificationCost(password)` (`:204`), so a branch that never reaches the real check still pays the key-derivation cost. The remarks (`:188-196`) explain both choices: the burn costs what verifying the most expensive record the hasher can have stored costs (for the shipped hasher, the larger of its current and legacy work factors), so an unknown address costs the same as an account still on an older record, and it does not verify against fixed decoy material because a hasher that rejects wrong-sized material before deriving anything (the shipped one does) would answer a decoy instantly and silently reopen the timing gap. `SignInFailed` (`:215-223`) is the record-and-log helper above; it logs through `validators.Logger` (`:221`).
 
-    `RehashPasswordIfNeededAsync` (`:1006-1037`) is the work-factor upgrade. It returns at once unless the issuance succeeded and the app's `User` opts in by implementing [IPasswordRehashableUser](#ipasswordrehashableuser) (`:1008-1011`). Otherwise it runs inside `BestEffort.ExecuteAsync(PasswordRehashOperation, validators.Logger, ..., CancellationToken.None)` (`:1013-1036`): when `passwordHasher.NeedsRehash(rehashable.PasswordHash)` reports the stored hash is current it does nothing (`:1018-1021`); otherwise it hashes the verified plaintext and hands the new material to `rehashable.RehashPassword(hash, salt)` (`:1023-1024`), logs [AuthenticationServiceLog](#authenticationservicelog)`.PasswordRehashRejected` through `validators.Logger` with the joined error codes and returns if the aggregate refuses (`:1025-1032`), and saves through the unit of work on its own (`:1034`). The remarks (`:994-1001`) give the ordering its reason: it runs **after** the tokens are issued and saves separately, so the session save never carries the user row, and a refused invariant, a concurrency conflict or a dropped connection cannot fail a sign-in that has already succeeded; any non-domain failure is logged and counted by the best-effort wrapper, and the record is simply upgraded on a later sign-in. `CancellationToken.None` is deliberate: the sign-in is complete, and an abandoned request must not surface as a cancellation from this step. `EmailAlreadyExistsFailure()` (`:1044-1046`) is the 409 shared by the up-front check and the race recovery so the two paths are indistinguishable to a caller. Session resolution, rotation, family revocation and the cap are private to [AuthSessionIssuer](#authsessionissuer).
-  - **The hooks**: four are `abstract`, so a subclass must supply them. `EmailExistsAsync` (`:761`) is written against the app's concrete `User` so EF translates the predicate against the app's own mapped columns, and explicitly leaves the app to decide whether soft-deleted accounts count (`ignoreQueryFilters: true` blocks re-registration of an erased address); `CreateUser` (`:764`) runs the app's domain factory; `CreateAccessToken` (`:803`) mints the app's claim set (for example `speaker_id` versus `customer_id`); and `ExternalLoginAsync` (`:544`) is the OAuth path above. The sign-in lookup by address is not a hook: the framework owns it over `IEmailIdentifiedUser.Email` (class doc, `:35-37`). Eight `virtual` methods can be overridden: `CreateAccessTokenForSession` (`:823-824`) calls `sessionIssuer.MintForSession(sessionId, _multiFactorMethod, _authenticatedAt, () => CreateAccessToken(user))`, so the issuer arms its stamping token service for the duration of the app hook and `sid` (plus `mfa` when this request verified a second factor, and `auth_time`, carried over unchanged on a refresh) is appended to whatever claim set the app passes, which is what keeps the claims additive with no change to `CreateAccessToken`'s signature (remarks, `:809-819`); `CheckEmailConfirmed` (`:834-844`) is the email-confirmation gate, used by both sign-in and registration; `ChallengeSecondFactorAsync` (`:860-866`) runs the second-factor challenge through `twoFactor ?? validators.TwoFactor` (`:864`) and, with neither, answers `TwoFactorOutcome.NotEnrolled` with no extra query, which is what keeps the feature free for an app that has not adopted it; `HasExternalLoginAsync` (`:673-674`) reports an external login for the last-passkey check; `ValidateLoginCandidateAsync` (`:911`) and `ValidateRefreshCandidateAsync` (`:915`) add extra gates such as a deactivated-account check (the first also guards the sign-in-link and passkey paths); `OnUserRegisteredAsync` (`:922`) runs the post-commit side-effect; and `CreateRefreshUserMissingError` (`:930-931`) defaults the vanished-user case to 401 (a token for a missing user is indistinguishable from an invalid one) while letting an app return 404 where its public contract already promises it.
-- **Why it's built this way**: the untracked-then-tracked dual fetch keeps the common credential-verification path off the change tracker (cheaper, and soft-deleted accounts fall out via EF query filters returning the generic 401) while still giving a tracked instance to mint from ([ADR-004](https://ivanball.github.io/docs/adr/004-authentication-dual-fetch.html)). Per-device session rows with hashed tokens, rotation, family revocation on reuse, and a per-user cap are the BR-205/206 model ([ADR-050](https://ivanball.github.io/docs/adr/050-jwt-refresh-token-rotation.html)), and keeping them behind [IAuthSessionIssuer](#iauthsessionissuer) gives the sign-in decision and the session mechanics one owner each (`:50-55`). Routing every sign-in path, password or not, through one issuance core is what lets a single check refuse a service account everywhere ([ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)) and lets the sign-in-link and passkey paths ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html), [ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html)) reuse the app gate and the session mint unchanged. Password material flows through [IAuthUser](#iauthuser)'s `PasswordHash` and `PasswordSalt` ([ADR-032](https://ivanball.github.io/docs/adr/032-password-hashing.html)). A successful sign-in is the only moment the verified plaintext is in hand, which is why the hash upgrade lives here, opt-in per app through [IPasswordRehashableUser](#ipasswordrehashableuser) ([ADR-133](https://ivanball.github.io/docs/adr/133-versioned-password-hash-work-factor.html)), and why it is best-effort rather than part of the sign-in's success ([ADR-096](https://ivanball.github.io/docs/adr/096-best-effort-side-effects.html)). Taking the logger from the validators bundle rather than from an overridable property means the failure lines are on by default in every app without widening the constructor. The whole workflow depends only on abstractions, so it is identical whether the module runs in-process or as an extracted service.
-- **Where it's used**: subclassed by each app's sealed [AuthenticationService](group-24-identity-module.md#authenticationservice), for example `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:52`, which binds `TUser = User`, adds the Attendee default role (BR-45) and the `speaker_id` claim (BR-209, claims builder documented at `:558`), takes the injected [AuthenticationValidators](#authenticationvalidators) and [IAuthSessionIssuer](#iauthsessionissuer) (`:56-57`) and passes them through to the base, re-lists `IAuthenticationService` (`:69`) so it can re-implement `RegisterAsync` with `new` (`:83`), overrides the abstract `ExternalLoginAsync` (`:290`), and overrides `HasExternalLoginAsync` (`:182`). ADC's `User` opts into the sign-in rehash by implementing `IPasswordRehashableUser` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:38`). MMCA.Store supplies its own subclass with a `customer_id` claim. Consumed by the Identity API controllers via the [IAuthenticationService](#iauthenticationservice) port.
-- **Caveats / not-in-source**: `ExternalLoginAsync` has no framework body at all: an app with no external sign-in still has to implement it, as an explicit refusal (class doc, `:47-49`). The failed sign-in Warnings and a refused rehash are written under the `MMCA.Common.Application.Auth.AuthenticationService` category (`AuthenticationValidators.LoggerCategory`) in every app, so log-level configuration for that category is what silences or surfaces them; the `mmca.auth.signin` counter records every attempt regardless, and a thrown rehash failure is also counted on the `MMCA.Common.BestEffort` meter.
+    `RehashPasswordIfNeededAsync` (`AuthenticationServiceBase.Login.cs:243-274`) is the work-factor upgrade. It returns at once unless the issuance succeeded and the app's `User` opts in by implementing [IPasswordRehashableUser](#ipasswordrehashableuser) (`:245-248`). Otherwise it runs inside `BestEffort.ExecuteAsync(PasswordRehashOperation, validators.Logger, ..., CancellationToken.None)` (`:250-273`): when `passwordHasher.NeedsRehash(rehashable.PasswordHash)` reports the stored hash is current it does nothing (`:255-258`); otherwise it hashes the verified plaintext and hands the new material to `rehashable.RehashPassword(hash, salt)` (`:260-261`), logs [AuthenticationServiceLog](#authenticationservicelog)`.PasswordRehashRejected` through `validators.Logger` with the joined error codes and returns if the aggregate refuses (`:262-269`), and saves through the unit of work on its own (`:271`). The remarks (`:231-239`) give the ordering its reason: it runs **after** the tokens are issued and saves separately, so the session save never carries the user row, and a refused invariant, a concurrency conflict or a dropped connection cannot fail a sign-in that has already succeeded; any non-domain failure is logged and counted by the best-effort wrapper, and the record is simply upgraded on a later sign-in. `CancellationToken.None` is deliberate: the sign-in is complete, and an abandoned request must not surface as a cancellation from this step. `EmailAlreadyExistsFailure()` (`AuthenticationServiceBase.Registration.cs:160-162`) is the 409 shared by the up-front check and the race recovery so the two paths are indistinguishable to a caller. Session resolution, rotation, family revocation and the cap are private to [AuthSessionIssuer](#authsessionissuer).
+  - **The hooks**: four are `abstract`, so a subclass must supply them. `EmailExistsAsync` (`AuthenticationServiceBase.cs:145`) is written against the app's concrete `User` so EF translates the predicate against the app's own mapped columns, and explicitly leaves the app to decide whether soft-deleted accounts count (`ignoreQueryFilters: true` blocks re-registration of an erased address); `CreateUser` (`:148`) runs the app's domain factory; `CreateAccessToken` (`:151`) mints the app's claim set (for example `speaker_id` versus `customer_id`); and `ExternalLoginAsync` (`AuthenticationServiceBase.AlternateSignIn.cs:19`) is the OAuth path above. The sign-in lookup by address is not a hook: the framework owns it over `IEmailIdentifiedUser.Email` (class doc, `AuthenticationServiceBase.cs:27-29`). Eight `virtual` methods can be overridden: `CreateAccessTokenForSession` (`AuthenticationServiceBase.Sessions.cs:261-262`) calls `sessionIssuer.MintForSession(sessionId, _multiFactorMethod, _authenticatedAt, () => CreateAccessToken(user))`, so the issuer arms its stamping token service for the duration of the app hook and `sid` (plus `mfa` when this request verified a second factor, and `auth_time`, carried over unchanged on a refresh) is appended to whatever claim set the app passes, which is what keeps the claims additive with no change to `CreateAccessToken`'s signature (remarks, `:247-257`); `CheckEmailConfirmed` (`AuthenticationServiceBase.SignInGates.cs:24-34`) is the email-confirmation gate, used by both sign-in and registration; `ChallengeSecondFactorAsync` (`:50-56`) runs the second-factor challenge through `twoFactor ?? validators.TwoFactor` (`:54`) and, with neither, answers `TwoFactorOutcome.NotEnrolled` with no extra query, which is what keeps the feature free for an app that has not adopted it; `HasExternalLoginAsync` (`AuthenticationServiceBase.AlternateSignIn.cs:148-149`) reports an external login for the last-passkey check; `ValidateLoginCandidateAsync` (`AuthenticationServiceBase.SignInGates.cs:103`) and `ValidateRefreshCandidateAsync` (`:107`) add extra gates such as a deactivated-account check (the first also guards the sign-in-link and passkey paths); `OnUserRegisteredAsync` (`AuthenticationServiceBase.cs:157-158`) runs the post-commit side-effect; and `CreateRefreshUserMissingError` (`:165-166`) defaults the vanished-user case to 401 (a token for a missing user is indistinguishable from an invalid one) while letting an app return 404 where its public contract already promises it.
+- **Why it's built this way**: the untracked-then-tracked dual fetch keeps the common credential-verification path off the change tracker (cheaper, and soft-deleted accounts fall out via EF query filters returning the generic 401) while still giving a tracked instance to mint from ([ADR-004](https://ivanball.github.io/docs/adr/004-authentication-dual-fetch.html)). Per-device session rows with hashed tokens, rotation, family revocation on reuse, and a per-user cap are the BR-205/206 model ([ADR-050](https://ivanball.github.io/docs/adr/050-jwt-refresh-token-rotation.html)), and keeping them behind [IAuthSessionIssuer](#iauthsessionissuer) gives the sign-in decision and the session mechanics one owner each (`AuthenticationServiceBase.cs:42-47`). Routing every sign-in path, password or not, through one issuance core is what lets a single check refuse a service account everywhere ([ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)) and lets the sign-in-link and passkey paths ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html), [ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html)) reuse the app gate and the session mint unchanged. Password material flows through [IAuthUser](#iauthuser)'s `PasswordHash` and `PasswordSalt` ([ADR-032](https://ivanball.github.io/docs/adr/032-password-hashing.html)). A successful sign-in is the only moment the verified plaintext is in hand, which is why the hash upgrade lives here, opt-in per app through [IPasswordRehashableUser](#ipasswordrehashableuser) ([ADR-133](https://ivanball.github.io/docs/adr/133-versioned-password-hash-work-factor.html)), and why it is best-effort rather than part of the sign-in's success ([ADR-096](https://ivanball.github.io/docs/adr/096-best-effort-side-effects.html)). Taking the logger from the validators bundle rather than from an overridable property means the failure lines are on by default in every app without widening the constructor. Splitting the class into partial files by concern keeps each file readable without changing the type: the hooks, fields and constructor are still one class, and a subclass sees one base. The whole workflow depends only on abstractions, so it is identical whether the module runs in-process or as an extracted service.
+- **Where it's used**: subclassed by each app's sealed [AuthenticationService](group-24-identity-module.md#authenticationservice), for example `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:54`, which binds `TUser = User`, adds the Attendee default role (BR-45) and the `speaker_id` claim (BR-209, claims builder documented at `:551`), takes the injected [AuthenticationValidators](#authenticationvalidators) and [IAuthSessionIssuer](#iauthsessionissuer) (`:58-59`) and passes them through to the base, re-lists `IAuthenticationService` (`:71`) so it can re-implement `RegisterAsync` with `new` (`:85`), overrides the abstract `ExternalLoginAsync` (`:283`), and overrides `HasExternalLoginAsync` (`:184`). ADC's `User` opts into the sign-in rehash by implementing `IPasswordRehashableUser` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:40`). MMCA.Store supplies its own subclass with a `customer_id` claim. Consumed by the Identity API controllers via the [IAuthenticationService](#iauthenticationservice) port.
+- **Caveats / not-in-source**: `ExternalLoginAsync` has no framework body at all: an app with no external sign-in still has to implement it, as an explicit refusal (class doc, `AuthenticationServiceBase.cs:39-41`). The failed sign-in Warnings and a refused rehash are written under the `MMCA.Common.Application.Auth.AuthenticationService` category (`AuthenticationValidators.LoggerCategory`) in every app, so log-level configuration for that category is what silences or surfaces them; the `mmca.auth.signin` counter records every attempt regardless, and a thrown rehash failure is also counted on the `MMCA.Common.BestEffort` meter.
 
 ### EmailConfirmationSettings
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.EmailConfirmation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/EmailConfirmation/EmailConfirmationSettings.cs:10` · Level 0 · class
@@ -4219,7 +4279,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **What it is**: the options class for terms-of-service acceptance, bound from the `Legal` section (`SectionName`, `LegalAcceptanceOptions.cs:15`). Its one setting, `CurrentTermsVersion` (`:21`), is the terms version every user must have accepted (for example `2026-10-01`); changing it asks every signed-in user to accept again, and null or whitespace turns the feature off.
 - **Depends on**: nothing; it is a plain options bag.
 - **Concept**: a feature switch carried by configuration rather than a flag. "Not configured" is a legal state that disables the feature, and [LegalAcceptancePolicy](#legalacceptancepolicy)`.ResolveCurrentVersion` is the single place that turns the raw value into a trimmed version or null.
-- **Why it's built this way**: an opt-in host (ADR-116) that never sets the section changes nothing, so the registration only binds the section (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:153-154`, inside `AddLegalAcceptance` at `:104`). Related: [ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html), [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
+- **Why it's built this way**: an opt-in host (ADR-116) that never sets the section changes nothing, so the registration only binds the section (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:155-156`, inside `AddLegalAcceptance` at `:104`). Related: [ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html), [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
 - **Where it's used**: injected as `IOptions<LegalAcceptanceOptions>` by [LegalAcceptanceControllerBase](group-12-api-hosting-mapping.md#legalacceptancecontrollerbase) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Legal/LegalAcceptanceControllerBase.cs:48`, read at `:54`) and, optionally, by [AuthenticationValidators](#authenticationvalidators) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationValidators.cs:38,84`), which exposes `CurrentTermsVersion` to the registration check.
 
 ### MachineClientSettings
@@ -4227,10 +4287,10 @@ live in later groups; this chapter is the engine those endpoints call into.
 
 - **What it is**: the options class for machine clients (OAuth client credentials), bound from the `MachineClients` section (`SectionName`, `MachineClientSettings.cs:22`) by `AddMachineClients(configuration)` and validated at startup.
 - **Depends on**: nothing first-party at runtime; its doc comment points at [IServiceAccountProvisioner](#iserviceaccountprovisioner), which an enabled host must register.
-- **Concept introduced**: the config-bound settings shape is the one [EmailConfirmationSettings](#emailconfirmationsettings) already shows; what is new here is a lifetime cap derived from another mechanism's window. `[Rubric §11, Security]` (assesses whether credentials and their revocation are bounded): `MaxAccessTokenMinutes` is 15 (`:33`) because revocation works by the soft-deleted marker for the service account, which lives 20 minutes, and a token must lapse within that window minus the bearer handler's 5-minute clock skew (doc comment `:27-32`).
+- **Concept introduced**: the config-bound settings shape is the one [EmailConfirmationSettings](#emailconfirmationsettings) already shows; what is new here is a lifetime cap derived from another mechanism's window. `[Rubric §11, Security]` (assesses whether credentials and their revocation are bounded): `MaxAccessTokenMinutes` is 15 (`:33`) because revocation works by the soft-deleted marker for the service account, which lives at least 20 minutes (longer when the host's access-token lifetime is raised), and a token must lapse within that 20-minute floor minus the bearer handler's 5-minute clock skew (doc comment `:27-32`).
 - **Walkthrough**: `MinAccessTokenMinutes` is 1 (`:25`). `Enabled` (`:36`) defaults to `false`; while it is false the token endpoint and every administration endpoint answer 404 and the `MachineClients` table is in no model, so a host that never opts in sees no route and no migration (remarks `:8-13`). `AccessTokenMinutes` (`:42`) defaults to `MaxAccessTokenMinutes`; nothing renews the token, a program asks again. `DataSourceName` (`:48`) names the logical data source that owns the `MachineClients` table (the Identity database) and defaults to `"Default"`.
 - **Why it's built this way**: off by default so the feature is additive, and turning it on needs consumer code (an [IServiceAccountProvisioner](#iserviceaccountprovisioner) over the app's own `User` aggregate, remarks `:14-17`). `MachineClientSettingsValidator` enforces both at startup: the 1 to 15 range (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/MachineClients/MachineClientSettingsValidator.cs:23-27`) and, when enabled, a registered provisioner (`:37-40`). Recorded in [ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html); the fail-at-startup shape is [ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html).
-- **Where it's used**: bound in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.MachineClients.cs:42-46` (inside `AddMachineClients`, `:37`); read by [MachineClientService](#machineclientservice), by [EFMachineClientStore](group-07-persistence-ef-core.md#efmachineclientstore) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/MachineClients/EFMachineClientStore.cs:32`), and by `ApplicationDbContext` and `DesignTimeDbContextHelper` to decide whether the table is in the model.
+- **Where it's used**: bound in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.MachineClients.cs:42-46` (inside `AddMachineClients`, `:37`); read by [MachineClientService](#machineclientservice), by [EFMachineClientStore](group-07-persistence-ef-core.md#efmachineclientstore) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/MachineClients/EFMachineClientStore.cs:34`), and by `ApplicationDbContext` and `DesignTimeDbContextHelper` to decide whether the table is in the model.
 
 ### ServiceAccount
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.MachineClients` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/ServiceAccount.cs:13` · Level 0 · record (sealed)
@@ -4259,7 +4319,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept**: error factories with stable codes, mirroring [EmailConfirmationErrors](#emailconfirmationerrors); no new concept.
 - **Walkthrough**: `TermsNotAccepted(source)` (`:22`) is the registration refusal when a terms version is configured and the box was not ticked ("You must accept the Terms of Service to register."). `VersionNotCurrent(source)` (`:33`) refuses an acceptance of any version other than the configured one, including any acceptance while none is configured. Both build `Error.Validation` with the caller-supplied source.
 - **Why it's built this way**: the shared code constants let a client switch on a stable string without referencing the Application layer.
-- **Where it's used**: `TermsNotAccepted` is returned by `AuthenticationServiceBase.RegisterAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:313`); `VersionNotCurrent` by [LegalAcceptancePolicy](#legalacceptancepolicy)`.EnsureAcceptsCurrentVersion` (`LegalAcceptancePolicy.cs:36`).
+- **Where it's used**: `TermsNotAccepted` is returned by `AuthenticationServiceBase.RegisterAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Registration.cs:37`); `VersionNotCurrent` by [LegalAcceptancePolicy](#legalacceptancepolicy)`.EnsureAcceptsCurrentVersion` (`LegalAcceptancePolicy.cs:36`).
 
 ### MachineClientErrors
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.MachineClients` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientErrors.cs:6` · Level 2 · class (static)
@@ -4279,7 +4339,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept**: an issue/validate-and-consume token contract, mirroring the shape [IPasswordResetTokenService](#ipasswordresettokenservice) uses elsewhere in this group. What is added here is a non-consuming check, so a redemption that needs a second proof from the caller can stop without burning the link.
 - **Walkthrough**: `IssueAsync(email, userId, cancellationToken)` (`IEmailConfirmationTokenService.cs:28`) replaces any token already outstanding for that address, so there is one active token per address, and fails only when the per-address request throttle ([EmailConfirmationSettings](#emailconfirmationsettings).`MaxRequestsPerEmail`/`RequestWindowMinutes`) has been exceeded. `ValidateAsync(email, token, cancellationToken)` (line 43) validates WITHOUT consuming, so a redemption that then needs more from the caller (a password proof) leaves the token redeemable; a wrong token still counts against the attempt cap exactly as it does on the consuming path (doc comment lines 30-34). `ValidateAndConsumeAsync(email, token, cancellationToken)` (line 59) validates against the outstanding token and consumes it on success, collapsing unknown/expired/mismatched/attempt-capped failures to the single [EmailConfirmationErrors](#emailconfirmationerrors).`InvalidToken` error (returns doc lines 55-58). Sequential redemptions of one token succeed once; redemption takes no lock, so two CONCURRENT redemptions can both read the entry before either removes it and both succeed, which only confirms the same address twice, an idempotent outcome (doc comment lines 46-50).
 - **Why it's built this way**: consuming on success is what makes sequential redemption single-use, and the documented concurrent race is accepted rather than locked because its only effect is idempotent. Splitting the check from the spend lets the handler refuse with `PasswordRequired` and keep the link alive, while counting wrong guesses on both paths keeps the attempt cap honest. Collapsing every failure reason to one error denies an attacker signal about why a guess failed. The opt-in shape is [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
-- **Where it's used**: implemented by [EmailConfirmationTokenService](#emailconfirmationtokenservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailConfirmationTokenService.cs`), registered with `TryAddScoped` in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:91`. `ConfirmEmailHandlerBase` calls `ValidateAsync` first (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/ConfirmEmailHandlerBase.cs:107`) and `ValidateAndConsumeAsync` once the account proof passes (`:298`); it is also consumed by `SendEmailConfirmationHandlerBase.cs` and by ADC's `SendEmailConfirmationHandler.cs`/`ConfirmEmailHandler.cs`, and named in `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs`.
+- **Where it's used**: implemented by [EmailConfirmationTokenService](#emailconfirmationtokenservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailConfirmationTokenService.cs`), registered with `TryAddScoped` in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:93`. `ConfirmEmailHandlerBase` calls `ValidateAsync` first (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/ConfirmEmailHandlerBase.cs:107`) and `ValidateAndConsumeAsync` once the account proof passes (`:298`); it is also consumed by `SendEmailConfirmationHandlerBase.cs` and by ADC's `SendEmailConfirmationHandler.cs`/`ConfirmEmailHandler.cs`, and named in `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs`.
 
 ### ILegalAcceptanceService
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.Legal` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Legal/ILegalAcceptanceService.cs:21` · Level 3 · interface
@@ -4288,7 +4348,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Depends on**: [LegalAcceptanceDTO](#legalacceptancedto), `Result<T>`, and the `UserIdentifierType` alias.
 - **Concept**: a deliberately thin consumer boundary. The controller base validates the request first (`ILegalAcceptanceService.cs:14`, via [LegalAcceptancePolicy](#legalacceptancepolicy)`.EnsureAcceptsCurrentVersion`) and re-derives every answer afterwards (`:17`, via `Normalize`), so an implementation only has to load and save the accepted version and instant.
 - **Walkthrough**: `GetForCurrentUserAsync(currentUserId, currentVersion, ct)` (`:26`) reads the caller's standing, or a failure such as NotFound. `AcceptForCurrentUserAsync(currentUserId, version, ct)` (`:39`) records the acceptance stamped with the implementation's own clock and returns the standing afterwards.
-- **Why it's built this way**: Common ships no implementation and `AddLegalAcceptance` deliberately registers none (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:137`), because where the accepted version lives is the consumer's `User` aggregate (see `ILegalAcceptingUser` in `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ILegalAcceptingUser.cs`). Recorded in [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
+- **Why it's built this way**: Common ships no implementation and `AddLegalAcceptance` deliberately registers none (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:139`), because where the accepted version lives is the consumer's `User` aggregate (see `ILegalAcceptingUser` in `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ILegalAcceptingUser.cs`). Recorded in [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
 - **Where it's used**: consumed by [LegalAcceptanceControllerBase](group-12-api-hosting-mapping.md#legalacceptancecontrollerbase) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Legal/LegalAcceptanceControllerBase.cs:46`); ADC implements it as `LegalAcceptanceService` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/LegalAcceptanceService.cs`), registers it in that module's `DependencyInjection.cs`, and subclasses the controller base as `LegalAcceptanceController`.
 
 ### IMachineClientService
@@ -4300,7 +4360,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Walkthrough**: `IsEnabled` (`IMachineClientService.cs:14`) mirrors `MachineClients:Enabled`. `IssueTokenAsync(grantType, clientId, clientSecret, ct)` (`:28`) runs the grant and fails with `MachineClients.InvalidClient`, `UnsupportedGrantType` or `InvalidRequest`. `ListAsync` (`:37`) lists every client, revoked ones included. `CreateAsync(request, callerHoldsPermission, ct)` (`:55-58`) provisions the service account, stores the client and returns the primary secret once. `RotateAsync(clientId, callerHoldsPermission, ct)` (`:69-72`) issues a secondary secret, returned once; both work until `PromoteAsync` (`:78`) makes it primary and the old one stops at once. `RevokeAsync` (`:87`) stops the secrets and writes the soft-deleted marker so tokens already held are rejected.
 - **The privilege ceiling**: `CreateAsync` and `RotateAsync` take an optional `Func<string, bool>? callerHoldsPermission` that answers whether the caller holds a given permission. Every permission the client's role grants must pass it, or the call is refused with `UserAdministration.PrivilegeCeiling` (param docs `:44-49` and `:62-66`). `null` applies no ceiling and is meant for a trusted caller with no principal; the HTTP surface always supplies it (`:48-49`). `[Rubric §11, Security]` (assesses least privilege): an operator who can manage clients still cannot mint a credential that outranks them.
 - **Why it's built this way**: two secrets with an explicit promote let a caller rotate without downtime, and the ceiling applies to rotation as well as creation because a fresh secret on a stronger client is the same escalation as a new client. See [ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html).
-- **Where it's used**: implemented by [MachineClientService](#machineclientservice), registered by `AddMachineClients` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.MachineClients.cs:54`), resolved per request by [MachineTokenControllerBase](group-12-api-hosting-mapping.md#machinetokencontrollerbase) (`MachineTokenControllerBase.cs:57`) and [MachineClientsControllerBase](group-12-api-hosting-mapping.md#machineclientscontrollerbase) (`MachineClientsControllerBase.cs:45-46`), which passes its `CallerHoldsPermission()` predicate to create and rotate (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineClientsControllerBase.cs:88,116`), and checked by [CloudAdapterTripwire](group-14-module-system-composition.md#cloudadaptertripwire).
+- **Where it's used**: implemented by [MachineClientService](#machineclientservice), registered by `AddMachineClients` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.MachineClients.cs:54`), resolved per request by [MachineTokenControllerBase](group-12-api-hosting-mapping.md#machinetokencontrollerbase) (`MachineTokenControllerBase.cs:57`) and [MachineClientsControllerBase](group-12-api-hosting-mapping.md#machineclientscontrollerbase) (`MachineClientsControllerBase.cs:48-49`), which passes its `CallerHoldsPermission()` predicate to create and rotate (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineClientsControllerBase.cs:91,119`), and checked by [CloudAdapterTripwire](group-14-module-system-composition.md#cloudadaptertripwire).
 
 ### IServiceAccountProvisioner
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.MachineClients` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/IServiceAccountProvisioner.cs:15` · Level 3 · interface
@@ -4330,7 +4390,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept introduced**: proof of the account, not just of the mailbox. A confirmation token proves only that the caller can read the address's mail; for an account that already has a password, the confirming handler additionally asks for that password or a new one, and a new one is a takeover by the mailbox owner, so it is made to cost every existing session and second factor. `[Rubric §11, Security]` (assesses whether account-recovery paths resist takeover and guessing): the current-password check goes through the same lockout counter as sign-in, so the confirmation endpoint is not a side door for password guessing, and a claim ends every session an earlier holder of the password could still be using.
 - **Walkthrough**: `VerifyCurrentPasswordAsync(user, email, currentPassword, ct)` (`:30-34`) verifies the password exactly as a password sign-in does: a locked address is refused before the check, a wrong password counts as a failed attempt, a right one changes nothing (doc `:19-23`), and the result is success, the lockout refusal, or `Auth.InvalidCredentials` (`:29`). `ClaimWithNewPasswordAsync(userId, user, newPassword, ct)` (`:46-50`) revokes every refresh session, removes any enrolled or pending second factor, then applies the already policy-validated password to the tracked account, stopping at the first failure (doc `:36-45`). `ClearFailedAttemptsAsync(email, ct)` (`:56`) clears the lockout counter as a successful sign-in does; the caller runs it only after its own write succeeds (doc `:22-23`).
 - **Why it's built this way**: the service changes the account aggregate but never saves it, so the caller owns the unit of work, while session revocation and second-factor removal persist through their own stores before the account changes, matching `ResetPasswordHandlerBase` (remarks `:11-16`). It is registered by `AddEmailConfirmation`, so an app that wires `ConfirmEmailHandlerBase` gets it with no registration of its own (`:12-13`). Opt-in shape: [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
-- **Where it's used**: implemented by [AccountClaimService](#accountclaimservice), registered with `TryAddScoped` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:96`), injected into `ConfirmEmailHandlerBase` (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/ConfirmEmailHandlerBase.cs:68`), which calls `VerifyCurrentPasswordAsync` (`:244-245`), `ClaimWithNewPasswordAsync` (`:267-268`) and `ClearFailedAttemptsAsync` (`:181`), and passed through by ADC's `ConfirmEmailHandler` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ConfirmEmail/ConfirmEmailHandler.cs:30`); covered by `ConfirmEmailAccountProofTests.cs`, `EmailConfirmationHandlerBaseTests.cs` and ADC's `ConfirmEmailHandlerTests.cs`.
+- **Where it's used**: implemented by [AccountClaimService](#accountclaimservice), registered with `TryAddScoped` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:98`), injected into `ConfirmEmailHandlerBase` (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/ConfirmEmailHandlerBase.cs:68`), which calls `VerifyCurrentPasswordAsync` (`:244-245`), `ClaimWithNewPasswordAsync` (`:267-268`) and `ClearFailedAttemptsAsync` (`:181`), and passed through by ADC's `ConfirmEmailHandler` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ConfirmEmail/ConfirmEmailHandler.cs:30`); covered by `ConfirmEmailAccountProofTests.cs`, `EmailConfirmationHandlerBaseTests.cs` and ADC's `ConfirmEmailHandlerTests.cs`.
 
 ### IMachineClientStore
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.MachineClients` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/IMachineClientStore.cs:10` · Level 5 · interface
@@ -4348,7 +4408,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **What it is**: the framework's [IMachineClientService](#imachineclientservice): it runs the client credentials grant and administers clients.
 - **Depends on**: [IMachineClientStore](#imachineclientstore), [IServiceAccountProvisioner](#iserviceaccountprovisioner), [ITokenService](#itokenservice), [IPermissionRegistry](#ipermissionregistry), [ICacheService](group-09-caching.md#icacheservice), `IOptions<`[MachineClientSettings](#machineclientsettings)`>`, `TimeProvider` (primary constructor, `MachineClientService.cs:41-48`); plus [MachineClient](#machineclient), [MachineClientSecret](#machineclientsecret), [AdministrationPermissions](#administrationpermissions), [AuthClaimTypes](#authclaimtypes) and [SoftDeletedUserCache](#softdeletedusercache).
 - **Concept introduced**: a machine token is minted by the raw `ITokenService`, not the session-stamping wrapper the sign-in workflow uses, so it carries no `sid`, `mfa` or `auth_time` and opens no refresh session; it carries the service account's standard claims and role permissions as a person's token does, plus `client_id` and `token_use=machine` (remarks `:16-20`). `[Rubric §11, Security]` (assesses least privilege and revocation): four permissions are refused on the backing role, checked at create and again at every mint (remarks `:23-25`); create and rotate also apply the caller's privilege ceiling, so no operator hands a client more than they hold, the rule users and roles administration already apply (remarks `:28-31`); and revocation reuses the soft-deleted-user marker of [ADR-047](https://ivanball.github.io/docs/adr/047-soft-deleted-user-session-revocation.html).
-- **Walkthrough**: `ClientCredentialsGrantType` is `"client_credentials"` (`:51`). `ForbiddenPermissions` (`:58-64`) lists `ViewAsUsers`, `ManageUsers`, `ManageRoles` and `ManageClients`: role and client management are included because a client could otherwise grant its own role anything or mint further clients for itself (`:53-57`). `IssueTokenAsync` (`:72`) refuses a missing or foreign grant type (`:78-86`), then collapses every other failure to one `InvalidClient` result: unparsable id or empty secret (`:89`), unknown client or `Accepts` false (`:96`), and an account that is missing, mismatched or holds a forbidden role, re-read on every mint (`:103-104`). It then mints with `GenerateShortLivedAccessToken` at `AccessTokenMinutes` (`:109-121`), records the use (`:123`) and returns a `Bearer` response (`:125`). `CreateAsync(request, callerHoldsPermission, ct)` (`:142`) requires a role (`:149`), refuses a role carrying a forbidden permission (`:154`), then applies the ceiling (`:159`, `MachineClientErrors.PrivilegeCeiling`), and validates the client row on a throwaway hash (`:167`), all BEFORE provisioning the account (`:173`), so a refused create leaves no orphaned account (remarks `:136-141`). `RotateAsync(clientId, callerHoldsPermission, ct)` (`:190`) answers `NotFound` for an unknown client, then, when a ceiling is supplied, reads the role from the client's service account and refuses with `PrivilegeCeiling` when the account cannot be read or the caller lacks one of its permissions (`:201-208`), before rotating and saving (`:211-217`). `PromoteAsync` (`:222`) delegates to the entity and saves. `RevokeAsync` (`:248`) saves the revoked row first (`:256-257`), then writes the marker for the service account with a duration from `SoftDeletedUserCache.MarkerDurationFor` over the longer of the machine and host access-token lifetimes (`:260-263`). `IsForbiddenRole` (`:279`) reads the role's permissions from the registry, and `CallerHoldsEveryPermissionOf` (`:293-294`) reads the same registry and requires the predicate to pass for every permission the role grants, returning true when no predicate is supplied (doc `:285-292`).
+- **Walkthrough**: `ClientCredentialsGrantType` is `"client_credentials"` (`:51`). `ForbiddenPermissions` (`:58-64`) lists `ViewAsUsers`, `ManageUsers`, `ManageRoles` and `ManageClients`: role and client management are included because a client could otherwise grant its own role anything or mint further clients for itself (`:53-57`). `IssueTokenAsync` (`:72`) refuses a missing or foreign grant type (`:78-86`), then collapses every other failure to one `InvalidClient` result: unparsable id or empty secret (`:89`), unknown client or `Accepts` false (`:96`), and an account that is missing, mismatched or holds a forbidden role, re-read on every mint (`:103-104`). It then mints with `GenerateShortLivedAccessToken` at `AccessTokenMinutes` (`:109-121`), records the use (`:123`) and returns a `Bearer` response (`:125`). `CreateAsync(request, callerHoldsPermission, ct)` (`:142`) requires a role (`:149`), refuses a role carrying a forbidden permission (`:154`), then applies the ceiling (`:159`, `MachineClientErrors.PrivilegeCeiling`), and validates the client row (the name, the expiry) through `MachineClient.Create` with a placeholder `default` service-account id and the generated secret's hash (`:165-171`), all BEFORE provisioning the account (`:173`), so a refused create leaves no orphaned account (remarks `:136-141`). `RotateAsync(clientId, callerHoldsPermission, ct)` (`:190`) answers `NotFound` for an unknown client, then, when a ceiling is supplied, reads the role from the client's service account and refuses with `PrivilegeCeiling` when the account cannot be read or the caller lacks one of its permissions (`:201-208`), before rotating and saving (`:211-217`). `PromoteAsync` (`:222`) delegates to the entity and saves. `RevokeAsync` (`:248`) saves the revoked row first (`:256-257`), then writes the marker for the service account with a duration from `SoftDeletedUserCache.MarkerDurationFor` over the longer of the machine and host access-token lifetimes (`:260-263`). `IsForbiddenRole` (`:279`) reads the role's permissions from the registry, and `CallerHoldsEveryPermissionOf` (`:293-294`) reads the same registry and requires the predicate to pass for every permission the role grants, returning true when no predicate is supplied (doc `:285-292`).
 - **Why it's built this way**: saving before marking means no new token is minted once revocation starts, and the marker then makes every service's [SoftDeletedUserMiddleware](group-12-api-hosting-mapping.md#softdeletedusermiddleware) answer 401 to tokens the client already holds (remarks `:241-247`). The duration assumes the default bearer clock skew, since this layer cannot read the host's `JwtBearerOptions` (`:259`). A rotation whose account can no longer be read is refused under a ceiling because it has no role to measure (remarks `:186-189`). See [ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html).
 - **Where it's used**: registered by `AddMachineClients` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.MachineClients.cs:54`) and reached through the G12 controller bases; covered by `MachineClientServiceRevocationMarkerTests.cs` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/MachineClients/`), the API test host `MachineClientTestHost.cs` (`MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Controllers/MachineClients/`) and ADC's `MachineClientControllersTests.cs`.
 
@@ -4358,9 +4418,9 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **What it is**: the framework's [IAccountClaimService](#iaccountclaimservice), built over the same password hasher, lockout service and session revocation that password sign-in and `ResetPasswordHandlerBase` use (`AccountClaimService.cs:8-11`).
 - **Depends on**: [IPasswordHasher](#ipasswordhasher), [ILoginProtectionService](#iloginprotectionservice), [IRefreshSessionStore](#irefreshsessionstore), an optional [ITwoFactorStore](#itwofactorstore) and an optional `TimeProvider` (primary constructor, `:20-25`); plus [RefreshSessionRevocation](#refreshsessionrevocation), [IAuthUser](#iauthuser) and [IPasswordChangeableUser](#ipasswordchangeableuser).
 - **Concept**: the account-proof concept is taught on [IAccountClaimService](#iaccountclaimservice); this class shows it reuses the sign-in building blocks rather than duplicating them. `twoFactorStore` is null on a host that has not adopted two-factor authentication (`:15-18`), and `timeProvider` defaults to the system clock for the revocation stamp (`:19`), the optional-constructor-argument shape that keeps identity completions opt-in ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)).
-- **Walkthrough**: `VerifyCurrentPasswordAsync` (`:28`) first returns the lockout refusal from `CheckLockoutAsync` when the address is locked (`:36-40`), then succeeds when `VerifyPassword` matches the stored hash and salt (`:42-45`); otherwise it calls `IncrementFailedAttemptsAsync` (`:47`) and fails with `Error.Unauthorized("Auth.InvalidCredentials", "The password is incorrect.")` (`:48-49`). `ClaimWithNewPasswordAsync` (`:53`) revokes every refresh session through `RefreshSessionRevocation.RevokeAllAsync` (`:63-65`), then, when a two-factor store is present and the account has an enabled factor or a pending secret, calls `DisableAsync` and returns its failure if it fails (`:67-78`), and finally hashes the new password and returns `user.ChangePassword(newHash, newSalt)` (`:80-81`). `ClearFailedAttemptsAsync` (`:85-86`) forwards to `ResetFailedAttemptsAsync`.
-- **Why it's built this way**: the revocation is persisted before the account changes, in the `ResetPasswordHandlerBase` order, so the store's save never carries a half-applied account and a failure leaves the password as it was (comment `:61-62`). Reusing the lockout service means a wrong current password on the confirmation path is counted exactly as on sign-in.
-- **Where it's used**: registered as the [IAccountClaimService](#iaccountclaimservice) implementation with `TryAddScoped` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:96`) and reached through `ConfirmEmailHandlerBase`; covered by `ConfirmEmailAccountProofTests.cs` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/UseCases/EmailConfirmation/`).
+- **Walkthrough**: `VerifyCurrentPasswordAsync` (`:28`) first returns the lockout refusal from `CheckLockoutAsync(email, clientIpAddress: null, ...)` when the address is locked (`:39-43`), then succeeds when `VerifyPassword` matches the stored hash and salt (`:45-48`); otherwise it calls `IncrementFailedAttemptsAsync(email, clientIpAddress: null, ...)` (`:50`) and fails with `Error.Unauthorized("Auth.InvalidCredentials", "The password is incorrect.")` (`:51-52`). `ClaimWithNewPasswordAsync` (`:56`) revokes every refresh session through `RefreshSessionRevocation.RevokeAllAsync` (`:66-68`), then, when a two-factor store is present and the account has an enabled factor or a pending secret, calls `DisableAsync` and returns its failure if it fails (`:70-81`), and finally hashes the new password and returns `user.ChangePassword(newHash, newSalt)` (`:83-84`). `ClearFailedAttemptsAsync` (`:88-89`) forwards to `ResetFailedAttemptsAsync` with `clientIpAddress: null`.
+- **Why it's built this way**: the revocation is persisted before the account changes, in the `ResetPasswordHandlerBase` order, so the store's save never carries a half-applied account and a failure leaves the password as it was (comment `:64-65`). Reusing the lockout service means a wrong current password on the confirmation path is counted by the same [ILoginProtectionService](#iloginprotectionservice) as on sign-in; because a claim runs as a command and no client address reaches it, every call passes a null address and the attempt lands in the account's unknown-network bucket. That is not an anonymous lockout lever, since the caller has already presented the emailed confirmation token (comment `:36-38`).
+- **Where it's used**: registered as the [IAccountClaimService](#iaccountclaimservice) implementation with `TryAddScoped` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:98`) and reached through `ConfirmEmailHandlerBase`; covered by `ConfirmEmailAccountProofTests.cs` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/UseCases/EmailConfirmation/`).
 - **Caveats / not-in-source**: `RefreshSessionRevocation.RevokeAllAsync` and the two-factor store's persistence are not shown in this file; that they save through their own stores rests on the interface remarks (`IAccountClaimService.cs:14-15`) and the inline comment, not on code read here.
 
 ### IPermissionGrantCache
@@ -4416,12 +4476,12 @@ live in later groups; this chapter is the engine those endpoints call into.
 ### PasskeyStepUp
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.Passkeys` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyStepUp.cs:17` · Level 0 · class
 
-- **What it is**: the rule that decides whether a signed-in caller may register a passkey: their interactive sign-in must be at most ten minutes old.
+- **What it is**: the rule that decides whether a signed-in caller may register or delete a passkey, or start or confirm two-factor enrollment: their interactive sign-in must be at most ten minutes old.
 - **Depends on**: BCL `ClaimsPrincipal`, `TimeSpan`, `DateTimeOffset`; the `FindAuthTime()` principal extension that reads the `auth_time` claim.
-- **Concept introduced**: step-up by sign-in age. A sensitive action (planting a new sign-in method on the account) asks "how long ago did this person actually sign in", not "how fresh is this token". `[Rubric §11, Security]` (assesses how authentication and authorization resist account takeover): the check reads `auth_time`, which a refresh carries over unchanged, so a stolen refresh token can never keep itself fresh enough to register its own passkey.
-- **Walkthrough**: `MaxSignInAge` (`PasskeyStepUp.cs:20`) is ten minutes. `IsSatisfiedBy(principal, now)` (lines 26-30) reads the sign-in instant with `principal.FindAuthTime()` (line 27); a principal with no `auth_time` never qualifies, and a sign-in stamped slightly in the future (clock skew between hosts, comment at line 29) counts as recent because only `now - signedInAt <= MaxSignInAge` is tested (line 30).
+- **Concept introduced**: step-up by sign-in age. A sensitive action (adding or removing a way into the account) asks "how long ago did this person actually sign in", not "how fresh is this token". `[Rubric §11, Security]` (assesses how authentication and authorization resist account takeover): the check reads `auth_time`, which a refresh carries over unchanged, so a stolen refresh token can never keep itself fresh enough to register its own passkey, strip the owner's passkeys, or enroll its own authenticator app.
+- **Walkthrough**: `MaxSignInAge` (`PasskeyStepUp.cs:23`) is ten minutes; its summary (lines 19-22) names all four guarded actions. `IsSatisfiedBy(principal, now)` (lines 32-36) reads the sign-in instant with `principal.FindAuthTime()` (line 33); a principal with no `auth_time` never qualifies, and a sign-in stamped slightly in the future (clock skew between hosts, comment at line 35) counts as recent because only `now - signedInAt <= MaxSignInAge` is tested (line 36).
 - **Why it's built this way**: per [ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html) decision 8, the alternatives ("a token under ten minutes old" or "a token carrying `mfa`") both ride every refresh, since a refresh resets `iat` and carries `mfa`; only `auth_time` measures the sign-in itself.
-- **Where it's used**: checked by both registration actions of `PasskeysControllerBase.cs` and by `TwoFactorControllerBase.cs` (under `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers`); the refusal is [PasskeyErrors](#passkeyerrors)`.StepUpRequired`; pinned by `AuthTimeClaimTests.cs`.
+- **Where it's used**: checked by both registration actions of `PasskeysControllerBase.cs` (lines 81 and 132, refusing with [PasskeyErrors](#passkeyerrors)`.StepUpRequired`) and by its delete action (line 225, refusing with `PasskeyErrors.StepUpRequiredToDelete`), and by the begin and confirm enrollment actions of `TwoFactorControllerBase.cs` (lines 134 and 168, refusing with [TwoFactorErrors](#twofactorerrors)`.RecentSignInRequired`), both under `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers`; pinned by `AuthTimeClaimTests.cs`.
 
 ### PasskeyStoredKey
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.Passkeys` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyStoredKey.cs:8` · Level 0 · record
@@ -4436,12 +4496,12 @@ live in later groups; this chapter is the engine those endpoints call into.
 ### PermissionGrantSettings
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.Permissions` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Permissions/PermissionGrantSettings.cs:9` · Level 0 · class
 
-- **What it is**: the options class bound to `Authentication:PermissionGrants`, controlling how long a cached grant snapshot is served, which logical data source owns the grant table, and which role names the administration surface lists.
+- **What it is**: the options class bound to `Authentication:PermissionGrants`, controlling how long a cached grant snapshot is served, which logical data source owns the grant table, and which extra role names the administration surface lists beyond the compiled catalog and the stored grants.
 - **Depends on**: nothing first-party; `System.ComponentModel.DataAnnotations` (`[Range]`, `[Required]`).
 - **Concept**: the same config-bound settings shape as [EmailConfirmationSettings](#emailconfirmationsettings); no new concept.
-- **Walkthrough**: `SectionName` (`PermissionGrantSettings.cs:12`) is `"Authentication:PermissionGrants"`. `CacheSeconds` (line 34) defaults to 30, is range-validated to 5-3600 (line 33), and its remarks (lines 17-32) spell out two things. First the trade-off (lines 18-26): this is the bound on how stale another replica may be after an edit, since invalidation is per process, and the stored grants are read by the token-minting Identity service, so any lag here is added on top of the access token's lifetime (15 minutes by default) before a revoke reaches every service. Second the failure behavior (lines 27-31): each cached entry lives three intervals, so the snapshot outlives the gap before the next reload and survives up to two failed reloads, after which it stops answering and stored grants fail closed. `DataSourceName` (line 42, `[Required]` at line 41) defaults to `"Default"`, naming the logical data source a modular host points at its Identity database. `KnownRoles` (line 54) defaults to an empty list, and its remarks (lines 48-53) explain why it must be configured: neither `IPermissionRegistry` (which answers questions about a role but does not list roles) nor the grant table (which only knows roles that already have a grant) can enumerate roles on its own; left empty, the surface still works but lists nothing until the first grant exists.
-- **Why it's built this way**: the 30-second default keeps the revoke window close to the token lifetime itself, at the cost of one small query per Identity replica every 30 seconds and with no broker on the authorization path; raising it trades a longer revoke window for fewer database reads (`PermissionGrantSettings.cs:24-26`). The three-interval entry lifetime means a transient store outage costs nothing for two reload cycles, while a longer one degrades to denying stored grants (compiled permissions are unaffected, see [LayeredPermissionRegistry](#layeredpermissionregistry)) rather than serving an arbitrarily old snapshot.
-- **Where it's used**: read by `PermissionGrantCache.cs`, `PermissionGrantRefreshService.cs`, `EFPermissionGrantStore.cs`, `StoredPermissionRoleAdministrationService.cs`, `ApplicationDbContext.cs`, and `DesignTimeDbContextHelper.cs` (all under `MMCA.Common/Source/Core/MMCA.Common.Infrastructure`); registered in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs`; pinned by `PermissionGrantModelGateTests.cs` and `PermissionGrantCacheTests.cs` in `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests`.
+- **Walkthrough**: `SectionName` (`PermissionGrantSettings.cs:12`) is `"Authentication:PermissionGrants"`. `CacheSeconds` (line 34) defaults to 30, is range-validated to 5-3600 (line 33), and its remarks (lines 17-32) spell out two things. First the trade-off (lines 18-26): this is the bound on how stale another replica may be after an edit, since invalidation is per process, and the stored grants are read by the token-minting Identity service, so any lag here is added on top of the access token's lifetime (15 minutes by default) before a revoke reaches every service. Second the failure behavior (lines 27-31): each cached entry lives three intervals, so the snapshot outlives the gap before the next reload and survives up to two failed reloads, after which it stops answering and stored grants fail closed. `DataSourceName` (line 42, `[Required]` at line 41) defaults to `"Default"`, naming the logical data source a modular host points at its Identity database. `KnownRoles` (line 53) defaults to an empty list and holds only extra role names (summary at lines 44-48): the administration surface already lists every role the compiled catalog declares through [IPermissionCatalog](#ipermissioncatalog)`.Roles` (even one with no permission) and every role that already carries a stored grant. Its remarks (lines 49-52) say it is needed only for a role neither of those names yet; left empty, the surface still lists every compiled role. [StoredPermissionRoleAdministrationService](#storedpermissionroleadministrationservice) builds that list as a case-insensitive `SortedSet` seeded from `catalog.Roles` and unioned with `KnownRoles` (`StoredPermissionRoleAdministrationService.cs:301-302`).
+- **Why it's built this way**: the 30-second default keeps the revoke window close to the token lifetime itself, at the cost of one small query per Identity replica every 30 seconds and with no broker on the authorization path; raising it trades a longer revoke window for fewer database reads (`PermissionGrantSettings.cs:23-25`). The three-interval entry lifetime means a transient store outage costs nothing for two reload cycles, while a longer one degrades to denying stored grants (compiled permissions are unaffected, see [LayeredPermissionRegistry](#layeredpermissionregistry)) rather than serving an arbitrarily old snapshot.
+- **Where it's used**: read by `PermissionGrantCache.cs`, `PermissionGrantRefreshService.cs`, `EFPermissionGrantStore.cs`, `StoredPermissionRoleAdministrationService.cs`, `ApplicationDbContext.cs`, and `DesignTimeDbContextHelper.cs` (all under `MMCA.Common/Source/Core/MMCA.Common.Infrastructure`); registered in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs`; pinned by `PermissionGrantModelGateTests.cs`, `PermissionGrantCacheTests.cs`, `EFPermissionGrantStoreTests.cs` and `DependencyInjectionStoredPermissionGrantsTests.cs` in `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests`.
 
 ### LayeredPermissionRegistry
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.Permissions` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Permissions/LayeredPermissionRegistry.cs:30` · Level 1 · class
@@ -4459,7 +4519,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **What it is**: the catalogue of passkey refusals, each a stable code constant plus a factory returning a typed [Error](group-01-result-error-handling.md#error).
 - **Depends on**: [Error](group-01-result-error-handling.md#error).
 - **Concept**: the same per-feature error catalogue as [TwoFactorErrors](#twofactorerrors) and [SignInLinkErrors](#signinlinkerrors); the error kind on each factory picks the HTTP status (see [the Result pattern in the primer](00-primer.md#2-architectural-styles-this-codebase-commits-to)).
-- **Walkthrough**: seven code constants (`PasskeyErrors.cs:13-31`), all prefixed `Passkeys.`; `PasskeysNotSupportedCode` is named apart from the sign-in-link constant because the error-resource scan resolves codes by name (comment at line 12). The factories, each taking an optional `source`: `NotSupported` (line 36, `Error.Validation`), `ChallengeInvalid` (line 42, `Error.Validation`: unknown, expired, used, or the wrong ceremony or account), `RegistrationFailed` (line 48, `Error.Validation`), `AssertionFailed` (line 54, `Error.Unauthorized`), `StepUpRequired` (line 63, `Error.Forbidden`, pointing at [PasskeyStepUp](#passkeystepup)), `LastPasskey` (line 69, `Error.Conflict`) and `NotFound` (line 75, `Error.NotFoundError`).
+- **Walkthrough**: seven code constants (`PasskeyErrors.cs:13-31`), all prefixed `Passkeys.`; `PasskeysNotSupportedCode` is named apart from the sign-in-link constant because the error-resource scan resolves codes by name (comment at line 12). The factories, each taking an optional `source`: `NotSupported` (line 36, `Error.Validation`), `ChallengeInvalid` (line 42, `Error.Validation`: unknown, expired, used, or the wrong ceremony or account), `RegistrationFailed` (line 48, `Error.Validation`), `AssertionFailed` (line 54, `Error.Unauthorized`), `StepUpRequired` (line 63, `Error.Forbidden`, pointing at [PasskeyStepUp](#passkeystepup)), `StepUpRequiredToDelete` (line 73, `Error.Forbidden`), `LastPasskey` (line 79, `Error.Conflict`) and `NotFound` (line 85, `Error.NotFoundError`). `StepUpRequiredToDelete` is the delete-side twin of `StepUpRequired`: it reuses `StepUpRequiredCode` with a delete-specific message, so a client handles both refusals alike, because removing a way into the account is as sensitive as adding one (summary at lines 66-70).
 - **Why it's built this way**: `AssertionFailed` is deliberately one vague message for every sign-in refusal (unknown credential, bad signature, counter); the specific reason goes only to a Warning log in [PasskeyService](#passkeyservice), so a caller cannot probe which credentials exist ([ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html), decision 7).
 - **Where it's used**: [PasskeyService](#passkeyservice) (8 sites), [Fido2PasskeyCeremony](#fido2passkeyceremony), `PasskeysControllerBase.cs`, [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) and [IAuthenticationService](#iauthenticationservice) (the not-supported default), and `PasskeysPanel.razor.cs` in `MMCA.Common.UI`.
 
@@ -4524,16 +4584,16 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Where it's used**: registered as [IPasskeyService](#ipasskeyservice) by [PasskeysServiceCollectionExtensions](#passkeysservicecollectionextensions); `UserHandleFor` is referenced from [IPasskeyCeremony](#ipasskeyceremony)'s documentation.
 
 ### ISoftDeletedUserMarkerWriter
-> MMCA.Common.Application · `MMCA.Common.Application.Auth.SoftDeletedUsers` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/ISoftDeletedUserMarkerWriter.cs:9` · Level 0 · interface
+> MMCA.Common.Application · `MMCA.Common.Application.Auth.SoftDeletedUsers` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/ISoftDeletedUserMarkerWriter.cs:10` · Level 0 · interface
 
-- **What it is**: the two-verb contract that writes and clears the soft-deleted user marker (ADR-047). Its summary (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/ISoftDeletedUserMarkerWriter.cs:3-8`) records that the marker now means "deleted or locked": an account erasure and an administrator's lock both write it, for as long as an already-issued access token on this host can still be accepted, and an unlock clears it.
+- **What it is**: the two-verb contract that writes and clears the soft-deleted user marker (ADR-047). Its summary (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/ISoftDeletedUserMarkerWriter.cs:3-9`) records that the marker now means "deleted or locked": an account erasure and an administrator's lock both write it, for as long as an already-issued access token on this host can still be accepted, and an unlock clears it.
 - **Depends on**: nothing first-party beyond the `UserIdentifierType` alias; `Task` and `CancellationToken` from the BCL. The cache and the token settings the marker needs are deliberately absent from the contract.
-- **Concept introduced: a narrow writer that hides how a revocation is stored and how long it lasts.** `[Rubric §1, SOLID]` assesses interface segregation and dependency inversion: whether a consumer depends only on what it uses. Writing the marker correctly needs two unrelated things (the shared cache it lives in, and the host's access-token lifetime that decides how long it must live), and the summary states the point of the abstraction directly: "neither workflow needs the cache nor the token settings itself" (`ISoftDeletedUserMarkerWriter.cs:6-7`). `[Rubric §11, Security]` assesses session revocation: a JWT stays valid until its `exp`, so a deleted or locked account's already-issued tokens must be refused by something other than the token. The marker is that something, and the second verb matters as much as the first: without `ClearMarkerAsync`, a token issued after an unlock would be refused on every host until the marker expired (doc at `:19-22`).
+- **Concept introduced: a narrow writer that hides how a revocation is stored and how long it lasts.** `[Rubric §1, SOLID]` assesses interface segregation and dependency inversion: whether a consumer depends only on what it uses. Writing the marker correctly needs two unrelated things (the shared cache it lives in, and the host's access-token lifetime that decides how long it must live), and the summary states the point of the abstraction directly: "neither workflow needs the cache nor the token settings itself" (`ISoftDeletedUserMarkerWriter.cs:7-8`). `[Rubric §11, Security]` assesses session revocation: a JWT stays valid until its `exp`, so a deleted or locked account's already-issued tokens must be refused by something other than the token. The marker is that something, and the second verb matters as much as the first: without `ClearMarkerAsync`, a token issued after an unlock would be refused on every host until the marker expired (doc at `:19-22`).
 - **Walkthrough**:
-  - `MarkDeletedAsync(userId, ct)` (`ISoftDeletedUserMarkerWriter.cs:17`): marks the user as deleted or locked, so requests bearing an already-issued token are rejected (`:11-13`).
+  - `MarkDeletedAsync(userId, ct)` (`ISoftDeletedUserMarkerWriter.cs:18`): marks the user as deleted or locked, so requests bearing an already-issued token are rejected (`:11-13`).
   - `ClearMarkerAsync(userId, ct)` (`:26`): removes the user's marker from the shared store, so a token issued after an unlock is accepted at once on every host (`:19-22`).
 - **Why it's built this way**: two workflows (account erasure and administrator lock/unlock) need the same marker with the same duration rule; putting the rule behind one writer keeps it in one place. The revocation model is recorded in [ADR-047](https://ivanball.github.io/docs/adr/047-soft-deleted-user-session-revocation.html).
-- **Where it's used**: implemented by [SoftDeletedUserMarkerWriter](#softdeletedusermarkerwriter) and registered as a scoped factory in `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:63`. Injected into [UserAdministrationServiceBase<TUser, TUserDto>](#useradministrationservicebasetuser-tuserdto) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:66`, which writes the marker at `:268` and clears it at `:281`) and into [DeleteUserHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#deleteuserhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:97`, writing at `:214`). ADC passes it through its `UserAdministrationService` and `DeleteUserHandler` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/`).
+- **Where it's used**: implemented by [SoftDeletedUserMarkerWriter](#softdeletedusermarkerwriter) and registered as a scoped factory in `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:65`. Injected into [UserAdministrationServiceBase<TUser, TUserDto>](#useradministrationservicebasetuser-tuserdto) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:66`, which writes the marker at `:268` and clears it at `:281`) and into [DeleteUserHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#deleteuserhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:97`, writing at `:214`). ADC passes it through its `UserAdministrationService` and `DeleteUserHandler` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/`).
 
 ### IssuedSession
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.Sessions` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:752` · Level 0 · record (private sealed, nested)
@@ -4561,7 +4621,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Depends on**: nothing.
 - **Concept**: keying a single-use token by address AND purpose. The interface remarks (`ISignInLinkTokenService.cs:12-17`) give the reason: one active token per address and purpose, so asking for a sign-in link does not silently invalidate an outstanding invitation for the same address.
 - **Walkthrough**: `SignIn = 0` (`:62`), the account owner asked for a link from the sign-in page, short-lived; `Invite = 1` (`:65`), an organizer invited the address, long-lived, and may create the account. The explicit values pin the numbering.
-- **Where it's used**: selects the lifetime in [SignInLinkSettings](#signinlinksettings)`.LifetimeFor` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/SignInLinkSettings.cs:58-59`), is the second key of every token in [SignInLinkTokenService](#signinlinktokenservice) (which enumerates both values at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:53`), and comes back on redemption in [SignInLinkGrant](#signinlinkgrant). `SendSignInLinkHandlerBase` issues `SignIn`; an invitation is issued as `Invite` through [ISignInLinkTokenService](#isigninlinktokenservice) directly (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:43`).
+- **Where it's used**: selects the lifetime in [SignInLinkSettings](#signinlinksettings)`.LifetimeFor` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/SignInLinkSettings.cs:58-59`), is the second key of every token in [SignInLinkTokenService](#signinlinktokenservice) (which enumerates both values at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:53`), and comes back on redemption in [SignInLinkGrant](#signinlinkgrant). `SendSignInLinkHandlerBase` issues `SignIn`; an invitation is issued as `Invite` through [ISignInLinkTokenService](#isigninlinktokenservice) directly (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:44`).
 
 ### SessionStampingTokenService
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.Sessions` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:766` · Level 1 · class (private sealed, nested)
@@ -4577,8 +4637,8 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `GenerateAccessToken(...)` (`:787-793`) and `GenerateShortLivedAccessToken(..., lifetime)` (`:796-803`) both forward to `inner` with `Stamp(additionalClaims)` in place of the caller's claims, so a short-lived token minted through this instance while it is armed carries the same claims as a configured-lifetime one.
   - `Stamp(additionalClaims)` (`:815-845`) is the only member with behavior. When no switch is armed it hands the caller's sequence back unchanged (`:817-820`). Otherwise it copies the app's `additionalClaims` into a new `List<Claim>` (`:822`, so the caller's sequence is never mutated), then independently appends `AuthClaimTypes.SessionId` formatted as `sessionId.ToString("D", CultureInfo.InvariantCulture)` when `CurrentSessionId` is set (`:824-829`, the `"D"` format being the canonical hyphenated Guid form `ClaimsPrincipalExtensions.FindSessionId` parses back, see [ClaimsPrincipalExtensions](#claimsprincipalextensions)), `AuthClaimTypes.MultiFactor` set to the raw method string when `CurrentMultiFactorMethod` is set (`:831-834`), and `AuthClaimTypes.AuthTime` as Unix seconds typed `ClaimValueTypes.Integer64` when `CurrentAuthTime` is set (`:836-842`), and returns the extended list (`:844`). The three claims are independent: a token can carry any combination of them.
   - `GenerateRefreshToken()` (`:806`) and `GetPrincipalFromExpiredToken(string token)` (`:809-810`) are plain forwards.
-- **Why it's built this way**: putting the stamping behind an `ITokenService` rather than inside the caller's own method keeps the app hook's signature and semantics untouched while still guaranteeing the claims on the tokens the framework's own flows mint. Routing both mint members through one private `Stamp` keeps the two token kinds from drifting apart. The escape hatch still applies: an app that mints from its own injected `ITokenService` reference produces a valid token with none of the three claims, and can restore them by overriding `CreateAccessTokenForSession` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:823-824`).
-- **Where it's used**: constructed once per issuer instance (`AuthSessionIssuer.cs:67`) and exposed as [IAuthSessionIssuer](#iauthsessionissuer)`.TokenService` (`:77`), which [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) surfaces to subclasses as its protected `TokenService` property (`AuthenticationServiceBase.cs:124`). All three switches are armed and disarmed by the four-argument `AuthSessionIssuer.MintForSession` (`AuthSessionIssuer.cs:173-190`, with the `finally` at `:184-189` guaranteeing all three disarm even when the hook throws), which the base calls from `CreateAccessTokenForSession` with its `_multiFactorMethod` and `_authenticatedAt` fields (`AuthenticationServiceBase.cs:824`; `_authenticatedAt` is read from the presented token's `auth_time` on a refresh, `:450`).
+- **Why it's built this way**: putting the stamping behind an `ITokenService` rather than inside the caller's own method keeps the app hook's signature and semantics untouched while still guaranteeing the claims on the tokens the framework's own flows mint. Routing both mint members through one private `Stamp` keeps the two token kinds from drifting apart. The escape hatch still applies: an app that mints from its own injected `ITokenService` reference produces a valid token with none of the three claims, and can restore them by overriding `CreateAccessTokenForSession` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:261-262`).
+- **Where it's used**: constructed once per issuer instance (`AuthSessionIssuer.cs:67`) and exposed as [IAuthSessionIssuer](#iauthsessionissuer)`.TokenService` (`:77`), which [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) surfaces to subclasses as its protected `TokenService` property (`AuthenticationServiceBase.cs:118`). All three switches are armed and disarmed by the four-argument `AuthSessionIssuer.MintForSession` (`AuthSessionIssuer.cs:173-190`, with the `finally` at `:184-189` guaranteeing all three disarm even when the hook throws), which the base calls from `CreateAccessTokenForSession` with its `_multiFactorMethod` and `_authenticatedAt` fields (`AuthenticationServiceBase.Sessions.cs:262`; `_authenticatedAt` is read from the presented token's `auth_time` on a refresh, `:73`).
 - **Caveats / not-in-source**: the framework's own short-lived mints (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientService.cs:115`, `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:109`) call `GenerateShortLivedAccessToken` on their own injected `ITokenService`, not on this nested wrapper, so the short-lived stamping applies only to a short-lived token minted through `IAuthSessionIssuer.TokenService` inside an armed `MintForSession`.
 
 ### SignInLinkGrant
@@ -4606,7 +4666,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `LifetimeFor(purpose)` (`:58-59`): the invite lifetime for `Invite`, the sign-in lifetime otherwise.
   - `ComposeLink(email, token)` (`:74-77`): `null` when `SignInUrl` is blank, otherwise `{SignInUrl}#email=...&token=...` with both values passed through `Uri.EscapeDataString`.
 - **Why it's built this way**: the defaults make the cheap mistake safe (an unconfigured host boots and sends nothing; an unlisted host never issues links), and the fragment rule is the same one the password-reset link uses (`ForgotPasswordHandlerBase.ComposeResetLink`, cited in the remarks at `:69-70`), so both emailed-token flows keep the token off the wire. Recorded in [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
-- **Where it's used**: bound by `AddSignInLinks` with `.Bind(...)`, `.ValidateDataAnnotations()` and `.ValidateOnStart()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:117-120`); injected as `IOptions<SignInLinkSettings>` into [SignInLinkTokenService](#signinlinktokenservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:48`), [SendSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#sendsigninlinkhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:67`) and [RedeemSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#redeemsigninlinkhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:66`). ADC's architecture tests pin the invitation lifetime (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Privacy/InvitationLifetimeTests.cs`).
+- **Where it's used**: bound by `AddSignInLinks` with `.Bind(...)`, `.ValidateDataAnnotations()` and `.ValidateOnStart()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:119-122`); injected as `IOptions<SignInLinkSettings>` into [SignInLinkTokenService](#signinlinktokenservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:48`), [SendSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#sendsigninlinkhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:68`) and [RedeemSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#redeemsigninlinkhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:66`). ADC's architecture tests pin the invitation lifetime (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Privacy/InvitationLifetimeTests.cs`).
 
 ### SignInLinkErrors
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.SignInLinks` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/SignInLinkErrors.cs:9` · Level 2 · class (static)
@@ -4618,29 +4678,29 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `InvalidLinkCode = "Authentication.InvalidSignInLink"` (`:12`) and `InvalidLink(source)` (`:23-26`): `Error.Unauthorized`, "The sign-in link is invalid or has expired. Please request a new one."
   - `SecondFactorRequiredCode = "Authentication.SignInLinkSecondFactorRequired"` (`:15`) and `SecondFactorRequired(source)` (`:35-38`): `Error.Unauthorized`. A link proves only that the caller reads the mailbox, so honoring it for an account with a second factor would let the mailbox alone bypass that factor (doc `:28-31`).
   - `NotSupportedCode = "Authentication.SignInLinkNotSupported"` (`:18`) and `NotSupported(source)` (`:43-46`): `Error.Validation`, "Sign-in links are not supported.", returned by an authentication service that has not adopted sign-in links; its XML `<returns>` names the 400 and the code (`:42`).
-- **Where it's used**: `NotSupported` is the default body of the sign-in-link member on [IAuthenticationService](#iauthenticationservice) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:192`); [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) returns `InvalidLink` and `SecondFactorRequired` from `SignInVerifiedEmailOwnerAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:578`, `:591`); [RedeemSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#redeemsigninlinkhandlerbasetuser-tcommand) returns `InvalidLink` from each failing branch (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:145`, `:200`, `:234`, `:311`, `:363`); and [SignInLinkTokenService](#signinlinktokenservice) returns it from `ValidateAndConsumeAsync` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:144`).
+- **Where it's used**: `NotSupported` is the default body of the sign-in-link member on [IAuthenticationService](#iauthenticationservice) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:196`); [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) returns `InvalidLink` and `SecondFactorRequired` from `SignInVerifiedEmailOwnerAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.AlternateSignIn.cs:53`, `:66`); [RedeemSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#redeemsigninlinkhandlerbasetuser-tcommand) returns `InvalidLink` from each failing branch (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:145`, `:200`, `:234`, `:311`, `:363`); and [SignInLinkTokenService](#signinlinktokenservice) returns it from `ValidateAndConsumeAsync` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:144`).
 
 ### IAuthSessionIssuer
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.Sessions` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/IAuthSessionIssuer.cs:27` · Level 3 · interface
 
-- **What it is**: the contract that issues, rotates and revokes the access/refresh token pair behind a signed-in device. Its summary (`IAuthSessionIssuer.cs:8-13`) lists what it owns: the multi-device [RefreshSession](#refreshsession) rows (hashed at rest), BR-205 rotation with BR-206 reuse detection, the per-user live-session cap, and the `sid`/`mfa` claims stamped on the access token minted for a session. It also lists the user's sign-in history and records a native client's device metadata on a live session.
+- **What it is**: the contract that issues, rotates and revokes the access/refresh token pair behind a signed-in device. Its summary (`IAuthSessionIssuer.cs:8-13`) lists what it owns: the multi-device [RefreshSession](#refreshsession) rows (hashed at rest), BR-205 rotation with BR-206 reuse detection, the per-user live-session cap, and the `sid`, `mfa` and `auth_time` claims stamped on the access token minted for a session. It also lists the user's sign-in history and records a native client's device metadata on a live session.
 - **Depends on**: [ITokenService](#itokenservice), [AuthenticationResponse](#authenticationresponse), [RefreshSessionSummaryResponse](#refreshsessionsummaryresponse), [SignInSummaryResponse](#signinsummaryresponse), [DeviceMetadata](#devicemetadata), [RefreshSessionSettings](#refreshsessionsettings) (referenced from the docs), `Result`/`Result<T>` (the Result pattern taught in the primer), and the `UserIdentifierType` alias.
-- **Concept introduced: splitting "who is signed in" from "what they are handed".** `[Rubric §1, SOLID]` assesses whether each type has one reason to change. The remarks (`IAuthSessionIssuer.cs:16-20`) draw the line explicitly: credentials, lockout, the second factor and the app's own gates stay with [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser), which calls the issuer only once a caller has been proved, and the base's own summary states the same split from the other side (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:51-52`: "This class decides who is signed in; IAuthSessionIssuer decides what they are handed"). The access token's claim set still belongs to the app, so the issuer takes it as a `Func<Guid, string> mintAccessToken` callback: the session id the token must carry exists only once the session has been opened or rotated. `[Rubric §11, Security]` assesses credential lifecycle handling; the rotation and reuse rules are stated on the contract itself, not left to an implementation. `[Rubric §15, Best Practices & Code Quality]` shows in how the contract is held: the `auth_time` overload of `MintForSession` is abstract, with no default body, so every implementation has to stamp `auth_time` rather than silently leaving passkey registration refused on its host (remarks `IAuthSessionIssuer.cs:100-103`).
+- **Concept introduced: splitting "who is signed in" from "what they are handed".** `[Rubric §1, SOLID]` assesses whether each type has one reason to change. The remarks (`IAuthSessionIssuer.cs:16-20`) draw the line explicitly: credentials, lockout, the second factor and the app's own gates stay with [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser), which calls the issuer only once a caller has been proved, and the base's own summary states the same split from the other side (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:43-44`: "This class decides who is signed in; IAuthSessionIssuer decides what they are handed"). The access token's claim set still belongs to the app, so the issuer takes it as a `Func<Guid, string> mintAccessToken` callback: the session id the token must carry exists only once the session has been opened or rotated. `[Rubric §11, Security]` assesses credential lifecycle handling; the rotation and reuse rules are stated on the contract itself, not left to an implementation. `[Rubric §15, Best Practices & Code Quality]` shows in how the contract is held: the `auth_time` overload of `MintForSession` is abstract, with no default body, so every implementation has to stamp `auth_time` rather than silently leaving passkey registration and two-factor enrollment refused on its host (remarks `IAuthSessionIssuer.cs:108-111`).
 - **Walkthrough**:
-  - `TokenService` (`IAuthSessionIssuer.cs:35`): the [ITokenService](#itokenservice) an app mints through. While the issuer is minting for a session it appends `sid` (and `mfa` when a second factor verified); at any other time it is the plain registered service (doc at `:29-34`).
-  - `IssueAsync(userId, mintAccessToken, ipAddress, userAgent, ct)` (`:47`): opens a new session, evicting the oldest live one when the per-user cap is full, persists it and returns the pair; the user's other sessions are untouched (`:37-40`).
-  - `RotateAsync(userId, refreshToken, mintAccessToken, ipAddress, userAgent, ct)` (`:71`): BR-205 rotation. An unknown or expired token fails alone, and so does a token whose session was revoked by a sign-out or evicted by the session cap (that device simply lost its session). A token already rotated, already flagged as reuse, or rotated first by a concurrent request is the BR-206 reuse signal and revokes every live session the user holds; a revoked row with any other or no recorded reason is treated as reuse too. Every rejection carries the same `Auth.InvalidRefreshToken` error (`:54-62`).
-  - `MintForSession(sessionId, multiFactorMethod, mintAccessToken)` (`:87`): runs the callback with `TokenService` armed to stamp `sid` and, when not null, `mfa` (`:79-82`).
-  - `MintForSession(sessionId, multiFactorMethod, authenticatedAt, mintAccessToken)` (`:104`): the same, also stamping `auth_time`: `authenticatedAt` when given (a refresh carrying the presented token's sign-in instant over unchanged), otherwise the instant of the sign-in `IssueAsync` is opening, and none outside it (`:89-93`). It is an abstract member: an implementation that minted no `auth_time` would leave passkey registration (which requires one) refused on its host, so every implementation stamps it (remarks `:100-103`).
-  - `SignOutAsync(userId, refreshToken, ct)` (`:115`): revokes the one live session behind the presented token when it belongs to the user; when the token is absent or identifies no live session of this user, every live session is revoked instead (`:107-109`).
-  - `SignOutByRefreshTokenAsync(refreshToken, ct)` (`:126`): signs one device out with the refresh token as the only proof, so it takes no user id. It revokes the session whose token hash matches when that session is live; an empty, unknown or already-revoked token is a no-op, never a fall-back to the user's other sessions, which is the deliberate contrast with `SignOutAsync` (`:117-122`).
-  - `SignOutEverywhereAsync(userId, ct)` (`:132`): revokes every live session and saves.
-  - `ListActiveAsync(userId, currentSessionId, ct)` (`:142`): live sessions newest first, with expired-but-unrevoked rows left out because a device list must not offer a device that can no longer authenticate (`:134-137`).
-  - `ListSignInsAsync(userId, currentSessionId, ct)` (`:156`): the sign-in history, one row per sign-in (a rotation chain, however many times it rotated), live and ended alike, newest first, capped at the newest 50, each with how it ended, covering what the store retains (`RefreshSessionSettings.RetentionDays`) (`:147-151`).
-  - `RevokeSessionAsync(userId, sessionId, ct)` (`:171`): another account's session id and a never-existing id both answer `Auth.SessionNotFound`; an already-revoked session writes nothing and answers the not-found failure `Auth.SessionAlreadyRevoked`, so the client can say the device was already signed out (`:161-166`).
-  - `RecordDeviceAsync(userId, sessionId, device, ct)` (`:185`): records the [DeviceMetadata](#devicemetadata) a native client reported on its own session (named by the access token's `sid`), replacing what was there, and saves; rotation carries it to every successor. Another account's id, a missing id, and a revoked or expired session all answer `Auth.SessionNotFound` and write nothing (`:173-179`).
+  - `TokenService` (`IAuthSessionIssuer.cs:36`): the [ITokenService](#itokenservice) an app mints through. While the issuer is minting for a session it appends `sid`, `mfa` when a second factor verified, and `auth_time` when a sign-in instant is armed; at any other time it is the plain registered service (doc at `:29-35`).
+  - `IssueAsync(userId, mintAccessToken, ipAddress, userAgent, ct)` (`:48`): opens a new session, evicting the oldest live one when the per-user cap is full, persists it and returns the pair; the user's other sessions are untouched (`:38-41`).
+  - `RotateAsync(userId, refreshToken, mintAccessToken, ipAddress, userAgent, ct)` (`:77`): BR-205 rotation. An unknown or expired token fails alone, and so does a token whose session was revoked by a sign-out, evicted by the session cap or already flagged as reuse (that device simply lost its session). A token already rotated, or rotated first by a concurrent request, is the BR-206 reuse signal and revokes every live session the user holds; a revoked row with any other or no recorded reason is treated as reuse too. Two carve-outs soften that: a token rotated within [RefreshSessionSettings](#refreshsessionsettings)`.ReuseGraceSeconds` (default 10, `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:99`) is answered `409 Conflict` with `Auth.RefreshSuperseded` and nothing revoked (the error is built at `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:400-404`), and with `LostResponseRecoveryMinutes` set (off by default, `RefreshSessionSettings.cs:123`) a never-presented live successor is rotated in the presented token's place, or, when a sibling request presenting the same stale token already recovered it within the grace, the answer is the same `409`. Every other rejection carries the same `Auth.InvalidRefreshToken` error (`:55-69`).
+  - `MintForSession(sessionId, multiFactorMethod, mintAccessToken)` (`:95`): runs the callback with `TokenService` armed to stamp `sid` and, when not null, `mfa`. It is equivalent to the overload below with no `authenticatedAt`, so inside `IssueAsync` it stamps that sign-in's `auth_time` too (`:85-90`).
+  - `MintForSession(sessionId, multiFactorMethod, authenticatedAt, mintAccessToken)` (`:112`): the same, also stamping `auth_time`: `authenticatedAt` when given (a refresh carrying the presented token's sign-in instant over unchanged), otherwise the instant of the sign-in `IssueAsync` is opening, and none outside it (`:97-102`). It is an abstract member: an implementation that minted no `auth_time` would leave passkey registration and two-factor enrollment (which require one) refused on its host, so every implementation stamps it (remarks `:108-111`).
+  - `SignOutAsync(userId, refreshToken, ct)` (`:123`): revokes the one live session behind the presented token when it belongs to the user; when the token is absent or identifies no live session of this user, every live session is revoked instead (`:114-118`).
+  - `SignOutByRefreshTokenAsync(refreshToken, ct)` (`:134`): signs one device out with the refresh token as the only proof, so it takes no user id. It revokes the session whose token hash matches when that session is live; an empty, unknown or already-revoked token is a no-op, never a fall-back to the user's other sessions, which is the deliberate contrast with `SignOutAsync` (`:125-130`).
+  - `SignOutEverywhereAsync(userId, ct)` (`:140`): revokes every live session and saves.
+  - `ListActiveAsync(userId, currentSessionId, ct)` (`:150`): live sessions newest first, with expired-but-unrevoked rows left out because a device list must not offer a device that can no longer authenticate (`:142-145`).
+  - `ListSignInsAsync(userId, currentSessionId, ct)` (`:165`): the sign-in history, one row per sign-in (a rotation chain, however many times it rotated), live and ended alike, each with how it ended, covering what the store retains (`RefreshSessionSettings.RetentionDays`). When view-as is enabled it also carries one view-as row per support grant on the account; the two kinds are merged newest first and capped together at the newest 50 (`:155-160`).
+  - `RevokeSessionAsync(userId, sessionId, ct)` (`:180`): another account's session id and a never-existing id both answer `Auth.SessionNotFound`; an already-revoked session writes nothing and answers the not-found failure `Auth.SessionAlreadyRevoked`, so the client can say the device was already signed out (`:170-175`).
+  - `RecordDeviceAsync(userId, sessionId, device, ct)` (`:194`): records the [DeviceMetadata](#devicemetadata) a native client reported on its own session (named by the access token's `sid`), replacing what was there, and saves; rotation carries it to every successor. Another account's id, a missing id, and a revoked or expired session all answer `Auth.SessionNotFound` and write nothing (`:182-188`).
 - **Why it's built this way**: the remarks (`IAuthSessionIssuer.cs:23-24`) give the lifetime rule: scoped, like the session store it writes through, so a sign-in and its session insert share the request's unit of work. Keeping the session rules behind one interface means the authentication workflow never touches a session row. The multi-device session model is recorded in [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html) and the rotation scheme in [ADR-050](https://ivanball.github.io/docs/adr/050-jwt-refresh-token-rotation.html).
-- **Where it's used**: implemented by [AuthSessionIssuer](#authsessionissuer); registered `TryAddScoped` in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:206`; injected into [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) (`AuthenticationServiceBase.cs:83`), which delegates to it from `TokenService` (`:124`), refresh (`RotateAsync`, `:455`), sign-out (`:482`, `:498`), session listing (`:510`), sign-in history (`:522`), revocation (`:537`), issuance (`IssueAsync`, `:749`) and `CreateAccessTokenForSession` (the four-argument `MintForSession`, `:824`). `AuthControllerBase` takes it as a `[FromServices]` parameter in two actions: the anonymous `EndSessionAsync` (`POST session/end`, always `204 No Content`) calls `SignOutByRefreshTokenAsync` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:201-215`, call at `:213`), the path the Blazor web head uses server-to-server when the browser drops its session cookies (summary `:183-189`), and the device-report action calls `RecordDeviceAsync` (`:327`, `:346`). ADC's `AuthenticationService` takes it as a constructor argument and passes it to the base (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:57,66`).
+- **Where it's used**: implemented by [AuthSessionIssuer](#authsessionissuer); registered `TryAddScoped` in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:212`; injected into [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) (`AuthenticationServiceBase.cs:75`), which surfaces its `TokenService` (`:118`) and delegates to it from the session partial `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs`: refresh (`RotateAsync`, `:78`), sign-out (`:105`, `:121`), session listing (`:133`), sign-in history (`:145`), revocation (`:160`), issuance (`IssueAsync`, `:235`) and `CreateAccessTokenForSession` (the four-argument `MintForSession`, `:262`). `AuthControllerBase` takes it as a `[FromServices]` parameter in two actions: the anonymous `EndSessionAsync` (`POST session/end`, always `204 No Content`) calls `SignOutByRefreshTokenAsync` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:202-216`, call at `:214`), the path the Blazor web head uses server-to-server when the browser drops its session cookies (summary `:184-190`), and the device-report action calls `RecordDeviceAsync` (`:328`, `:347`). ADC's `AuthenticationService` takes it as a constructor argument and passes it to the base (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:59,68`).
 
 ### ISignInLinkTokenService
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.SignInLinks` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:18` · Level 3 · interface
@@ -4652,7 +4712,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `IssueAsync(email, purpose, profile = null, ct)` (`:35`): issues a token for the normalized address, replacing any token of the same purpose already outstanding (`:20-23`). `profile` is supplied only for an invitation; a plain sign-in link never creates an account (`:26-29`). Returns the raw token to email, or a failure when the per-address request throttle is exceeded (`:31-34`).
   - `ValidateAndConsumeAsync(email, token, ct)` (`:56`): validates the token against the address's outstanding tokens and consumes the one it matches, returning the [SignInLinkGrant](#signinlinkgrant); unknown, expired, mismatched and attempt-capped all collapse to the same error (`:52-55`). Under a concurrent double redemption, an existing account gets two sessions for the owner the link proved, and an invitation to an address with no account has its losing account insert turned into an email conflict by the redeem workflow (`:41-48`).
 - **Why it's built this way**: reusing the email-confirmation token design keeps one reviewed shape for every emailed single-use token in the framework. Leaving redemption lock-free is a stated trade-off in the implementation's remarks: a double tap on the link asks for exactly the second session the race produces, and the invitation race is already settled at account provisioning (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:31-38`). Recorded in [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
-- **Where it's used**: implemented by [SignInLinkTokenService](#signinlinktokenservice) and registered `TryAddScoped` by `AddSignInLinks` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:123`; the remarks at `:112-113` note that registering it issues nothing until the app wires the handlers and a controller and sets `Authentication:SignInLinks:Enabled`). Injected into [SendSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#sendsigninlinkhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:64`) and [RedeemSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#redeemsigninlinkhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:64`, consumed at `:101`). ADC issues invitations through it directly in `SendSignInLinkInternalCommandHandler` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/`).
+- **Where it's used**: implemented by [SignInLinkTokenService](#signinlinktokenservice) and registered `TryAddScoped` by `AddSignInLinks` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:125`; the remarks at `:112-113` note that registering it issues nothing until the app wires the handlers and a controller and sets `Authentication:SignInLinks:Enabled`). Injected into [SendSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#sendsigninlinkhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:65`) and [RedeemSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#redeemsigninlinkhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:64`, consumed at `:101`). ADC issues invitations through it directly in `SendSignInLinkInternalCommandHandler` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/`).
 
 ### RefreshSessionDevice
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.Sessions` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/RefreshSessionDevice.cs:11` · Level 5 · class (internal static)
@@ -4672,7 +4732,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Walkthrough**:
   - `MarkDeletedAsync` (`:16-21`): `SoftDeletedUserCache.MarkDeletedForAsync(cache, userId, SoftDeletedUserCache.MarkerDurationFor(tokenService.AccessTokenLifetime), ct)`, so the marker outlives any access token this host could still accept.
   - `ClearMarkerAsync` (`:24-25`): `SoftDeletedUserCache.ClearMarkerAsync(cache, userId, ct)`.
-- **Why it's built this way**: the summary records the one assumption: the default bearer clock skew, because this layer cannot read the host's (`:8-9`). It is registered through a factory rather than a type registration (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:60-65`); the comment there explains that a Development host validates every registration at build, and only a factory defers the writer's dependencies to the moment it is resolved, so a host that issues no tokens (and never resolves this) still starts. See [ADR-047](https://ivanball.github.io/docs/adr/047-soft-deleted-user-session-revocation.html).
+- **Why it's built this way**: the summary records the one assumption: the default bearer clock skew, because this layer cannot read the host's (`:8-9`). It is registered through a factory rather than a type registration (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:62-67`); the comment there explains that a Development host validates every registration at build, and only a factory defers the writer's dependencies to the moment it is resolved, so a host that issues no tokens (and never resolves this) still starts. See [ADR-047](https://ivanball.github.io/docs/adr/047-soft-deleted-user-session-revocation.html).
 - **Where it's used**: resolved wherever [ISoftDeletedUserMarkerWriter](#isoftdeletedusermarkerwriter) is injected (see that section). Covered by `SoftDeletedUserMarkerWriterTests` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/SoftDeletedUsers/`).
 
 ### SignInHistory
@@ -4720,7 +4780,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   - **`RevokeSessionAsync`** (`:318`): the ownership check is the user-scoped `FindByIdAsync` query (`:323`), so another account's id and a missing id produce the same `Auth.SessionNotFound` (`:324-331`); an already-revoked row writes nothing and answers the not-found failure `Auth.SessionAlreadyRevoked` (`:333-340`), so the client can say the device was already signed out; the session is the caller's own, so the answer reveals nothing about another account (remarks `:305-317`).
   - **`RecordDeviceAsync`** (`:355`): the same user-scoped lookup (`:363`); a missing, revoked or expired session answers `Auth.SessionNotFound` (`:364-371`), since a client reporting on a dead session has nothing left to describe (remarks `:349-354`); otherwise `session.RecordDevice(device)` (`:373`), a failure returned as-is, then save (`:379`).
 - **Why it's built this way**: every timestamp comes from the injected `TimeProvider`, so rotation, expiry, the grace window and the recovery window are testable without a clock, and every user-visible failure on the refresh path collapses to one error (the exceptions being the deliberate, retryable 409s) so the endpoint leaks nothing about which rule fired. A lost concurrent rotation is re-read and judged by the same two predicates as a direct lookup, which keeps one rule for one observable situation. The `auth_time` stamping exists for step-up checks such as passkey registration ([ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html)). The multi-device model, rotation and reuse detection are recorded in [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html) and [ADR-050](https://ivanball.github.io/docs/adr/050-jwt-refresh-token-rotation.html); the view-as rows in [ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html).
-- **Where it's used**: registered as the scoped [IAuthSessionIssuer](#iauthsessionissuer) in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:206`; consumed through that interface by [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) and `AuthControllerBase` (whose anonymous `EndSessionAsync` is the caller of `SignOutByRefreshTokenAsync`, `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:213`). Constructed directly in the Common test suites, among them `AuthSessionIssuerSignInHistoryTests.cs`, `AuthSessionIssuerTokenSignOutTests.cs`, `AuthSessionIssuerDeviceTests.cs`, `AuthSessionIssuerLostResponseRecoveryTests.cs` and `AuthSessionIssuerReuseGraceTests.cs` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/Sessions/`), `AuthenticationServiceBaseTests.cs`, `AuthenticationServiceIdentityCompletionsTests.cs` and `AuthenticationServiceLegalAcceptanceTests.cs` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/`), `PasskeyTestHost.cs` (`MMCA.Common/Tests/Core/MMCA.Common.Passkeys.Tests/`) and `AuthControllerBaseSessionDeviceTests.cs` (`MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Controllers/Auth/`), and in ADC's `AuthenticationServiceTests.cs` (`MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.Application.Tests/Users/`).
+- **Where it's used**: registered as the scoped [IAuthSessionIssuer](#iauthsessionissuer) in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:212`; consumed through that interface by [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) and `AuthControllerBase` (whose anonymous `EndSessionAsync` is the caller of `SignOutByRefreshTokenAsync`, `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:214`). Constructed directly in the Common test suites, among them `AuthSessionIssuerSignInHistoryTests.cs`, `AuthSessionIssuerTokenSignOutTests.cs`, `AuthSessionIssuerDeviceTests.cs`, `AuthSessionIssuerLostResponseRecoveryTests.cs` and `AuthSessionIssuerReuseGraceTests.cs` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/Sessions/`), `AuthenticationServiceBaseTests.cs`, `AuthenticationServiceIdentityCompletionsTests.cs` and `AuthenticationServiceLegalAcceptanceTests.cs` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/`), `PasskeyTestHost.cs` (`MMCA.Common/Tests/Core/MMCA.Common.Passkeys.Tests/`) and `AuthControllerBaseSessionDeviceTests.cs` (`MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Controllers/Auth/`), and in ADC's `AuthenticationServiceTests.cs` (`MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.Application.Tests/Users/`).
 
 ### RecoveryCodeSet
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.TwoFactor` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/ITwoFactorService.cs:97` · Level 0 · record
@@ -4750,7 +4810,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept**: the same config-bound settings shape as [EmailConfirmationSettings](#emailconfirmationsettings); no new concept.
 - **Walkthrough**: `SectionName` (`TwoFactorSettings.cs:18`) is `"Authentication:TwoFactor"`. `Issuer` (line 26) defaults to `"MMCA"` and labels the account in the authenticator app; its summary (lines 20-23) says a host sets its own application name there. `Digits` (line 30) defaults to 6. `PeriodSeconds` (line 34) defaults to 30. `VerificationWindowSteps` (line 46) defaults to 1, and its remarks (lines 40-44) explain the trade-off: one step widens acceptance to roughly ninety seconds to tolerate clock skew, while a larger window multiplies how many codes are live at once for an attacker guessing. `RecoveryCodeCount` (line 50) defaults to 10. `RecoveryCodeByteLength` (line 57) defaults to 10 bytes (eighty bits). `SecretByteLength` (line 61) defaults to 20 bytes, the RFC 4226 recommendation.
 - **Why it's built this way**: every size and window is a documented security/usability trade-off rather than an arbitrary constant, per [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
-- **Where it's used**: bound and validated by `AddTwoFactorAuthentication(configuration)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:50-51`), read by [TotpTwoFactorService](#totptwofactorservice) and [TwoFactorAuthenticator](#twofactorauthenticator) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/`).
+- **Where it's used**: bound and validated by `AddTwoFactorAuthentication(configuration)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:51-52`), read by [TotpTwoFactorService](#totptwofactorservice) and [TwoFactorAuthenticator](#twofactorauthenticator) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/`).
 
 ### ViewAsSettings
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.ViewAs` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsSettings.cs:34` · Level 0 · class
@@ -4760,7 +4820,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept**: the same config-bound, startup-validated settings shape as [TwoFactorSettings](#twofactorsettings) ([ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html)). The feature it configures, a staff user seeing the app as one account sees it through a short-lived read-only token, is described by [ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html) and walked through at [ViewAsService](#viewasservice).
 - **Walkthrough**: `SectionName` (`ViewAsSettings.cs:37`) is `"ViewAs"`. `Enabled` (line 40) defaults to `false`; the class remarks (lines 10-15) list what "off" means: the grant and end endpoints answer 404, the always-present guard middleware refuses any view-as token with 401, the grant table is in no model (so no migration appears), and sign-in history shows no view-as rows. Lines 17-20 list what a host that turns it on must also do: register an [IViewAsSubjectResolver](#iviewassubjectresolver), grant `users:view-as` to its staff role, add the `ViewAsGrants` migration on the Identity database, and disclose staff access in its privacy notice. `HostsGrantStore` (line 49) defaults to `true`; in a multi-service host only the Identity service keeps it, and the others set it `false` and learn that a grant ended from a marker in the shared `ICacheService` (remarks lines 23-31, which also state that a service unable to read that cache refuses view-as requests, failing closed). `RetentionDays` (line 56, `[Range(1, 3650)]` at line 55) defaults to 90, matching the field-level audit trail's retention. `DataSourceName` (line 63) defaults to `"Default"`.
 - **Why it's built this way**: off by default with no table mapped means a host that never opts in carries neither the endpoints nor the schema, and the explicit `HostsGrantStore` split keeps the grant table in one database per [ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html).
-- **Where it's used**: bound in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:217-218`, read by [ViewAsService](#viewasservice) (the retention sweep), `EFViewAsGrantStore`, `ApplicationDbContext`, `DesignTimeDbContextHelper`, and the `AuthControllerBase`, `UsersAdminControllerBase` and `ViewAsGrantsAdminControllerBase` controllers in `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/`.
+- **Where it's used**: bound in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:223-224`, read by [ViewAsService](#viewasservice) (the retention sweep), `EFViewAsGrantStore`, `ApplicationDbContext`, `DesignTimeDbContextHelper`, and the `AuthControllerBase`, `UsersAdminControllerBase` and `ViewAsGrantsAdminControllerBase` controllers in `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/`.
 
 ### ViewAsSubject
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.ViewAs` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsSubject.cs:15` · Level 0 · record
@@ -4780,7 +4840,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept introduced**: a service interface that isolates the cryptographic mechanics of TOTP (RFC 6238-style time-based codes) from the account-state orchestration that lives in [ITwoFactorAuthenticator](#itwofactorauthenticator). `[Rubric §1, SOLID]` (assesses single-responsibility separation): this interface only knows about codes and secrets, never about a user account or a store.
 - **Walkthrough**: `GenerateSecret()` (`ITwoFactorService.cs:22`) mints a fresh Base32 secret. `BuildProvisioningUri(secret, accountName)` (line 37) builds the `otpauth://totp/...` URI an authenticator app scans as a QR code; it is deliberately returned as `string` rather than `System.Uri` (the `[SuppressMessage]` at lines 33-36 explains that round-tripping through `Uri` would re-normalize the percent-encoding the app parses). `VerifyCode(secret, code)` (line 46) checks a code within the configured number of time steps on each side of the current one. The overload `VerifyCode(secret, code, out matchedStep)` (line 59) verifies exactly the same way and also reports which time step matched (Unix seconds divided by the period, or 0 when nothing matched), so a caller that keeps per-account state can refuse a replay of a code it already accepted inside the same window. `GenerateRecoveryCodes()` (line 66) returns a fresh [RecoveryCodeSet](#recoverycodeset). `HashRecoveryCode(code)` (line 74) hashes one plaintext code the way the store keeps it. `TryMatchRecoveryCode(code, storedHashes, out matchedHash)` (line 83) compares in fixed time to avoid a timing side-channel on which stored hash matched.
 - **Why it's built this way**: keeping code verification, secret generation, and recovery-code hashing behind one narrow interface means [ITwoFactorAuthenticator](#itwofactorauthenticator) and the handler bases never touch a raw cryptographic primitive directly. Replay protection stays out of this interface too: the service only reports the matched step, and the stateful "accept each step once" rule lives in the caller.
-- **Where it's used**: implemented by [TotpTwoFactorService](#totptwofactorservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/TotpTwoFactorService.cs:60` for the step-reporting overload), consumed by the enrollment/regeneration handler bases in `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/` and by [TwoFactorAuthenticator](#twofactorauthenticator), which calls the step-reporting overload (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/TwoFactorAuthenticator.cs:81`) and then rejects any step at or below the last one it cached for that user (`TwoFactorAuthenticator.cs:198`). Registered as a singleton in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:58`.
+- **Where it's used**: implemented by [TotpTwoFactorService](#totptwofactorservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/TotpTwoFactorService.cs:60` for the step-reporting overload), consumed by the enrollment/regeneration handler bases in `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/` and by [TwoFactorAuthenticator](#twofactorauthenticator), which calls the step-reporting overload (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/TwoFactorAuthenticator.cs:81`) and then rejects any step at or below the last one it cached for that user (`TwoFactorAuthenticator.cs:198`). Registered as a singleton in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:59`.
 
 ### IViewAsSubjectResolver
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.ViewAs` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/IViewAsSubjectResolver.cs:8` · Level 1 · interface
@@ -4789,7 +4849,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Depends on**: [ViewAsSubject](#viewassubject), `UserIdentifierType`.
 - **Concept**: a consumer-implemented port: Common owns the view-as workflow, the app owns its user table.
 - **Walkthrough**: `FindAsync(userId, cancellationToken)` (`IViewAsSubjectResolver.cs:14`) returns the subject, or `null` when no such account exists.
-- **Why it's built this way**: Common does not register an implementation (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:216` says the account reader is the consumer's), and [ViewAsService](#viewasservice) takes it as an optional constructor argument, so an enabled host that forgot it gets a `ViewAs.NotConfigured` failure rather than a DI error.
+- **Why it's built this way**: Common does not register an implementation (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:222` says the account reader is the consumer's), and [ViewAsService](#viewasservice) takes it as an optional constructor argument, so an enabled host that forgot it gets a `ViewAs.NotConfigured` failure rather than a DI error.
 - **Where it's used**: called by [ViewAsService](#viewasservice).`StartAsync`; implemented in ADC by `ViewAsSubjectResolver` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/Administration/ViewAsSubjectResolver.cs:24`) and registered in that module's `DependencyInjection.cs`.
 
 ### TwoFactorErrors
@@ -4808,10 +4868,10 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **What it is**: the account-level orchestration for the second-factor challenge at sign-in, one level above [ITwoFactorService](#itwofactorservice)'s pure cryptographic operations.
 - **Depends on**: `UserIdentifierType`, [TwoFactorOutcome](#twofactoroutcome), [TwoFactorErrors](#twofactorerrors), `Result<T>`.
 - **Concept**: the service-orchestrates-over-a-crypto-primitive layering also seen with [IEmailConfirmationTokenService](#iemailconfirmationtokenservice) versus its store; no new concept.
-- **Walkthrough**: `ChallengeAsync(userId, code, cancellationToken)` (`ITwoFactorAuthenticator.cs:40-43`) returns [TwoFactorOutcome](#twofactoroutcome).`NotEnrolled` when the account has no active second factor (sign-in continues unchanged, no `mfa` claim), the verified outcome when a code satisfies the challenge, or a failure: [TwoFactorErrors](#twofactorerrors).`TwoFactorRequiredCode` when a code was needed and none arrived, [TwoFactorErrors](#twofactorerrors).`TwoFactorInvalidCode` when one arrived and did not verify (doc comment lines 32-39).
+- **Walkthrough**: `ChallengeAsync(userId, code, cancellationToken)` (`ITwoFactorAuthenticator.cs:40-43`) returns [TwoFactorOutcome](#twofactoroutcome).`NotEnrolled` when the account has no active second factor (sign-in continues unchanged, no `mfa` claim), the verified outcome when a code satisfies the challenge, or a failure: [TwoFactorErrors](#twofactorerrors).`TwoFactorRequiredCode` when a code was needed and none arrived, [TwoFactorErrors](#twofactorerrors).`TwoFactorInvalidCode` when one arrived and did not verify, and the store's own failure when spending a matched recovery code could not be persisted (doc comment lines 32-39). The shipped implementation passes that store failure through unchanged: it spends the matched hash through [ITwoFactorStore](#itwofactorstore).`ConsumeRecoveryCodeAsync` and returns its errors when the spend fails (`TwoFactorAuthenticator.cs:142-149`).
 - **Why it's built this way**: returning an outcome enum rather than a bare boolean lets `AuthenticationServiceBase` distinguish "no second factor configured" from "verified", which matters for whether it stamps an `mfa` claim on the issued token.
 - **Enrollment confirmation**: `VerifyEnrollmentCodeAsync(userId, secret, code, cancellationToken)` (`ITwoFactorAuthenticator.cs:65-69`) returns a plain `bool` and verifies a code against the account's PENDING secret under the same single-use time-step guard as `ChallengeAsync` (doc comment lines 45-64). The `secret` it receives (param doc lines 57-61) is the pending secret as [ITwoFactorStore](#itwofactorstore) holds it, in the protected form [ITwoFactorSecretProtector](#itwofactorsecretprotector).`Protect` produced; the shipped implementation unprotects it before verifying. `ChallengeAsync` answers [TwoFactorOutcome](#twofactoroutcome).`NotEnrolled` until the factor is active, so the confirm step cannot use it. There is deliberately no recovery-code fallback, because confirming must prove the authenticator app holds the secret. The accepted step is remembered, so the code that confirmed enrollment cannot be replayed against the first challenge inside its window. Implemented at `TwoFactorAuthenticator.cs:90`.
-- **Where it's used**: implemented by `TwoFactorAuthenticator` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/TwoFactorAuthenticator.cs`), called from `AuthenticationServiceBase.cs` (2 sites), from `ConfirmTwoFactorEnrollmentHandlerBase.cs:83` (`VerifyEnrollmentCodeAsync`), and by the disable and recovery-code regeneration handler bases, and registered in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs`.
+- **Where it's used**: implemented by `TwoFactorAuthenticator` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/TwoFactorAuthenticator.cs`), carried into sign-in by [AuthenticationValidators](#authenticationvalidators) (`AuthenticationValidators.cs:62`, exposed as `TwoFactor` at line 91) and by the optional constructor parameter at `AuthenticationServiceBase.cs:76`, with `ChallengeAsync` called from `AuthenticationServiceBase.SignInGates.cs:56`; called from `ConfirmTwoFactorEnrollmentHandlerBase.cs:85` (`VerifyEnrollmentCodeAsync`), and by the disable (`DisableTwoFactorHandlerBase.cs:64`) and recovery-code regeneration (`RegenerateRecoveryCodesHandlerBase.cs:67`) handler bases; registered in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:68`.
 
 ### ITwoFactorSecretProtector
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.TwoFactor` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/ITwoFactorSecretProtector.cs:13` · Level 3 · interface
@@ -4821,7 +4881,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept**: encryption at rest behind a two-method port. Per the interface summary (`ITwoFactorSecretProtector.cs:5-12`), the enrollment workflow protects the freshly minted secret before it reaches the store, and the shipped [ITwoFactorAuthenticator](#itwofactorauthenticator) unprotects the stored value when it verifies a code.
 - **Walkthrough**: `Protect(secret)` (line 18) turns the plaintext Base32 secret into its stored form. `Unprotect(protectedSecret)` (line 23) returns `Result<string>` and never throws: a failure means this host's key ring cannot read the value.
 - **Why it's built this way**: a database leak alone then yields no usable TOTP secret. The default uses the host's data-protection key ring (summary lines 9-10), so a multi-replica host needs a shared key ring, and the `Result` return turns a key-ring mismatch into a handled failure instead of an exception in the sign-in path.
-- **Where it's used**: implemented by [DataProtectionTwoFactorSecretProtector](#dataprotectiontwofactorsecretprotector) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/DataProtectionTwoFactorSecretProtector.cs:15`) and registered as a singleton in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:62`; called by `BeginTwoFactorEnrollmentHandlerBase.cs` (protect) and [TwoFactorAuthenticator](#twofactorauthenticator) (unprotect); exercised end to end in `TwoFactorSecretProtectionEndToEndTests.cs`.
+- **Where it's used**: implemented by [DataProtectionTwoFactorSecretProtector](#dataprotectiontwofactorsecretprotector) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/DataProtectionTwoFactorSecretProtector.cs:15`) and registered as a singleton in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:63`; called by `BeginTwoFactorEnrollmentHandlerBase.cs` (protect) and [TwoFactorAuthenticator](#twofactorauthenticator) (unprotect); exercised end to end in `TwoFactorSecretProtectionEndToEndTests.cs`.
 
 ### ITwoFactorStore
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.TwoFactor` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/ITwoFactorStore.cs:24` · Level 3 · interface
@@ -4831,7 +4891,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept**: a two-phase enrollment (start, then complete) so an abandoned setup cannot lock an account out; the same two-phase shape a reader has already seen in other enrollment-style flows in this group.
 - **Walkthrough**: `GetAsync(userId, cancellationToken)` (`ITwoFactorStore.cs:34`) returns `null` only when the account itself does not exist; an account that never enrolled still returns a state with `IsTwoFactorEnabled = false`. `StartEnrollmentAsync(userId, secret, cancellationToken)` (line 47) stores a freshly minted secret WITHOUT activating the factor, per its summary (lines 36-39), so an abandoned enrollment cannot lock the user out. The `secret` (param doc lines 41-44) arrives already in its protected form ([ITwoFactorSecretProtector](#itwofactorsecretprotector)); the store keeps it as given and returns it unchanged from `GetAsync`. `CompleteEnrollmentAsync(userId, recoveryCodeHashes, cancellationToken)` (lines 57-60) activates the factor and stores the first recovery-code hashes, called only after a code from the stored secret has verified. `DisableAsync(userId, cancellationToken)` (line 69) turns the factor off and clears the secret and recovery codes, so a later re-enrollment starts from a fresh secret. `ReplaceRecoveryCodesAsync(userId, recoveryCodeHashes, cancellationToken)` (lines 79-82) replaces the whole set, never appends, since regeneration exists to invalidate a list the user believes compromised. `ConsumeRecoveryCodeAsync(userId, recoveryCodeHash, cancellationToken)` (lines 96-99) removes one hash to spend it, and its remarks (lines 87-91) flag this as security-critical: it must persist before the sign-in it authorized is answered, or the same code could sign in twice.
 - **Why it's built this way**: splitting `StartEnrollmentAsync`/`CompleteEnrollmentAsync` prevents a half-finished enrollment from ever becoming an active, un-verified second factor.
-- **Where it's used**: implemented by the consuming app, not by Common: `AddTwoFactorAuthentication` deliberately registers no `ITwoFactorStore` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:32`), and registering one alongside that call arms the sign-in challenge (line 37). Called by [TwoFactorAuthenticator](#twofactorauthenticator), by the enrollment/disable/regenerate handler bases in `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/`, and by `TwoFactorControllerBase` and `UsersAdminControllerBase` in `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/`.
+- **Where it's used**: implemented by the consuming app, not by Common: `AddTwoFactorAuthentication` deliberately registers no `ITwoFactorStore` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:33`), and registering one alongside that call arms the sign-in challenge (line 37). Called by [TwoFactorAuthenticator](#twofactorauthenticator), by the enrollment/disable/regenerate handler bases in `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/`, and by `TwoFactorControllerBase` and `UsersAdminControllerBase` in `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/`.
 
 ### IViewAsService
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.ViewAs` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/IViewAsService.cs:10` · Level 3 · interface
@@ -4839,9 +4899,9 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **What it is**: the view-as workflow contract: start a grant and mint its token, end a grant, and check whether a token's grant is still live.
 - **Depends on**: [ViewAsGrantResponse](#viewasgrantresponse), `UserIdentifierType`, `Result`.
 - **Concept**: read-only support access ([ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html)): a staff user gets a short-lived token whose `sub` is the viewed account, while the `act_sub` and `vag` claims name the staff user and the grant row behind it.
-- **Walkthrough**: `StartAsync(staffUserId, targetUserId, reason, cancellationToken)` (`IViewAsService.cs:22-26`) grants and mints; its summary (lines 12-16) lists the refusals (the caller themselves, a missing or soft-deleted account, an account that itself holds `users:view-as`) and the reason must be 10 to 500 characters. `EndAsync(grantId, staffUserId, cancellationToken)` (line 33) ends the staff user's grant so its token is refused on the next request, answering not found when the staff user holds no such grant. `IsGrantActiveAsync(grantId, staffUserId, targetUserId, cancellationToken)` (lines 44-48) is true while the grant exists, names this staff user and this account, was not ended, and has not expired.
+- **Walkthrough**: `StartAsync(staffUserId, targetUserId, reason, cancellationToken)` (`IViewAsService.cs:22-26`) grants and mints; its summary (lines 12-16) lists the refusals (the caller themselves, a missing or soft-deleted account, a machine client's service account, a locked account, and an account that itself holds `users:view-as`) and the reason must be 10 to 500 characters. `EndAsync(grantId, staffUserId, cancellationToken)` (line 33) ends the staff user's grant so its token is refused on the next request, answering not found when the staff user holds no such grant. `IsGrantActiveAsync(grantId, staffUserId, targetUserId, cancellationToken)` (lines 44-48) is true while the grant exists, names this staff user and this account, was not ended, and has not expired.
 - **Why it's built this way**: every view-as request is re-checked against the grant row, so ending a grant takes effect immediately rather than when the token expires.
-- **Where it's used**: implemented by [ViewAsService](#viewasservice), registered in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:222`; `IsGrantActiveAsync` is called per request by `ViewAsGuardMiddleware` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ViewAsGuardMiddleware.cs:137`), and the start and end endpoints live on `UsersAdminControllerBase` and `AuthControllerBase`.
+- **Where it's used**: implemented by [ViewAsService](#viewasservice), registered in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:228`; `IsGrantActiveAsync` is called per request by `ViewAsGuardMiddleware` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ViewAsGuardMiddleware.cs:137`), and the start and end endpoints live on `UsersAdminControllerBase` and `AuthControllerBase`.
 
 ### IViewAsGrantStore
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.ViewAs` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/IViewAsGrantStore.cs:11` · Level 4 · interface
@@ -4851,7 +4911,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept**: a purpose-built store interface rather than the generic repository, because the grant table is mapped only on the host that holds it (see [ViewAsSettings](#viewassettings)).
 - **Walkthrough**: `AddAsync(grant, ...)` (`IViewAsGrantStore.cs:17`) inserts and saves. `FindAsync(grantId, ...)` (line 23) reads one row by the token's `vag` id. `EndAsync(grantId, staffUserId, endedAt, ...)` (line 34) puts the staff user in the lookup so one staff user cannot end another's grant, and returns true when the grant was found, ended now or before. `GetRecentForTargetAsync(targetUserId, maxCount, ...)` (lines 41-44) returns the newest grants on one account. `DeleteIssuedBeforeAsync(cutoff, ...)` (line 50) is the retention sweep and returns the row count. `ListAsync(request, now, ...)` (lines 62-65) pages the whole support access log newest first; its summary (lines 52-57) notes the status filter is evaluated at `now`, email filters compare case-insensitively against the display snapshots, and the page size is clamped to `ViewAsGrantListRequest.MaxPageSize`. `ForgetUserAsync(userId, ...)` (line 76) is the account-erasure step that blanks the display snapshot on every grant naming the account and, per lines 67-72, saves nothing itself: the erasure's own unit-of-work save persists it.
 - **Why it's built this way**: keeping the erasure step unsaved lets it commit atomically with the rest of the account deletion.
-- **Where it's used**: implemented by `EFViewAsGrantStore` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFViewAsGrantStore.cs:36`, registered at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:221`) and the test double `InMemoryViewAsGrantStore` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Support/InMemoryViewAsGrantStore.cs:13`). Called by [ViewAsService](#viewasservice), [SignInHistory](#signinhistory) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/SignInHistory.cs:55`), `DeleteUserHandlerBase` (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:184`) and `ViewAsGrantsAdminControllerBase` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/ViewAsGrantsAdminControllerBase.cs:76`).
+- **Where it's used**: implemented by `EFViewAsGrantStore` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFViewAsGrantStore.cs:36`, registered at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:227`) and the test double `InMemoryViewAsGrantStore` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Support/InMemoryViewAsGrantStore.cs:13`). Called by [ViewAsService](#viewasservice), [SignInHistory](#signinhistory) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/SignInHistory.cs:55`), `DeleteUserHandlerBase` (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:184`) and `ViewAsGrantsAdminControllerBase` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/ViewAsGrantsAdminControllerBase.cs:76`).
 
 ### ViewAsGrantLogQuery
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.ViewAs` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsGrantLogQuery.cs:12` · Level 4 · class
@@ -4871,7 +4931,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept introduced**: impersonation without identity theft. The minted token is an ordinary access token for the viewed account plus two claims, [AuthClaimTypes](#authclaimtypes).`ViewAsActor` and `ViewAsGrant` (lines 104-108); the command pipeline's ViewAs decorator and the guard middleware use them to keep the session read-only and tied to a live grant ([ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html)). `[Rubric §11, Security]` (assesses how the design limits and audits privileged access): every view is bounded in time, written to an audit row before a token exists, and refused for accounts that would give lateral or machine access.
 - **Walkthrough**: `Lifetime` (lines 55-58) is the configured access-token lifetime when it is positive and below `ViewAsGrant.MaxLifetime`, otherwise `MaxLifetime` (the summary says 15 minutes), so a view never outlives an ordinary sign-in token. `StartAsync` (line 66) first validates self-view and the reason through `ViewAsGrant.Create` (line 76), returns `ViewAs.NotConfigured` as an `Error.Unexpected` (a host wiring fault, not a caller mistake) when no resolver is registered (lines 82-87), then reads the subject (line 89) and runs `Refuse` (line 90). It rebuilds the grant with the display snapshots (line 99: the staff email from `StaffEmail`, the viewed email from the subject), sweeps rows older than `RetentionDays` (line 101) and adds the grant (line 102) BEFORE minting the token with `GenerateShortLivedAccessToken` (lines 109-115). `EndAsync` (line 121) answers `ViewAs.GrantNotFound` when the store found nothing (line 128). `IsGrantActiveAsync` (line 132) requires the row to exist, match both user ids and be active at now (lines 140-143). `StaffEmail` (line 153) reads the email claim (mapped `ClaimTypes.Email`, then raw `email`, line 161) only when the current user IS the staff user (line 155). `Refuse` (line 165) answers in order: not found (line 169), deleted (lines 172-174), service account per [ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html) (lines 178-180), locked (lines 187-189), and an account whose role holds `AdministrationPermissions.ViewAsUsers` (lines 193-194), so there is no lateral access.
 - **Why it's built this way**: the remarks (lines 61-65) state the two ordering choices: the row is written before the token so no token exists without its audit record, and the retention sweep rides on grants (which are rare) instead of a hosted service in every process.
-- **Where it's used**: registered scoped in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:222`; tested in `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/ViewAs/ViewAsServiceTests.cs`, `ViewAsTokenTests.cs` and `ViewAsGuardMiddlewareTests.cs`.
+- **Where it's used**: registered scoped in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:228`; tested in `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/ViewAs/ViewAsServiceTests.cs`, `ViewAsTokenTests.cs` and `ViewAsGuardMiddlewareTests.cs`.
 - **Caveats / not-in-source**: `ViewAsGrant.MaxLifetime` is 15 minutes (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ViewAsGrant.cs:30`), matching the summary at lines 51-54.
 
 ### IPasswordHasher
@@ -4882,16 +4942,16 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept introduced: hash and salt kept apart.** `[Rubric §11, Security]` assesses credential handling. Returning the hash and the salt as two distinct `byte[]` members (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/IPasswordHasher.cs:11`) rather than one concatenated blob keeps the storage contract explicit: the caller persists two columns, and `VerifyPassword` (`:18`) is unambiguous about what it re-derives and compares. Because the algorithm and its parameters live entirely behind this interface, they can be strengthened without touching a single Application handler ([ADR-032](https://ivanball.github.io/docs/adr/032-password-hashing.html) sets the current hashing policy, applied inside [PasswordHasher](#passwordhasher)).
 - **Walkthrough**: `(byte[] Hash, byte[] Salt) HashPassword(string password)` (`:11`) returns a named value tuple the caller stores as two fields. `bool VerifyPassword(string password, byte[] hash, byte[] salt)` (`:18`) re-derives from the supplied salt and compares. `bool NeedsRehash(byte[] hash) => false` (`:28`) is a default interface method: it answers whether the stored hash was derived with a format or work factor other than the one `HashPassword` uses now, and the `false` default keeps a custom hasher compiling without ever triggering a rehash. `void BurnVerificationCost(string password) => _ = HashPassword(password)` (`:40`) is the second default member, and its doc comment (`:30-38`) names the attack it closes: an unknown address or an account with no password never reaches `VerifyPassword`, so without a burn those branches would answer measurably faster than a wrong password. The burn costs what verifying a record at the **current** parameters costs (`:31-32`), the shape of every new, changed, reset or rehashed record (`:34-35`); the comment rules out burning at an older, higher work factor because that would make the unknown address the slow one (`:35-36`). The default (one `HashPassword`, discarded) is exactly that cost. [PasswordHasher](#passwordhasher) implements the member explicitly (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordHasher.cs:117`), deriving at `BurnIterations` over a fresh salt (`:121`), and `BurnIterations` is defined as the current `Iterations` (`:67`). `[Rubric §11, Security]` applies directly: this is user-enumeration resistance by timing, expressed as a contract member rather than left to each caller. The interface still declares no iteration count, algorithm identifier, or format version: the concrete decides what "current" means ([PasswordHasher](#passwordhasher) overrides `NeedsRehash` at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordHasher.cs:130`; [ADR-133](https://ivanball.github.io/docs/adr/133-versioned-password-hash-work-factor.html) records the versioned work factor).
 - **Why it's built this way**: a small port is the `[Rubric §1, SOLID]` dependency-inversion story in miniature. Swapping the key-derivation function or raising the iteration count is an Infrastructure change, invisible to the register, login, and change-password use cases that only ever see this contract. `NeedsRehash` closes the loop on such a change: existing records upgrade on their next successful sign-in, while the verified plaintext is still in hand, instead of staying on the old parameters forever.
-- **Where it's used**: a primary-constructor dependency of [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser), which calls `VerifyPassword` on the login path (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:207`), `HashPassword` on registration (`:330`), `BurnVerificationCost` on the branches that have no credential to verify (`:967`), and, after tokens are issued, `NeedsRehash` then `HashPassword` in its best-effort rehash step (`:1018` and `:1023`) when the app's `User` implements [IPasswordRehashableUser](#ipasswordrehashableuser); into the shared [ChangePasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#changepasswordhandlerbasetuser-tcommand), which verifies the current password (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:108`) before hashing the new one (`:117`); into [ResetPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#resetpasswordhandlerbasetuser-tcommand), which hashes the replacement after the token redeems (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:110`); and into the per-app Identity services, handlers and seeders that derive from those, for example ADC's [AuthenticationService](group-24-identity-module.md#authenticationservice) (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:54`), its `ChangePasswordHandler` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePassword/ChangePasswordHandler.cs:26`) and its module seeder (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/IdentityModuleSeeder.cs:34`, which needs the hasher because seed data carries plaintext credentials).
+- **Where it's used**: a primary-constructor dependency of [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser), which calls `VerifyPassword` on the login path (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:81`), `HashPassword` on registration (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Registration.cs:54`), `BurnVerificationCost` on the branches that have no credential to verify (`AuthenticationServiceBase.Login.cs:204`), and, after tokens are issued, `NeedsRehash` then `HashPassword` in its best-effort rehash step (`AuthenticationServiceBase.Login.cs:255` and `:260`) when the app's `User` implements [IPasswordRehashableUser](#ipasswordrehashableuser); into the shared [ChangePasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#changepasswordhandlerbasetuser-tcommand), which verifies the current password (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:110`) before hashing the new one (`:117`); into [ResetPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#resetpasswordhandlerbasetuser-tcommand), which hashes the replacement after the token redeems (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:110`); and into the per-app Identity services, handlers and seeders that derive from those, for example ADC's [AuthenticationService](group-24-identity-module.md#authenticationservice) (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:56`), its `ChangePasswordHandler` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePassword/ChangePasswordHandler.cs:26`) and its module seeder (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/IdentityModuleSeeder.cs:34`, which needs the hasher because seed data carries plaintext credentials).
 
 ### ISoftDeletedUserValidator
-> MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Infrastructure.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ISoftDeletedUserValidator.cs:7` · Level 0 · interface
+> MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Infrastructure.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ISoftDeletedUserValidator.cs:8` · Level 0 · interface
 
 - **What it is**: a single-method port that answers "has this account been soft-deleted?", called after JWT authentication to reject a soft-deleted user who still holds a valid, unexpired token (BR-133, named in the type comment at `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ISoftDeletedUserValidator.cs:4`).
 - **Depends on**: BCL plus the solution-wide `UserIdentifierType` alias (`:15`). See [primer §2](00-primer.md#2-architectural-styles-this-codebase-commits-to) for the alias convention and [ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html) for soft-delete versus erasure. The generic implementation is [SoftDeletedUserValidator<TUser>](group-14-module-system-composition.md#softdeleteduservalidatortuser).
 - **Concept introduced: closing the stateless-token window.** `[Rubric §11, Security]` assesses whether revocation is timely. A JWT is stateless: once signed it stays valid until `exp`, even if the account behind it was deleted a minute later. This port lets middleware re-ask the question on every authenticated request and fail the request when the answer is yes, with no per-handler code. The comment at `:5` states the second motive: the interface is declared in Application and implemented against the app's own `User` aggregate precisely so the middleware never takes a cross-module domain reference. That is the same dependency inversion as the other ports in this group, applied to a cross-module read.
 - **Walkthrough**: one member, `Task<bool> IsUserSoftDeletedAsync(UserIdentifierType userId, CancellationToken cancellationToken = default)` (`:15`). One question, one answer, cancellable.
-- **Where it's used**: [SoftDeletedUserMiddleware](group-12-api-hosting-mapping.md#softdeletedusermiddleware) resolves it lazily from the request scope (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:117` calls `context.RequestServices.GetService<ISoftDeletedUserValidator>()`, so a host that registers no implementation simply skips the check; the reason is stated at `:43`) and queries it on a cache miss (`:113-115`). Both apps register the shared generic against their own user type: `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:37` and `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:43`, both as `TryAddScoped<ISoftDeletedUserValidator, SoftDeletedUserValidator<User>>()`.
+- **Where it's used**: [SoftDeletedUserMiddleware](group-12-api-hosting-mapping.md#softdeletedusermiddleware) resolves it lazily from the request scope (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:118` calls `context.RequestServices.GetService<ISoftDeletedUserValidator>()`, so a host that registers no implementation simply skips the check; the reason is stated at `:43`) and queries it on a cache miss (`:113-115`). Both apps register the shared generic against their own user type: `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:37` and `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:43`, both as `TryAddScoped<ISoftDeletedUserValidator, SoftDeletedUserValidator<User>>()`.
 
 ### ITokenService
 > MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Infrastructure.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ITokenService.cs:8` · Level 0 · interface
@@ -4901,7 +4961,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept introduced: token creation as an Infrastructure detail.** `[Rubric §3, Clean Architecture]` assesses whether library-specific types stay out of the inner layers: the handlers call this contract and never see `System.IdentityModel.Tokens.Jwt`. `GetPrincipalFromExpiredToken` (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ITokenService.cs:72`) is the linchpin of the refresh flow: it validates the signature while deliberately ignoring lifetime, so an expired access token can still identify the user whose tokens are being rotated, returning `null` when the token is invalid (`:71`).
 - **Walkthrough**: `GenerateAccessToken(UserIdentifierType userId, string email, string role, string fullName, IEnumerable<Claim>? additionalClaims = null)` (`:17-22`) takes the minimum claim set as typed parameters rather than a ready-made principal, with an escape hatch for module-specific claims. `GenerateShortLivedAccessToken(..., IEnumerable<Claim>? additionalClaims, TimeSpan lifetime)` (`:42-48`) is the same mint with an explicit expiry, written for the read-only view-as token, which must never outlive its 15-minute grant ([ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html), summary at `:24-28`). It is a **required** member with no default body, and the remarks (`:29-34`) say why: every implementation must honor `lifetime`, because minting with the configured lifetime instead would hand out a view-as token that outlives its grant. The view-as guard also checks the grant's own expiry on every request, so such a token would still be refused once its grant ([ViewAsGrant](#viewasgrant)) expires, but the remarks call that only a second line. `GenerateRefreshToken()` (`:52`) returns a cryptographically random base64 string. Two required get-only properties publish the lifetimes: `AccessTokenLifetime { get; }` (`:58`) and `RefreshTokenLifetime { get; }` (`:64`), the latter the absolute refresh-token lifetime of BR-205. The comments at `:54-57` and `:60-63` state the rule: an implementation derives both from the same settings it mints with (and stamps sessions with), so the expiry reported to a client matches the token's actual `exp`. That derivation is visible in the concrete: `TimeSpan.FromMinutes(_jwtSettings.AccessTokenExpirationMinutes)` and `TimeSpan.FromDays(_jwtSettings.RefreshTokenExpirationDays)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:197` and `:200`), with its short-lived mint at `:123`. The 15-minute and 7-day baselines live in the caller instead: [AuthSessionIssuer](#authsessionissuer) falls back to them when an implementation reports a non-positive lifetime (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:79-83`). `GetPrincipalFromExpiredToken(string token)` (`:72`) closes the set.
 - **Why it's built this way**: the explicit-parameter overload is a `[Rubric §11, Security]` guardrail. The token's contents are a deliberate list, not whatever claims happened to ride in on an inbound principal. Surfacing the lifetimes through the same port removes the duplication where a caller would hard-code an expiry that could drift from the signed `exp`. Declaring `GenerateShortLivedAccessToken` and both lifetimes as required members, with no default bodies, makes the compiler ask every implementer and test double the security-relevant question: no implementation can silently mint a view-as token at the configured lifetime, or report a lifetime other than the one it signs with, by inheriting a default.
-- **Where it's used**: [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) reads the expired principal on refresh (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:410`) through its `TokenService` property, which exposes a *wrapped* instance to subclasses. [AuthSessionIssuer](#authsessionissuer) mints the refresh token when it opens a session (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:501`) and when it rotates one (`:545`), and its wrapping implementation, the private [SessionStampingTokenService](#sessionstampingtokenservice) (`:766`), forwards both lifetimes (`:781`, `:784`), stamps its armed claims into the short-lived mint before forwarding it (`:796-803`), and forwards `GenerateRefreshToken` and `GetPrincipalFromExpiredToken` to the inner service (`:806`, `:809-810`). The short-lived mint has two callers: [ViewAsService](#viewasservice) for the view-as token (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:109`, its lifetime capped at `ViewAsGrant.MaxLifetime`, `:56-58`) and [MachineClientService](#machineclientservice) for the client-credentials token (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientService.cs:115`, [ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)). Each app's Identity service mints access tokens from the base's `TokenService` property, for example `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs` (access token plus the `speaker_id` claim). The rotated pair produced here is what [CookieSessionRefresher](#cookiesessionrefresher) later exchanges on the browser's behalf.
+- **Where it's used**: [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) reads the expired principal on refresh (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:33`) through its `TokenService` property, which exposes a *wrapped* instance to subclasses. [AuthSessionIssuer](#authsessionissuer) mints the refresh token when it opens a session (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:501`) and when it rotates one (`:545`), and its wrapping implementation, the private [SessionStampingTokenService](#sessionstampingtokenservice) (`:766`), forwards both lifetimes (`:781`, `:784`), stamps its armed claims into the short-lived mint before forwarding it (`:796-803`), and forwards `GenerateRefreshToken` and `GetPrincipalFromExpiredToken` to the inner service (`:806`, `:809-810`). The short-lived mint has two callers: [ViewAsService](#viewasservice) for the view-as token (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:109`, its lifetime capped at `ViewAsGrant.MaxLifetime`, `:56-58`) and [MachineClientService](#machineclientservice) for the client-credentials token (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientService.cs:115`, [ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)). Each app's Identity service mints access tokens from the base's `TokenService` property, for example `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs` (access token plus the `speaker_id` claim). The rotated pair produced here is what [CookieSessionRefresher](#cookiesessionrefresher) later exchanges on the browser's behalf.
 
 ### ITwoFactorUserState
 > MMCA.Common.Domain · `MMCA.Common.Domain.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ITwoFactorUserState.cs:27` · Level 0 · interface
@@ -4927,7 +4987,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `bool IsServiceAccount => false` (`:32`) is a **default interface member** marking the service account behind a machine client rather than a person ([ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)). Its doc comment (`:25-31`) states the policy: such an account obtains tokens only through the client-credentials grant, so password sign-in, sign-in links, external login and passkeys refuse it, and it can never be viewed as. The `false` default means an app that has not adopted machine clients implements nothing.
   - There is no mutator. Writing new material is the separate capability [IPasswordChangeableUser](#ipasswordchangeableuser) adds, so an aggregate that only ever authenticates never exposes a way to change its own password.
 - **Why it's built this way**: keeping the contract in Domain and keeping it small is what makes the shared auth workflow reusable across Store and ADC (both `User` aggregates satisfy it) while each aggregate stays free to model everything else its own way. See [ADR-032](https://ivanball.github.io/docs/adr/032-password-hashing.html) for the password-material policy, [ADR-004](https://ivanball.github.io/docs/adr/004-authentication-dual-fetch.html) for the dual-fetch auth model this contract feeds, and [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html) for the refresh-token move.
-- **Where it's used**: it is part of the generic constraint on the shared login and registration workflow, `where TUser : AuditableAggregateRootEntity<UserIdentifierType>, IAuthUser, IEmailIdentifiedUser` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:86`, the last being [IEmailIdentifiedUser](#iemailidentifieduser)), which passes both password properties to `VerifyPassword` on the login path (`:219`) and refuses a service account on its sign-in branches (`:573`, `:619`, `:942`). It is also the base of [IPasswordChangeableUser](#ipasswordchangeableuser), and the shape hand-written test doubles copy. ADC's `User` overrides the flag with a stored `IsServiceAccount { get; private set; }` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:150`, set to `true` only when a service account is provisioned, `:373`), and [ViewAsService](#viewasservice) refuses to view one (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:178-180`, `ViewAs.TargetIsServiceAccount`).
+- **Where it's used**: it is part of the generic constraint on the shared login and registration workflow, `where TUser : AuditableAggregateRootEntity<UserIdentifierType>, IAuthUser, IEmailIdentifiedUser` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:78`, the last being [IEmailIdentifiedUser](#iemailidentifieduser)), which passes both password properties to `VerifyPassword` on the login path (`:219`) and refuses a service account on its sign-in branches (`:573`, `:619`, `:942`). It is also the base of [IPasswordChangeableUser](#ipasswordchangeableuser), and the shape hand-written test doubles copy. ADC's `User` overrides the flag with a stored `IsServiceAccount { get; private set; }` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:152`, set to `true` only when a service account is provisioned, `:373`), and [ViewAsService](#viewasservice) refuses to view one (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:178-180`, `ViewAs.TargetIsServiceAccount`).
 
 ### IPasswordChangeableUser
 > MMCA.Common.Domain · `MMCA.Common.Domain.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IPasswordChangeableUser.cs:11` · Level 3 · interface
@@ -4937,7 +4997,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept: capability interfaces layered by workflow.** `[Rubric §1, SOLID]` assesses interface segregation, and this is the pattern applied twice over: a `User` that only ever authenticates satisfies [IAuthUser](#iauthuser); a `User` whose app offers self-service password change implements this one and gets `PasswordHash` and `PasswordSalt` along with it, because the workflow must verify the current credential before writing the new one (the XML comment states exactly this reason, `:7-9`). Inheritance here encodes a real dependency between capabilities rather than a taxonomy. `[Rubric §4, DDD]` also applies: the method returns [Result](group-01-result-error-handling.md#result), so the aggregate can refuse the change (an invariant failure) instead of the handler assuming success.
 - **Walkthrough**: one member, `Result ChangePassword(byte[] newPasswordHash, byte[] newPasswordSalt)` (`:19`). The aggregate receives already-hashed material, never a plaintext password: hashing is the handler's job via [IPasswordHasher](#ipasswordhasher), so no plaintext ever reaches the Domain layer or an EF change tracker.
 - **Why it's built this way**: keeping the hash-and-salt pair as the parameter shape mirrors [IAuthUser](#iauthuser)'s two properties and [IPasswordHasher](#ipasswordhasher)'s tuple return, so the whole chain from handler to aggregate speaks one vocabulary. See [ADR-032](https://ivanball.github.io/docs/adr/032-password-hashing.html).
-- **Where it's used**: as the generic constraint `where TUser : AuditableAggregateRootEntity<UserIdentifierType>, IPasswordChangeableUser` on the shared change-password workflow (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:62`), which verifies the current password (`:55`), hashes the new one (`:61`), and calls `ChangePassword` with the result (`:62`). The forgot-password sibling, [ResetPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#resetpasswordhandlerbasetuser-tcommand), calls the same member on the redeem path after [IPasswordResetTokenService](#ipasswordresettokenservice) has identified the account (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:110-111`). Both apps' [User](group-24-identity-module.md#user) aggregates declare it (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:36-37`, `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs:29-30`), which is also how they pick up [IAuthUser](#iauthuser).
+- **Where it's used**: as the generic constraint `where TUser : AuditableAggregateRootEntity<UserIdentifierType>, IPasswordChangeableUser` on the shared change-password workflow (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:62`), which verifies the current password (`:55`), hashes the new one (`:61`), and calls `ChangePassword` with the result (`:62`). The forgot-password sibling, [ResetPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#resetpasswordhandlerbasetuser-tcommand), calls the same member on the redeem path after [IPasswordResetTokenService](#ipasswordresettokenservice) has identified the account (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:110-111`). Both apps' [User](group-24-identity-module.md#user) aggregates declare it (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:38-39`, `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs:29-30`), which is also how they pick up [IAuthUser](#iauthuser).
 
 ### IPasswordRehashableUser
 > MMCA.Common.Domain · `MMCA.Common.Domain.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IPasswordRehashableUser.cs:16` · Level 3 · interface
@@ -4946,8 +5006,8 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Depends on**: [IAuthUser](#iauthuser) (its base interface, `:16`, which supplies the `PasswordHash` the sign-in flow inspects) and [Result](group-01-result-error-handling.md#result) from `MMCA.Common.Shared.Abstractions` (`:1`).
 - **Concept introduced: a re-derivation is not a password change.** The `<para>` block (`:10-14`) is the reason this interface exists beside [IPasswordChangeableUser](#ipasswordchangeableuser) rather than reusing its `ChangePassword`: a rehash keeps the same password, so it must not raise the aggregate's password-changed domain event, or anything else a real change triggers, such as revoking sessions or notifying the owner. `[Rubric §1, SOLID]` assesses interface segregation, and here two members with the same parameter shape are kept apart because their side effects differ. `[Rubric §11, Security]` assesses credential storage over time: a hash written under an older work factor stays at that cost until something re-derives it, and the only moment the plaintext is available to do so is a successful sign-in ([ADR-133](https://ivanball.github.io/docs/adr/133-versioned-password-hash-work-factor.html)).
 - **Walkthrough**: one member, `Result RehashPassword(byte[] newPasswordHash, byte[] newPasswordSalt)` (`:25`), documented as replacing the stored material with a re-derivation of the same password without raising a password-changed event (`:18-21`). Like `ChangePassword` it receives already-hashed material, never the plaintext, and returns success or the aggregate's invariant failure (`:24`).
-- **Why it's built this way**: the upgrade is opt-in twice over. The caller pattern-matches `user is not IPasswordRehashableUser rehashable` and returns when the aggregate does not implement it (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:1008`), and [IPasswordHasher](#ipasswordhasher)'s `NeedsRehash` is a default interface member that returns `false` (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/IPasswordHasher.cs:28`), so a custom hasher that never overrides it never triggers a rewrite. The work runs after tokens are issued and saves on its own, so a refused invariant or a failed save cannot fail a sign-in that already succeeded (`AuthenticationServiceBase.cs:995-1001`). See [ADR-032](https://ivanball.github.io/docs/adr/032-password-hashing.html) for the password-material policy and [ADR-133](https://ivanball.github.io/docs/adr/133-versioned-password-hash-work-factor.html) for the versioned work factor.
-- **Where it's used**: `RehashPasswordIfNeededAsync` in [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) is the only caller, invoked on the login path right after `IssueTokensAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:290`). Inside a best-effort wrapper it checks `NeedsRehash` against the stored hash (`:688`), hashes the verified password (`:693`), calls `RehashPassword` (`:694`), logs `PasswordRehashRejected` through [AuthenticationServiceLog](#authenticationservicelog) on a refused invariant (`:697`), and otherwise saves through the unit of work (`:704`). The ADC [User](group-24-identity-module.md#user) aggregate implements it (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:35`), validating the hash and salt with the same `UserInvariants` checks as a password change and assigning both without adding a domain event (`:442-457`), in contrast to `ChangePassword`, which raises `UserPasswordChanged` (`:429`). The MMCA.Store `User` implements it too (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs:30`). The flow is covered by `AuthenticationServicePasswordRehashTests` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/AuthenticationServicePasswordRehashTests.cs`).
+- **Why it's built this way**: the upgrade is opt-in twice over. The caller pattern-matches `user is not IPasswordRehashableUser rehashable` and returns when the aggregate does not implement it (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:245`), and [IPasswordHasher](#ipasswordhasher)'s `NeedsRehash` is a default interface member that returns `false` (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/IPasswordHasher.cs:28`), so a custom hasher that never overrides it never triggers a rewrite. The work runs after tokens are issued and saves on its own, so a refused invariant or a failed save cannot fail a sign-in that already succeeded (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:232-237`). See [ADR-032](https://ivanball.github.io/docs/adr/032-password-hashing.html) for the password-material policy and [ADR-133](https://ivanball.github.io/docs/adr/133-versioned-password-hash-work-factor.html) for the versioned work factor.
+- **Where it's used**: `RehashPasswordIfNeededAsync` in [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) is the only caller, invoked on the login path once the sign-in success is recorded (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:165`). Inside a `BestEffort` wrapper it checks `NeedsRehash` against the stored hash (`:255`), hashes the verified password (`:260`), calls `RehashPassword` (`:261`), logs `PasswordRehashRejected` through [AuthenticationServiceLog](#authenticationservicelog) on a refused invariant (`:264`), and otherwise saves through the unit of work (`:271`). The ADC [User](group-24-identity-module.md#user) aggregate implements it (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:37`), validating the hash and salt with the same `UserInvariants` checks as a password change and assigning both without adding a domain event (`:442-457`), in contrast to `ChangePassword`, which raises `UserPasswordChanged` (`:429`). The MMCA.Store `User` implements it too (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs:30`). The flow is covered by `AuthenticationServicePasswordRehashTests` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/AuthenticationServicePasswordRehashTests.cs`).
 
 ### IUserPreferences
 > MMCA.Common.Domain · `MMCA.Common.Domain.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IUserPreferences.cs:10` · Level 3 · interface
@@ -4955,7 +5015,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **What it is**: the stored UI-preference surface an Identity module's `User` aggregate exposes to the shared preference read and write workflows: preferred culture, preferred theme, and a single method that replaces both (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IUserPreferences.cs:5-8`).
 - **Depends on**: [Result](group-01-result-error-handling.md#result) from `MMCA.Common.Shared.Abstractions` (`:1`). Nothing else; it is deliberately not tied to [IAuthUser](#iauthuser), because preferences are orthogonal to credentials.
 - **Concept: null as "not chosen".** `[Rubric §27, i18n]` assesses whether locale is a first-class, persisted user choice rather than a per-session guess, and `[Rubric §19, State Management]` assesses where such UI state lives. Both properties are nullable, and the contract states that `null` means the user has not chosen that preference (`:7-8`), which is what lets the UI fall back to a browser or host default without needing a separate "is set" flag. See [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html) for the culture model and [ADR-028](https://ivanball.github.io/docs/adr/028-dark-theme-mode.html) for the theme model.
-- **Walkthrough**: `string? PreferredCulture` (for example `"es"`, `:13`) and `string? PreferredTheme` (`"light"` or `"dark"`, `:16`) are read-only. `Result UpdatePreferences(string? preferredCulture, string? preferredTheme)` (`:25`) replaces **both** at once. The subtlety is documented at `:18-21`: because the method is a whole-object replace, the shared workflow always passes the currently stored value for any field the request left `null`, so writing one preference never silently clears the other. That read-then-merge is visible in the caller (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePreferences/ChangePreferencesHandlerBase.cs:53`).
+- **Walkthrough**: `string? PreferredCulture` (for example `"es"`, `:13`) and `string? PreferredTheme` (`"light"` or `"dark"`, `:16`) are read-only. `Result UpdatePreferences(string? preferredCulture, string? preferredTheme)` (`:25`) replaces **both** at once. The subtlety is documented at `:18-21`: because the method is a whole-object replace, the shared workflow always passes the currently stored value for any field the request left `null`, so writing one preference never silently clears the other. That read-then-merge is visible in the caller (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePreferences/ChangePreferencesHandlerBase.cs:63`).
 - **Why it's built this way**: one replace method keeps the aggregate's invariant check in a single place, and pushing the merge into the workflow keeps the null-means-unchanged policy out of every app's `User`. Returning [Result](group-01-result-error-handling.md#result) lets the aggregate reject an unsupported culture or theme value.
 - **Where it's used**: the read workflow constrains `where TUser : AuditableBaseEntity<UserIdentifierType>, IUserPreferences` and projects both properties into a response (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/GetPreferences/GetUserPreferencesHandlerBase.cs:21`, `:44`); the write workflow constrains `where TUser : AuditableAggregateRootEntity<UserIdentifierType>, IUserPreferences` (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePreferences/ChangePreferencesHandlerBase.cs:26`). Both are cross-linked as [GetUserPreferencesHandlerBase<TUser>](group-14-module-system-composition.md#getuserpreferenceshandlerbasetuser) and [ChangePreferencesHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#changepreferenceshandlerbasetuser-tcommand), and both apps' [User](group-24-identity-module.md#user) aggregates implement the interface.
 
@@ -4977,7 +5037,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept: idempotent acceptance by contract.** `[Rubric §4, DDD]` assesses whether an aggregate enforces its own invariants, and the `AcceptTerms` doc comment states that implementations should be idempotent for the same version: accepting the version already on record is an ordinary repeat, not a fault (`:34-37`). This mirrors [IEmailConfirmableUser](#iemailconfirmableuser), so a double-submitted acceptance form does not surface as an error.
 - **Walkthrough**: `string? AcceptedTermsVersion` (`:29`) and `DateTime? TermsAcceptedOn` (`:32`, UTC) are read-only and `null` when the user never accepted. `Result AcceptTerms(string version, DateTime acceptedOn)` (`:42`) takes a non-blank version and the UTC instant, and returns success or the aggregate's invariant failure.
 - **Why it's built this way**: a separate capability interface lets an app that does not gate on legal terms skip it, consistent with the opt-in model of [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html). The clock is passed in rather than read inside the aggregate, so the caller owns time.
-- **Where it's used**: [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) documents the `user.AcceptTerms(CurrentTermsVersion, now)` call on an `ILegalAcceptingUser` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:140`), and [ILegalAcceptanceService](#ilegalacceptanceservice) names it as the typical aggregate shape (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Legal/ILegalAcceptanceService.cs:8`). The ADC [User](group-24-identity-module.md#user) aggregate implements it (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:37`).
+- **Where it's used**: [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) documents the `user.AcceptTerms(CurrentTermsVersion, now)` call on an `ILegalAcceptingUser` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:134`), and [ILegalAcceptanceService](#ilegalacceptanceservice) names it as the typical aggregate shape (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Legal/ILegalAcceptanceService.cs:8`). The ADC [User](group-24-identity-module.md#user) aggregate implements it (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:39`).
 
 ### PasskeyCredential
 > MMCA.Common.Domain · `MMCA.Common.Domain.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/PasskeyCredential.cs:20` · Level 3 · class (sealed)
@@ -4996,14 +5056,14 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Where it's used**: [PasskeyService](#passkeyservice) creates the row after a verified registration (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyService.cs:100`), renames it (`:137`) and records each sign-in (`:266`). ADC's Identity database carries the table through the `AddPasskeyCredentials` migration (`MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Identity/Migrations/20261112192534_AddPasskeyCredentials.Designer.cs`). The rules are covered by `PasskeyCredentialTests` (`MMCA.Common/Tests/Core/MMCA.Common.Domain.Tests/Auth/PasskeyCredentialTests.cs`).
 
 ### PermissionGrant
-> MMCA.Common.Domain · `MMCA.Common.Domain.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/PermissionGrant.cs:24` · Level 3 · class (sealed)
+> MMCA.Common.Domain · `MMCA.Common.Domain.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/PermissionGrant.cs:26` · Level 3 · class (sealed)
 
-- **What it is**: one row granting a single `area:capability` permission to a single role, with an audit trail of when and by whom it was created (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/PermissionGrant.cs:24-94`).
+- **What it is**: one row granting a single `area:capability` permission to a single role, recording on the row itself when and by whom it was created (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/PermissionGrant.cs:26-99`). The class comment calls it framework bookkeeping, not an aggregate: like [RefreshSession](#refreshsession) it is a flat record with no audit stamps, no soft-delete flag and no concurrency token, inserted and deleted but never edited (`:16-18`).
 - **Depends on**: [Result](group-01-result-error-handling.md#result) and [Error](group-01-result-error-handling.md#error), both from `MMCA.Common.Shared.Abstractions`. Persisted through [IPermissionGrantStore](#ipermissiongrantstore) and its EF adapter, and read into [IPermissionCatalog](#ipermissioncatalog)/[IPermissionRegistry](#ipermissionregistry) at runtime.
-- **Concept introduced: two comparison conventions pinned by comment, not by type.** `[Rubric §11, Security]` assesses authorization correctness, and this class carries the two rules an authorization decision depends on directly on the properties: `Role` (`:188`) is compared case-insensitively everywhere it is read, matching `PermissionRegistry` and `RoleValue`; `Permission` (`:194`) is compared ordinally, matching the compiled registry. Getting either comparison wrong would make a grant silently not match the token it was meant to authorize.
-- **Walkthrough**: `RoleMaxLength = 64` (`:176`) and `PermissionMaxLength = 128` (`:179`) are published column widths. `Id` (`:182`) defaults to a fresh `Guid`. `Role` and `Permission` (`:188`, `:194`) are `required init`-only strings. `GrantedAt` (`:197`) is `required`; `GrantedBy` (`:203`) is optional and documented as informational only, never part of an authorization decision, so a row written by a migration with no principal is still honored. `Create(string role, string permission, DateTime grantedAt, string? grantedBy = null)` (`:213-242`) is the only constructor path: it fails validation with `PermissionGrant.RoleInvalid` when the role is blank or over 64 characters (`:219-225`), and `PermissionGrant.PermissionInvalid` when the permission is blank or over 128 (`:227-233`), then trims both before storing.
-- **Why it's built this way**: validating length and blankness in the factory rather than trusting the caller keeps an oversized or empty value from reaching the database as a constraint violation instead of a `[Rubric §4, DDD]`-shaped `Result` failure. Grouping the two comparison conventions on the type that stores the data, rather than leaving them implicit in the store or the registry, is what keeps every reader consistent.
-- **Where it's used**: written and read by [EFPermissionGrantStore](group-07-persistence-ef-core.md#efpermissiongrantstore) and [StoredPermissionRoleAdministrationService](#storedpermissionroleadministrationservice), mapped by [PermissionGrantModelBuilderExtensions](group-07-persistence-ef-core.md#permissiongrantmodelbuilderextensions), and its `RoleMaxLength`/`PermissionMaxLength` constants are cited by [SetUserRolesRequestValidator](#setuserrolesrequestvalidator) and [SetRolePermissionsRequestValidator](#setrolepermissionsrequestvalidator) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/AdministrationRequestValidators.cs:22-23`, `:41-42`) when validating admin requests that set roles or permissions.
+- **Concept introduced: two comparison conventions pinned by comment, not by type.** `[Rubric §11, Security]` assesses authorization correctness, and this class carries the two rules an authorization decision depends on directly on the properties: `Role` (`:41`) is compared case-insensitively everywhere it is read, matching `PermissionRegistry` and `RoleValue`; `Permission` (`:47`) is compared ordinally, matching the compiled registry. Getting either comparison wrong would make a grant silently not match the token it was meant to authorize.
+- **Walkthrough**: `RoleMaxLength = 64` (`:29`) and `PermissionMaxLength = 128` (`:32`) are published column widths. `Id` (`:35`) defaults to a fresh `Guid`. `Role` and `Permission` (`:41`, `:47`) are `required init`-only strings. `GrantedAt` (`:53`) is `required` and kept on the row itself because the grant is not an `IAuditedEntity`, so the change-history trail does not record it (`:50-51`); `GrantedBy` (`:59`) is optional and documented as informational only, never part of an authorization decision, so a row written by a migration with no principal is still honored. `Create(string role, string permission, DateTime grantedAt, string? grantedBy = null)` (`:69-98`) is the only constructor path: it fails validation with `PermissionGrant.RoleInvalid` when the role is blank or over 64 characters (`:75-81`), and `PermissionGrant.PermissionInvalid` when the permission is blank or over 128 (`:83-89`), then trims both before storing (`:91-97`).
+- **Why it's built this way**: validating length and blankness in the factory rather than trusting the caller keeps an oversized or empty value from reaching the database as a constraint violation instead of a `[Rubric §4, DDD]`-shaped `Result` failure. Grouping the two comparison conventions on the type that stores the data, rather than leaving them implicit in the store or the registry, is what keeps every reader consistent. The mapping is opt-in because grants belong to the Identity module's database rather than to every data source: a host calls `AddStoredPermissionGrants(configuration)`, whose model contributor maps the entity on the one database named by `Authentication:PermissionGrants:DataSourceName`, or a host context calls `ApplyPermissionGrantConfiguration` itself (`:19-23`).
+- **Where it's used**: written and read by [EFPermissionGrantStore](group-07-persistence-ef-core.md#efpermissiongrantstore) and [StoredPermissionRoleAdministrationService](#storedpermissionroleadministrationservice), mapped by [PermissionGrantModelBuilderExtensions](group-07-persistence-ef-core.md#permissiongrantmodelbuilderextensions), and its `RoleMaxLength`/`PermissionMaxLength` constants are cited by [SetUserRolesRequestValidator](#setuserrolesrequestvalidator) and [SetRolePermissionsRequestValidator](#setrolepermissionsrequestvalidator) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/AdministrationRequestValidators.cs:23-24`, `:42-43`) when validating admin requests that set roles or permissions.
 
 ### ViewAsGrant
 > MMCA.Common.Domain · `MMCA.Common.Domain.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ViewAsGrant.cs:18` · Level 3 · class (sealed)
@@ -5023,7 +5083,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Where it's used**: [ViewAsService](#viewasservice) validates a request with the five-argument factory (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:76`), creates the snapshotting grant (`:99`), and answers the per-request liveness question through `IsActiveAt` (`:143`), which [ViewAsGuardMiddleware](group-12-api-hosting-mapping.md#viewasguardmiddleware) relies on. [ViewAsGrantLogQuery](#viewasgrantlogquery) folds its search needles with `NormalizeDisplay` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsGrantLogQuery.cs:36`, `:41`); [EFViewAsGrantStore](group-07-persistence-ef-core.md#efviewasgrantstore) runs `ForgetDisplayOf` during erasure (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFViewAsGrantStore.cs:161`); and `ViewAsGrantsAdminControllerBase` projects `StatusAt` into the admin log (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/ViewAsGrantsAdminControllerBase.cs:90`).
 
 ### RefreshSession
-> MMCA.Common.Domain · `MMCA.Common.Domain.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:46` · Level 4 · class (sealed)
+> MMCA.Common.Domain · `MMCA.Common.Domain.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:48` · Level 4 · class (sealed)
 
 - **What it is**: one refresh-token session, meaning a single device's right to mint access tokens for one user, held as a **hash** of the issued refresh token. A user has as many rows as they have signed-in devices, so signing in on a phone no longer signs the same account out of a laptop (BR-205/206, `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:9-12`). It implements [IAnonymizable](group-02-domain-building-blocks.md#ianonymizable) (`:39`) so the device metadata it captures has an erasure path.
 - **Depends on**: [Result](group-01-result-error-handling.md#result) and [Error](group-01-result-error-handling.md#error) (`:5`), [PiiAttribute](group-02-domain-building-blocks.md#piiattribute) (`:3`), [IAnonymizable](group-02-domain-building-blocks.md#ianonymizable) (`:4`), the `UserIdentifierType` alias, and from the BCL `System.Security.Cryptography.SHA256`, `System.Text.Encoding`, and `Convert.ToHexString` (`:1-2`). Persisted by [EFRefreshSessionStore](group-07-persistence-ef-core.md#efrefreshsessionstore) behind [IRefreshSessionStore](#irefreshsessionstore), mapped by [RefreshSessionModelBuilderExtensions](group-07-persistence-ef-core.md#refreshsessionmodelbuilderextensions), swept by [RefreshSessionCleanupService](group-07-persistence-ef-core.md#refreshsessioncleanupservice), tuned by [RefreshSessionSettings](#refreshsessionsettings).
@@ -5033,7 +5093,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   - **Framework bookkeeping, not an aggregate.** The class comment (`:24-31`) is explicit that this is a flat record like [OutboxMessage](group-04-events-outbox.md#outboxmessage) and [AuditTrailEntry](group-07-persistence-ef-core.md#audittrailentry): no audit stamps, no soft-delete flag, no concurrency token. The reason matters for `[Rubric §8, Data Architecture]`: rows are never deleted or edited except to be revoked, and **no global query filter may hide a revoked row**, because the reuse check depends on finding it. It is also mapped only where a consumer opts in (`ApplyRefreshSessionConfiguration`), since sessions belong to the Identity module's database rather than to every data source ([ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html) database-per-service).
   - **Personal data is separable from the credential.** The class comment (`:32-37`) splits the row in two: `IpAddress` and `UserAgent` identify the data subject's device and network, so both carry `[Pii]` and `Anonymize` clears them for an erasure request ([ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html)), while the token hashes, timestamps and revocation chain carry no personal data and are kept. That split is what lets reuse detection keep working on an anonymized row. It also satisfies the framework's PII convention, under which any domain entity with a `[Pii]`-marked property must implement `IAnonymizable` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs:10`).
 - **Walkthrough**
-  - **Width and reason constants** (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:49-79`): `TokenHashLength = 64` (the width of a hex-encoded SHA-256 digest, `:46`), `IpAddressMaxLength = 45` (sized to fit an IPv4-mapped IPv6 literal, `:49`), `UserAgentMaxLength = 512` (`:52`), `ReasonRevokedMaxLength = 64` (`:55`), and the five revocation reasons `ReasonRotated` (`:58`), `ReasonSignedOut` (`:61`), `ReasonReuseDetected` (`:64`), `ReasonSessionCap` (`:67`, value `"SessionCapExceeded"`), and `ReasonAccountDeleted` (`:70`, value `"AccountDeleted"`, recorded when a session is revoked because its account was deleted and erased). Publishing the widths as `public const` on the Domain type is what lets the EF configuration derive every column width from the same numbers (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:63`, `:52`, `:56-58`) rather than repeating magic numbers in a mapping file.
+  - **Width and reason constants** (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:51-81`): `TokenHashLength = 64` (the width of a hex-encoded SHA-256 digest, `:46`), `IpAddressMaxLength = 45` (sized to fit an IPv4-mapped IPv6 literal, `:49`), `UserAgentMaxLength = 512` (`:52`), `ReasonRevokedMaxLength = 64` (`:55`), and the five revocation reasons `ReasonRotated` (`:58`), `ReasonSignedOut` (`:61`), `ReasonReuseDetected` (`:64`), `ReasonSessionCap` (`:67`, value `"SessionCapExceeded"`), and `ReasonAccountDeleted` (`:70`, value `"AccountDeleted"`, recorded when a session is revoked because its account was deleted and erased). Publishing the widths as `public const` on the Domain type is what lets the EF configuration derive every column width from the same numbers (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:63`, `:52`, `:56-58`) rather than repeating magic numbers in a mapping file.
   - **State** (`:73-112`): `Id` defaults to a fresh `Guid` (`:73`); `UserId`, `TokenHash`, `CreatedAt` and `ExpiresAt` are `required` and `init`-only (`:76-85`), so a session cannot be constructed without them and cannot be rewritten afterwards. Three revocation members carry `private set` and change only through `Revoke`: `RevokedAt` (`:88`), `ReplacedByTokenHash` (`:94`), `ReasonRevoked` (`:97`). `IpAddress` (`:105`) and `UserAgent` (`:112`) are optional capture, each marked `[Pii]` (`:104`, `:111`) and also `private set`: they are written once by `Create` and afterwards only cleared by `Anonymize`, never set from outside. The `UserAgent` comment (`:100-103`) gives the reason for its marking: alongside the IP it fingerprints the data subject's device. The comment on `IpAddress` (`:92-96`) is a good example of documenting what a field is **not** for: it identifies a session in a "your devices" list and gives an audit trail for a revocation, and it is never part of a validation decision, so a mobile client changing networks is not signed out.
   - **Derived state**: `IsRevoked => RevokedAt is not null` (`:115`) and `IsActiveAt(DateTime utcNow) => !IsRevoked && ExpiresAt > utcNow` (`:119`). Passing the instant in rather than reading a clock keeps the type free of ambient time, which is what makes it directly unit-testable (see [RefreshSessionTests](group-29-testing-infrastructure.md#per-project-test-rollup)).
   - **`Create(...)`** (`:132-165`), the factory returning `Result<RefreshSession>` in the framework's standard shape (see the primer on factory methods and the [Result](group-01-result-error-handling.md#result) pattern). Two guards: a blank token fails with `RefreshSession.TokenRequired` (`:140-146`), and an expiry at or before creation fails with `RefreshSession.ExpiryInPast` (`:148-154`), both `Error.Validation`. On success it hashes the token on the way in (`:159`), so **the plaintext never reaches a property**, and truncates the two optional capture fields to their column widths (`:162-163`). Truncating in the factory rather than trusting the caller is what keeps an oversized `User-Agent` header from turning a login into a database error.
@@ -5042,18 +5102,17 @@ live in later groups; this chapter is the engine those endpoints call into.
   - **`Anonymize()`** (`:217-222`): the [IAnonymizable](group-02-domain-building-blocks.md#ianonymizable) member. It nulls `IpAddress` and `UserAgent` and returns `Result.Success()`. Unlike `Revoke` it is **idempotent by acceptance** (`:211-215`): an already-anonymized session stays as it is and the call still succeeds, because erasing absent data is not an error. It deliberately leaves the session's validity untouched; revoking is the sign-out path's job, so anonymizing a row and ending it remain two separate decisions.
   - `Truncate` (`:224-225`) is the shared private helper, returning the value unchanged when it is null, empty, or already short enough.
 - **Why it's built this way**: [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html) records the move from one plaintext refresh-token column on the user row to a session table, and [ADR-050](https://ivanball.github.io/docs/adr/050-jwt-refresh-token-rotation.html) the rotation-and-reuse-detection model the chain implements. Keeping the class free of audit stamps and soft-delete is deliberate rather than an omission, and keeping `Create`/`Revoke`/`Anonymize` as the only ways in and out means every row in the table was validated, every revoked row carries a reason, and personal data can be erased without breaking the chain.
-- **Where it's used**: [AuthSessionIssuer](#authsessionissuer) is the main consumer. It hashes a presented token to look the session up (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:200`, `:285`), creates one per login (`:320`) and per rotation (`:360`), revokes on sign-out (`:166`, `:172`, `:180`) and on a by-id revoke from the device list (`:247`), revokes the live family on reuse detection (`:295`, `:383`), and evicts the oldest session with `ReasonSessionCap` when a user is at `RefreshSessions:MaxActiveSessionsPerUser` (`:427`, documented at `:409`; default 10 at `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:35`). Its `ListActiveAsync` filters with `IsActiveAt` and projects `IpAddress` and `UserAgent` into [RefreshSessionSummaryResponse](#refreshsessionsummaryresponse) for the "your devices" list (`AuthSessionIssuer.cs:205-214`). [RefreshSessionRevocation](#refreshsessionrevocation) also revokes with `ReasonSignedOut` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:52`). The erasure path is `RefreshSessionRevocation.RevokeAndAnonymizeAllAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:70-92`): for every session the user holds it revokes the un-revoked ones with `ReasonAccountDeleted` (`:87`) and calls `Anonymize` on all of them (`:90`), revoked rows included, since each still carries the captured IP address and user agent. Rotation itself is a claim rather than a plain mutation: [IRefreshSessionStore](#irefreshsessionstore)`.TryRotateAsync` revokes with `ReasonRotated` and links the successor (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs:195`; the EF implementation does it as a conditional `ExecuteUpdate`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:353`, `:142`). The table is mapped through `ApplyRefreshSessionConfiguration` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:50`), which the internal `RefreshSessionModelContributor` applies only when `RefreshSessions:Enabled` is set and the source is the one `RefreshSessions:DataSourceName` names (`RefreshSessionModelBuilderExtensions.cs:140-152`), and the account-deletion path calls that erasure step before its single save (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:171-199`), so the revocation and anonymization commit or roll back together with the user's own erasure. The refresh flow's soft-delete query filter already stops an erased account's sessions from working; the revocation records why (`:153-154`).
+- **Where it's used**: [AuthSessionIssuer](#authsessionissuer) is the main consumer. It hashes a presented token to look the session up (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:200`, `:285`), creates one per login (`:320`) and per rotation (`:360`), revokes on sign-out (`:166`, `:172`, `:180`) and on a by-id revoke from the device list (`:247`), revokes the live family on reuse detection (`:295`, `:383`), and evicts the oldest session with `ReasonSessionCap` when a user is at `RefreshSessions:MaxActiveSessionsPerUser` (`:427`, documented at `:409`; default 10 at `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionSettings.cs:35`). Its `ListActiveAsync` filters with `IsActiveAt` and projects `IpAddress` and `UserAgent` into [RefreshSessionSummaryResponse](#refreshsessionsummaryresponse) for the "your devices" list (`AuthSessionIssuer.cs:205-214`). [RefreshSessionRevocation](#refreshsessionrevocation) also revokes with `ReasonSignedOut` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:54`). The erasure path is `RefreshSessionRevocation.RevokeAndAnonymizeAllAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:72-94`): for every session the user holds it revokes the un-revoked ones with `ReasonAccountDeleted` (`:87`) and calls `Anonymize` on all of them (`:90`), revoked rows included, since each still carries the captured IP address and user agent. Rotation itself is a claim rather than a plain mutation: [IRefreshSessionStore](#irefreshsessionstore)`.TryRotateAsync` revokes with `ReasonRotated` and links the successor (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs:198`; the EF implementation does it as a conditional `ExecuteUpdate`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.cs:354`, `:142`). The table is mapped through `ApplyRefreshSessionConfiguration` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:50`), which the internal `RefreshSessionModelContributor` applies only when `RefreshSessions:Enabled` is set and the source is the one `RefreshSessions:DataSourceName` names (`RefreshSessionModelBuilderExtensions.cs:140-152`), and the account-deletion path calls that erasure step before its single save (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:171-199`), so the revocation and anonymization commit or roll back together with the user's own erasure. The refresh flow's soft-delete query filter already stops an erased account's sessions from working; the revocation records why (`:153-154`).
 
 ### IErasableUser
 > MMCA.Common.Domain · `MMCA.Common.Domain.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IErasableUser.cs:22` · Level 4 · interface
 
 - **What it is**: the erasure surface an Identity module's `User` aggregate exposes to the shared [DeleteUserHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#deleteuserhandlerbasetuser-tcommand) workflow: soft-delete the row, then irreversibly anonymize the personal data it still holds (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IErasableUser.cs:6-9`).
-- **Depends on**: [IAnonymizable](group-02-domain-building-blocks.md#ianonymizable) (its base, contributing `Result Anonymize()`, `:1` and `:30`) and [Result](group-01-result-error-handling.md#result) (`:2`).
-- **Concept introduced: why a `Delete()` that already exists on the base entity is redeclared here.** This is the most instructive comment in the file and it is worth reading in full (`:11-29`). [AuditableBaseEntity<TIdentifierType>](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) already has a `Delete()`. But an app's `User` may **hide** it (`public new Result Delete()`) to couple account-specific behavior to deletion. A hidden method is not an override, and C# member lookup on a generic type parameter prefers the members of its **class** constraint, so a shared workflow writing `user.Delete()` would bind to the base implementation and silently skip the app's version. Because the app `User` lists this interface in its own base list, the interface map resolves to the most derived `Delete()` declared on the app type, so invoking it **through the interface** forces interface dispatch and reaches exactly the member the app intended. `[Rubric §1, SOLID]` (Liskov: the hidden method is exactly the substitutability hazard this closes) and `[Rubric §15, Best Practices & Code Quality]` both apply, and this is a case where a language rule, not a style preference, dictates the design. The second paragraph (`:25-28`) adds the compile-time guarantee: the base entity deliberately does **not** implement this interface, so a consumer that forgets to declare it fails the generic constraint at compile time rather than losing behavior at run time.
-- **Walkthrough**: one declared member, `Result Delete()` (`:37`), documented as soft-delete plus whatever the app couples to deletion (`:32-34`), returning a failure when the account is already deleted (`:36`). Inherited from [IAnonymizable](group-02-domain-building-blocks.md#ianonymizable) is `Result Anonymize()`, which must be idempotent. The two-step order is visible in the caller: cast once to the interface (`IErasableUser erasable = user;`, `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:150`, with the reason spelled out at `:88-92`), `erasable.Delete()` first (`:94`), the app's own tail hook next (`OnAfterSoftDeleteAsync`, `:101`), then `erasable.Anonymize()` (`:108`), each short-circuiting on failure.
-- **Why it's built this way**: soft-delete alone hides a row but retains its personal data, so it does not satisfy an erasure request; anonymize-in-place overwrites the personal fields while keeping the row so foreign keys and the audit trail survive ([ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html)). Splitting the two into separate members lets the workflow run app-specific work between them, which the handler documents as the only point where an app can both read the personal data and know the delete succeeded (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:49-50`). `[Rubric §30, Compliance, Privacy & Data Governance]` assesses exactly this: an erasure path that does not destroy referential integrity.
-- **Where it's used**: the generic constraint `where TUser : AuditableAggregateRootEntity<UserIdentifierType>, IErasableUser` on the shared delete-user workflow (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:103`), implemented by each app's [User](group-24-identity-module.md#user) aggregate (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:36-37`, `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs:29-30`).
-- **Caveats / not-in-source**: the interface's own comment says an app typically hides `Delete()` to revoke the refresh token (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IErasableUser.cs:16`, `:34`). That phrasing predates the move to [RefreshSession](#refreshsession) rows and no longer describes either app. ADC is the only consumer that hides the method, and its version calls `base.Delete()` and raises a `UserDeleted` domain event (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:529-538`), with the XML comment there stating outright that sessions are not touched and do not need to be. MMCA.Store does not hide `Delete()` at all. The load-bearing lesson (interface dispatch over a possibly-hidden base member) is unchanged; the example in the comment is stale.
+- **Depends on**: [IAnonymizable](group-02-domain-building-blocks.md#ianonymizable) (its base, contributing `Result Anonymize()`; imported at `:1`, declared at `MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IAnonymizable.cs:30`) and [Result](group-01-result-error-handling.md#result) (`:2`).
+- **Concept introduced: why a `Delete()` that already exists on the base entity is redeclared here.** [AuditableBaseEntity<TIdentifierType>](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype) already has a `public virtual Result Delete()` (`MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:69`). The interface redeclares it so the shared workflow calls it **through this interface**: the call runs whatever `Delete()` the app `User` maps onto it, an override that adds account-specific behavior included (`:13-15`). The second paragraph of the remarks adds the compile-time guarantee: the base entity deliberately does **not** implement this interface, so a consumer that forgets to declare it fails the generic constraint at compile time rather than losing behavior at run time (`:18-19`). `[Rubric §1, SOLID]` (the workflow depends on the narrow erasure contract, not on the concrete `User`) and `[Rubric §15, Best Practices & Code Quality]` both apply.
+- **Walkthrough**: one declared member, `Result Delete()` (`:30`), documented as soft-delete (setting `IsDeleted`) plus whatever the app couples to deletion (`:25`), returning a failure when the account is already deleted (`:29`). The comment states what it does **not** do: revoking the account's refresh sessions is the shared workflow's job, through [IRefreshSessionStore](#irefreshsessionstore), a required dependency registered on every host (`:26-27`). Inherited from [IAnonymizable](group-02-domain-building-blocks.md#ianonymizable) is `Result Anonymize()`. The order is visible in the caller: cast once to the interface (`IErasableUser erasable = user;`, `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:150`, with the reason spelled out at `:147-149`), `erasable.Delete()` first (`:151`), the app's own tail hook next (`OnAfterSoftDeleteAsync`, `:158`), then `erasable.Anonymize()` (`:165`), each short-circuiting on failure, and only then the session revocation and anonymization through the injected store (`refreshSessions`, `:99`; `RevokeAndAnonymizeAllAsync`, `:177`), so all of it commits or rolls back in the one save.
+- **Why it's built this way**: soft-delete alone hides a row but retains its personal data, so it does not satisfy an erasure request; anonymize-in-place overwrites the personal fields while keeping the row so foreign keys and the audit trail survive ([ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html)). Splitting the two into separate members lets the workflow run app-specific work between them, which the handler documents as the only point where an app can both read personal data that anonymization is about to erase and enlist further aggregates in the same unit of work (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:49-52`). Keeping session revocation out of `Delete()` means no app can forget it. `[Rubric §30, Compliance, Privacy & Data Governance]` assesses exactly this: an erasure path that does not destroy referential integrity.
+- **Where it's used**: the generic constraint `where TUser : AuditableAggregateRootEntity<UserIdentifierType>, IErasableUser` on the shared delete-user workflow (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:103`), implemented by each app's [User](group-24-identity-module.md#user) aggregate (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:39-40`, `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/User.cs:30-31`). Neither app overrides `Delete()`: ADC's class comment states the soft-delete is the inherited one and raises no domain event, the erasure being announced instead by the `UserDeleted` integration event its `DeleteUserHandler` raises (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:28-30`).
 
 ### ICurrentUserService
 > MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Infrastructure.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ICurrentUserService.cs:10` · Level 8 · interface
@@ -5061,9 +5120,9 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **What it is**: the Application layer's read-only window onto the authenticated caller: the raw `ClaimsPrincipal`, a strongly-typed `UserId`, the caller's first role, the full role set, a generic typed-claim reader, and a role-membership helper. It answers "who is calling?" without any handler ever touching `HttpContext`.
 - **Depends on**: `System.Security.Claims` and `IParsable<T>` (BCL, `:1`) plus the solution-wide `UserIdentifierType` alias (`:16`); see [primer §2](00-primer.md#2-architectural-styles-this-codebase-commits-to). It reads role claims through [ClaimsPrincipalExtensions](#claimsprincipalextensions) (`MMCA.Common.Shared.Auth`, imported at `:2`). Its adapter is [CurrentUserService](#currentuserservice) in Infrastructure.
 - **Concept introduced: the caller-identity port with behavior on the interface.** `[Rubric §3, Clean Architecture]` assesses whether inner layers stay free of transport types, and `[Rubric §1, SOLID]` (interface segregation) whether a contract exposes only what its clients need. A handler must know the caller to run ownership checks and to stamp audit fields, but it must not depend on `IHttpContextAccessor`, which would drag ASP.NET Core into the Application project. This interface is that inversion, and the adapter is the only place the accessor appears (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/CurrentUserService.cs:17`, `:25`). What makes it worth studying is the use of **default interface members**: `Roles` (`:46-61`) and `IsInRole` (`:83-84`) ship real implementations on the contract, so every implementer and every hand-written test double inherits correct multi-role behavior instead of re-deriving it.
-- **Walkthrough**: `ClaimsPrincipal User` (`:13`) exposes the full principal for advanced inspection. `UserIdentifierType? UserId` (`:16`) is the typed identifier, nullable because an unauthenticated request has no user. `string? Role` (`:23`) is documented as the **first** role claim only, with the remarks at `:19-22` steering callers to `Roles` or `IsInRole` for membership checks. `Roles` (`:46-61`) is the interesting member: it reads every role claim through `User.GetRoleValues()` (`:52`), the framework's one role-claim predicate (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:60`), which accepts each claim type the JWT middleware may produce (`ClaimTypes.Role` when inbound claim mapping is on, or the raw `role` / `roles` claim when it is off, `ClaimsPrincipalExtensions.cs:92-94`) and returns an empty sequence for a null principal (`ClaimsPrincipalExtensions.cs:61-62`), so `User` is null-guarded even though the property is declared non-nullable (comment at `:50-51`). It then falls back to a single-element list built from `Role` when the principal yields nothing (`:59`). Sharing that predicate means the current-user service cannot drift from what the authorization handler treats as a role (`ClaimsPrincipalExtensions.cs:73-75`). The long remarks at `:28-45` justify both accommodations from the nature of a default interface member: it runs against *every* implementation, including a hand-written double or a mock that stubs only `Role`, where reading claims alone would have reported no roles and silently turned an authorization check into a denial, and dereferencing a null principal would have turned it into a `NullReferenceException`. Claims win when present, so a genuine multi-role principal is still read in full. `T? GetClaimValue<T>(string claimType) where T : struct, IParsable<T>` (`:70-71`) parses a named claim into any parsable value type and returns `null` when the claim is missing or unparseable, which is how a module reads its own claim (the doc names `speaker_id`, `:65`) without Common ever knowing that claim exists. `IsInRole(string roleName)` (`:83-84`) is `Roles.Any(role => string.Equals(role, roleName, StringComparison.OrdinalIgnoreCase))`.
+- **Walkthrough**: `ClaimsPrincipal User` (`:13`) exposes the full principal for advanced inspection. `UserIdentifierType? UserId` (`:16`) is the typed identifier, nullable because an unauthenticated request has no user. `string? Role` (`:23`) is documented as the **first** role claim only, with the remarks at `:19-22` steering callers to `Roles` or `IsInRole` for membership checks. `Roles` (`:46-61`) is the interesting member: it reads every role claim through `User.GetRoleValues()` (`:52`), the framework's one role-claim predicate (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:61`), which accepts each claim type the JWT middleware may produce (`ClaimTypes.Role` when inbound claim mapping is on, or the raw `role` / `roles` claim when it is off, `ClaimsPrincipalExtensions.cs:93-95`) and returns an empty sequence for a null principal (`ClaimsPrincipalExtensions.cs:62-63`), so `User` is null-guarded even though the property is declared non-nullable (comment at `:50-51`). It then falls back to a single-element list built from `Role` when the principal yields nothing (`:59`). Sharing that predicate means the current-user service cannot drift from what the authorization handler treats as a role (`ClaimsPrincipalExtensions.cs:74-76`). The long remarks at `:28-45` justify both accommodations from the nature of a default interface member: it runs against *every* implementation, including a hand-written double or a mock that stubs only `Role`, where reading claims alone would have reported no roles and silently turned an authorization check into a denial, and dereferencing a null principal would have turned it into a `NullReferenceException`. Claims win when present, so a genuine multi-role principal is still read in full. `T? GetClaimValue<T>(string claimType) where T : struct, IParsable<T>` (`:70-71`) parses a named claim into any parsable value type and returns `null` when the claim is missing or unparseable, which is how a module reads its own claim (the doc names `speaker_id`, `:65`) without Common ever knowing that claim exists. `IsInRole(string roleName)` (`:83-84`) is `Roles.Any(role => string.Equals(role, roleName, StringComparison.OrdinalIgnoreCase))`.
 - **Why it's built this way**: the remarks at `:79-82` record the reasoning behind `IsInRole` checking every claim rather than comparing against `Role`. Comparing against the first role alone matched only whichever role happened to be listed first, which is latent today because tokens carry a single role, and would have surfaced silently as an authorization denial the moment a second role was added. Typing `UserId` as the per-app alias instead of a generic parameter keeps the interface concrete and easy to mock while staying correct for each app. `[Rubric §11, Security]` and `[Rubric §15, Best Practices & Code Quality]` both apply.
-- **Where it's used**: registered as scoped against [CurrentUserService](#currentuserservice) at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:398`. It supplies the `Roles` set the CQRS authorization decorators check permissions against (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationCommandDecorator.cs:30`, and its query twin; see [group 05](group-05-cqrs-pipeline.md)); it is how audit fields get their actor, since [DbContextFactory](group-07-persistence-ef-core.md#dbcontextfactory) passes `_currentUserService.UserId` into every save (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:69`, used at `:297`, `:340`, `:370`, `:431` and `:482`); and it backs the ownership check in [OwnerOrAdminFilter](#owneroradminfilter) and the framework's account controllers.
+- **Where it's used**: registered as scoped against [CurrentUserService](#currentuserservice) at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:408`. It supplies the `Roles` set the CQRS authorization decorators check permissions against (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationCommandDecorator.cs:30`, and its query twin; see [group 05](group-05-cqrs-pipeline.md)); it is how audit fields get their actor, since [DbContextFactory](group-07-persistence-ef-core.md#dbcontextfactory) passes `_currentUserService.UserId` into every save (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:69`, used at `:297`, `:340`, `:370`, `:431` and `:482`); and it backs the ownership check in [OwnerOrAdminFilter](#owneroradminfilter) and the framework's account controllers.
 - **Caveats / not-in-source**: `Role` deliberately reports only the first role claim; treat it as a display value and use `Roles` or `IsInRole` for any decision.
 
 ### MachineClientSecret
@@ -5162,7 +5221,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   calls `Rotate`, `Promote` and `Revoke` (`:182,201,227`). [`IMachineClientStore`](#imachineclientstore)
   is its persistence contract; [`EFMachineClientStore`](group-07-persistence-ef-core.md#efmachineclientstore)
   calls `RecordUse`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/MachineClients/EFMachineClientStore.cs:74`)
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/MachineClients/EFMachineClientStore.cs:76`)
   and [`MachineClientModelBuilderExtensions`](group-07-persistence-ef-core.md#machineclientmodelbuilderextensions)
   maps it. In ADC the table first appears in the Identity migration `20261112192549_AddMachineClients`
   (`MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Identity/Migrations/`).
@@ -5192,7 +5251,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept introduced: publishing a public key instead of sharing a secret.** `[Rubric §11, Security]` assesses key management and blast radius, and `[Rubric §7, Microservices Readiness]` assesses whether a module can be lifted out without a rewrite. In an extracted-service topology, symmetric HS256 would require every service to hold the same secret, so any one compromised service can mint tokens for all of them. The asymmetric alternative ([ADR-004](https://ivanball.github.io/docs/adr/004-authentication-dual-fetch.html)) keeps the RSA private key inside the Identity service and publishes only the public key at a well-known URL; peers fetch it and validate signatures without ever being able to sign. `IJwksProvider` is how the Identity API obtains that public key set to serve.
 - **Walkthrough**: a single synchronous member, `JsonWebKeySet GetJsonWebKeySet()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/IJwksProvider.cs:19`). Synchronous is the deliberate shape because key material is resolved once and cached in-process by the implementation. The doc comment sets a contract that the implementation must honor: return an **empty** key set rather than throwing when no signing key is configured (`:13-17`), so `/.well-known/jwks.json` stays a valid, pollable URL even in a host where JWKS publishing is off.
 - **Why it's built this way**: an interface here lets tests inject a pre-built key set with no file IO, and the empty-set contract makes the endpoint safe to map unconditionally instead of behind a feature check.
-- **Where it's used**: registered as `services.TryAddSingleton<IJwksProvider, RsaJwksProvider>()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:256`) immediately after the `JwksSettings` options binding (`:240-243`); the JWKS minimal-API endpoint calls it, and consuming services fetch the resulting document through `AddForwardedJwtBearer` at startup (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/IJwksProvider.cs:9`).
+- **Where it's used**: registered as `services.TryAddSingleton<IJwksProvider, RsaJwksProvider>()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:262`) immediately after the `JwksSettings` options binding (`:240-243`); the JWKS minimal-API endpoint calls it, and consuming services fetch the resulting document through `AddForwardedJwtBearer` at startup (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/IJwksProvider.cs:9`).
 
 ### JwtSigningAlgorithm
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSigningAlgorithm.cs:23` · Level 0 · enum
@@ -5208,17 +5267,30 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Why it's built this way**: the values encode deployment shape and key type rather than a compatibility level (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSigningAlgorithm.cs:4-6`). A single-process monolith that will never be split skips key-pair management entirely; everything else picks an asymmetric algorithm, and because validators accept all three, moving between them is a key rotation rather than a cutover.
 - **Where it's used**: [JwtSettings.SigningAlgorithm](#jwtsettings) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs:37`) and its conditional validation (`:114`, `:121`, `:128`), [JwksAdditionalKey.Algorithm](#jwksadditionalkey) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwksSettings.cs:219`), `RsaJwksProvider.CurrentKeyAlgorithm` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/RsaJwksProvider.cs:37-40`), [TokenService](#tokenservice), and `BuildValidationParameters` in the API startup extensions (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:226`).
 
+### LockoutScope
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:347` · Level 0 · record struct (private, readonly, nested in LoginProtectionService)
+
+- **What it is**: a private `readonly record struct` nested in [LoginProtectionService](#loginprotectionservice) that names one lockout scope and carries everything the lockout code needs to act on it: the scope's `Name`, its four cache and counter keys (`Attempts`, `Lockout`, `LockoutUntil`, `Marker`) and the failure count (`Threshold`) that locks it (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:346-353`).
+- **Depends on**: nothing beyond `string` and `int`. It exists only inside the `LoginProtectionService` partial that owns the lockout (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:31`).
+- **Concept introduced: one code path, parameterized by scope.** `[Rubric §11, Security]` assesses brute-force protection, and the service counts every sign-in failure in two scopes at once: the account on one client network, and the account on every network (STRIDE-D-002, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:12-22`). `[Rubric §15, Best Practices & Code Quality]` applies to how that is done: rather than two copies of the read, record, lock and reset logic, each private helper takes a `LockoutScope` and reads its keys and threshold from it, so the two scopes cannot drift apart in behavior.
+- **Walkthrough**
+  - Fields: `Name` is the scope label (`"network"` or `"account"`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:33-34`) that tags the lockout log line and the `mmca.auth.lockout` counter (`:258-259`); `Attempts` is the counter-store key of the failure count; `Lockout` and `LockoutUntil` are the cache keys of the lockout flag and its end instant; `Marker` is the counter-store key that keeps a lockout alive through a cache outage; `Threshold` is the count at which the scope locks (`:348-353`).
+  - Built in two places. `NetworkScope(email, clientIpAddress)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:285-297`) uses the `login:attempts:`, `login:lockout:`, `login:lockout-until:` and `login:lockout-mark:` prefixes over the account's [EmailIdentity](#emailidentity)`.KeySegment`, appends `:net:{hash}` when the client network is known, and takes `MaxFailedAttempts` as its threshold. `AccountScope(email)` (`:300-310`) uses the `login:account-*` prefixes and takes `MaxFailedAttemptsPerAccount`.
+  - Consumed by `ReadLockoutAsync` (`:125-164`), `IsMarkedLockedOutAsync` (`:170-180`), `RecordFailureAsync` (`:206-228`), `LockAsync` (`:230-261`) and `ResetScopeAsync` (`:264-278`).
+- **Why it's built this way**: a `readonly record struct` is a value with no allocation and no identity, which fits a bundle of strings rebuilt per call. Keeping it `private` keeps the key layout an implementation detail of the service rather than a public contract, and every key it carries holds hashes only, never an address (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:27-28`).
+- **Where it's used**: only inside [LoginProtectionService](#loginprotectionservice), across its `.Lockout.cs` partial (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:49-56`, `:87-88`, `:113-114`).
+
 ### LoginProtectionSettings
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionSettings.cs:9` · Level 0 · class (sealed)
 
 - **What it is**: strongly typed, `[Range]`-validated configuration for brute-force login lockout and registration rate limiting, bound from the `LoginProtection` configuration section (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionSettings.cs:5-7`).
 - **Depends on**: `System.ComponentModel.DataAnnotations` for `[Range]` (BCL, `:1`). Consumed by [LoginProtectionService](#loginprotectionservice) through `IOptions<LoginProtectionSettings>`.
-- **Concept**: `[Rubric §11, Security]` assesses whether brute-force defenses exist and are tunable, and this settings class is where the policy numbers live rather than being hard-coded into a handler. `[Rubric §15, Best Practices & Code Quality]` also applies in a small way: five `init`-only properties with defaults mean an app that configures nothing still gets a safe policy, and an app that configures one value inherits the rest.
+- **Concept**: `[Rubric §11, Security]` assesses whether brute-force defenses exist and are tunable, and this settings class is where the policy numbers live rather than being hard-coded into a handler. `[Rubric §15, Best Practices & Code Quality]` also applies in a small way: six `init`-only properties with defaults mean an app that configures nothing still gets a safe policy, and an app that configures one value inherits the rest.
 - **Walkthrough**: `const string SectionName = "LoginProtection"` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionSettings.cs:12`) names the bound section. Two concerns follow.
-  - Account lockout: `MaxFailedAttempts` (default 5, `[Range(1, 100)]`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionSettings.cs:17-18`), `MaxLockoutSeconds` (default 300, `[Range(1, 3600)]`, `:23-24`), `FailedAttemptWindowMinutes` (default 30, `[Range(1, 1440)]`, `:30-31`). The window comment (`:26-29`) is load-bearing for understanding the service: the attempt counter resets by cache expiration, not by a sweep job.
-  - Registration rate limiting: `MaxRegistrationsPerIpPerHour` (default 10, `[Range(1, 10000)]`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionSettings.cs:36-37`) and `RegistrationRateLimitWindowMinutes` (default 60, `[Range(1, 1440)]`, `:42-43`).
-- **Why it's built this way**: `sealed` with `init`-only properties gives an immutable options object. Every property carries a `[Range]`, and the registration wires `.ValidateDataAnnotations().ValidateOnStart()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:173-176`), so an obviously unsafe value such as `MaxFailedAttempts = 0` fails the host at startup instead of quietly disabling lockout until someone notices in production. The `MaxLockoutSeconds` upper bound of 3600 is also what lets [LoginProtectionService](#loginprotectionservice) reason about its shift-clamp safely.
-- **Where it's used**: bound and validated in `AddInfrastructure` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:173-176`) immediately before [LoginProtectionService](#loginprotectionservice) is registered (`:165`). Its sibling [PasswordResetSettings](#passwordresetsettings) is bound in exactly the same shape two lines later (`:167-170`), as is [RefreshSessionSettings](#refreshsessionsettings) (`:175-178`).
+  - Account lockout, counted in two scopes: `MaxFailedAttempts` (default 5, `[Range(1, 100)]`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionSettings.cs:19-20`) is the threshold for one account from one client network (IPv4 /24, IPv6 /64, with one shared bucket per account when the address is unknown), and the lockout it trips applies to that network only (`:14-18`). `MaxFailedAttemptsPerAccount` (default 50, `[Range(1, 100000)]`, `:29-30`) is the per-account ceiling: failures from any networks inside the window, after which the account is locked on every network (STRIDE-D-002). Its doc comment states the sizing rule (`:22-27`): keep it well above `MaxFailedAttempts`, because anyone who knows the address can spend it. `MaxLockoutSeconds` (default 300, `[Range(1, 3600)]`, `:35-36`) caps the exponential backoff, and `FailedAttemptWindowMinutes` (default 30, `[Range(1, 1440)]`, `:42-43`) bounds both counts. The window comment (`:38-41`) is load-bearing for understanding the service: the attempt counter resets by cache expiration, not by a sweep job.
+  - Registration rate limiting: `MaxRegistrationsPerIpPerHour` (default 10, `[Range(1, 10000)]`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionSettings.cs:48-49`) and `RegistrationRateLimitWindowMinutes` (default 60, `[Range(1, 1440)]`, `:54-55`).
+- **Why it's built this way**: `sealed` with `init`-only properties gives an immutable options object. Every property carries a `[Range]`, and the registration wires `.ValidateDataAnnotations().ValidateOnStart()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:179-182`), so an obviously unsafe value such as `MaxFailedAttempts = 0` fails the host at startup instead of quietly disabling lockout until someone notices in production. The `MaxLockoutSeconds` upper bound of 3600 is also what lets [LoginProtectionService](#loginprotectionservice) reason about its shift-clamp safely.
+- **Where it's used**: bound and validated in `AddInfrastructure` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:179-182`) immediately before [LoginProtectionService](#loginprotectionservice) is registered (`:183`). Its sibling [PasswordResetSettings](#passwordresetsettings) is bound in exactly the same shape right after it (`:185-188`), as is [RefreshSessionSettings](#refreshsessionsettings) (`:193-196`).
 
 ### PasswordResetEntry
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:204` · Level 0 · record (internal sealed)
@@ -5291,17 +5363,18 @@ live in later groups; this chapter is the engine those endpoints call into.
   `FixedTimeEquals` (`:109`) compares the full buffer regardless of where the first byte differs, so
   the *duration* of a failed login carries no information about how close the guess was. And
   `VerifyPassword` accepts only the two shapes this hasher ever wrote before comparing anything
-  (`:99-102`): the inline comment records that the check closes a real hole (`:92-98`), an account
+  (`:99-102`): the inline comment names the hole the check closes (`:92-98`). An account
   created through external OAuth
   ([ADR-036](https://ivanball.github.io/docs/adr/036-external-oauth-login.html)) carries an empty
-  hash and salt, and earlier code derived an empty hash from an empty salt and compared two empty
-  spans, which `FixedTimeEquals` answers `true` for. The stored count is itself bounded to
+  hash and salt, and were the output length taken from the stored hash, verification would derive
+  an empty hash and compare two empty spans, which `FixedTimeEquals` answers `true` for, so any
+  password would verify against it. The stored count is itself bounded to
   `[100_000, 2_000_000]` (`:52`, `:58`, enforced at `:154`), so a tampered row can neither lower the
   cost of guessing its password nor turn a sign-in into a CPU denial of service (`:48-57`). Timing is
   closed on the other side too: a sign-in for an unknown or credential-less account burns one
   derivation at `BurnIterations` (`:67`), which is the current work factor `Iterations`, so it costs
   what verifying a current-format account costs (`:113-116`). The constant's doc records why it is
-  not the legacy factor: burning at 600,000 made an unknown address about three times slower than
+  not the legacy factor: burning at 600,000 would make an unknown address about three times slower than
   every current account, the very membership oracle the burn exists to close (`:60-66`).
   `[Rubric §15, Best Practices & Code Quality]` applies to the shape rather than the crypto: one
   algorithm, no per-app copy, so the question "which primitive authenticated this login" has exactly
@@ -5366,22 +5439,26 @@ live in later groups; this chapter is the engine those endpoints call into.
   The remaining shape (no per-app hasher, no algorithm parameter on the port) is what lets
   `[Rubric §11, Security]` be assessed once for every application.
 - **Where it's used**: registered as `services.TryAddSingleton<IPasswordHasher, PasswordHasher>()`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:407`); the type is
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:417`); the type is
   stateless, so a singleton is safe. Consumers reach it through the port:
   [`AuthenticationServiceBase<TUser>`](#authenticationservicebasetuser) takes it as a constructor
-  parameter (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:80`),
-  verifies on login (`:219`, and a failure there increments the brute-force counter at `:221`),
-  hashes on registration (`:342`), burns one derivation's cost for an unknown, credential-less or
-  service account so it is indistinguishable from a wrong password (`:204-210`, through the private
-  `BurnPasswordVerificationCost` at `:958-966`, which calls the port's `BurnVerificationCost` at
-  `:965`), and after a successful sign-in calls `RehashPasswordIfNeededAsync` (`:302`), which
-  re-derives and saves the hash only when the user implements
-  [`IPasswordRehashableUser`](#ipasswordrehashableuser) and `NeedsRehash` answers `true`
-  (`:1004-1035`, check at `:1016`);
+  parameter (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:72`),
+  verifies on login
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:81`, and
+  a failure there increments the brute-force counter at `:83`), hashes on registration
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Registration.cs:54`),
+  burns one derivation's cost for an unknown, credential-less or service account so it is
+  indistinguishable from a wrong password
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:66-73`,
+  through the private `BurnPasswordVerificationCost` at `:197-205`, which calls the port's
+  `BurnVerificationCost` at `:204`), and after a successful sign-in calls
+  `RehashPasswordIfNeededAsync` (`:165`), which re-derives and saves the hash only when the user
+  implements [`IPasswordRehashableUser`](#ipasswordrehashableuser) and `NeedsRehash` answers `true`
+  (`:243-274`, check at `:255`);
   [`ChangePasswordHandlerBase<TUser, TCommand>`](group-14-module-system-composition.md#changepasswordhandlerbasetuser-tcommand)
   verifies the current password then hashes the new one
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:57`,
-  `:108`, `:117`); and
+  `:110`, `:119`); and
   [`ResetPasswordHandlerBase<TUser, TCommand>`](group-14-module-system-composition.md#resetpasswordhandlerbasetuser-tcommand)
   only hashes
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:44`,
@@ -5389,11 +5466,11 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Caveats / not-in-source**: the upgrade happens only on a successful password sign-in, and only
   for an app whose `User` opts in through
   [`IPasswordRehashableUser`](#ipasswordrehashableuser)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:1008`), so a
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:245`), so a
   credential whose owner never signs in again keeps its older format and work factor indefinitely.
   The rehash is best-effort and runs after tokens are issued, through
   [`BestEffort`](group-03-querying-specifications.md#besteffort) with `CancellationToken.None`
-  (`:995-999`, `:1011-1034`): a failure there is logged and the record is upgraded on a later
+  (`:250-273`): a failure there is logged and the record is upgraded on a later
   sign-in. Because the burn matches a current-format record, an account still on a legacy
   600,000-iteration record verifies roughly three times slower than an unknown address until its
   first sign-in re-derives it, the residual the `BurnIterations` doc names
@@ -5437,7 +5514,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `KeySegment(string? email)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailIdentity.cs:25-26`) is expression-bodied: `Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Normalize(email))))`.
   - `Normalize(string? email)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailIdentity.cs:36-45`) returns `string.Empty` for a null, empty or whitespace-only input (`:38-39`); otherwise it calls `Email.Create(email)` (`:41`) and returns the normalized `Value` when `TryGetValue` succeeds, or `email.Trim().ToLowerInvariant()` on failure (`:43`), under `#pragma warning disable CA1308` (`:42-44`) because that fallback intentionally matches `Email`'s own RFC 5321 lowercase normalization.
 - **Why it's built this way**: `internal static` keeps the helper out of the package's public API, since it exists purely to keep the three token/lockout services' cache keys consistent with each other and with the [Email](group-02-domain-building-blocks.md#email) value object's own normalization, not to be a general-purpose utility. Hashing in the helper rather than at each call site means no key builder can forget to.
-- **Where it's used**: the key builders in [LoginProtectionService](#loginprotectionservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:82`, `:49`), [PasswordResetTokenService](#passwordresettokenservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:55`, `:55`) and [EmailConfirmationTokenService](#emailconfirmationtokenservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailConfirmationTokenService.cs:168`, `:137`) all call `KeySegment`; unit-tested directly by `EmailIdentityTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/EmailIdentityTests.cs`), and `AuthCacheKeyPrivacyTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/AuthCacheKeyPrivacyTests.cs`) exercises the three services' keys.
+- **Where it's used**: the key builders in [LoginProtectionService](#loginprotectionservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:287`, `:302`), [PasswordResetTokenService](#passwordresettokenservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:55`, `:55`) and [EmailConfirmationTokenService](#emailconfirmationtokenservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailConfirmationTokenService.cs:168`, `:137`) all call `KeySegment`; unit-tested directly by `EmailIdentityTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/EmailIdentityTests.cs`), and `AuthCacheKeyPrivacyTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/AuthCacheKeyPrivacyTests.cs`) exercises the three services' keys.
 
 ### JwksSettings
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwksSettings.cs:30` · Level 5 · class (sealed)
@@ -5449,7 +5526,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `SectionName = "Jwks"` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwksSettings.cs:33`).
   - `Enabled` (`:39`), defaulting to `false` with the rationale spelled out inline (`:35-38`): existing HMAC-only deployments must not start advertising a key set by accident.
   - `KeyId` (`:47`), `[StringLength(64)]` (`:46`), defaulting to `"default"`.
-  - `RsaPublicKeyPem` (`:54`) and `RsaPublicKeyPath` (`:60`), documented as mutually exclusive (`:49-53`, `:56-59`); the path form exists for keys mounted as a secret rather than inlined in configuration. `EcPublicKeyPem` (`:66`) is the inline P-384 key published as the current key when `Jwt:SigningAlgorithm` is ES384, and is ignored for the RSA algorithms (`:62-65`).
+  - `RsaPublicKeyPem` (`:54`) and `RsaPublicKeyPath` (`:60`): the inline PEM wins when both are set, and the path is read only when the PEM is not (`:49-53`, `:56-59`); the path form exists for keys mounted as a secret rather than inlined in configuration. `EcPublicKeyPem` (`:66`) is the inline P-384 key published as the current key when `Jwt:SigningAlgorithm` is ES384, and is ignored for the RSA algorithms (`:62-65`).
   - `AdditionalKeys` (`:81`), an `IReadOnlyList<JwksAdditionalKey>` defaulting to empty: public keys published after the current one and accepted by every local validator, never used to sign (`:68-73`). The remarks state when a removal takes effect (`:74-80`): in-process validators build their key list once, so at the next restart; forwarded validators on their next JWKS metadata refresh.
   - `Validate(ValidationContext)` (`:91-126`): seeds a set of seen ids with the current `KeyId` (`:93`), then for each entry yields a failure when the id is missing or longer than 64 characters (`:100-105`) or repeats one already seen (`:106-111`), when `ConfigurationFailure` reports a problem (`:113-116`), or otherwise when the key cannot be loaded (`:117-124`). The comment on that last branch gives the reason (`:119-120`): parsing here makes `ValidateOnStart` fail the host at startup, rather than sign-in, refresh and every authenticated request failing at first use of the key set.
   - `ConfigurationFailure(JwksAdditionalKey, string)` (`:135-152`): rejects an entry whose `Algorithm` is not asymmetric, because a published key never validates HS256 (`:137-140`); for ES384 requires `EcPublicKeyPem` (`:142-147`); for RS256 and PS256 requires `RsaPublicKeyPem` or `RsaPublicKeyPath` (`:149-151`).
@@ -5457,7 +5534,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `CreateAdditionalValidationKeys()` (`:183-184`): one `AsymmetricSecurityKey` per additional key (RSA or ECDSA, by its algorithm), in order, stamped with its key id; the doc names its callers as every local validator (`:178-182`).
   - The consuming logic, worth reading alongside: [RsaJwksProvider](#rsajwksprovider) builds its key set once behind a `Lazy<JsonWebKeySet>` in `PublicationOnly` mode (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/RsaJwksProvider.cs:31-32`), returns an empty set when `Enabled` is false (`:44-47`), resolves the current PEM by the current key's algorithm through [JwksKeyMaterial](#jwkskeymaterial) (`:51-52`), publishes the current key under `KeyId` first (`:59`) and every additional key after it (`:63-66`), and sets each JWK's `alg` from that key's own algorithm (`:88`).
 - **Why it's built this way**: default-off plus an empty key set means the endpoint is safe to map unconditionally, and two RSA key sources cover both "inline it in configuration" and "mount it as a secret" without a second code path in the provider. Publishing additional keys next to the current one is what lets a signing key rotate without a 401 wave, and checking every listed key at boot keeps a mistyped PEM or a wrong algorithm from surfacing as a run of failed sign-ins ([ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html)).
-- **Where it's used**: bound with `.ValidateDataAnnotations().ValidateOnStart()` in `AddInfrastructure` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:252-255`), immediately followed by the [IJwksProvider](#ijwksprovider) registration (`:256`). [TokenService](#tokenservice) takes it as an optional constructor dependency, falls back to `new JwksSettings().KeyId` when it is absent (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:98`), and accepts the additional keys in the refresh flow (`:104`). The in-process bearer validation parameters accept them too (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:246`), and [JwksKeyStrengthValidator](group-12-api-hosting-mapping.md#jwkskeystrengthvalidator) reads it for the startup key-strength check.
+- **Where it's used**: bound with `.ValidateDataAnnotations().ValidateOnStart()` in `AddInfrastructure` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:258-261`), immediately followed by the [IJwksProvider](#ijwksprovider) registration (`:262`). [TokenService](#tokenservice) takes it as an optional constructor dependency, falls back to `new JwksSettings().KeyId` when it is absent (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:98`), and accepts the additional keys in the refresh flow (`:104`). The in-process bearer validation parameters accept them too (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:246`), and [JwksKeyStrengthValidator](group-12-api-hosting-mapping.md#jwkskeystrengthvalidator) reads it for the startup key-strength check.
 
 ### EmailConfirmationTokenService
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailConfirmationTokenService.cs:42` · Level 6 · class (sealed)
@@ -5474,30 +5551,33 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `RecordFailedAttemptAsync` (`:175-196`): computes `attempts = entry.FailedAttempts + 1` and the remaining lifetime from `ExpiresAtUnixSeconds` against the injected clock (`:180-181`). At `MaxValidationAttempts`, or once the remaining lifetime is non-positive, it deletes the record (`:183-187`); otherwise it rewrites the entry with `entry with { FailedAttempts = attempts }` at the **remaining** TTL, not a fresh one (`:189-195`).
   - `InvalidToken()` (`:198-200`) is the single failure factory built from `EmailConfirmationErrors.InvalidToken`, so unknown, expired, mismatched and attempt-capped tokens collapse to one error rather than giving an oracle for which addresses have an outstanding confirmation.
 - **Why it's built this way**: reusing the pattern [PasswordResetTokenService](#passwordresettokenservice) established, rather than a bespoke implementation, is what keeps a third token lifecycle (login lockout, password reset, email confirmation) auditable as one idiom instead of three. [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html) frames identity-completion flows like this one as opt-in per host, and [ADR-077](https://ivanball.github.io/docs/adr/077-hybridcache-substrate.html) is the cache substrate whose shared-store read the redemption relies on. Taking `TimeProvider` rather than reading `DateTimeOffset.UtcNow` lets a test move the clock past the expiry without waiting.
-- **Where it's used**: registered `services.TryAddScoped<IEmailConfirmationTokenService, EmailConfirmationTokenService>()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:91`), after the `EmailConfirmationSettings` binding (`:83`).
+- **Where it's used**: registered `services.TryAddScoped<IEmailConfirmationTokenService, EmailConfirmationTokenService>()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:93`), after the `EmailConfirmationSettings` binding (`:83`).
 - **Caveats / not-in-source**: the request throttle is atomic in the counter store, but the failed-attempt rewrite is still a read-modify-write on the cache entry, and because redemption is not serialized, concurrent wrong guesses can undercount it against the attempt cap. Two concurrent correct redemptions can both succeed; the class remarks accept that as idempotent (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailConfirmationTokenService.cs:33-35`). A token checked through `ValidateAsync` stays redeemable until it is consumed, expires or exhausts its attempt cap (`:147-150`).
 
 ### LoginProtectionService
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:42` · Level 6 · class (sealed, partial)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:44` · Level 6 · class (sealed, partial)
 
-- **What it is**: the brute-force and rate-limiting service: exponential-backoff account lockout after repeated login failures, plus a per-IP registration rate limit (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:15-41`). The counters live in an atomic, fixed-window counter store and the lockout flag and its expiry in the cache (`:16-17`). It **fails open on a cache outage**: when the cache throws, a check answers success and an increment or reset does nothing, each with a warning log, so an unreachable cache suspends the lockout instead of failing every sign-in and registration (`:26-29`). A lockout also carries its remaining time, which the API answers as a `Retry-After` header (`:34-39`), and the registration limit answers the same way with its window as the bound. Each account entering lockout is counted once on the `mmca.auth.lockout` metric.
-- **Depends on**: [ILoginProtectionService](#iloginprotectionservice) (the Application port, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:47`); [LoginProtectionSettings](#loginprotectionsettings) via `IOptions<>` (`:45`, snapshotted at `:69`); [ICacheService](group-09-caching.md#icacheservice) (`:43`) for the lockout flag and its expiry; [ICounterStore](group-05-cqrs-pipeline.md#icounterstore) (`:44`) for the attempt and registration counters; an optional `ILogger<LoginProtectionService>` defaulting to `NullLogger` (`:46`, `:70`); an optional `TimeProvider` defaulting to `TimeProvider.System` (`:47`, `:71`); [Result](group-01-result-error-handling.md#result) and [Error](group-01-result-error-handling.md#error) (`:10`); [EmailIdentity](#emailidentity), the shared key-segment helper, at the three email key builders (`:82`, `:84`, `:91`) and the log-key hash (`:302`); [ClientAddressKey](group-12-api-hosting-mapping.md#clientaddresskey), the per-IP partition key (`:9`, `:287`); `System.Diagnostics.Metrics` for the lockout counter (`:1`); and from the BCL `SHA256` and `Encoding` for the IP key segment (`:2-3`).
-- **Concept introduced: counter keys must be normalized the same way the lookup is, and must not carry the identity they count.** `[Rubric §11, Security]` assesses brute-force protection, rate limiting and keeping personal data out of infrastructure surfaces; `[Rubric §12, Performance & Scalability]` assesses whether it is one shared service rather than logic copied per endpoint. Two mechanisms in this file deserve close reading.
-  - **Key normalization and hashing** (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:82-91`, documented at `:73-81`): `LockoutKey`, `AttemptsKey` and `LockoutUntilKey` each call [EmailIdentity](#emailidentity)`.KeySegment(email)` (`:82`, `:84`, `:91`) rather than carrying a private copy of the normalizer. Without normalization, the counter keys would be built from raw request input while the user lookup runs against the normalized value object, so `User@x.com`, `user@x.com` and `" user@x.com "` resolve to one account but get **independent** attempt counters, and an attacker defeats the [ADR-029](https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html) backoff just by varying capitalization; a malformed address (which never matches a user but still increments a counter) falls back to the same trim-and-lowercase shape so its attempts collapse onto one key too. `KeySegment` then hashes the normalized address, so the key holds a hex SHA-256 rather than the address. The registration key gets the same treatment for the client address, with one extra step: `IpKeySegment` hashes `ClientAddressKey.For(ipAddress)`, the partition key every per-IP limiter uses, so an IPv6 address counts as its /64 and an IPv4-mapped address as its IPv4 form, and rotating addresses inside one /64 does not buy a fresh registration allowance (`:277-287`). The partition is applied here rather than where the controller reads the address, because that same address is stored on the session record that sign-in history shows (`:280-282`). The hash exists because a key travels further than the entry it names (Redis key names, the two-level cache's read-fault warnings, Redis client exception text) and none of those places may carry a client address (`:271-276`). Logs go one step further: `LogKeyHash` keeps only the first `LogKeyHashLength = 12` hex characters (48 bits) of the segment (`:50`, `:302`), enough to correlate repeated lockouts of one account but too few to reverse a guessable address by trying candidates (`:296-301`).
-  - **The lockout curve** (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:166-181`): `excessAttempts = newCount - MaxFailedAttempts`, clamped to `int.MaxValue` (`:168`), drives `lockoutSeconds = Math.Min(1 << Math.Min(excessAttempts, 30), MaxLockoutSeconds)` (`:174`), doubling the lockout per excess failure (1s, 2s, 4s, and so on) up to the configured cap. The inner `Math.Min(excessAttempts, 30)` clamps the shift exponent, and the comment explains why (`:170-173`): C# masks an `int` shift count to five bits, so `1 << 31` is negative and `1 << 32` wraps back to `1`, which would silently shrink the lockout for a sufficiently persistent attacker. Since `1 << 30` already exceeds the `[Range(1, 3600)]` cap on [LoginProtectionSettings](#loginprotectionsettings)`.MaxLockoutSeconds`, deep excess always lands on the cap.
+- **What it is**: the brute-force and rate-limiting service: exponential-backoff sign-in lockout counted in two scopes at once, plus a per-IP registration rate limit (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:14-25`). The network scope locks one account on one client network (IPv4 /24, IPv6 /64) after `MaxFailedAttempts` failures, and that lockout never refuses another network; the account scope locks the account on every network after the much higher `MaxFailedAttemptsPerAccount` (STRIDE-D-002, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:12-22`). The counters live in an atomic, fixed-window counter store and the lockout flag and its expiry in the cache (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:15-16`). **The lockout holds through a cache outage**: the shipped cache answers a miss and drops a write when it is down, so every lockout is also recorded as a marker counter in the counter store, which counts in the local process on a Redis fault, and the check honors either; only when the counter store fails as well does a check answer success with a warning log (`:26-34`). A lockout carries its remaining time, which the API answers as a `Retry-After` header (`:35-42`), and the registration limit answers the same way with its window as the bound. Each scope entering lockout is counted once on the `mmca.auth.lockout` metric, tagged with the scope.
+- **Depends on**: [ILoginProtectionService](#iloginprotectionservice) (the Application port, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:49`); [LoginProtectionSettings](#loginprotectionsettings) via `IOptions<>` (`:47`, snapshotted at `:72`); [ICacheService](group-09-caching.md#icacheservice) (`:45`) for the lockout flag and its expiry; [ICounterStore](group-05-cqrs-pipeline.md#icounterstore) (`:46`) for the attempt, marker and registration counters; an optional `ILogger<LoginProtectionService>` defaulting to `NullLogger` (`:48`, `:73`); an optional `TimeProvider` defaulting to `TimeProvider.System` (`:49`, `:74`); [Result](group-01-result-error-handling.md#result) and [Error](group-01-result-error-handling.md#error) (`:10`); [LockoutScope](#lockoutscope), the private per-scope key bundle (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:347`); [EmailIdentity](#emailidentity), the shared key-segment helper, at the two scope builders (`:287`, `:302`) and the log-key hash (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:163`); [ClientAddressKey](group-12-api-hosting-mapping.md#clientaddresskey), the per-IP partition key (`:9`, `:148`, and the IPv6 network at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:340`); `System.Diagnostics.Metrics` for the lockout counter (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:1`); `System.Net` and `System.Net.Sockets` for parsing the client network (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:1-2`); and from the BCL `SHA256` and `Encoding` for the hashed key segments (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:2-3`).
+- **Concept introduced: counter keys must be normalized the same way the lookup is, must be scoped so a lockout cannot be weaponized, and must not carry the identity they count.** `[Rubric §11, Security]` assesses brute-force protection, rate limiting and keeping personal data out of infrastructure surfaces; `[Rubric §12, Performance & Scalability]` assesses whether it is one shared service rather than logic copied per endpoint. Three mechanisms deserve close reading.
+  - **Key normalization and hashing**: both scope builders call [EmailIdentity](#emailidentity)`.KeySegment(email)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:287`, `:302`) rather than carrying a private copy of the normalizer, so `User@x.com`, `user@x.com` and `" user@x.com "` share one counter and a malformed address collapses its variants the same way (`:280-284`). Without that, an attacker would defeat the [ADR-029](https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html) backoff just by varying capitalization. `KeySegment` then hashes the normalized address, so a key holds a hex SHA-256 rather than the address. The client network gets the same treatment: `NetworkKeySegment` (`:318-344`) returns `null` for a missing or unparseable address, maps an IPv4-mapped address to IPv4, zeroes the last IPv4 byte to name the /24, takes the IPv6 /64 from `ClientAddressKey.For`, and returns the hex SHA-256 of that network. The registration key does the same for the client address: `IpKeySegment` hashes `ClientAddressKey.For(ipAddress)`, the partition key every per-IP limiter uses, so rotating addresses inside one /64 does not buy a fresh registration allowance (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:138-148`). The partition is applied here rather than where the controller reads the address, because that same address is stored on the session record that sign-in history shows (`:141-143`). The hash exists because a key travels further than the entry it names (Redis key names, the two-level cache's read-fault warnings, Redis client exception text) and none of those places may carry a client address (`:132-137`). Logs go one step further: `LogKeyHash` keeps only the first `LogKeyHashLength = 12` hex characters (48 bits) of the segment (`:52`, `:163`), enough to correlate repeated lockouts of one account but too few to reverse a guessable address by trying candidates (`:157-162`).
+  - **Two lockout scopes**: a lockout tripped from one network never refuses another, so knowing someone's address is not enough to keep its owner out, while the account scope remains the backstop against guessing spread across many networks (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:14-21`). Every request with no usable address shares one "unknown network" bucket per account, keyed `login:attempts:{account}` with no network suffix, which never stands in for a known network (`:17-18`, `:24-28`); a known network appends `:net:{hash}` and the account scope has keys of its own, `login:account-*` (`:289-309`).
+  - **The lockout curve** (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:230-238`): `excessAttempts = failureCount - scope.Threshold`, clamped to `int.MaxValue` (`:232`), drives `lockoutSeconds = Math.Min(1 << Math.Min(excessAttempts, 30), MaxLockoutSeconds)` (`:238`), doubling the lockout per excess failure (1s, 2s, 4s, and so on) up to the configured cap. The inner `Math.Min(excessAttempts, 30)` clamps the shift exponent, and the comment explains why (`:234-237`): C# masks an `int` shift count to five bits, so `1 << 31` is negative and `1 << 32` wraps back to `1`, which would silently shrink the lockout for a sufficiently persistent attacker. Since `1 << 30` already exceeds the `[Range(1, 3600)]` cap on [LoginProtectionSettings](#loginprotectionsettings)`.MaxLockoutSeconds`, deep excess always lands on the cap.
 - **Walkthrough**
-  - Key builders: `LockoutKey` produces `login:lockout:{hex SHA-256 of the normalized address}` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:82`), `AttemptsKey` produces `login:attempts:{...}` (`:84`), `LockoutUntilKey` produces `login:lockout-until:{...}` (`:91`), and `RegistrationKey` produces `registration:ip:{hex SHA-256 of the client's partition key}` (`:284`, via `IpKeySegment` at `:286-287`). The expiry lives under its own key rather than in a richer lockout value, because a flag already cached as `true` must keep reading as locked and the shared-store read drops an entry it cannot deserialize (`:86-90`).
-  - Metrics: `AuthMeterName = "MMCA.Common.Auth"` (`:57`), the meter shared with the sign-in, refresh-reuse and administrative-action counters declared in the Application and API assemblies, duplicated here as a literal because each assembly declares the instruments it records (`:52-56`); `Lockouts` is the `mmca.auth.lockout` counter, unit `{event}`, incremented once per account entering lockout and never tagged with an address, a key hash or a client IP (`:61-67`).
-  - `CheckLockoutAsync(string email, CancellationToken)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:94-130`): reads the boolean lockout key through `GetFromSharedStoreAsync` (`:104`), never the replica's L1 copy, because a reset clears only the resetting replica's L1 and a local read would keep another replica locking the account out after the lockout was lifted (`:101-103`). Only for a locked account does it also read the lockout-until key and turn it into a remaining time (`:106-112`), so an unlocked sign-in costs one read. A cache miss is treated as not locked out (`?? false`), and a cache outage is caught by the `IsCacheOutage` filter (`:114`), logged, and answered with `Result.Success()` (`:116-117`), so the check fails open rather than locking everyone out. When locked, it returns `Error.TooManyRequests("Auth.TooManyAttempts", ...)` with `RetryAfter` set to that remaining time (`:125-129`).
-  - `RemainingLockout(long?)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:137-146`): `null` when no expiry was stored or it has already passed, because a zero hint would tell the client to retry into the lockout (`:132-136`).
-  - `IncrementFailedAttemptsAsync` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:149-198`): increments the attempts key in the counter store with the `FailedAttemptWindowMinutes` window (`:155-158`); the comment states the increment is atomic, so a burst of genuinely concurrent guesses counts every one, and the window is fixed by the first failure (`:151-152`). Each failure writes an Information line carrying the truncated key hash and the count (`:160-164`). Once the count reaches `MaxFailedAttempts` it writes the lockout flag and the lockout-until instant with the exponential TTL (`:166-181`), and only the attempt that first reaches the threshold logs the lockout Warning and adds one to `mmca.auth.lockout` (`:183-191`), so a credential-stuffing run that keeps guessing adds one line and one increment per locked account. A cache outage is logged and swallowed (`:194-197`).
-  - `ResetFailedAttemptsAsync` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:201-213`): on a successful login, resets the attempts counter in the counter store and removes the lockout flag and its expiry from the cache (`:205-207`), with the same log-and-swallow handling of a cache outage (`:209-212`).
-  - `CheckRegistrationRateLimitAsync(string? ipAddress, ...)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:216-247`): a null or empty IP is unrestricted (`:218-221`); otherwise it reads the per-IP count from the counter store (`:227`) and, once it reaches `MaxRegistrationsPerIpPerHour`, fails with `Error.TooManyRequests("Auth.RegistrationRateLimitExceeded", ...)` whose `RetryAfter` is the full `RegistrationRateLimitWindowMinutes` window (`:238-246`). The comment gives both halves of that choice (`:235-237`): a rate limit is a 429 with a `Retry-After`, as the lockout is, never a 401 a client would read as an expired session, and the counter store exposes no remaining lifetime, so the hint is the full window. A cache outage returns `Result.Success()` (`:229-233`).
-  - `IncrementRegistrationCountAsync` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:250-269`): no-ops on a missing IP (`:252-255`) and otherwise increments the per-IP counter with the `RegistrationRateLimitWindowMinutes` window (`:260-263`), a fixed window anchored to the first registration from that address (`:257`), logging and swallowing a cache outage (`:265-268`).
-  - Outage handling and logging helpers: `IsCacheOutage` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:293-294`) treats every cache fault as an outage except the caller's own cancellation, which keeps propagating; a cancellation the caller did not request (a store-side timeout) counts as an outage (`:289-292`). Three source-generated `[LoggerMessage]` methods follow: `LogCacheUnavailable`, a warning that logs the operation name, never the key (`:304-306`); `LogFailedAttemptRecorded` at Information (`:308-310`); and `LogLockoutTripped` at Warning (`:312-314`), the last two carrying only the truncated key hash.
-- **Why it's built this way**: reusing [ICacheService](group-09-caching.md#icacheservice) (Redis in production, in-memory fallback) for the lockout flag and [ICounterStore](group-05-cqrs-pipeline.md#icounterstore) for the counts, instead of a bespoke store, keeps the service thin and lets both expire naturally by TTL rather than needing a sweep job; `IOptions<>` keeps every threshold configurable per environment ([ADR-029](https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html)). Registered scoped (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:177`), after the `LoginProtectionSettings` binding (`:173-176`).
-- **Where it's used**: injected into [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:81`), which calls all five port members across its login and registration flows: the lockout check (`:184`), an increment on both the unknown-or-credential-less branch and the wrong-password branch (`:211`, `:221`), the reset on success (`:281`), and the registration rate-limit check and increment (`:329`, `:392`); a further increment sits at `:885`. Incrementing on the unknown-user branch as well as the wrong-password branch is what keeps the endpoint from becoming a user-enumeration oracle by timing or by lockout behavior. Use-case handlers also take it as a constructor parameter (for example `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:46`).
-- **Caveats / not-in-source**: the counter store does not throw on a Redis fault; it counts in the local process instead, so through an outage the attempt and registration counts keep running per replica rather than across the fleet (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:29-31`). When the cache itself throws, the lockout write fails with everything else in the try block and is swallowed (`:194-197`), so no lockout applies until the cache is back. Both windows are fixed, not sliding: a failure or registration late in a window does not extend it (`:151-152`, `:257`). Because the registration `Retry-After` is the full window rather than the time left in it, a client can be told to wait longer than it needs to.
+  - The class is split in two partials: `LoginProtectionService.cs` holds the constructor, the metric, the registration limit and the logging helpers; `LoginProtectionService.Lockout.cs` holds the sign-in lockout (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:11-31`).
+  - Metrics: `AuthMeterName = "MMCA.Common.Auth"` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:59`), the meter shared with the sign-in, refresh-reuse and administrative-action counters declared in the Application and API assemblies, duplicated here as a literal because each assembly declares the instruments it records (`:54-58`); `Lockouts` is the `mmca.auth.lockout` counter, unit `{event}`, incremented once per lockout entered and tagged only with its scope under `mmca.auth.lockout.scope`, never an address, a key hash or a client IP (`:63-70`, tag name at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:35`).
+  - Each of the three lockout members has an `[Obsolete]` overload without a client address, kept so existing callers and implementations compile; it forwards with `clientIpAddress: null`, so the failures land in the unknown-network bucket (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:37-42`, `:77-82`, `:103-108`).
+  - `CheckLockoutAsync(string email, string? clientIpAddress, CancellationToken)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:45-75`): reads the network scope first and the account scope only when the network is not locked (`:47-58`); when the first read met a cache fault, the account scope goes straight to its counter-store marker rather than asking the failed cache again (`:53-56`). One warning is logged for a fault on either read (`:60-63`). When locked, it returns `Error.TooManyRequests("Auth.TooManyAttempts", ...)` with `RetryAfter` set to the remaining time (`:70-74`).
+  - `ReadLockoutAsync` (`:125-164`): reads the boolean flag through `GetFromSharedStoreAsync` (`:145`), never the replica's L1 copy, because a reset clears only the resetting replica's L1 and a local read would keep another replica locking the account out after the lockout was lifted (`:142-144`). Only for a locked scope does it also read the lockout-until key and turn it into a remaining time (`:147-152`). Because an absent flag can mean the cache is down, an unlocked flag is then checked against the counter-store marker (`:159-163`). `IsMarkedLockedOutAsync` (`:170-180`) answers `false` when the counter store fails too, so with both stores down the check fails open rather than refusing everyone (`:166-169`).
+  - `RemainingLockout(long?)` (`:187-196`): `null` when no expiry was stored or it has already passed, because a zero hint would tell the client to retry into the lockout (`:182-186`).
+  - `IncrementFailedAttemptsAsync(string email, string? clientIpAddress, CancellationToken)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:85-101`): records the failure in the network scope and then the account scope (`:87-88`), logs one warning for a fault in either (`:89-92`), and writes an Information line carrying the truncated key hash and the network-scope count (`:94-100`). `RecordFailureAsync` (`:206-228`) increments the scope's attempts key with the `FailedAttemptWindowMinutes` window, atomically and with the window fixed by the first failure (`:208-215`), calls `LockAsync` once the count reaches the scope's threshold (`:217-220`), and fails soft per scope so an outage in one never skips the other (`:198-201`). `LockAsync` (`:230-261`) writes the counter-store marker first (reset, then increment with the lockout duration, so this lockout's length is the one that counts), so a cache that throws on the flag write still leaves a lockout (`:241-245`), then the cache flag and the lockout-until instant (`:246-251`). Only the attempt that first reaches the threshold logs the lockout Warning with the scope name and adds one to `mmca.auth.lockout` (`:253-260`), so a credential-stuffing run adds one line and one increment per locked scope.
+  - `ResetFailedAttemptsAsync(string email, string? clientIpAddress, CancellationToken)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:111-119`): clears the network scope and the account scope, each through `ResetScopeAsync` (`:264-278`), which resets the attempts counter and the marker in the counter store and removes the flag and its expiry from the cache (`:268-271`), logging one warning for a fault in either.
+  - `CheckRegistrationRateLimitAsync(string? ipAddress, ...)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:77-108`): a null or empty IP is unrestricted (`:79-82`); otherwise it reads the per-IP count from the counter store (`:88`) and, once it reaches `MaxRegistrationsPerIpPerHour`, fails with `Error.TooManyRequests("Auth.RegistrationRateLimitExceeded", ...)` whose `RetryAfter` is the full `RegistrationRateLimitWindowMinutes` window (`:99-107`). The comment gives both halves of that choice (`:96-98`): a rate limit is a 429 with a `Retry-After`, as the lockout is, never a 401 a client would read as an expired session, and the counter store exposes no remaining lifetime, so the hint is the full window. A cache outage returns `Result.Success()` (`:90-94`).
+  - `IncrementRegistrationCountAsync` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:111-130`): no-ops on a missing IP (`:113-116`) and otherwise increments the per-IP counter with the `RegistrationRateLimitWindowMinutes` window (`:121-124`), a fixed window anchored to the first registration from that address (`:118`), logging and swallowing a cache outage (`:126-129`).
+  - Outage handling and logging helpers: `IsCacheOutage` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:154-155`) treats every cache fault as an outage except the caller's own cancellation, which keeps propagating; a cancellation the caller did not request (a store-side timeout) counts as an outage (`:150-153`). Three source-generated `[LoggerMessage]` methods follow: `LogCacheUnavailable`, a warning that logs the operation name, never the key, and states that a lockout recorded in the counter store still applies (`:165-167`); `LogFailedAttemptRecorded` at Information (`:169-171`); and `LogLockoutTripped` at Warning with the scope name (`:173-175`), the last two carrying only the truncated key hash.
+- **Why it's built this way**: reusing [ICacheService](group-09-caching.md#icacheservice) (Redis in production, in-memory fallback) for the lockout flag and [ICounterStore](group-05-cqrs-pipeline.md#icounterstore) for the counts and the marker, instead of a bespoke store, keeps the service thin and lets every entry expire naturally by TTL rather than needing a sweep job; `IOptions<>` keeps every threshold configurable per environment ([ADR-029](https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html)). Scoping the lockout to the client network keeps the defense from being turned into a denial of service against a known address, and [LockoutScope](#lockoutscope) keeps the two scopes on one code path. Registered scoped (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:183`), after the `LoginProtectionSettings` binding (`:179-182`).
+- **Where it's used**: injected into [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:73`), which passes the client address to the lockout members: the lockout check (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:46`), an increment on both the unknown-or-credential-less branch and the wrong-password branch (`:73`, `:83`), and the reset on success (`:144`); the registration rate-limit check and increment (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Registration.cs:41`, `:104`); and a further increment in the sign-in gates (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.SignInGates.cs:79`). Incrementing on the unknown-user branch as well as the wrong-password branch is what keeps the endpoint from becoming a user-enumeration oracle by timing or by lockout behavior. Use-case handlers take it as a constructor parameter and pass `clientIpAddress: null`: [ChangePasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#changepasswordhandlerbasetuser-tcommand) checks, increments and resets around the current-password verification (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:104`, `:112`, `:117`), and [ResetPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#resetpasswordhandlerbasetuser-tcommand) clears the lockout after a successful reset (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:46`, `:122`).
+- **Caveats / not-in-source**: through a Redis outage the counter store counts in the local process, so the attempt counts, the lockout markers and the registration counts keep running per replica rather than across the fleet (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:29-31`); with the counter store failing as well, no lockout applies until a store is back (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:166-169`). The account-scope ceiling can be spent by anyone who knows the address, which is why its doc asks to keep it well above the network threshold (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionSettings.cs:22-27`). A caller that passes no address counts every failure in the account's single unknown-network bucket. The counter's `description` still reads "Count of accounts entering sign-in lockout" (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:70`), although it counts per scope. Both windows are fixed, not sliding: a failure or registration late in a window does not extend it (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:208-209`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:118`). Because the registration `Retry-After` is the full window rather than the time left in it, a client can be told to wait longer than it needs to.
 
 ### PasswordResetTokenService
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:34` · Level 6 · class (sealed)
@@ -5519,7 +5599,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `RecordFailedAttemptAsync` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:165-186`): computes `attempts = entry.FailedAttempts + 1` and the remaining lifetime from `ExpiresAtUnixSeconds` against the injected clock (`:170-171`). At `MaxValidationAttempts`, or once the remaining lifetime is non-positive, it deletes the record (`:173-177`). Otherwise it rewrites the entry with `entry with { FailedAttempts = attempts }` and a TTL of the **remaining** seconds, not a fresh lifetime (`:179-185`), because a wrong guess must not be able to extend how long the token stays redeemable.
   - `InvalidToken()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:188-192`) is the single failure factory: unknown, expired, mismatched, attempt-capped and lock-contended all collapse to one `Auth.InvalidResetToken` error with one message. That uniformity is deliberate: distinct errors would make the endpoint an oracle for which addresses have an outstanding reset.
 - **Why it's built this way**: [ADR-091](https://ivanball.github.io/docs/adr/091-cache-backed-password-reset.html) records the decision. It extends [ADR-029](https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html) (the cache-backed protection idiom reused here) and sits beside [ADR-032](https://ivanball.github.io/docs/adr/032-password-hashing.html), which decided how a password is stored but not how a user who has lost one gets a new one. Keeping the token out of the database is what makes the feature additive: no migration, no new table, and nothing to reap. The redeem lock is the [ADR-108](https://ivanball.github.io/docs/adr/108-distributed-lock-primitive.html) primitive, and the shared-store read leans on the [ADR-077](https://ivanball.github.io/docs/adr/077-hybridcache-substrate.html) cache substrate. Taking `TimeProvider` rather than reading `DateTimeOffset.UtcNow` lets a test move the clock past the expiry without waiting.
-- **Where it's used**: registered `services.TryAddScoped<IPasswordResetTokenService, PasswordResetTokenService>()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:183`), after the `PasswordResetSettings` binding (`:179-182`). [ForgotPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#forgotpasswordhandlerbasetuser-tcommand) calls `IssueAsync` and emails the resulting link (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:124`); [ResetPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#resetpasswordhandlerbasetuser-tcommand) calls `ValidateAndConsumeAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:77-78`) **before** the save, because leaving the token live until the write succeeds would open a replay window, and a token burned by a later invariant failure only costs the user one more reset request (`:74-76`). It is unit-tested by [PasswordResetTokenServiceTests](group-29-testing-infrastructure.md#per-project-test-rollup).
+- **Where it's used**: registered `services.TryAddScoped<IPasswordResetTokenService, PasswordResetTokenService>()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:189`), after the `PasswordResetSettings` binding (`:179-182`). [ForgotPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#forgotpasswordhandlerbasetuser-tcommand) calls `IssueAsync` and emails the resulting link (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:124`); [ResetPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#resetpasswordhandlerbasetuser-tcommand) calls `ValidateAndConsumeAsync` (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:77-78`) **before** the save, because leaving the token live until the write succeeds would open a replay window, and a token burned by a later invariant failure only costs the user one more reset request (`:74-76`). It is unit-tested by [PasswordResetTokenServiceTests](group-29-testing-infrastructure.md#per-project-test-rollup).
 - **Caveats / not-in-source**: the per-email request throttle is atomic in the counter store, so every concurrent request is counted. The redeem lock serializes redemptions, so the failed-attempt rewrite (a read-modify-write on the cache entry) does not race another redemption of the same token on a host whose lock is shared; the lock's own cross-replica strength depends on which [IDistributedLock](group-05-cqrs-pipeline.md#idistributedlock) the host registers, which is not determinable from this file.
 
 ### RsaJwksProvider
@@ -5533,7 +5613,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `CurrentKeyAlgorithm(JwtSettings?)` (`:37-40`): the configured algorithm when it is asymmetric, otherwise RS256, so a provider constructed without `JwtSettings`, or behind an HS256 issuer, publishes the current key as RS256 (`:20-22`).
   - `BuildKeySet(JwksSettings, JwtSigningAlgorithm)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/RsaJwksProvider.cs:42-69`) short-circuits to an empty `JsonWebKeySet` when `!settings.Enabled` (`:44-47`) or when the PEM resolved for the current algorithm is blank (`:51-56`). Those are the two paths that satisfy the [IJwksProvider](#ijwksprovider) never-throw contract. The comment at `:49-50` notes that a path-configured key file is read on the first request, cached on success and re-read after a failure. With a key present it publishes the current key through `JwksKeyMaterial.CreatePublicKey(currentAlgorithm, pem, settings.KeyId)` (`:59`), then each additional key from `additional.CreateValidationKey()` under `additional.Algorithm` (`:63-66`); the comment gives the ordering rule (`:61-62`): signing never uses an additional key, and a validator that ignores `kid` and takes the first key still gets the one tokens are signed with today.
   - `ToJwk(AsymmetricSecurityKey, JwtSigningAlgorithm)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/RsaJwksProvider.cs:71-90`): an `ECDsaSecurityKey` is converted with `JsonWebKeyConverter.ConvertFromECDsaSecurityKey` inside a `using` over its `ECDsa`, because the JWK carries the public point and the instance is not kept (`:74-81`); anything else is converted with `ConvertFromRSASecurityKey` (`:84`). The JWK is marked `Use = "sig"` (`:87`) and `Alg = JwtAlgorithms.ToSecurityAlgorithm(algorithm)` (`:88`), so consumers know each key's purpose and algorithm.
-- **Why it's built this way**: building every key through [JwksKeyMaterial](#jwkskeymaterial), which keeps only public parameters, guarantees the private key can never reach the JWKS document even by accident. The inline-PEM-or-path pair for RSA supports both secrets-manager injection (env var or config) and a volume-mounted key file, which are the two deployment shapes the framework's samples use. `sealed`, and registered singleton (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:256`) so the cache is process-wide.
+- **Why it's built this way**: building every key through [JwksKeyMaterial](#jwkskeymaterial), which keeps only public parameters, guarantees the private key can never reach the JWKS document even by accident. The inline-PEM-or-path pair for RSA supports both secrets-manager injection (env var or config) and a volume-mounted key file, which are the two deployment shapes the framework's samples use. `sealed`, and registered singleton (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:262`) so the cache is process-wide.
 - **Where it's used**: the JWKS minimal-API endpoint calls `GetJsonWebKeySet()` per request; see [JwksEndpointExtensions](group-12-api-hosting-mapping.md#jwksendpointextensions).
 
 ### TokenService
@@ -5641,8 +5721,8 @@ live in later groups; this chapter is the engine those endpoints call into.
     `CultureInfo.InvariantCulture`), `jti` (a fresh GUID, so a token is individually identifiable),
     `iat` as Unix seconds, and the standard name, email and role claims. The comment at `:145-148` is a
     design note worth internalizing: `sub` is the *only* carrier of the user id. A duplicate custom
-    claim used to ride alongside it, which meant two values that could disagree and two claim names
-    every reader had to know; readers now go through
+    claim alongside it would mean two values that could disagree and two claim names every reader
+    had to know, so readers go through
     [`ClaimsPrincipalExtensions`](#claimsprincipalextensions) instead. Caller-supplied claims are
     appended (`:159-162`). Then, before the token is assembled, permission claims are added
     (`:164-176`): `alreadyClaimed` collects any `Permission` claim value already present in `claims`
@@ -5704,30 +5784,31 @@ live in later groups; this chapter is the engine those endpoints call into.
   asymmetric-issuance rationale and
   [ADR-149](https://ivanball.github.io/docs/adr/149-crypto-agility-for-token-signing.html) the choice
   of algorithms. The DI lifetime deserves its own read at the registration site
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:399-405`): the comment
-  there records that a scoped lifetime disposed the underlying `RSA` at end-of-request while the static
-  `CryptoProviderCache` in `Microsoft.IdentityModel.Tokens` still held the cached
-  `AsymmetricSignatureProvider` wrapping it (`:387-390`), throwing `ObjectDisposedException` on the next
-  RS256 sign. Singleton is correct because the constructor depends only on singletons (the JWT and
-  JWKS options, the permission registry, `TimeProvider` and a logger) and the service is stateless
-  after construction (`:390-392`). Baking permission claims
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:409-415`): the comment
+  there records that a scoped lifetime would dispose the underlying RSA or ECDsa key at end-of-request
+  while the static `CryptoProviderCache` in `Microsoft.IdentityModel.Tokens` still held the cached
+  `AsymmetricSignatureProvider` wrapping it (`:410-412`), throwing `ObjectDisposedException` on the
+  next asymmetric sign. Singleton is correct because the constructor depends only on singletons (the
+  JWT and JWKS options, the permission registry, `TimeProvider` and a logger) and the service is
+  stateless after construction (`:413-415`). Baking permission claims
   into the token itself, rather than having a client call back to look them up, is the same shape
   [ADR-020](https://ivanball.github.io/docs/adr/020-permission-based-authorization.html) establishes
   for permission-based authorization: the permission set travels with the credential.
 - **Where it's used**: registered as `services.TryAddSingleton<ITokenService, TokenService>()`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:406`), which resolves
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:416`), which resolves
   [`IPermissionRegistry`](#ipermissionregistry) and the logger from the container alongside the JWT
   options. Consumed through the port in two places. [`AuthSessionIssuer`](#authsessionissuer) mints
   the tokens: its `AccessTokenLifetime` reads this service's lifetime with a 15-minute floor when the
   setting is non-positive
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:79-80`), and
-  refresh tokens are minted at `:476` and `:520`. The same file wraps this service in the private
-  [`SessionStampingTokenService`](#sessionstampingtokenservice) pass-through (`:737`), which appends the
+  refresh tokens are minted at `:501` and `:545`. The same file wraps this service in the private
+  [`SessionStampingTokenService`](#sessionstampingtokenservice) pass-through (`:766`), which appends the
   [`AuthClaimTypes`](#authclaimtypes)`.SessionId` (`sid`) claim through the `additionalClaims`
-  parameter (`:776`), so per-device session identity is layered on without this type knowing about
-  sessions at all. [`AuthenticationServiceBase<TUser>`](#authenticationservicebasetuser) reads the
-  expired token in the refresh flow
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:410`). The `sub`
+  parameter (`:828`), alongside the other per-session claims it stamps when set (`:815-822`), so
+  per-device session identity is layered on without this type knowing about sessions at all.
+  [`AuthenticationServiceBase<TUser>`](#authenticationservicebasetuser) reads the expired token in the
+  refresh flow
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:33`). The `sub`
   claim it writes is what [`CurrentUserService`](#currentuserservice) and
   [`ClaimBasedUserIdProvider`](#claimbaseduseridprovider) read back.
 - **Caveats / not-in-source**: nothing here rotates or reloads key material. The keys, including the
@@ -5737,33 +5818,39 @@ live in later groups; this chapter is the engine those endpoints call into.
   revocation are not in this file either: it only produces the random string.
 
 ### AuditHistoryEntryDTO
-> MMCA.Common.Shared · `MMCA.Common.Shared.Auditing` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Auditing/AuditHistoryEntryDTO.cs:12` · Level 0 · record (sealed)
+> MMCA.Common.Shared · `MMCA.Common.Shared.Auditing` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Auditing/AuditHistoryEntryDTO.cs:13` · Level 0 · record (sealed)
 
-- **What it is**: one recorded change in an entity's history, the read-side shape returned by
+- **What it is**: one recorded change, or one explicitly recorded event such as a personal-data
+  export, in an entity's history: the read-side shape returned by
   [IAuditTrailReader](group-05-cqrs-pipeline.md#iaudittrailreader) and served by the audit-history
-  endpoint (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auditing/AuditHistoryEntryDTO.cs:3-5,12`).
+  endpoint (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auditing/AuditHistoryEntryDTO.cs:3-6,13`).
 - **Depends on**: nothing first-party beyond the solution-wide `UserIdentifierType` alias
-  (`ChangedBy`, `AuditHistoryEntryDTO.cs:42`); BCL `Guid` and `DateTime`.
+  (`ChangedBy`, `AuditHistoryEntryDTO.cs:48`); BCL `Guid` and `DateTime`.
 - **Concept introduced, a deliberately minimal projection of an infrastructure row.**
   `[Rubric §30, Compliance/Privacy/Data Governance]` assesses whether changes to data are traceable and
   whether personal data stays protected while being traced; `[Rubric §9, API & Contract Design]` assesses
   whether a public contract carries only what its consumer needs. The remarks call the type "deliberately
   minimal in v1": it carries what a "who changed what, and when" view needs "and nothing an infrastructure
-  table happens to also store" (`AuditHistoryEntryDTO.cs:6-11`). Values are the invariant string forms
+  table happens to also store" (`AuditHistoryEntryDTO.cs:7-12`). Values are the invariant string forms
   recorded at capture time, and a value that belonged to a property marked as personal data reads as the
   redaction placeholder on both sides (`:9-10`), so the history view does not become a way around PII
   redaction. The trail itself is [ADR-075](https://ivanball.github.io/docs/adr/075-audit-trail.html).
 - **Walkthrough**: a `sealed record` of `init`-only properties, the mandatory ones marked `required`.
-  - `Id` (`:15`), the identifier of the trail row.
-  - `EntityType` (`:18`), the full CLR type name of the changed entity, and `EntityKey` (`:21`), the
+  - `Id` (`:16`), the identifier of the trail row.
+  - `EntityType` (`:19`), the full CLR type name of the changed entity, and `EntityKey` (`:22`), the
     invariant string form of its primary key.
-  - `PropertyName` (`:27`), nullable: `null` on the summary row of a create or delete (`:23-26`).
-  - `OldValue` (`:30`) and `NewValue` (`:33`), both nullable strings.
-  - `Operation` (`:36`), one of `Added`, `Modified` or `Deleted`.
-  - `ChangedBy` (`:42`), nullable: `null` when the save carried no identity, such as a background
-    service or a seeder (`:38-41`).
-  - `ChangedOn` (`:45`), the UTC instant the change was recorded, and `CorrelationId` (`:48`), the trace
-    identifier it was recorded under, when there was one.
+  - `PropertyName` (`:28`), nullable: `null` on the summary row of a create or delete and on an
+    explicit event row (`:24-27`).
+  - `OldValue` (`:31`) and `NewValue` (`:34`), both nullable strings.
+  - `Operation` (`:41`): `Added`, `Modified` or `Deleted` for a captured change, or the name of an
+    explicit event recorded through [IAuditTrailWriter](group-05-cqrs-pipeline.md#iaudittrailwriter),
+    such as `Exported` for a data-subject export (`:36-40`). It is a `string`, not an enum, so a new
+    event name needs no contract change.
+  - `ChangedBy` (`:48`), nullable: the user the change was saved as, or who caused the explicit event;
+    `null` when the save or event carried no identity, such as a background service, a seeder or the
+    system (`:43-47`).
+  - `ChangedOn` (`:51`), the UTC instant the change or event was recorded, and `CorrelationId` (`:54`),
+    the trace identifier it was recorded under, when there was one.
 - **Why it's built this way**: the reader contract lives in Application, the endpoint in API and the
   panel in the UI; placing the shape in Shared lets all of them, and a Blazor client, share it without a
   reference on Infrastructure, where the trail row lives
@@ -5784,6 +5871,8 @@ live in later groups; this chapter is the engine those endpoints call into.
   `.../Pages/Sessions/SessionDetail.razor.cs`) reference it for their history panels.
 - **Caveats / not-in-source**: it sits in the authentication group by the inventory's assignment, but it
   is an auditing contract; nothing in it relates to authentication beyond `ChangedBy` naming a user.
+  Which explicit event names exist beyond `Exported` is not fixed by this type; the doc comment names
+  only that one (`AuditHistoryEntryDTO.cs:36-40`).
 
 ### AuthClaimTypes
 > MMCA.Common.Shared · `MMCA.Common.Shared.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:9` · Level 0 · class (static)
@@ -5795,7 +5884,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   [IPermissionRegistry](#ipermissionregistry) for the role-derived half of the permission model
   (`AuthClaimTypes.cs:14`) and at the [ClaimsPrincipalExtensions](#claimsprincipalextensions) readers
   `FindUserIdValue`, `HasMultiFactor`, `HasMultiFactorWithheldRole` and `IsViewAs`
-  (`AuthClaimTypes.cs:31,57,86,119`).
+  (`AuthClaimTypes.cs:31,57,87,120`).
 - **Concept introduced, a claim vocabulary owned by the framework rather than by each reader.**
   `[Rubric §11, Security]` assesses how authentication and authorization are modeled and which facts a
   principal is allowed to carry; `[Rubric §15, Best Practices & Code Quality]` assesses single points of change. A
@@ -5825,49 +5914,51 @@ live in later groups; this chapter is the engine those endpoints call into.
     (`AuthClaimTypes.cs:41-45`): rotation mints a new session and therefore a new `sid`, a token
     issued before the claim shipped simply carries none, and nothing validates it. A missing or
     unparsable value degrades to "no current session known", never to a rejected token.
-  - `MultiFactor` (`AuthClaimTypes.cs:63`, value `"mfa"`) is an RFC 8176 (`amr`)-style claim
+  - `MultiFactor` (`AuthClaimTypes.cs:64`, value `"mfa"`) is an RFC 8176 (`amr`)-style claim
     asserting that the access token was minted after a second authentication factor was presented
-    (`AuthClaimTypes.cs:49-62`). **Presence is the assertion, not the value**: readers ask whether
+    (`AuthClaimTypes.cs:49-63`). **Presence is the assertion, not the value**: readers ask whether
     the claim exists (`ClaimsPrincipalExtensions.HasMultiFactor`), the value exists for audit and for
-    UI copy such as "you signed in with a recovery code". A token issued for an account with no
-    second factor carries no `mfa` claim at all, which is why a role that requires a second factor
-    denies such a caller rather than degrading to a plain role check. The value is one of three method names:
-    `MultiFactorMethodTotp` (`AuthClaimTypes.cs:66`, value `"otp"`), `MultiFactorMethodRecoveryCode`
-    (`AuthClaimTypes.cs:69`, value `"recovery"`) and `MultiFactorMethodPasskey` (`AuthClaimTypes.cs:76`,
+    UI copy such as "you signed in with a recovery code". A token minted without a verified second
+    factor (a password sign-in to an account with no two-factor, for one) carries no `mfa` claim at
+    all, while a passkey sign-in counts as one (`AuthClaimTypes.cs:56-61`); that is why a role that
+    requires a second factor denies such a caller rather than degrading to a plain role check. The
+    value is one of three method names:
+    `MultiFactorMethodTotp` (`AuthClaimTypes.cs:67`, value `"otp"`), `MultiFactorMethodRecoveryCode`
+    (`AuthClaimTypes.cs:70`, value `"recovery"`) and `MultiFactorMethodPasskey` (`AuthClaimTypes.cs:77`,
     value `"passkey"`). A passkey counts as multi-factor by itself, being possession of the device plus
     the authenticator's own user verification, and a refresh carries the value over like the other two
-    (`AuthClaimTypes.cs:71-75`).
-  - `MultiFactorWithheldRole` (`AuthClaimTypes.cs:89`, value `"mfa_withheld_role"`) and
-    `MultiFactorWithheldPermission` (`AuthClaimTypes.cs:96`, value `"mfa_withheld_permission"`) are
+    (`AuthClaimTypes.cs:72-76`).
+  - `MultiFactorWithheldRole` (`AuthClaimTypes.cs:90`, value `"mfa_withheld_role"`) and
+    `MultiFactorWithheldPermission` (`AuthClaimTypes.cs:97`, value `"mfa_withheld_permission"`) are
     markers, not grants. The API adds one to a validated bearer principal for each role it withheld
     because the role is listed under `Authorization:MultiFactor:RequiredForRoles` and the session carries
     no `mfa` claim, and one for each `Permission` claim it removed with that role and did not keep for a
     role the principal still holds. The token still carries the role; only the request's principal goes
     without it. The marker lets a reader tell "signed in, role withheld until a second factor" from "no
-    such role", and it never grants anything (`AuthClaimTypes.cs:78-95`).
-  - `AuthTime` (`AuthClaimTypes.cs:111`, value `"auth_time"`) is the OpenID Connect sign-in instant, in
+    such role", and it never grants anything (`AuthClaimTypes.cs:79-96`).
+  - `AuthTime` (`AuthClaimTypes.cs:112`, value `"auth_time"`) is the OpenID Connect sign-in instant, in
     Unix seconds, stamped when an interactive sign-in opens a session and carried **unchanged** across
     every refresh, so unlike `iat` it does not move when a refresh mints a new access token; a view-as
-    token carries none (`AuthClaimTypes.cs:98-104`). It is what "recently signed in" is judged by:
+    token carries none (`AuthClaimTypes.cs:99-105`). It is what "recently signed in" is judged by:
     registering a passkey requires an `auth_time` within the last ten minutes
     ([ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html)), so a
     stolen refresh token cannot keep a session fresh enough to plant one, and a token without the claim
-    reads as not recent (`AuthClaimTypes.cs:105-109`).
-  - `ViewAsActor` (`AuthClaimTypes.cs:122`, value `"act_sub"`) names the staff user behind a view-as
+    reads as not recent (`AuthClaimTypes.cs:106-110`).
+  - `ViewAsActor` (`AuthClaimTypes.cs:123`, value `"act_sub"`) names the staff user behind a view-as
     token, whose `sub` is the user being viewed
     ([ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html)).
     **Presence makes the request read-only**: every command is refused and every non-safe HTTP method
-    is rejected while it is present (`AuthClaimTypes.cs:113-121`). `ViewAsGrant` (`AuthClaimTypes.cs:128`,
+    is rejected while it is present (`AuthClaimTypes.cs:114-122`). `ViewAsGrant` (`AuthClaimTypes.cs:129`,
     value `"vag"`) is the id of the grant the token was minted for, checked on every view-as request so
-    ending the grant ends the token before it expires (`AuthClaimTypes.cs:124-127`).
-  - `ClientId` (`AuthClaimTypes.cs:134`, value `"client_id"`, RFC 9068) names the machine client a token
+    ending the grant ends the token before it expires (`AuthClaimTypes.cs:125-128`).
+  - `ClientId` (`AuthClaimTypes.cs:135`, value `"client_id"`, RFC 9068) names the machine client a token
     was issued to through the client credentials grant, whose `sub` is the client's service-account
-    user. `TokenUse` (`AuthClaimTypes.cs:140`, value `"token_use"`) is carried only by a machine token,
-    with the value `TokenUseMachine` (`AuthClaimTypes.cs:146`, value `"machine"`); a token without it was
+    user. `TokenUse` (`AuthClaimTypes.cs:141`, value `"token_use"`) is carried only by a machine token,
+    with the value `TokenUseMachine` (`AuthClaimTypes.cs:147`, value `"machine"`); a token without it was
     issued to a person. A machine token has no refresh token, no `sid`, no `auth_time` and no `mfa`
-    (`AuthClaimTypes.cs:130-145`,
+    (`AuthClaimTypes.cs:131-146`,
     [ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)).
-- **Walkthrough**: fifteen `public const string` fields and nothing else (`AuthClaimTypes.cs:24-146`).
+- **Walkthrough**: fifteen `public const string` fields and nothing else (`AuthClaimTypes.cs:24-147`).
   `const` rather than `static readonly` so the values are usable in attribute arguments and in patterns
   that require compile-time constants, the same reason [RoleNames](group-24-identity-module.md#rolenames)
   uses `const`.
@@ -5884,12 +5975,15 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `Permission` is written by [TokenService](#tokenservice) itself, one claim per permission the
     injected `IPermissionRegistry` grants the token's role, sorted ordinally and deduplicated against
     any permission claim the caller already supplied
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:164-176`), and is read
-    by [PermissionAuthorizationHandler](#permissionauthorizationhandler) and the CQRS
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:164-176`). Server-side it
+    is read by [PermissionAuthorizationHandler](#permissionauthorizationhandler) and the CQRS
     [AuthorizationGate](group-05-cqrs-pipeline.md#authorizationgate), both through
-    [ClaimsPrincipalExtensions](#claimsprincipalextensions)`.HasPermissionClaim`
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:31`,
-    `MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:47`).
+    [ClaimsPrincipalExtensions](#claimsprincipalextensions)`.HoldsPermission`, whose claim leg is
+    `HasPermissionClaim`
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:24`,
+    `MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:48`);
+    client-side the UI reads `HasPermissionClaim` directly, for example the nav menu
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor.cs:125`).
   - `Subject` is written by [TokenService](#tokenservice) as `JwtRegisteredClaimNames.Sub`
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:151`) and read through
     [ClaimsPrincipalExtensions](#claimsprincipalextensions) by
@@ -5901,9 +5995,10 @@ live in later groups; this chapter is the engine those endpoints call into.
     The method value comes from [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser),
     which maps a verified [TwoFactorOutcome](#twofactoroutcome) to `otp` or `recovery` and a passkey
     sign-in to `passkey`
-    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:626,901-902`).
+    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.SignInGates.cs:93-94`,
+    `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.AlternateSignIn.cs:108`).
     `sid` is read back by `FindSessionId` for the "my sessions" endpoint
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:296`).
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:297`).
   - The withheld markers are written by [MultiFactorRoleWithholding](#multifactorrolewithholding)
     (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/MultiFactor/MultiFactorRoleWithholding.cs:87-88`)
     and read by [MultiFactorRoleAuthorizationHandler](#multifactorroleauthorizationhandler)
@@ -5991,7 +6086,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   sign-in codes map to login-page refusals in [LoginRefusals](group-15-common-ui-framework.md#loginrefusals)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/TwoFactor/LoginRefusals.cs:51-53`).
   `EmailConfirmationPasswordRequired` is what the confirmation page branches on to ask for a password
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor.cs:266`), and
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor.cs:261`), and
   `TwoFactorRecentSignInRequired` is what the two-factor account page and enrollment panel branch on
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/TwoFactor/TwoFactorAccount.razor.cs:355`,
   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/TwoFactor/TwoFactorEnrollmentPanel.razor.cs:102`).
@@ -6058,10 +6153,10 @@ live in later groups; this chapter is the engine those endpoints call into.
   [MauiDeviceMetadataReporter](group-26-device-capability-layer.md#mauidevicemetadatareporter)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Services/MauiDeviceMetadataReporter.cs:34`) and
   accepted by [AuthControllerBase](group-12-api-hosting-mapping.md#authcontrollerbase)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:326`); passed through
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:327`); passed through
   [AuthSessionIssuer](#authsessionissuer)
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:358`) to
-  `RefreshSession.RecordDevice` (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:273`);
+  `RefreshSession.RecordDevice` (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:275`);
   read back by [RefreshSessionDevice](#refreshsessiondevice)`.ToDeviceMetadata`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/RefreshSessionDevice.cs:22`) into
   [RefreshSessionSummaryResponse](#refreshsessionsummaryresponse) and
@@ -6105,7 +6200,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   match timeout bounds evaluation of untrusted input.
 - **Where it's used**: `StrongPasswordRules<T>` feeds both length constants and all four regexes into
   its rule chain
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:255-260`);
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:263-268`);
   [PasswordComplexityAttribute](group-15-common-ui-framework.md#passwordcomplexityattribute) calls
   `Evaluate`, leaving empty input to `[Required]`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/PasswordComplexityAttribute.cs:25`);
@@ -6116,10 +6211,10 @@ live in later groups; this chapter is the engine those endpoints call into.
   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ResetPasswordModel.cs:25-26`); pinned by
   `MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/Auth/PasswordComplexityTests.cs`.
 - **Caveats / not-in-source**: the server's length messages interpolate `MinimumLength` and
-  `MaximumLength` (`CommonValidationRules.cs:255-256`), but the attribute's default message still
+  `MaximumLength` (`CommonValidationRules.cs:263-264`), but the attribute's default message still
   hard-codes "at least 8 characters" (`PasswordComplexityAttribute.cs:19`); changing the lower bound
   means editing that string too. No plain password-rules sibling remains in
-  `CommonValidationRules.cs`: `StrongPasswordRules<T>` (`CommonValidationRules.cs:248`) is the only
+  `CommonValidationRules.cs`: `StrongPasswordRules<T>` (`CommonValidationRules.cs:256`) is the only
   password validator there.
 
 ### SetRequest
@@ -6173,9 +6268,10 @@ live in later groups; this chapter is the engine those endpoints call into.
   - `Candidates` (`:84-97`) yields the current step, then each earlier step out to the window but never
     below step zero (`currentStep >= offset`, `:88`), then each later step.
   - `ComputeForStep` (`:99-124`) bounds `digits` to 1..9 (`:101-102`), writes the step as a big-endian
-    64-bit counter into a stack buffer (`:104-105`), HMAC-SHA1s it (`:107-110`, with a scoped `CA5350`
-    suppression whose justification is that authenticator apps speak HMAC-SHA1 and HMAC does not rely on
-    SHA-1 collision resistance), applies the RFC 4226 section 5.3 dynamic truncation (the low nibble of
+    64-bit counter into a stack buffer (`:104-105`), HMAC-SHA1s it (`:107-110`, with one scoped
+    suppression covering both the .NET analyzer rule `CA5350` and the Sonar rule `S4790`, whose shared
+    justification is that authenticator apps speak HMAC-SHA1 and HMAC does not rely on SHA-1 collision
+    resistance), applies the RFC 4226 section 5.3 dynamic truncation (the low nibble of
     the last byte picks four bytes, read big endian with the top bit cleared, `:112-115`), and reduces
     modulo `10^digits`, left-padding with zeros (`:117-123`).
 - **Why it's built this way**: two-factor authentication is opt-in
@@ -6216,24 +6312,25 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.ADC/Tests/Services/MMCA.ADC.Services.Tests/Live/GrpcViewAsPostureTests.cs`).
 
 ### ClaimsPrincipalExtensions
-> MMCA.Common.Shared · `MMCA.Common.Shared.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:18` · Level 1 · class (static)
+> MMCA.Common.Shared · `MMCA.Common.Shared.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:19` · Level 1 · class (static)
 
 - **What it is**: the one place the framework reads identity claims off a `ClaimsPrincipal`: the raw
-  user-id value, the parsed user id, the caller's roles, an explicit permission claim, the
-  refresh-session id, whether a second authentication factor was presented, whether the request comes
+  user-id value, the parsed user id, the caller's roles, an explicit permission claim, whether the
+  caller holds a permission by claim or by role, the refresh-session id, whether a second authentication factor was presented, whether the request comes
   from a view-as token, which roles were withheld pending a second factor, and the sign-in instant
-  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:6-18`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:7-19`).
 - **Depends on**: [AuthClaimTypes](#authclaimtypes) for the claim names it reads
-  (`ClaimsPrincipalExtensions.cs:27` `Subject`, `:131` `Permission`, `:145` `SessionId`, `:162,181`
-  `MultiFactor`, `:171` `ViewAsActor`, `:198,208` `MultiFactorWithheldRole`, `:224` `AuthTime`); the
-  solution-wide `UserIdentifierType` alias; BCL `System.Security.Claims` and `System.Globalization`
-  (`ClaimsPrincipalExtensions.cs:1-2`).
+  (`ClaimsPrincipalExtensions.cs:28` `Subject`, `:132` `Permission`, `:174` `SessionId`, `:192,211`
+  `MultiFactor`, `:201` `ViewAsActor`, `:228,238` `MultiFactorWithheldRole`, `:254` `AuthTime`);
+  [IPermissionRegistry](#ipermissionregistry) for the role leg of `HoldsPermission`
+  (`ClaimsPrincipalExtensions.cs:3,160`); the solution-wide `UserIdentifierType` alias; BCL
+  `System.Security.Claims` and `System.Globalization` (`ClaimsPrincipalExtensions.cs:1-2`).
 - **Concept introduced, one reader for a claim that arrives under two names.** `[Rubric §11,
   Security]` assesses whether identity resolution is correct and uniform, and `[Rubric §15,
   Best Practices & Code Quality]` assesses whether a fragile detail is centralized or copy-pasted. The trap is
   ASP.NET Core's inbound claim mapping. Tokens carry the user identifier in the standard `sub` claim
   only, but that single value reaches readers under two different claim types depending on which
-  pipeline produced the principal (`ClaimsPrincipalExtensions.cs:8-16`):
+  pipeline produced the principal (`ClaimsPrincipalExtensions.cs:9-17`):
   - the JWT bearer handler maps inbound `sub` onto `ClaimTypes.NameIdentifier`, the long
     `http://schemas.xmlsoap.org/...` URI;
   - a handler that materializes an identity straight from a token's claims leaves the raw `sub` in
@@ -6245,46 +6342,46 @@ live in later groups; this chapter is the engine those endpoints call into.
   the other, and "silently anonymous" in an authorization path is the worst failure shape available.
   Routing every framework reader through `FindUserIdValue` makes both shapes resolve identically, and
   means a consumer that changes its claim mapping does not lose the current user
-  (`ClaimsPrincipalExtensions.cs:13-15`). `FindAuthTime` applies the same two-shape rule to `auth_time`.
+  (`ClaimsPrincipalExtensions.cs:14-16`). `FindAuthTime` applies the same two-shape rule to `auth_time`.
   Note the deliberate use of C#'s classic `this`-parameter extension methods here rather than the
   `extension(T)` blocks the codebase uses for DI registration: these are plain static helpers on a BCL
   type.
-- **Walkthrough**: thirteen extension methods, twelve on `ClaimsPrincipal?` and one on `Claim?`, all
+- **Walkthrough**: fourteen extension methods, thirteen on `ClaimsPrincipal?` and one on `Claim?`, all
   null-tolerant by construction (a null principal or claim yields null, empty, or false rather than
   throwing).
-  - `FindUserIdValue(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:26-28`) is the primitive:
+  - `FindUserIdValue(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:27-29`) is the primitive:
     `principal?.FindFirst(AuthClaimTypes.Subject)?.Value ?? principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value`.
     Raw `sub` wins, the mapped `NameIdentifier` is the fallback, and a principal carrying neither
     yields `null`.
-  - `GetUserId(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:40-44`) parses that value into
+  - `GetUserId(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:41-45`) parses that value into
     the module's `UserIdentifierType` and returns `null` when the claim is absent or unparsable. It
     parses through `IParsable<TSelf>.TryParse` in `CultureInfo.InvariantCulture`, which the remarks
-    justify twice over (`:34-38`): it matches the writer (claims are formatted invariantly) and it
+    justify twice over (`:35-39`): it matches the writer (claims are formatted invariantly) and it
     stays correct if the solution-wide identifier alias changes shape, so the helper does not have to
     be rewritten when an app moves from `int` to `Guid`.
-  - `GetRoleValues(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:60-65`) returns every role
+  - `GetRoleValues(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:61-66`) returns every role
     value the principal carries under any of three claim types: the standard `ClaimTypes.Role` URI,
     or the raw `role`/`roles` claim an identity provider emits with inbound-claim mapping off. The
     remarks mark it SECURITY: it is the framework's **one** definition of "the caller's roles",
     because the narrower BCL `ClaimsPrincipal.IsInRole(string)` sees only the identity's own role
     claim type and can therefore disagree with the authorization handler about who is privileged.
-    The rule is scoped to access decisions (`ClaimsPrincipalExtensions.cs:56-57`): every role read
+    The rule is scoped to access decisions (`ClaimsPrincipalExtensions.cs:57-58`): every role read
     that gates access goes through here, while the UI NavMenu's BCL `IsInRole` calls only decide
     which nav links are shown, not what the caller may do. The filter itself is `IsRoleClaim()`
-    (`ClaimsPrincipalExtensions.cs:64`).
+    (`ClaimsPrincipalExtensions.cs:65`).
   - `IsRoleClaim(this Claim?, bool includeIdentityRoleClaimType = false)`
-    (`ClaimsPrincipalExtensions.cs:85-101`) is the role-claim predicate behind `GetRoleValues`: a null
+    (`ClaimsPrincipalExtensions.cs:86-102`) is the role-claim predicate behind `GetRoleValues`: a null
     claim is not a role claim, and a claim of type `ClaimTypes.Role`, `role` or `roles` (compared
     ordinally) is one. With `includeIdentityRoleClaimType` set it also matches the claim type the
     claim's own identity names as its `ClaimsIdentity.RoleClaimType`, which is what
     `ClaimsPrincipal.IsInRole(string)` reads. The remarks mark it SECURITY as the **one** role-claim
     predicate, so no reader that classifies claims as roles can drift from what the authorization
-    handler treats as a role (`ClaimsPrincipalExtensions.cs:72-76`); the parameter exists for a reader
+    handler treats as a role (`ClaimsPrincipalExtensions.cs:73-77`); the parameter exists for a reader
     that *removes* role claims, so a role the BCL check would still see cannot stay behind
     (`:78-83`).
-  - `HasRole(this ClaimsPrincipal?, string)` (`ClaimsPrincipalExtensions.cs:109-111`) is
+  - `HasRole(this ClaimsPrincipal?, string)` (`ClaimsPrincipalExtensions.cs:110-112`) is
     `GetRoleValues().Contains(role, StringComparer.OrdinalIgnoreCase)`, guarded against a blank role.
-  - `HasPermissionClaim(this ClaimsPrincipal?, string)` (`ClaimsPrincipalExtensions.cs:128-131`) checks
+  - `HasPermissionClaim(this ClaimsPrincipal?, string)` (`ClaimsPrincipalExtensions.cs:129-132`) checks
     for an [AuthClaimTypes](#authclaimtypes)`.Permission` claim matching the given permission,
     independently of role. The remarks mark it SECURITY too: both authorization gates, the HTTP
     policy handler and the CQRS pipeline gate, read it, so a grant the minting host stored and
@@ -6292,30 +6389,41 @@ live in later groups; this chapter is the engine those endpoints call into.
     claim is the only way such a grant reaches a service that does not own the grant table. It is
     additive, never a denial: a principal without the claim still passes on a role the registry
     grants.
-  - `FindSessionId(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:143-147`) reads the `sid`
-    claim and `Guid.TryParse`s it. The remarks make the degradation explicit (`:137-141`): `null` is an
+  - `HoldsPermission(this ClaimsPrincipal?, IPermissionRegistry?, string)`
+    (`ClaimsPrincipalExtensions.cs:154-160`) is the composed check: the principal must be
+    authenticated (`Identity.IsAuthenticated`) AND either carry the permission as a claim
+    (`HasPermissionClaim`) or hold a role the registry grants it to, read through `GetRoleValues`
+    (`:158-160`). A null registry means the host registered none, so the claim alone decides
+    (`:148-151`). The remarks mark it SECURITY as the framework's **one** registry-OR-claim rule
+    (`:140-146`): the HTTP permission policy handler, the CQRS authorization gate, the admin privilege
+    ceilings and the output-cache bypass all evaluate it, and an app gating in code calls it rather
+    than re-spelling the two legs, so a grant honored at one boundary cannot be denied at another. An
+    unauthenticated principal holds nothing, whatever claims it carries.
+  - `FindSessionId(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:172-176`) reads the `sid`
+    claim and `Guid.TryParse`s it. The remarks make the degradation explicit (`:166-170`): `null` is an
     ordinary answer, not an error, because tokens issued before `sid` shipped carry no such claim, and
     every reader treats its absence as "the caller's own session is unknown". Nothing authenticates on
     this value.
-  - `HasMultiFactor(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:161-162`) is
+  - `HasMultiFactor(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:191-192`) is
     `principal?.FindFirst(AuthClaimTypes.MultiFactor) is not null`. The remarks mark it SECURITY:
     presence is the whole test, and absence denies rather than falling back to a role check, because
-    only the sign-in flow stamps the claim, and only after a code verified.
-  - `IsViewAs(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:170-171`) is the same presence test
+    only the sign-in flow stamps the claim, and only after a second factor verified: a one-time or
+    recovery code, or a passkey assertion, which is multi-factor by itself (`:182-188`).
+  - `IsViewAs(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:200-201`) is the same presence test
     on `ViewAsActor`: `true` means the principal comes from a view-as token and the request is read-only.
-  - `FindMultiFactorMethod(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:180-181`) returns the
+  - `FindMultiFactorMethod(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:210-211`) returns the
     value of the `MultiFactor` claim, or `null` when the principal carries none, for audit and UI copy
     such as "signed in with a recovery code".
-  - `GetMultiFactorWithheldRoles(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:195-198`) returns
+  - `GetMultiFactorWithheldRoles(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:225-228`) returns
     the values of every `MultiFactorWithheldRole` marker in recorded order, or an empty list. The remarks
     are precise that a withheld role is **not held**: `GetRoleValues` and `HasRole` do not see it, and
     this member exists so a caller can say "set up two-factor authentication to use this role" instead of
-    treating the account as one without the role (`:188-192`).
-  - `HasMultiFactorWithheldRole(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:207-208`) is the
+    treating the account as one without the role (`:218-222`).
+  - `HasMultiFactorWithheldRole(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:237-238`) is the
     presence test for at least one such marker.
-  - `FindAuthTime(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:222-230`) reads the raw
+  - `FindAuthTime(this ClaimsPrincipal?)` (`ClaimsPrincipalExtensions.cs:252-260`) reads the raw
     `auth_time` first and falls back to `ClaimTypes.AuthenticationInstant`, the type the JWT bearer
-    handler's inbound claim map renames it to (`:215-219`), then parses whole Unix seconds into a
+    handler's inbound claim map renames it to (`:245-249`), then parses whole Unix seconds into a
     `DateTimeOffset`. It returns `null` for a token minted before the claim shipped and for a view-as
     token.
 - **Why it's built this way**: [TokenService](#tokenservice) records the other half of the story in a
@@ -6336,29 +6444,43 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ClaimBasedUserIdProvider.cs:15`); the
   [IdempotencyFilter](group-12-api-hosting-mapping.md#idempotencyfilter) uses it to scope an
   idempotency key to a caller
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:600`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:602`);
   [CurrentUserTargetingContextAccessor](group-12-api-hosting-mapping.md#currentusertargetingcontextaccessor)
   uses it for feature-flag targeting
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/FeatureManagement/CurrentUserTargetingContextAccessor.cs:116`);
   the opt-in "UserPolicy" rate-limit partition keys on `httpContext.User?.Identity?.Name` directly
   rather than on `GetUserId()`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:191-197`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:152-158`);
   [AuthControllerBase](group-12-api-hosting-mapping.md#authcontrollerbase) uses `FindSessionId()` to
   tell the session list which row is the caller's own
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:296`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:297`);
   [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) uses `GetUserId()` on the
   principal recovered from an expired access token during rotation and `FindAuthTime()` to carry the
   sign-in instant forward
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:413,443`);
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:43,73`);
   `PasskeyStepUp` judges recent sign-in with `FindAuthTime()`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyStepUp.cs:27`); and
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyStepUp.cs:33`); and
   [TestPrincipal](group-29-testing-infrastructure.md#testprincipal) writes `sub` precisely so test
   principals resolve the same way real ones do
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Infrastructure/TestPrincipal.cs:19,27`).
-  `HasPermissionClaim` backs both [PermissionAuthorizationHandler](#permissionauthorizationhandler)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:31`)
+  `HoldsPermission` backs both [PermissionAuthorizationHandler](#permissionauthorizationhandler)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:24`)
   and the CQRS [AuthorizationGate](group-05-cqrs-pipeline.md#authorizationgate)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:47`);
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:48`), as
+  well as [MultiFactorRoleAuthorizationHandler](#multifactorroleauthorizationhandler)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/MultiFactor/MultiFactorRoleAuthorizationHandler.cs:56`),
+  the output-cache bypass
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:256`)
+  and the admin privilege ceilings
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:189`,
+  `.../Administration/UsersAdminControllerBase.cs:433`,
+  `.../MachineClients/MachineClientsControllerBase.cs:189`); in ADC it gates code paths in two
+  Conference controllers and two Identity gRPC services
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Speakers/SpeakersController.cs:371`,
+  `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Grpc/AttendeesGrpcService.cs:82`). The Blazor
+  UI reads the claim leg alone, `HasPermissionClaim`, for display and page gating
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Authorization/PagePermissionAuthorizationHandler.cs:22`,
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor.cs:125`);
   `HasMultiFactor` backs the multi-factor role check in
   [MultiFactorRoleAuthorizationHandler](#multifactorroleauthorizationhandler)
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/MultiFactor/MultiFactorRoleAuthorizationHandler.cs:75`)
@@ -6453,10 +6575,10 @@ live in later groups; this chapter is the engine those endpoints call into.
   dependency for them, and this type, rather than anything in Application, is what computes and
   verifies codes.
 - **Where it's used**: registered in DI
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:58`, a
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:59`, a
   `TryAddSingleton`) as the `ITwoFactorService` implementation behind `AddTwoFactorAuthentication(config)`
-  (`DependencyInjection.Auth.cs:48`), which also registers `TimeProvider.System` with `TryAddSingleton`
-  so a host that supplies its own clock keeps it (`DependencyInjection.Auth.cs:57`), and consumed by
+  (`DependencyInjection.Auth.cs:49`), which also registers `TimeProvider.System` with `TryAddSingleton`
+  so a host that supplies its own clock keeps it (`DependencyInjection.Auth.cs:58`), and consumed by
   [`TwoFactorAuthenticator`](#twofactorauthenticator) for both TOTP and recovery-code verification.
 - **Caveats / not-in-source**: `internal sealed`, so it is reached only through the `ITwoFactorService`
   abstraction; a consumer cannot construct or type-check against this class directly.
@@ -6490,7 +6612,7 @@ live in later groups; this chapter is the engine those endpoints call into.
      one concrete type is never equal to a same-valued role of another. A *sealed* derived type is
      then free to layer a strongly-typed `IEquatable<TSelf>` plus `==`/`!=` on top, which is what
      ADC's `UserRole` does
-     (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/UserRole.cs:18,78-84`).
+     (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/UserRole.cs:18,81-87`).
   2. **It does not derive from [`ValueObject`](group-02-domain-building-blocks.md#valueobject)**, and
      that is a fitness-rule consequence, not an oversight. `ValueObjectsAreImmutableSealedInShared`
      requires every concrete class whose base type starts with
@@ -6542,11 +6664,11 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Where it's used**: the two apps consume it differently, and the difference is instructive.
   ADC derives a full sealed value object, [`UserRole`](group-24-identity-module.md#userrole), which
   fixes three roles (Organizer, Attendee, ContentEditor), interns them through `BuildLookup`
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/UserRole.cs:21-34`), exposes
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/UserRole.cs:21-37`), exposes
   `FromString` returning a `Result<UserRole>` and `IsValid` over that frozen lookup
-  (`UserRole.cs:52-66`), and adds a case-insensitive `IsOrganizer` for raw claim strings
-  (`UserRole.cs:76`) plus the sealed-type `IEquatable<UserRole>` and `==`/`!=` operators the base
-  leaves to subclasses (`UserRole.cs:78-90`). Store's `UserRole` is a **static class**, not a
+  (`UserRole.cs:55-69`), and adds a case-insensitive `IsOrganizer` for raw claim strings
+  (`UserRole.cs:79`) plus the sealed-type `IEquatable<UserRole>` and `==`/`!=` operators the base
+  leaves to subclasses (`UserRole.cs:81-93`). Store's `UserRole` is a **static class**, not a
   subclass: it fixes Admin and Customer as string properties over an `OrdinalIgnoreCase` set and
   calls the shared `RoleValue.Validate` helper for its `IsValid`
   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Domain/Users/UserRole.cs:14,26-30,37`), so
@@ -6590,7 +6712,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/TwoFactorAuthenticator.cs:77-78`);
   that is only possible because this type answers with a `Result` rather than throwing.
 - **Where it's used**: registered with `TryAddSingleton` behind `AddTwoFactorAuthentication(config)`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:62`), so a host can
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:63`), so a host can
   register its own protector first; consumed by [TwoFactorAuthenticator](#twofactorauthenticator).
 - **Caveats / not-in-source**: Not determinable from source read for this section: which caller
   invokes `Protect` when an enrollment stores the secret; the type is referenced directly only by its DI
@@ -6683,12 +6805,12 @@ live in later groups; this chapter is the engine those endpoints call into.
   that cannot take the lock is answered as invalid, the same shape `PasswordResetTokenService` uses
   (`:27-35`).
 - **Where it's used**: registered in DI
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:66`, a `TryAddScoped`)
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:68`, a `TryAddScoped`)
   as the `ITwoFactorAuthenticator` behind `AddTwoFactorAuthentication(config)`; the resolved instance is
   passed to [`AuthenticationServiceBase<TUser>`](#authenticationservicebasetuser), which
   answers `Authentication.TwoFactorRequired` or mints the `mfa` claim depending on the outcome, mapping
   `VerifiedTotp` and `VerifiedRecoveryCode` to the claim's method value
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:901-902`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.SignInGates.cs:91-94`).
 
 ### PermissionRoleEditUnit
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Auth.Administration` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/PermissionRoleEditUnit.cs:22` · Level 10 · class
@@ -6733,7 +6855,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   [ADR-108](https://ivanball.github.io/docs/adr/108-distributed-lock-primitive.html).
 - **Where it's used**: registered with `TryAddScoped` beside the role administration service, "scoped
   with the context factory it runs each edit's transaction on"
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:204-205`), and injected
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:206-207`), and injected
   into [StoredPermissionRoleAdministrationService](#storedpermissionroleadministrationservice), whose
   `SetStoredPermissionsAsync` runs every set through `RunAsync`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:158-163`).
@@ -6837,8 +6959,8 @@ live in later groups; this chapter is the engine those endpoints call into.
   (409) (`:47-52`). A set stays a diff rather than a truncate-and-insert, so an unchanged submission
   writes nothing and the `GrantedAt` stamps of untouched rows survive (`:41-44`).
 - **Where it's used**: registered in DI
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:206`, a
-  `TryAddScoped`) behind `AddStoredPermissionGrants(config)` (`DependencyInjection.Auth.cs:183`) as the
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:208`, a
+  `TryAddScoped`) behind `AddStoredPermissionGrants(config)` (`DependencyInjection.Auth.cs:185`) as the
   `IRoleAdministrationService` implementation; consumed
   through [`RolesAdminControllerBase`](group-12-api-hosting-mapping.md#rolesadmincontrollerbase), which is itself gated on
   `AdministrationPermissions.ManageRoles` (`MMCA.Common/CLAUDE.md`, "Identity completions" section).
@@ -6870,7 +6992,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   so a program can never be minted with the power to create more programs or impersonate staff.
 - **Where it's used**: the `[FromBody]` of
   [MachineClientsControllerBase](group-12-api-hosting-mapping.md#machineclientscontrollerbase)`.CreateAsync`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineClientsControllerBase.cs:78-79`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineClientsControllerBase.cs:81-82`),
   passed on to [IMachineClientService](#imachineclientservice); sent from the UI by
   [MachineClientAdmin](group-15-common-ui-framework.md#machineclientadmin) through
   `MachineClientAdminService`
@@ -6902,7 +7024,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientService.cs:268`)
   and returned from it (`MachineClientService.cs:237,265`); listed by
   [MachineClientsControllerBase](group-12-api-hosting-mapping.md#machineclientscontrollerbase)`.GetAllAsync`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineClientsControllerBase.cs:52-56`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineClientsControllerBase.cs:55-59`);
   rendered by [MachineClientAdmin](group-15-common-ui-framework.md#machineclientadmin).
 
 ### MachineTokenErrorResponse
@@ -6981,7 +7103,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyService.cs:68,190`);
   returned by [PasskeysControllerBase](group-12-api-hosting-mapping.md#passkeyscontrollerbase)
   `BeginRegistrationAsync` and `BeginSignInAsync`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Passkeys/PasskeysControllerBase.cs:65-69,233-236`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Passkeys/PasskeysControllerBase.cs:65-69,241-244`);
   consumed in the UI by `AuthUIService`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs`).
 
@@ -7058,7 +7180,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   `navigator.credentials.get` in the `AuthenticationResponseJSON` shape (`:11-14`).
 - **Where it's used**: the `[FromBody]` of the
   [PasskeysControllerBase](group-12-api-hosting-mapping.md#passkeyscontrollerbase) sign-in completion
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Passkeys/PasskeysControllerBase.cs:264`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Passkeys/PasskeysControllerBase.cs:272`),
   handled by [PasskeyService](#passkeyservice); sent from `PasskeySignInButton`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/PasskeySignInButton.razor.cs`).
 
@@ -7141,7 +7263,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   returned by
   [MachineClientsControllerBase](group-12-api-hosting-mapping.md#machineclientscontrollerbase)
   `CreateAsync` and `RotateAsync`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineClientsControllerBase.cs:73-78,104-109`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineClientsControllerBase.cs:76-81,107-112`);
   shown once by [MachineClientAdmin](group-15-common-ui-framework.md#machineclientadmin).
 
 ### AdministrationPermissions
@@ -7191,7 +7313,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   than inventing its own string (`AdministrationPermissions.cs:9-14`).
 - **Where it's used**: the controller bases carry them as class or action attributes:
   [RolesAdminControllerBase](group-12-api-hosting-mapping.md#rolesadmincontrollerbase)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:68`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:69`),
   [UsersAdminControllerBase<TUserDto>](group-12-api-hosting-mapping.md#usersadmincontrollerbasetuserdto)
   (`ManageUsers` at
   `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:67`,
@@ -7203,7 +7325,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   [AuditHistoryControllerBase](group-12-api-hosting-mapping.md#audithistorycontrollerbase)
   (`AuditHistoryControllerBase.cs:47`),
   [MachineClientsControllerBase](group-12-api-hosting-mapping.md#machineclientscontrollerbase)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineClientsControllerBase.cs:41`)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineClientsControllerBase.cs:44`)
   and
   [WebhookSubscriptionsControllerBase](group-04-events-outbox.md#webhooksubscriptionscontrollerbase)
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Webhooks/WebhookSubscriptionsControllerBase.cs:39`).
@@ -7216,7 +7338,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   grant `ManageRoles` through a stored row, since it guards the role-administration surface itself
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:256-260`),
   and `RoleAdminEdit.razor.cs` disables that permission in the edit UI for the same reason
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/RoleAdminEdit.razor.cs:260,272`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/RoleAdminEdit.razor.cs:270,282`).
   In ADC, [IdentityPermissions](group-24-identity-module.md#identitypermissions) aliases
   `ManageUsers`, `ManageRoles`, `ViewAsUsers` and `ManageClients`
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Authorization/IdentityPermissions.cs:26,41,52,64`),
@@ -7230,8 +7352,12 @@ live in later groups; this chapter is the engine those endpoints call into.
 > MMCA.Common.Shared · `MMCA.Common.Shared.Auth.Permissions` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/IPermissionCatalog.cs:24` · Level 0 · interface
 
 - **What it is**: the read-only enumeration half of the permission model: every role the compiled
-  registry grants something to, and every permission it grants to anyone, both sorted ordinally
-  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/IPermissionCatalog.cs:24-31`).
+  registry declares (including a role whose grants were all blank and so carries no permission), and
+  every permission it grants to anyone, both sorted ordinally
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/IPermissionCatalog.cs:24-34`). The
+  remarks call it the compiled universe, never the stored one: a stored grant can only pick a
+  permission out of this list, so a typo is a rejection rather than a silently inert row
+  (`IPermissionCatalog.cs:14-17`).
 - **Depends on**: nothing first-party; it is a companion abstraction to
   [IPermissionRegistry](#ipermissionregistry).
 - **Concept introduced, separating "does this role grant that permission" from "what roles and
@@ -7240,20 +7366,30 @@ live in later groups; this chapter is the engine those endpoints call into.
   `IPermissionCatalog` answers an administration-screen enumeration question, and a consumer that
   only needs to render a permission-grant matrix does not have to depend on the authorization
   interface at all.
-- **Walkthrough**: two get-only properties, `Roles` and `Permissions`, both
-  `IReadOnlyList<string>`.
+- **Walkthrough**: two get-only properties, both `IReadOnlyList<string>`: `Roles`
+  (`IPermissionCatalog.cs:30`), documented as every declared role even when that role ended up with
+  an empty permission set (`IPermissionCatalog.cs:26-29`), and `Permissions`
+  (`IPermissionCatalog.cs:33`), every permission granted to anyone. Both are sorted ordinally and
+  carry no duplicates, so a caller can render them directly (`IPermissionCatalog.cs:19-22`).
 - **Why it's built this way**: [PermissionRegistry](#permissionregistry) already holds the closed set
   of roles and permissions compiled into the host, so the catalog is a second, narrower interface
   the same class implements explicitly, rather than a second source of truth that could drift.
-- **Where it's used**: implemented explicitly by [PermissionRegistry](#permissionregistry); read by
-  `StoredPermissionRoleAdministrationService`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs`),
-  `PermissionCatalogResponse`
-  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Responses/PermissionCatalogResponse.cs`), and
-  `AuthorizationExtensions`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs`);
-  registered alongside [IPermissionRegistry](#ipermissionregistry) in both `MMCA.Common.Application`
-  and `MMCA.Common.Infrastructure` `DependencyInjection.cs`.
+- **Where it's used**: implemented explicitly by [PermissionRegistry](#permissionregistry) and by
+  [UnconfiguredPermissionRegistry](#unconfiguredpermissionregistry); injected into
+  [StoredPermissionRoleAdministrationService](#storedpermissionroleadministrationservice)
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:64`)
+  and mirrored on the wire by [PermissionCatalogResponse](#permissioncatalogresponse)
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Responses/PermissionCatalogResponse.cs:10`).
+  Three registrations supply it: [AuthorizationExtensions](#authorizationextensions) forwards it to
+  the one built [PermissionRegistry](#permissionregistry), so the catalog and the authorization check
+  are the same object
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs:206-211`);
+  `MMCA.Common.Application` adds an `UnconfiguredPermissionRegistry` fallback with `TryAdd`, so an
+  administration surface on a host with no permission model renders an empty list instead of failing
+  to activate (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:160-164`); and
+  the stored-grants path in `MMCA.Common.Infrastructure` registers its empty compiled layer as the
+  catalog when no compiled registry exists yet
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:218-228`).
 
 ### IPermissionRegistry
 > MMCA.Common.Shared · `MMCA.Common.Shared.Auth.Permissions` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/IPermissionRegistry.cs:14` · Level 0 · interface
@@ -7288,7 +7424,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   [AuthorizationExtensions](#authorizationextensions)
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs:78`) and
   injected into [PermissionAuthorizationHandler](#permissionauthorizationhandler)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:14`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:13`).
 
 ### PermissionRegistry
 > MMCA.Common.Shared · `MMCA.Common.Shared.Auth.Permissions` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/PermissionRegistry.cs:16` · Level 1 · class (sealed)
@@ -7309,25 +7445,25 @@ live in later groups; this chapter is the engine those endpoints call into.
   The registry pins the interface's two comparison rules into the data structure itself: the outer
   dictionary uses `StringComparer.OrdinalIgnoreCase` so role lookups are case-insensitive, while each
   permission set uses `StringComparer.Ordinal` so permission values must match exactly
-  (`PermissionRegistry.cs:34-37`).
+  (`PermissionRegistry.cs:33-36`).
 - **Walkthrough**: a shared empty `FrozenSet` sentinel and the frozen map field, plus two
   `IReadOnlyList<string>` backing fields for the catalog, `_roles` and `_permissions`
-  (`PermissionRegistry.cs:19-23`). The constructor (`PermissionRegistry.cs:30`) guards its argument,
-  freezes the supplied map with the two comparers (`PermissionRegistry.cs:34`), then materializes
+  (`PermissionRegistry.cs:18-22`). The constructor (`PermissionRegistry.cs:29`) guards its argument,
+  freezes the supplied map with the two comparers (`PermissionRegistry.cs:33-36`), then materializes
   `_roles` (the map's keys, ordinally sorted) and `_permissions` (every permission across every role,
-  deduplicated and ordinally sorted) once, at construction (`PermissionRegistry.cs:41-48`); the
+  deduplicated and ordinally sorted) once, at construction (`PermissionRegistry.cs:38-47`); the
   comment explains why: the registry is immutable, so computing the sorted lists once avoids
   re-sorting the whole map on every request an administration screen makes. `Roles` and
   `Permissions` (`PermissionRegistry.cs:55,58`) implement [IPermissionCatalog](#ipermissioncatalog)
   **explicitly**, with a comment explaining that the catalog's `Permissions` and the registry's
   `GetPermissions(role)` answer different questions, so a caller holding the concrete type should not
-  have to tell them apart (also Sonar CA1721); the catalog is meant to be consumed through the
-  `IPermissionCatalog` interface. `GetPermissions` (`PermissionRegistry.cs:61-65`) returns the
+  have to tell them apart (the comment also cites CA1721); the catalog is meant to be consumed through the
+  `IPermissionCatalog` interface. `GetPermissions` (`PermissionRegistry.cs:61-64`) returns the
   matching set, or the shared sentinel on a null or unknown role, so it never allocates and never
   throws: the empty-set-on-miss contract from the interface, made literal. `HasPermission`
-  (`PermissionRegistry.cs:67`) guards its inputs (`PermissionRegistry.cs:70-71`), then walks the
+  (`PermissionRegistry.cs:67`) guards its inputs (`PermissionRegistry.cs:69-70`), then walks the
   principal's roles and returns on the first role whose set contains the permission
-  (`PermissionRegistry.cs:73-83`), so the common case of a matching first role costs one dictionary
+  (`PermissionRegistry.cs:72-82`), so the common case of a matching first role costs one dictionary
   probe and one set probe.
 - **Why it's built this way**: freezing at construction trades a one-time build cost for fast,
   allocation-free, lock-free concurrent reads, which suits a startup-built structure hit on every
@@ -7341,7 +7477,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   [AuthorizationExtensions](#authorizationextensions)
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs:76-78`);
   read by [PermissionAuthorizationHandler](#permissionauthorizationhandler)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:15,43`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionAuthorizationHandler.cs:14,25`);
   its [IPermissionCatalog](#ipermissioncatalog) side is read by
   `StoredPermissionRoleAdministrationService` and exposed through `PermissionCatalogResponse`.
 
@@ -7378,10 +7514,12 @@ live in later groups; this chapter is the engine those endpoints call into.
   builder, and building again returns an equal registry (`PermissionRegistryBuilder.cs:57-60`).
 - **Why it's built this way**: mutable while assembling, immutable once built is the safe way to let
   independent modules compose one shared authorization table at startup without any shared mutable
-  state at runtime. The seal exists because, per the `Grant` exception doc, the built registry shares
-  the builder's sets, so a late grant would silently change a registry that promises to be
-  immutable, and in a host it would mean a module contributed its grants after the registry was
-  first resolved (`PermissionRegistryBuilder.cs:27-31`).
+  state at runtime. The seal exists because, per the `Grant` exception doc, the built registry holds
+  a frozen copy of the grants, so a late grant would silently never reach it, and in a host it would
+  mean a module contributed its grants after the registry was first resolved
+  (`PermissionRegistryBuilder.cs:27-31`). A role whose grants were all blank still gets an (empty)
+  entry (`PermissionRegistryBuilder.cs:43-52`), which is why the catalog's `Roles` lists it
+  ([IPermissionCatalog](#ipermissioncatalog)).
 - **Where it's used**: [AuthorizationExtensions](#authorizationextensions) registers exactly one
   builder instance and a lazily-built singleton registry over it, so the registry is materialized on
   first resolve, after every module has contributed
@@ -7391,7 +7529,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   Notification modules each pass their Shared-project grant map to it
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/DependencyInjection.cs:43`,
   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/DependencyInjection.cs:60`,
-  `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/DependencyInjection.cs:44`,
+  `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/DependencyInjection.cs:45`,
   `MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/DependencyInjection.cs:45`), and
   the token-minting Identity service applies all four maps to its own builder so the permission
   claims it mints cover every module
@@ -7420,11 +7558,11 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Walkthrough**: two positional parameters (`ChangePasswordRequest.cs:8-10`); no body.
 - **Where it's used**: bound as the body of the shared `PUT password` endpoint on
   [UserAccountAuthControllerBase<TChangePasswordCommand, TChangePreferencesCommand>](group-12-api-hosting-mapping.md#useraccountauthcontrollerbasetchangepasswordcommand-tchangepreferencescommand)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/UserAccountAuthControllerBase.cs:87,93`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/UserAccountAuthControllerBase.cs:85,91`),
   reached only through the `IUserScopedCommand<ChangePasswordRequest>` constraint on the app's command
-  (`UserAccountAuthControllerBase.cs:48`); carried by each app's
+  (`UserAccountAuthControllerBase.cs:46`); carried by each app's
   [ChangePasswordCommand](group-24-identity-module.md#changepasswordcommand)
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePassword/ChangePasswordCommand.cs:12-13`
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePassword/ChangePasswordCommand.cs:14-15`
   and its Store twin); validated by the shared
   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/ChangePasswordRequestValidator.cs:15`,
   which requires a non-empty `CurrentPassword` (`:20-21`) and includes the shared
@@ -7451,7 +7589,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   control can persist its own field in isolation. The rule is honored in exactly one place, the
   shared handler's `command.Request.Culture ?? user.PreferredCulture` /
   `command.Request.Theme ?? user.PreferredTheme` coalesce
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePreferences/ChangePreferencesHandlerBase.cs:54-55`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePreferences/ChangePreferencesHandlerBase.cs:64-65`),
   which is why the contract can afford to be this terse. The two preferences themselves come from
   [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html) (culture) and
   [ADR-028](https://ivanball.github.io/docs/adr/028-dark-theme-mode.html) (theme).
@@ -7466,20 +7604,20 @@ live in later groups; this chapter is the engine those endpoints call into.
   still give the reason as ADC marking its command `ICacheInvalidating` while Store does not
   (`ChangePreferencesHandlerBase.cs:16-18`), but that difference no longer exists in source: both
   apps' commands implement only `IUserScopedCommand<ChangePreferencesRequest>`
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePreferences/ChangePreferencesCommand.cs:11-12`,
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePreferences/ChangePreferencesCommand.cs:13-14`,
   `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ChangePreferences/ChangePreferencesCommand.cs:11-12`).
   The split still follows the framework's hoisting rule: share the shape, leave the per-app record
   behind.
 - **Where it's used**: the body of the shared `PUT preferences` endpoint
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/UserAccountAuthControllerBase.cs:113,119`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/UserAccountAuthControllerBase.cs:111,117`),
   which hands it to the app's command through the abstract `CreateChangePreferencesCommand` factory
-  (`UserAccountAuthControllerBase.cs:78-80,127`); the generic constraint that ties the two together is
+  (`UserAccountAuthControllerBase.cs:76-78,125`); the generic constraint that ties the two together is
   `where TChangePreferencesCommand : IUserScopedCommand<ChangePreferencesRequest>`
-  (`UserAccountAuthControllerBase.cs:49`). It is consumed by
+  (`UserAccountAuthControllerBase.cs:47`). It is consumed by
   [ChangePreferencesHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#changepreferenceshandlerbasetuser-tcommand)
   and carried by each app's
   [ChangePreferencesCommand](group-24-identity-module.md#changepreferencescommand)
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePreferences/ChangePreferencesCommand.cs:11-12`).
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePreferences/ChangePreferencesCommand.cs:13-14`).
 - **Caveats / not-in-source**: this type validates nothing. Rejecting an unknown culture such as
   `"xx"` or an unknown theme such as `"blue"` is the domain's job, inside `UpdatePreferences` on the
   `User` aggregate behind [IUserPreferences](#iuserpreferences), which returns a
@@ -7504,7 +7642,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   are carried in the URI **fragment**, so the confirm-email page reads them client-side and posts
   them here; neither value ever reaches a server log or a `Referer` header, per the shared base controller action's
   own doc comment
-  ([EmailConfirmationControllerBase](group-12-api-hosting-mapping.md#emailconfirmationcontrollerbasetsendcommand-tconfirmcommand), `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EmailConfirmationControllerBase.cs:98-102`).
+  ([EmailConfirmationControllerBase](group-12-api-hosting-mapping.md#emailconfirmationcontrollerbasetsendcommand-tconfirmcommand), `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EmailConfirmationControllerBase.cs:105-109`).
   The second rule this type carries is that **the link proves the mailbox, not the account**: anyone
   can open an account under an address they do not read, so for an unconfirmed account that holds a
   password the token alone is refused with `EmailConfirmation.PasswordRequired` unless the caller is
@@ -7540,7 +7678,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   by the shared
   [ConfirmEmailHandlerBase](group-14-module-system-composition.md#confirmemailhandlerbasetuser-tcommand); exposed by
   ADC's `EmailConfirmationController`'s anonymous, rate-limited, idempotent `POST confirm-email`
-  (inherited from `EmailConfirmationControllerBase.cs:106-125`), which answers 204 on success; posted by the
+  (inherited from `EmailConfirmationControllerBase.cs:113-132`), which answers 204 on success; posted by the
   Common UI's [EmailConfirmationUIService](group-15-common-ui-framework.md#emailconfirmationuiservice),
   token alone first and then again with a password
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/EmailConfirmationUIService.cs:28,31`).
@@ -7563,7 +7701,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   carrying only what the endpoint reads. `[Rubric §11, Security]`: the endpoint is anonymous and
   always answers `204 No Content`, revoking a live matching session and changing nothing for an
   empty, unknown, expired or already-revoked token, so the answer reveals nothing about the token
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:190-196`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:191-197`).
   [ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html) records the
   browser session-cookie design this request completes.
 - **Walkthrough**: one positional `string RefreshToken` on a `sealed record`
@@ -7571,14 +7709,14 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Why it's built this way**: the Blazor web head holds the HttpOnly refresh cookie but not the
   session store, and a Server circuit signing out during a view-as session never holds the staff
   user's own access token, so the sign-out needs an endpoint that takes the refresh token alone
-  (`AuthControllerBase.cs:183-189`). It is not throttled, for the same reason refresh is not: every
+  (`AuthControllerBase.cs:184-190`). It is not throttled, for the same reason refresh is not: every
   Server-circuit sign-out arrives from the UI host's one address, and a refresh token is
-  high-entropy (`AuthControllerBase.cs:194-195`). It is `[NonIdempotent]` because replaying a cached
-  204 would report a session as ended when the store was never touched (`AuthControllerBase.cs:202`).
+  high-entropy (`AuthControllerBase.cs:195-196`). It is `[NonIdempotent]` because replaying a cached
+  204 would report a session as ended when the store was never touched (`AuthControllerBase.cs:203`).
 - **Where it's used**: bound as the body of
   [AuthControllerBase](group-12-api-hosting-mapping.md#authcontrollerbase)'s `EndSessionAsync`, which
   hands the token to [IAuthSessionIssuer](#iauthsessionissuer)`.SignOutByRefreshTokenAsync`
-  (`AuthControllerBase.cs:201-215`); built by [CookieSessionEnder](#cookiesessionender), which reads
+  (`AuthControllerBase.cs:202-216`); built by [CookieSessionEnder](#cookiesessionender), which reads
   the browser's refresh cookie at `DELETE /auth/session-cookie` and posts it server-to-server to
   `auth/session/end` within a 5-second timeout, best effort, so the sign-out goes ahead whatever the
   identity endpoint answers
@@ -7611,7 +7749,7 @@ live in later groups; this chapter is the engine those endpoints call into.
     (`:110-111,120-121,127-128`), while a failed send propagates so the queue row is retried
     (`:131-136`);
   - the endpoint answers `202 Accepted` on every well-formed request
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:79,92`).
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:84,97`).
 - **Walkthrough**: one positional `string Email` (`ForgotPasswordRequest.cs:8-9`); no body, no
   validation attributes, no normalization. Normalizing the address is the handler's job, through
   `Email.Create(command.Request.Email)` (`ForgotPasswordHandlerBase.cs:107`), which is what lets the
@@ -7625,7 +7763,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Where it's used**: bound as the body of the anonymous, rate-limited `POST forgot-password` action
   on
   [PasswordResetAuthControllerBase<TForgotPasswordCommand, TResetPasswordCommand>](group-12-api-hosting-mapping.md#passwordresetauthcontrollerbasetforgotpasswordcommand-tresetpasswordcommand)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:75,83`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:80,88`),
   which turns it into the app's command through an abstract factory (`:61`) constrained to
   [ICommandWithRequest<out TRequest>](group-05-cqrs-pipeline.md#icommandwithrequestout-trequest)
   (`:46`); shape-validated by
@@ -7634,10 +7772,10 @@ live in later groups; this chapter is the engine those endpoints call into.
   posted by [AuthUIService](group-15-common-ui-framework.md#authuiservice)'s
   `RequestPasswordResetAsync`, deliberately as an anonymous request with no bearer header so a
   signed-in caller does not bind the reset to the current session
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:254,258-261`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:246,250-253`).
 - **Caveats / not-in-source**: both applications now wire this vertical. ADC has a
   [ForgotPasswordCommand](group-24-identity-module.md#forgotpasswordcommand)
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ForgotPassword/ForgotPasswordCommand.cs:19-21`)
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ForgotPassword/ForgotPasswordCommand.cs:20-23`)
   and a derived controller
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/PasswordResetController.cs:36`);
   Store has the same pair
@@ -7671,10 +7809,10 @@ live in later groups; this chapter is the engine those endpoints call into.
   of the credential was wrong
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/LoginRequestValidator.cs:6-10,15-20`);
   then handled by [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser)`.LoginAsync`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:156-157`), which
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:30-31`), which
   is reached through [AuthControllerBase](group-12-api-hosting-mapping.md#authcontrollerbase)'s
   `POST login`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:75,82-83`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:76,83-84`).
 
 ### OAuthCodeExchangeRequest
 > MMCA.Common.Shared · `MMCA.Common.Shared.Auth.Requests` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/OAuthCodeExchangeRequest.cs:11` · Level 0 · record struct (readonly)
@@ -7721,7 +7859,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Where it's used**: the body of the anonymous, `auth-ip`-throttled OAuth `exchange` endpoint
   (`OAuthControllerBase.cs:313-320`), posted by
   [AuthUIService](group-15-common-ui-framework.md#authuiservice) with the verifier set when it has one
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:102`) after the
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:94`) after the
   provider redirect lands on the UI's `/auth/oauth-complete` page or the mobile return URL
   (`OAuthControllerBase.cs:284-286,289-291`).
 
@@ -7739,7 +7877,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   `[Rubric §11, Security]`: the link carries the address and the token in the URI **fragment**, so
   the page reads them client-side and posts them here, and neither reaches a server log or a
   `Referer` header, per the base controller action's own doc comment
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs:100-104`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs:106-110`).
   The address travels with the token for the same reason [ResetPasswordRequest](#resetpasswordrequest)
   carries it: the server checks the token was issued for that address rather than trusting it alone.
 - **Walkthrough**: three positional parameters (`SignInLinkRequests.cs:23-26`); no body.
@@ -7761,16 +7899,16 @@ live in later groups; this chapter is the engine those endpoints call into.
   bound as the body of the anonymous, rate-limited `POST sign-in-link/redeem` action on
   [SignInLinkControllerBase<TSendCommand, TRedeemCommand>](group-12-api-hosting-mapping.md#signinlinkcontrollerbasetsendcommand-tredeemcommand),
   which is `[NonIdempotent]` because the token is single-use and a replayed response would hand back
-  tokens minted for an earlier call (`SignInLinkControllerBase.cs:108-127`); the controller wraps it
+  tokens minted for an earlier call (`SignInLinkControllerBase.cs:114-133`); the controller wraps it
   with the caller's IP and user-agent through the abstract `CreateRedeemCommand`
-  (`SignInLinkControllerBase.cs:71,121`) into a command constrained to
+  (`SignInLinkControllerBase.cs:75,127`) into a command constrained to
   [IRedeemSignInLinkCommand](group-14-module-system-composition.md#iredeemsigninlinkcommand)
-  (`SignInLinkControllerBase.cs:39`), handled by
+  (`SignInLinkControllerBase.cs:43`), handled by
   [RedeemSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#redeemsigninlinkhandlerbasetuser-tcommand).
   ADC's derived controller builds its command at
   `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/SignInLinkController.cs:40`;
   posted by [AuthUIService](group-15-common-ui-framework.md#authuiservice)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:292`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:284`).
 
 ### RefreshTokenRequest
 > MMCA.Common.Shared · `MMCA.Common.Shared.Auth.Requests` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/RefreshTokenRequest.cs:9` · Level 0 · record struct (readonly)
@@ -7792,12 +7930,13 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Where it's used**: shape-validated by
   [RefreshTokenRequestValidator](#refreshtokenrequestvalidator), handled by
   [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser)`.RefreshTokenAsync`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:396-397`), which
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:19-20`), which
   rejects an unreadable token or a principal with no usable user id with an `Auth.InvalidToken`
-  failure before it ever looks at the refresh token (`AuthenticationServiceBase.cs:410-414,420-424`);
+  failure before it ever looks at the refresh token
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:33-38,43-48`);
   exposed by [AuthControllerBase](group-12-api-hosting-mapping.md#authcontrollerbase)'s
   `POST refresh`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:164,170-171`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:165,171-172`).
 
 ### ResetPasswordRequest
 > MMCA.Common.Shared · `MMCA.Common.Shared.Auth.Requests` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/ResetPasswordRequest.cs:9` · Level 0 · record struct (readonly)
@@ -7816,7 +7955,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   The anti-enumeration discipline that governs the forgot half continues here in a different form:
   an unknown, expired, mismatched or attempt-capped token and a vanished account all collapse to one
   `Auth.InvalidResetToken` 401 with the same message, so the response distinguishes none of them
-  (`ResetPasswordHandlerBase.cs:18-23,80-84,89-93,126-130`). One ordering decision is worth
+  (`ResetPasswordHandlerBase.cs:18-23,80-84,89-93,128-132`). One ordering decision is worth
   internalizing: the token is consumed *before* the save, and the comment says why
   (`ResetPasswordHandlerBase.cs:74-76`), because leaving it live until the write succeeds would open a
   replay window in which the same token is redeemed twice; a token burned by a later invariant failure
@@ -7835,17 +7974,17 @@ live in later groups; this chapter is the engine those endpoints call into.
   on
   [PasswordResetAuthControllerBase<TForgotPasswordCommand, TResetPasswordCommand>](group-12-api-hosting-mapping.md#passwordresetauthcontrollerbasetforgotpasswordcommand-tresetpasswordcommand),
   which answers 204 on success
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:99,103,108,117`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:104,108,113,122`);
   shape-validated by [ResetPasswordRequestValidator](#resetpasswordrequestvalidator); handled by
   [ResetPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#resetpasswordhandlerbasetuser-tcommand),
   which hashes the new password, lets the aggregate apply its own invariants, saves, and then clears
   the account's failed-attempt count so a user who reset *because* of a lockout is not still locked
   out (`ResetPasswordHandlerBase.cs:110-111,117,119-120`); posted by
   [AuthUIService](group-15-common-ui-framework.md#authuiservice)'s `ResetPasswordAsync`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:296,305-306`). ADC
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:288,297-298`). ADC
   carries it in a [ResetPasswordCommand](group-24-identity-module.md#resetpasswordcommand), a plain
   `ICommandWithRequest<ResetPasswordRequest>`
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ResetPassword/ResetPasswordCommand.cs:10-11`);
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ResetPassword/ResetPasswordCommand.cs:12-13`);
   Store carries its own
   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ResetPassword/ResetPasswordCommand.cs:12`).
 
@@ -7867,7 +8006,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   [SendEmailConfirmationRequestValidator](#sendemailconfirmationrequestvalidator); bound as the body of
   the anonymous, rate-limited, idempotent `POST send-email-confirmation` action, which returns
   `202 Accepted` on every well-formed request
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EmailConfirmationControllerBase.cs:78-96`, which ADC inherits through `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/EmailConfirmationController.cs:29-34`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EmailConfirmationControllerBase.cs:85-103`, which ADC inherits through `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/EmailConfirmationController.cs:29-34`);
   carried by `SendEmailConfirmationCommand`
   (`EmailConfirmationController.cs:37`), handled by the shared
   [SendEmailConfirmationHandlerBase](group-14-module-system-composition.md#sendemailconfirmationhandlerbasetuser-tcommand).
@@ -7888,7 +8027,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   answered identically whether or not the address holds an account (`SignInLinkRequests.cs:6-9`).
 - **Walkthrough**: one positional `string Email` (`SignInLinkRequests.cs:11`); no body. Normalizing
   the address is the handler's job, through `Email.Create(command.Request.Email)`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:110`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:111`).
 - **Where it's used**: shape-validated by
   [SendSignInLinkRequestValidator](#sendsigninlinkrequestvalidator), which checks only the address
   shape because a 400 on an unknown address would be the enumeration oracle
@@ -7896,17 +8035,17 @@ live in later groups; this chapter is the engine those endpoints call into.
   bound as the body of the anonymous, rate-limited, idempotent `POST sign-in-link` action on
   [SignInLinkControllerBase<TSendCommand, TRedeemCommand>](group-12-api-hosting-mapping.md#signinlinkcontrollerbasetsendcommand-tredeemcommand),
   which answers `202 Accepted` on every well-formed request
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs:80-97`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs:86-103`);
   turned into the app's command through the abstract `CreateSendCommand` factory (`:61`) constrained
   to [ICommandWithRequest<out TRequest>](group-05-cqrs-pipeline.md#icommandwithrequestout-trequest)
   (`:38`); handled by
   [SendSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#sendsigninlinkhandlerbasetuser-tcommand).
   ADC carries it in `SendSignInLinkCommand`
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkCommand.cs:20-21`)
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkCommand.cs:22-23`)
   and builds it in its derived controller
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/SignInLinkController.cs:37`);
   posted by [AuthUIService](group-15-common-ui-framework.md#authuiservice)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:271,277`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:263,269`).
 
 ### SetRolePermissionsRequest
 > MMCA.Common.Shared · `MMCA.Common.Shared.Auth.Requests` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/AdministrationRequests.cs:25` · Level 0 · record (sealed)
@@ -7926,7 +8065,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Where it's used**: bound as the body of
   [RolesAdminControllerBase](group-12-api-hosting-mapping.md#rolesadmincontrollerbase)'s
   `SetPermissions` action
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:154`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:155`);
   shape-validated by
   [SetRolePermissionsRequestValidator](#setrolepermissionsrequestvalidator), which requires a non-null
   list and validates each entry
@@ -8083,9 +8222,9 @@ live in later groups; this chapter is the engine those endpoints call into.
   `RegisterAsync` refuses the request with `LegalAcceptanceErrors.TermsNotAccepted` only when the
   host configured a `CurrentTermsVersion` and the flag is false; with no terms version configured the
   flag is ignored
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:308-314`), and
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Registration.cs:32-38`), and
   an overriding `CreateUser` stamps `CurrentTermsVersion` on the new user
-  (`AuthenticationServiceBase.cs:136-145`). The strings arrive raw,
+  (`AuthenticationServiceBase.cs:130-139`). The strings arrive raw,
   with no validation attributes and no normalization. Shape checking is the validator's job and
   semantic conversion is the domain factory's, which is the codebase's standing division of labor:
   the framework's [`RegisterRequestValidator`](#registerrequestvalidator) composes
@@ -8095,23 +8234,26 @@ live in later groups; this chapter is the engine those endpoints call into.
   while [`AuthenticationServiceBase<TUser>`](#authenticationservicebasetuser) hands the whole request
   to an abstract `CreateUser(RegisterRequest request, byte[] passwordHash, byte[] passwordSalt)` that
   each app implements against its own `User` aggregate
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:764`). Note
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:148`). Note
   that `Password` is a plain `string` on the contract and never travels past the hashing call:
   `RegisterAsync` turns it into a hash and salt pair, and that pair, not the password, is what
-  reaches `CreateUser` and the aggregate (`AuthenticationServiceBase.cs:330-331`).
+  reaches `CreateUser` and the aggregate (`AuthenticationServiceBase.Registration.cs:54-55`).
   `[Rubric §11, Security]`.
 - **Where it's used**:
   [`AuthenticationServiceBase<TUser>.RegisterAsync`](#authenticationservicebasetuser)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:296-300`), the
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Registration.cs:20-24`), the
   `register` endpoint on [`AuthControllerBase`](group-12-api-hosting-mapping.md#authcontrollerbase),
-  which binds it `[FromBody]` on an anonymous, rate-limited, idempotent POST
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:100-110`), and
+  which binds it `[FromBody]` on an anonymous, rate-limited POST marked `[NonIdempotent]` (a replayed
+  response would hand a retrying client tokens minted for an earlier call)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:101-111`), and
   each app's register form. The two apps' `CreateUser` overrides show why the address is optional:
   Store passes `request.Address` straight into `User.Create`
-  (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:52-60`),
+  (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:94-102`),
   while ADC ignores it entirely and creates the user from email, names, hash, salt, and the default
   `UserRole.Attendee`
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:201-208`).
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:202-210`),
+  then stamps `CurrentTermsVersion` on it when one is configured
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:212-221`).
 
 ### AuthenticationResponse
 > MMCA.Common.Shared · `MMCA.Common.Shared.Auth.Responses` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Responses/AuthenticationResponse.cs:10` · Level 0 · record struct (readonly)
@@ -8139,12 +8281,15 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:359-364`).
 - **Where it's used**: produced by
   [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) from the shared
-  `IssueTokensAsync` helper that login and registration both funnel through
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:252,361,828,848`)
-  and directly at the end of a rotation (`AuthenticationServiceBase.cs:455`); declared as the 200/201
+  issuance core `IssueTokensCoreAsync` (behind the protected `IssueTokensAsync`) that password
+  sign-in, registration, the sign-in link and the passkey path all funnel through
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:189,223`,
+  called at `AuthenticationServiceBase.Login.cs:151`, `AuthenticationServiceBase.Registration.cs:116`
+  and `AuthenticationServiceBase.AlternateSignIn.cs:69,111`)
+  and directly at the end of a rotation (`AuthenticationServiceBase.Sessions.cs:78-84`); declared as the 200/201
   response type on the three [AuthControllerBase](group-12-api-hosting-mapping.md#authcontrollerbase)
   token endpoints
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:79,104,167`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:80,105,168`);
   consumed by [AuthUIService](group-15-common-ui-framework.md#authuiservice),
   [DirectApiTokenRefresher](group-15-common-ui-framework.md#directapitokenrefresher), and
   [CookieSessionRefresher](#cookiesessionrefresher).
@@ -8170,7 +8315,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:98-107`);
   declared as the 200 response of `GET .../catalog` on
   [`RolesAdminControllerBase`](group-12-api-hosting-mapping.md#rolesadmincontrollerbase)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:107-110`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:108-111`);
   fetched client-side by [`RoleAdminService`](group-15-common-ui-framework.md#roleadminservice) for the
   role admin pages.
 
@@ -8194,11 +8339,11 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Why it's built this way**: the body carries no token and no user id, only the address the caller
   already sent, so a pending registration discloses nothing new. The endpoint also marks the response
   `Cache-Control: no-store`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:142-149`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:143-150`).
 - **Where it's used**: built only by the register endpoint on
   [AuthControllerBase](group-12-api-hosting-mapping.md#authcontrollerbase), from the trimmed request
   email, when the service result satisfies `IsConfirmationPending()`
-  (`AuthControllerBase.cs:142,149`); ADC's Identity `AuthController` inherits that endpoint.
+  (`AuthControllerBase.cs:143,150`); ADC's Identity `AuthController` inherits that endpoint.
 
 ### RolePermissionsResponse
 
@@ -8225,7 +8370,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   once for a single-role read (`:116`), and once after a permissions update (`:190`); declared as the
   200 response of the list, get, and set-permissions endpoints on
   [`RolesAdminControllerBase`](group-12-api-hosting-mapping.md#rolesadmincontrollerbase)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:85-152`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs:86-153`);
   consumed by [`RoleAdminService`](group-15-common-ui-framework.md#roleadminservice) and rendered on
   ADC's role list and role edit pages.
 
@@ -8306,7 +8451,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Why it's built this way**: follows the same DTO convention as its siblings in this file.
 - **Where it's used**: produced by
   `ConfirmTwoFactorEnrollmentHandlerBase.HandleAsync` after a successful enrollment
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/ConfirmTwoFactorEnrollmentHandlerBase.cs:105`)
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/ConfirmTwoFactorEnrollmentHandlerBase.cs:107`)
   and by `RegenerateRecoveryCodesHandlerBase.HandleAsync` after a code regeneration
   (`.../TwoFactor/RegenerateRecoveryCodesHandlerBase.cs:76`), both wrapping the codes returned from the
   two-factor store.
@@ -8391,7 +8536,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   [GetUserPreferencesQuery](group-14-module-system-composition.md#getuserpreferencesquery); declared
   as the 200 response of the shared `GET preferences` endpoint on
   [UserAccountAuthControllerBase<TChangePasswordCommand, TChangePreferencesCommand>](group-12-api-hosting-mapping.md#useraccountauthcontrollerbasetchangepasswordcommand-tchangepreferencescommand)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/UserAccountAuthControllerBase.cs:139,141,143`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/UserAccountAuthControllerBase.cs:137,139,141`).
 - **Caveats / not-in-source**: the handler reads through `GetReadRepository`, not the write
   repository, and the remarks note this was a deliberate correction of a disagreement between the two
   app copies (ADC read, Store write), so Store gained a no-tracking read on adoption
@@ -8471,8 +8616,8 @@ live in later groups; this chapter is the engine those endpoints call into.
   Security]` assesses what a response is allowed to expose, and `[Rubric §9, API & Contract Design]`
   assesses whether a contract carries exactly the fields its consumers need. The entity behind this
   row holds the material the refresh-token reuse check runs on: a `TokenHash`
-  (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:88`) and the rotation link
-  `ReplacedByTokenHash` (`RefreshSession.cs:103`). Both are deliberately **absent** from this response,
+  (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/RefreshSession.cs:90`) and the rotation link
+  `ReplacedByTokenHash` (`RefreshSession.cs:105`). Both are deliberately **absent** from this response,
   and the doc comment states the reasoning (`RefreshSessionSummaryResponse.cs:6-11`): shipping either
   would hand every caller a queryable index of another session's credentials-at-rest for no gain,
   since nothing a client does with a session needs anything but its id. The rule is enforced by a
@@ -8505,14 +8650,14 @@ live in later groups; this chapter is the engine those endpoints call into.
   its own: the issuer compares each session id against a `currentSessionId` argument
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:281`), and the
   interface documents that passing `null` simply marks no row as current
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:93-98`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:96-101`).
 - **Where it's used**: produced by
   [AuthSessionIssuer](#authsessionissuer)`.ListActiveAsync`, which reads unrevoked sessions from
   [IRefreshSessionStore](#irefreshsessionstore), filters to those active at the current instant,
   orders newest-first, and projects each into this record, filling `Device` from the session
   (`AuthSessionIssuer.cs:261-283`);
   [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser)`.GetSessionsAsync` delegates to
-  it (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:505-512`).
+  it (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:128-136`).
   [UserSessionsAdministrationService](#usersessionsadministrationservice)`.GetSessionsAsync` builds the
   same projection for an administrator's view of another account, with `IsCurrent: false` on every row
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserSessionsAdministrationService.cs:48-61`),
@@ -8522,9 +8667,9 @@ live in later groups; this chapter is the engine those endpoints call into.
   Returned to the account holder by the `GET my-sessions` endpoint on
   [AuthControllerBase](group-12-api-hosting-mapping.md#authcontrollerbase), which supplies the
   caller's own session via `User.FindSessionId()`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:286-296`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:287-297`);
   fetched client-side by [AuthUIService](group-15-common-ui-framework.md#authuiservice)`.GetSessionsAsync`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:313,321`) and
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:305,313`) and
   rendered by the [Sessions](group-15-common-ui-framework.md#sessions) page, which refuses the revoke
   action on the caller's own row (`IsCurrent`) and describes each device from `Device` with
   `UserAgent` as the fallback
@@ -8559,15 +8704,15 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Why it's built this way**: the gate that decides is the one that decides sign-in. The service
   returns `ConfirmationPending` exactly when the email-confirmed check that sign-in runs would refuse
   the new account, so a subclass override of that check moves registration and sign-in together
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:382-388`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Registration.cs:106-112`).
 - **Where it's used**: returned by
-  [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) (`AuthenticationServiceBase.cs:387`);
+  [AuthenticationServiceBase<TUser>](#authenticationservicebasetuser) (`AuthenticationServiceBase.Registration.cs:111`);
   tested by [AuthControllerBase](group-12-api-hosting-mapping.md#authcontrollerbase), which then answers
   `202` with a [RegistrationPendingResponse](#registrationpendingresponse)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:142-149`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:143-150`);
   produced client-side by [AuthUIService](group-15-common-ui-framework.md#authuiservice) when the API
   answers `202`, so UI code reads the same signal
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:442,462`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:434,454`).
 
 ### SignInSummaryResponse
 > MMCA.Common.Shared · `MMCA.Common.Shared.Auth.Responses` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Responses/SignInSummaryResponse.cs:40` · Level 1 · record (sealed)
@@ -8610,11 +8755,11 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserSessionsAdministrationService.cs:72`);
   served by `GET my-sign-ins` on
   [AuthControllerBase](group-12-api-hosting-mapping.md#authcontrollerbase)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:369-379`) and by
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:370-380`) and by
   `UsersAdminControllerBase`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:129`);
   fetched by [AuthUIService](group-15-common-ui-framework.md#authuiservice)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:327,335`) and
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:319,327`) and
   rendered by the Common UI `SignInHistoryTable` component
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/SignInHistoryTable.razor.cs:30,71-87`).
 - **Caveats / not-in-source**: `EndReason` is a `string?`, not an enum, so the set of values is fixed
@@ -8682,7 +8827,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   [`CalendarExportMapper`](group-18-conference-application.md#calendarexportmapper), which does the
   event-zone to UTC conversion the contract demands (its `ToUtc` helper at
   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/ExportCalendar/CalendarExportMapper.cs:45`)
-  and composes the `Uid` as `session-{id}@atldevcon` (`CalendarExportMapper.cs:29-42`, the id at
+  and composes the `Uid` as `session-{id}@atldevcon` (`CalendarExportMapper.cs:30-43`, the id at
   `:38`). The mapped entries reach
   [`ExportSessionCalendarHandler`](group-18-conference-application.md#exportsessioncalendarhandler)
   (`.../ExportCalendar/ExportSessionCalendarHandler.cs:52-55`) and
@@ -8749,7 +8894,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   on a closed generic, the namespace parse happens once per query or command type rather than per
   execution, which the doc comment calls out (`LoggingQueryDecorator.cs:95-99`). On the persistence
   side, the internal `NamespaceConventions` wrapper delegates straight to it
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/NamespaceConventions.cs:20-21`), and
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/NamespaceConventions.cs:22-23`), and
   that wrapper is what
   [`EntityTypeConfiguration<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#entitytypeconfigurationtentity-tidentifiertype)
   uses for the SQL Server schema name (falling back to `dbo`,
@@ -8836,9 +8981,9 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`ApiControllerBase.cs:144`), which
   [`EntityControllerBase<TEntity, TEntityDTO, TIdentifierType>`](group-12-api-hosting-mapping.md#entitycontrollerbasetentity-tentitydto-tidentifiertype)
   calls after a successful by-id read
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:396`), and
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:397`), and
   the CRUD base does the same after a create
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/CrudEntityControllerBase.cs:113`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/CrudEntityControllerBase.cs:120`);
   [`SupportsIfMatchAttribute`](group-12-api-hosting-mapping.md#supportsifmatchattribute) reads the
   request header
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Concurrency/SupportsIfMatchAttribute.cs:155`),
@@ -8862,6 +9007,80 @@ live in later groups; this chapter is the engine those endpoints call into.
   write. Nothing here implements conditional **GET**: no code path compares an inbound `If-None-Match`
   against it, which ADR-035 records explicitly
   (`Website/docs-src/adr/035-optimistic-concurrency.md:182-184`).
+
+### HttpsUrl
+
+> MMCA.Common.Shared · `MMCA.Common.Shared.Http` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Http/HttpsUrl.cs:18` · Level 0 · class (static)
+
+- **What it is**: the framework's one "absolute https URL" predicate, as two `IsAbsoluteHttps`
+  overloads, one over the raw text and one over a `Uri`
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Http/HttpsUrl.cs:18-38`). It is meant for a value a
+  browser or a mobile client fetches on every visitor's behalf, such as a profile picture or a
+  carrier tracking link (`HttpsUrl.cs:5-11`).
+- **Depends on**: nothing first-party; `System.Uri` and `[NotNullWhen]` from
+  `System.Diagnostics.CodeAnalysis` (`HttpsUrl.cs:1`).
+- **Concept introduced, validate the untrusted text before it becomes a `Uri`.**
+  `[Rubric §11, Security]` assesses whether untrusted input is checked at the point it enters. A URL a
+  user types and every other visitor's client then loads is that kind of input, and the class doc names
+  the two failures it closes (`HttpsUrl.cs:6-10`): an absolute URL never resolves against the page that
+  renders it, and an `https` scheme never downgrades the page to mixed content or carries a
+  `javascript:`, `data:` or `http:` value. The string overload's doc comment states the ordering rule:
+  it "takes the untrusted text itself: the point is to check it BEFORE anything turns it into a `Uri`"
+  (`HttpsUrl.cs:29-31`). `[Rubric §15, Best Practices & Code Quality]` assesses whether a rule several
+  call sites must agree on has one implementation: the domain invariant, an application-layer host
+  allow-list and a Blazor page all call this one predicate rather than each comparing schemes its own
+  way. Its placement in `MMCA.Common.Shared` is the same rule [`ConcurrencyETag`](#concurrencyetag)
+  and [`IdempotencyHeaders`](#idempotencyheaders) follow: Shared is the assembly the domain and the UI
+  can both see.
+- **Walkthrough**:
+  - `IsAbsoluteHttps(string?)` (`HttpsUrl.cs:35-36`) is `Uri.TryCreate(value, UriKind.Absolute, ...)`
+    followed by the `Uri` overload, so a blank or unparsable value answers `false` without an exception.
+  - `IsAbsoluteHttps(Uri?)` (`:43-45`) is a property pattern `uri is { IsAbsoluteUri: true }` (which
+    also rejects `null`) plus an ordinal comparison of `uri.Scheme` against `Uri.UriSchemeHttps`. The
+    remark explains why ordinal is enough: `Uri.Scheme` is always lower case (`:16`), so
+    `HTTPS://EXAMPLE.COM/a` still passes.
+  - Both parameters carry `[NotNullWhen(true)]` (`:35,43`), so after a `true` answer the compiler knows
+    the value is not null and the caller needs no `!`.
+  - The remark makes the predicate deliberately pure: `null` and empty answer `false`, and a field that
+    is optional says so at the call site, either as
+    `string.IsNullOrEmpty(value) || HttpsUrl.IsAbsoluteHttps(value)` or through
+    `CommonInvariants.EnsureUrlIsAbsoluteHttps`, which lets an absent value pass (`HttpsUrl.cs:13-16`).
+- **Why it's built this way**: no ADR mentions the type; the rationale is in its doc comments and in
+  the invariant built on it. [`CommonInvariants`](group-02-domain-building-blocks.md#commoninvariants)
+  documents `EnsureUrlIsAbsoluteHttps` as "the stricter sibling of `EnsureUrlIsWellFormed`" for a value
+  every visitor's client fetches, where an `http:` value would be mixed content
+  (`MMCA.Common/Source/Core/MMCA.Common.Domain/Invariants/CommonInvariants.cs:368-377`), and its
+  `CA1054` suppression gives the same reason the string overload exists: a `Uri` parameter "would have
+  already accepted the javascript:/data: value this rejects" (`CommonInvariants.cs:384-387`). Keeping
+  the predicate free of the optional-field rule is what lets the invariant, the policy and the page
+  each decide for themselves whether absent is acceptable.
+- **Where it's used**: in Common,
+  [`CommonInvariants`](group-02-domain-building-blocks.md#commoninvariants)`.EnsureUrlIsAbsoluteHttps`
+  wraps the text overload in a [`Result`](group-01-result-error-handling.md#result) that lets an absent
+  value pass (`CommonInvariants.cs:388-392`). In ADC's Conference module,
+  [`SpeakerInvariants`](group-17-conference-domain.md#speakerinvariants)`.EnsureProfilePictureIsHttpsUrl`
+  delegates to that invariant
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/SpeakerInvariants.cs:121-122`),
+  and `IsAcceptableProfilePicture` calls the predicate directly (`SpeakerInvariants.cs:135-136`).
+  `Speaker.Create` runs the check (`.../Conference.Domain/Speakers/Speaker.cs:157`) and `Speaker.Update`
+  runs it only when the picture changes, so a stored value never blocks an edit of the other fields
+  (`Speaker.cs:231-235`).
+  [`SpeakerPhotoHostPolicy`](group-18-conference-application.md#speakerphotohostpolicy) narrows the rule
+  to known hosts: it parses the text once, then requires the `Uri` overload plus the default port, no
+  user info and an allow-listed host
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/Validation/SpeakerPhotoHostPolicy.cs:46-52`).
+  [`VenueMapLinks`](group-21-conference-ui.md#venuemaplinks)`.IsGoogleMapsEmbed` uses the `Uri`
+  overload as the first gate before it frames a Google Maps embed in an iframe
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Events/VenueMapLinks.cs:25-29`).
+  Framework coverage is `HttpsUrlTests`, which accepts three https forms, including the upper-case one
+  (`MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/Http/HttpsUrlTests.cs:12-17`), and rejects `null`,
+  empty, whitespace, `http:`, `javascript:`, `data:`, `ftp:`, rooted, relative and protocol-relative
+  text (`HttpsUrlTests.cs:19-31`), plus four `Uri`-overload facts (`:33-47`).
+- **Caveats / not-in-source**: the predicate checks only absoluteness and scheme. Host, port and user
+  info are not its concern; a caller that needs them adds them, as
+  [`SpeakerPhotoHostPolicy`](group-18-conference-application.md#speakerphotohostpolicy) does. Length is
+  also separate: the invariant's remark says to compose it with `EnsureOptionalStringMaxLength` through
+  `Result.Combine` (`CommonInvariants.cs:375-376`).
 
 ### IdempotencyHeaders
 
@@ -8894,9 +9113,9 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Where it's used**: server side,
   [`IdempotencyFilter`](group-12-api-hosting-mapping.md#idempotencyfilter) re-exports the request
   header name as a public property
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:76`), reads it in
-  the one helper both filter stages share (`IdempotencyFilter.cs:170`), and appends the replay header
-  when it serves a cached response (`IdempotencyFilter.cs:433`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:77`), reads it in
+  the one helper both filter stages share (`IdempotencyFilter.cs:171`), and appends the replay header
+  when it serves a cached response (`IdempotencyFilter.cs:434`);
   [`NotificationsController`](group-10-notifications.md#notificationscontroller) reads the same request
   header directly
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Notifications/NotificationsController.cs:62`).
@@ -8930,7 +9149,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   separator.
 - **Where it's used**: the UI list base builds the search-box key with
   `QueryFilterKeys.Alias(key, QueryFilterKeys.SearchTag)`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:1753`), and
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.FetchParameters.cs:73`), and
   `QueryFilterService` strips the tag with `PropertyOf` before validating the property
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:122,203`).
   Framework coverage is `QueryFilterAliasedKeyTests`
@@ -9049,14 +9268,14 @@ live in later groups; this chapter is the engine those endpoints call into.
   `EnableRetryOnFailure` path (a re-run against a possibly-durable commit duplicates every write,
   outbox rows included) and that the API answers it with this coded 500, which Common's own clients
   never retry
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/TransactionCommitAmbiguousException.cs:8-25`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/TransactionCommitAmbiguousException.cs:9-26`).
   Keeping the classification in three `Is` overloads means the API, the HTTP retry policies and the
   offline queue cannot each spell the literal differently.
 - **Where it's used**: the chain starts in
   [`DbContextFactory`](group-07-persistence-ef-core.md#dbcontextfactory), whose commit loop turns any
   commit failure into a `TransactionCommitAmbiguousException` naming what committed and what rolled
   back
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:782`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:781`).
   Server side,
   [`GlobalExceptionHandler`](group-12-api-hosting-mapping.md#globalexceptionhandler) routes that
   exception (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/GlobalExceptionHandler.cs:112-115`)
@@ -9074,11 +9293,11 @@ live in later groups; this chapter is the engine those endpoints call into.
   the service-defaults HTTP resilience handler in the Aspire
   [`Extensions`](group-16-aspire-orchestration.md#extensions) wraps the retry's `ShouldHandle` so a
   marked response is never retried, which matters for the PUT and DELETE it still retries
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:76-83,89-97`); and
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:90-99,105-113`); and
   [`OfflineWriteQueue`](group-15-common-ui-framework.md#offlinewritequeue)'s `Classify` settles the entry
   as [`OfflineWriteOutcome`](group-15-common-ui-framework.md#offlinewriteoutcome)`.Rejected` rather than
   keeping it for another attempt
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:276,283-286`,
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:278,285-288`,
   documented at `:34-37`). The type's own coverage is `CommitOutcomeUnknownTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/Http/CommitOutcomeUnknownTests.cs:15,21,25,37,46,55`).
 - **Caveats / not-in-source**: the rule binds only clients that consult the type. A third-party caller
@@ -9089,13 +9308,13 @@ live in later groups; this chapter is the engine those endpoints call into.
 
 ### ProblemDetailsResultReader
 
-> MMCA.Common.Shared · `MMCA.Common.Shared.Http` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:59` · Level 3 · class (static)
+> MMCA.Common.Shared · `MMCA.Common.Shared.Http` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:62` · Level 3 · class (static)
 
 - **What it is**: the client-side inverse of the API's error edge. It reads an RFC 9457 Problem Details
   body (or a non-JSON body, or no body at all) and turns it back into the
   [`Error`](group-01-result-error-handling.md#error) list and failed
   [`Result`](group-01-result-error-handling.md#result) the server started from
-  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:59-510`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:62-513`).
 - **Depends on**: [`Error`](group-01-result-error-handling.md#error),
   [`Result`](group-01-result-error-handling.md#result) and
   [`ErrorType`](group-01-result-error-handling.md#errortype) from `MMCA.Common.Shared.Abstractions`
@@ -9232,7 +9451,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:14`) and this reader
   lives in `MMCA.Common.Shared`, so the two dictionaries cannot reference each other. Nothing in the type
   system keeps the reverse map aligned when a new `ErrorType` or status is added to the forward one; the
-  alignment rests on the doc comment (`ProblemDetailsResultReader.cs:92-96`) and on the round-trip test.
+  alignment rests on the doc comment (`ProblemDetailsResultReader.cs:95-99`) and on the round-trip test.
   The `[Rubric §15, Best Practices & Code Quality]` reading is that this is a knowingly accepted duplication, priced
   against giving Shared a reference to the API package.
 
@@ -9750,15 +9969,15 @@ live in later groups; this chapter is the engine those endpoints call into.
   [`ExportUserDataHandlerBase<TUser, TQuery>`](group-14-module-system-composition.md#exportuserdatahandlerbasetuser-tquery)
   on both paths of its per-section `try/catch`: from a successful
   [`UserDataExportSectionResult`](group-14-module-system-composition.md#userdataexportsectionresult)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/ExportUserDataHandlerBase.cs:205-211`)
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/ExportUserDataHandlerBase.cs:207-213`)
   and from the `catch` that degrades a throwing contributor
-  (`ExportUserDataHandlerBase.cs:213-226`), where the reason is the fixed string on
+  (`ExportUserDataHandlerBase.cs:215-228`), where the reason is the fixed string on
   [`UserDataExportSectionDefaults`](group-14-module-system-composition.md#userdataexportsectiondefaults)
   rather than anything derived from the exception (`:224`) and the exception detail goes to the log
   instead (`:218`). The envelopes are collected into [`UserDataExportDTO.Sections`](#userdataexportdto)
-  at `ExportUserDataHandlerBase.cs:123-126,135`. The contributors themselves implement
+  at `ExportUserDataHandlerBase.cs:125-128,137`. The contributors themselves implement
   [`IUserDataExportSection`](group-14-module-system-composition.md#iuserdataexportsection)
-  (`ExportUserDataHandlerBase.cs:63`).
+  (`ExportUserDataHandlerBase.cs:65`).
 - **Caveats / not-in-source**: nothing prevents an envelope from setting `Available = true` and a
   non-null `UnavailableReason` at the same time, or `Available = false` with a payload. The consistency
   is a convention the producing handler upholds, not a type invariant.
@@ -9767,10 +9986,12 @@ live in later groups; this chapter is the engine those endpoints call into.
 
 > MMCA.Common.Shared · `MMCA.Common.Shared.Messaging` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Messaging/MessageHeaders.cs:22` · Level 0 · class (static)
 
-- **What it is**: five `const string` message-broker header names carried on every outbound message:
-  the tenant the publishing scope was resolved to, the publishing user's identifier, that user's
-  roles as a comma-separated list, that user's permission claims as a JSON array, and the correlation
-  id of the interaction that produced the message (`MessageHeaders.cs:25-41`).
+- **What it is**: six `const string` message-broker header names. Five describe the origin of every
+  outbound message: the tenant the publishing scope was resolved to, the publishing user's identifier,
+  that user's roles as a comma-separated list, that user's permission claims as a JSON array, and the
+  correlation id of the interaction that produced the message (`MessageHeaders.cs:25-41`). The sixth
+  carries an HMAC signature over those origin headers when the publisher has an origin signing key
+  (`MessageHeaders.cs:43-49`).
 - **Depends on**: nothing; BCL-free constants only.
 - **Concept introduced, the cross-layer wire literal for a broker envelope.** Same placement rule
   [`ConcurrencyETag`](#concurrencyetag) and [`IdempotencyHeaders`](#idempotencyheaders) follow for an
@@ -9778,26 +9999,95 @@ live in later groups; this chapter is the engine those endpoints call into.
   assemblies that must agree on a literal, so it lives once in Shared. `[Rubric §10, Messaging &
   Integration]` assesses whether cross-service metadata (tenant, actor, correlation) travels
   explicitly on the envelope rather than being inferred on the consuming side; `[Rubric §15, Best
-  Practices & Code Quality]` covers the single-source-of-truth angle.
-- **Walkthrough**: a static class with five const fields: `TenantId = "MMCA-Tenant-Id"` (`:25`),
+  Practices & Code Quality]` covers the single-source-of-truth angle. `[Rubric §11, Security]` assesses
+  whether a consumer can trust the identity a message claims: an unsigned origin header is something
+  anyone with broker access could forge, so the signature header lets the consumer refuse a message
+  before it restores that identity.
+- **Walkthrough**: a static class with six const fields: `TenantId = "MMCA-Tenant-Id"` (`:25`),
   `UserId = "MMCA-User-Id"` (`:28`), `UserRoles = "MMCA-User-Roles"` (`:31`),
-  `UserPermissions = "MMCA-User-Permissions"` (`:38`), and `CorrelationId = "MMCA-Correlation-Id"` (`:41`).
-  Each doc comment states when the header is absent: `TenantId` for a tenant-less publish, `UserId` for
-  work raised by the system rather than a user, `UserRoles` and `UserPermissions` when the actor holds
-  none. `UserPermissions` is carried in full, never truncated, because a missing permission would deny
-  the consumer what the publisher was allowed to do.
+  `UserPermissions = "MMCA-User-Permissions"` (`:38`), `CorrelationId = "MMCA-Correlation-Id"` (`:41`),
+  and `OriginSignature = "MMCA-Origin-Signature"` (`:49`).
+  Each origin doc comment states when the header is absent: `TenantId` for a tenant-less publish,
+  `UserId` for work raised by the system rather than a user, `UserRoles` and `UserPermissions` when the
+  actor holds none. `UserPermissions` is carried in full, never truncated, because a missing permission
+  would deny the consumer what the publisher was allowed to do. `OriginSignature`'s doc comment
+  (`:43-48`) states what the MAC covers (the origin headers above, the message id, the event name and
+  the body), its wire form `v1.{keyId}.{mac}`, the threats it answers (STRIDE-S-001/T-001), and the
+  consumer's rule: when origin signing is enforced, a message whose signature is missing or does not
+  verify is dead-lettered rather than having its claimed identity and tenant restored.
 - **Why it's built this way**: [ADR-021](https://ivanball.github.io/docs/adr/021-consumer-inbox-idempotency.html)
   and [ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html) are the governing
   records; the multi-tenancy model relies on the tenant header traveling with every message rather
   than being re-derived on the consuming side.
-- **Where it's used**: `BrokerMessageBus` sets these headers on publish
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs`), and
-  `ConsumerOriginRestore` reads them back to rehydrate the tenant/actor context for a handler
+- **Where it's used**: [`BrokerMessageBus`](group-04-events-outbox.md#brokermessagebus) sets these
+  headers on publish, signing last, over the final headers and body, so the signature covers exactly
+  what is sent
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs:91-96`).
+  [`BrokerReceivePipeline`](group-14-module-system-composition.md#brokerreceivepipeline) verifies the
+  signature against the same [`OriginEnvelope`](group-14-module-system-composition.md#originenvelope)
+  shape before anything else uses the headers
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:153-159`),
+  and [`ConsumerOriginRestore`](group-14-module-system-composition.md#consumeroriginrestore) reads the
+  origin headers back to rehydrate the tenant/actor context for a handler
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/ConsumerOriginRestore.cs`).
   Framework coverage is `BrokerMessageBusTests`
-  (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/BrokerMessageBusTests.cs`) and
-  `IntegrationEventConsumerContextTests`
+  (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/BrokerMessageBusTests.cs`),
+  `BrokerOriginSigningTests`
+  (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/OriginSigning/BrokerOriginSigningTests.cs`)
+  and `IntegrationEventConsumerContextTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerContextTests.cs`).
+
+### UtcDateTimeExtensions
+
+> MMCA.Common.Shared · `MMCA.Common.Shared.Time` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Time/UtcDateTimeExtensions.cs:15` · Level 0 · class (static)
+
+- **What it is**: two `AsUtc` extension methods, one on `DateTime` and one on `DateTime?`, that return
+  the same instant with `DateTimeKind.Utc`
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Time/UtcDateTimeExtensions.cs:15-36`).
+- **Depends on**: nothing first-party; BCL `DateTime` and `DateTimeKind` only.
+- **Concept introduced, one rule for what an unmarked instant means.** A `DateTime` read back from a
+  database column or deserialized from JSON typically arrives as `DateTimeKind.Unspecified`, and
+  every caller that has to emit or compare it must decide what clock it is on. This type makes that
+  decision once: UTC is kept, local is converted, unspecified is stamped as UTC rather than converted
+  (`UtcDateTimeExtensions.cs:3-8`). The remarks give the reason: every instant the system writes is
+  UTC, so reading an unspecified value as local would shift it by the host's offset, and the
+  normalized value serializes with the `Z` marker, which is how an export or a webhook payload states
+  its clock (`UtcDateTimeExtensions.cs:9-14`). `[Rubric §15, Best Practices & Code Quality]` covers the
+  single shared helper in place of per-call-site `SpecifyKind` logic; `[Rubric §9, API & Contract
+  Design]` assesses whether a wire timestamp is unambiguous about its time zone.
+- **Walkthrough**: `AsUtc(this DateTime value)` is a switch on `value.Kind`
+  (`UtcDateTimeExtensions.cs:20-27`): `Utc` returns the value itself (`:23`), `Local` calls
+  `ToUniversalTime()` (`:24`), and `Unspecified` returns `DateTime.SpecifyKind(value,
+  DateTimeKind.Utc)` (`:25`), which relabels without moving the clock. The discard arm does the same
+  as `Unspecified` (`:26`), so an out-of-range enum value is treated as UTC rather than throwing. The
+  nullable overload is `value?.AsUtc()` (`:35`): `null` stays `null`, anything else goes through the
+  first overload.
+- **Why it's built this way**:
+  [ADR-144](https://ivanball.github.io/docs/adr/144-offline-writes-and-delta-reads.html) relies on this
+  rule for the change feed's `since` bound: a local value is converted and an unspecified one taken as
+  UTC, citing this type's two overloads
+  (`Website/docs-src/adr/144-offline-writes-and-delta-reads.md:42`).
+- **Where it's used**: the change-feed query normalizes `since` before building its specification
+  ([`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#entityqueryservicetentity-tentitydto-tidentifiertype),
+  `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:638`).
+  [`WebhookEnvelope`](group-04-events-outbox.md#webhookenvelope) normalizes `occurredOn` before writing
+  the JSON body
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/WebhookEnvelope.cs:24`).
+  [`RefreshSessionUserDataExportSection`](group-14-module-system-composition.md#refreshsessionuserdataexportsection)
+  stamps each session timestamp per field, and its comment explains why it is per field and never a
+  global converter: an app's own export sections may hold wall-clock times
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/RefreshSessionUserDataExportSection.cs:92-98`).
+  On the persistence side, [`UtcDateTimeConverter`](group-07-persistence-ef-core.md#utcdatetimeconverter)
+  uses it as its write conversion for PostgreSQL, which refuses a non-UTC `DateTime`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conversions/UtcDateTimeConverter.cs:26,35`).
+  In the UI, [`ViewerTimeZone`](group-15-common-ui-framework.md#viewertimezone) normalizes an instant
+  before converting it to the viewer's clock
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Culture/ViewerTimeZone.cs:101`). Unit
+  coverage is `UtcDateTimeExtensionsTests`, including the serialized `Z` form
+  (`MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/Time/UtcDateTimeExtensionsTests.cs:11,68`).
+- **Caveats / not-in-source**: stamping an unspecified value as UTC is correct only when the value
+  really was written as UTC. A wall-clock time stored without a zone would be mislabeled, which is why
+  `RefreshSessionUserDataExportSection` applies it per field rather than globally.
 
 ### PrivacyFeatures
 
@@ -9879,9 +10169,9 @@ live in later groups; this chapter is the engine those endpoints call into.
   and must never be logged, cached, or persisted by the pipeline that serves it"
   (`UserDataExportDTO.cs:9-11`). That single comment is what makes three otherwise-invisible decisions
   legible: the query is not `IQueryCacheable`, so the caching decorator never sees it
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/ExportUserDataHandlerBase.cs:55-56`);
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/ExportUserDataHandlerBase.cs:57-58`);
   the degradation path logs the exception but hands the subject a generic reason
-  (`ExportUserDataHandlerBase.cs:213-225`); and the controller serializes to bytes and returns a file
+  (`ExportUserDataHandlerBase.cs:215-227`); and the controller serializes to bytes and returns a file
   rather than an `ObjectResult`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Privacy/DataExportControllerBase.cs:103-113`).
   `[Rubric §9, API & Contract Design]`: `FormatVersion` versions "the export document shape itself (not
@@ -9909,10 +10199,10 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`Website/docs-src/adr/076-data-subject-export.md:21-23`).
 - **Where it's used**: it is the result type of the export query all the way through the stack.
   [`ExportUserDataHandlerBase<TUser, TQuery>`](group-14-module-system-composition.md#exportuserdatahandlerbasetuser-tquery)
-  implements `IQueryHandler<TQuery, Result<UserDataExportDTO>>` (`ExportUserDataHandlerBase.cs:66`),
-  stamps `CurrentFormatVersion = "1.0"` into it (`ExportUserDataHandlerBase.cs:74,131`), and takes
+  implements `IQueryHandler<TQuery, Result<UserDataExportDTO>>` (`ExportUserDataHandlerBase.cs:68`),
+  stamps `CurrentFormatVersion = "1.0"` into it (`ExportUserDataHandlerBase.cs:76,133`), and takes
   `GeneratedOn` from an injected `TimeProvider` rather than a static clock
-  (`ExportUserDataHandlerBase.cs:132`).
+  (`ExportUserDataHandlerBase.cs:134`).
   [`DataExportControllerBase<TQuery>`](group-12-api-hosting-mapping.md#dataexportcontrollerbasetquery)
   declares it as the 200 response type (`DataExportControllerBase.cs:80`) and derives the download file
   name from the package's own `GeneratedOn` so the file name and the document can never disagree
@@ -9938,7 +10228,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   whether the system leaks facts an attacker can use, and account enumeration is the classic leak: if
   "forgot password" answers differently for a registered and an unregistered address, the endpoint
   becomes a membership oracle. The forgot-password endpoint answers `202 Accepted` unconditionally
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:79,92`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:84,97`),
   and this validator is the place that could quietly undo it: a rule that checked whether the address
   belongs to an account would turn a miss into a `400`, which is the same oracle by a different status
   code. The class doc comment names that trap and refuses it: a 400 there "would be the enumeration
@@ -9949,26 +10239,32 @@ live in later groups; this chapter is the engine those endpoints call into.
   costing an email send.
 - **Walkthrough**: an expression-bodied constructor with a single chained rule,
   `RuleFor(x => x.Email).NotEmpty().EmailAddress()`, each stage carrying an explicit `WithMessage`
+  and an explicit `WithErrorCode` (`ForgotPassword.Email.Required`, `ForgotPassword.Email.Invalid`)
   (`ForgotPasswordRequestValidator.cs:13-16`). The messages are literal English strings rather than
-  resource lookups, which is how every validator in this assembly is written.
+  resource lookups, which is how every validator in this assembly is written. The codes follow a
+  `{Request}.{Field}.{Rule}` shape, so the wire code a client branches on is fixed by the validator
+  rather than derived: without one, `ToErrors` replaces FluentValidation's default (the rule's class
+  name, such as `NotEmptyValidator`) with `{PropertyPath}.{Rule}`, and a governance fitness test fails
+  on any code that still ends in `Validator`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/Contracts/ValidationErrorCodeTestsBase.cs:4-9,21-22`).
 - **Why it's built this way**: the reset flow itself is
   [ADR-091](https://ivanball.github.io/docs/adr/091-cache-backed-password-reset.html); the
   uniform-response posture it depends on is only as strong as its weakest responder, and a validator
   runs before the handler does.
 - **Where it's used**: registered by assembly scan.
   `services.AddValidatorsFromAssemblyContaining<ClassReference>()`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:70`) picks up every validator
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:72`) picks up every validator
   in `MMCA.Common.Application`, with the comment explaining why it must happen here rather than in the
-  per-module scan (`DependencyInjection.cs:67-69`). The resolved `IValidator<ForgotPasswordRequest>` is
+  per-module scan (`DependencyInjection.cs:69-71`). The resolved `IValidator<ForgotPasswordRequest>` is
   then consumed indirectly: an app's forgot-password command implements
   `ICommandWithRequest<ForgotPasswordRequest>`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:71`),
   and
   [`CommandRequestValidator<TCommand, TRequest>`](group-06-validation.md#commandrequestvalidatortcommand-trequest)
   bridges the command's `Request` property to this validator
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommandRequestValidator.cs:37-39`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommandRequestValidator.cs:41-43`),
   auto-registered for every such command at
-  `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:84-100`.
+  `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:86-102`.
 
 ### JwtAlgorithms
 
@@ -10047,13 +10343,15 @@ live in later groups; this chapter is the engine those endpoints call into.
   decided by [`SignInLinkTokenService`](#signinlinktokenservice), which answers every miss with the same
   [`SignInLinkErrors`](#signinlinkerrors) failure.
 - **Walkthrough**: a block-bodied constructor with two independent `RuleFor` chains
-  (`SignInLinkRequestValidators.cs:29-34`), each stage carrying an explicit `WithMessage`, sharing the
-  file with [`SendSignInLinkRequestValidator`](#sendsigninlinkrequestvalidator).
+  (`SignInLinkRequestValidators.cs:29-34`), each stage carrying an explicit `WithMessage` and a
+  `RedeemSignInLink.*` `WithErrorCode` (`RedeemSignInLink.Email.Required`, `.Email.Invalid`,
+  `.Token.Required`), sharing the file with
+  [`SendSignInLinkRequestValidator`](#sendsigninlinkrequestvalidator).
 - **Why it's built this way**: sign-in links sit with the other opt-in identity completions
   ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)); a validator that
   stops at shape keeps the handler as the only place a link's validity is decided.
 - **Where it's used**: registered by the assembly scan
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:70`) and reached through
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:72`) and reached through
   [`CommandRequestValidator<TCommand, TRequest>`](group-06-validation.md#commandrequestvalidatortcommand-trequest)
   for a command carrying this request.
 - **Caveats / not-in-source**: no first-party or test reference to this type appears outside its
@@ -10077,12 +10375,13 @@ live in later groups; this chapter is the engine those endpoints call into.
   missing either half cannot be evaluated at all. Deliberately absent: any JWT well-formedness or
   signature check. Parsing a token is the token service's job, and doing it here would duplicate the
   trust boundary in a layer that has no key material.
-- **Walkthrough**: two single-stage `RuleFor(...).NotEmpty()` chains with explicit messages
+- **Walkthrough**: two single-stage `RuleFor(...).NotEmpty()` chains with explicit messages and the
+  error codes `RefreshToken.AccessToken.Required` and `RefreshToken.RefreshToken.Required`
   (`RefreshTokenRequestValidator.cs:14-18`).
 - **Why it's built this way**: keeping the validator to presence checks leaves exactly one place where a
   token's authenticity is decided, which is what makes the refresh endpoint's failure responses uniform.
 - **Where it's used**: picked up by the same assembly scan
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:70`, named in the comment at
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:72`, named in the comment at
   `:67-68`) and injected as `IValidator<RefreshTokenRequest>` into
   [`AuthenticationValidators`](#authenticationvalidators)
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationValidators.cs:36,72`).
@@ -10093,7 +10392,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 
 - **What it is**: the validator for requesting a confirmation email: `Email` must be non-empty and a
   valid address, nothing else
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/EmailConfirmationRequestValidators.cs:16-18`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/EmailConfirmationRequestValidators.cs:16-19`).
 - **Depends on**: `SendEmailConfirmationRequest`; `FluentValidation`'s `AbstractValidator<T>`.
 - **Concept**: the same shape-only posture as
   [`ForgotPasswordRequestValidator`](#forgotpasswordrequestvalidator): the field is checked for
@@ -10101,16 +10400,18 @@ live in later groups; this chapter is the engine those endpoints call into.
   same reason a resend-confirmation endpoint is a candidate for the same account-enumeration trap a
   forgot-password endpoint is.
 - **Walkthrough**: an expression-bodied constructor with a single `RuleFor(x =>
-  x.Email).NotEmpty().EmailAddress()` chain (`EmailConfirmationRequestValidators.cs:16-18`), sharing the
-  file with [`ConfirmEmailRequestValidator`](#confirmemailrequestvalidator).
+  x.Email).NotEmpty().EmailAddress()` chain (`EmailConfirmationRequestValidators.cs:16-19`), each stage
+  carrying an explicit `WithMessage` and the error code `SendEmailConfirmation.Email.Required` or
+  `SendEmailConfirmation.Email.Invalid`, sharing the file with
+  [`ConfirmEmailRequestValidator`](#confirmemailrequestvalidator).
 - **Why it's built this way**: email confirmation is one of the identity completions
   [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html) added, all opt-in
   through `AddEmailConfirmation(config)`.
 - **Where it's used**: registered by the assembly scan
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:70`).
-  `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/CommandValidatorCoverageTests.cs` is the
-  only reference to this type outside its defining assembly, asserting the command that carries this
-  request has a validator registered.
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:72`).
+- **Caveats / not-in-source**: no first-party or test reference to this type appears outside its
+  defining file (no ADC or Store test names it); the assembly scan is the only wiring visible in
+  source.
 
 ### SendSignInLinkRequestValidator
 
@@ -10128,13 +10429,15 @@ live in later groups; this chapter is the engine those endpoints call into.
   deliberately not a validation concern, because a 400 there would be the enumeration oracle the
   always-accepted response exists to close" (`SignInLinkRequestValidators.cs:6-10`).
 - **Walkthrough**: an expression-bodied constructor with a single `RuleFor(x =>
-  x.Email).NotEmpty().EmailAddress()` chain (`SignInLinkRequestValidators.cs:14-17`), sharing the file
-  with [`RedeemSignInLinkRequestValidator`](#redeemsigninlinkrequestvalidator).
+  x.Email).NotEmpty().EmailAddress()` chain (`SignInLinkRequestValidators.cs:14-17`), each stage
+  carrying an explicit `WithMessage` and the error code `SendSignInLink.Email.Required` or
+  `SendSignInLink.Email.Invalid`, sharing the file with
+  [`RedeemSignInLinkRequestValidator`](#redeemsigninlinkrequestvalidator).
 - **Why it's built this way**: the per-address cap on how often a link can be emailed is not a
   validation rule either; it lives in [`SignInLinkTokenService`](#signinlinktokenservice)'s issue path,
   where it can count requests across the distributed cache.
 - **Where it's used**: registered by the assembly scan
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:70`) and reached through
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:72`) and reached through
   [`CommandRequestValidator<TCommand, TRequest>`](group-06-validation.md#commandrequestvalidatortcommand-trequest).
 - **Caveats / not-in-source**: no first-party or test reference to this type appears outside its
   defining file.
@@ -10145,25 +10448,32 @@ live in later groups; this chapter is the engine those endpoints call into.
 
 - **What it is**: the validator for a submitted two-factor code: `Code` must be non-empty and no longer
   than `MaxCodeLength`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/TwoFactorCodeRequestValidator.cs:22-24`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/TwoFactorCodeRequestValidator.cs:22-25`).
 - **Depends on**: `TwoFactorCodeRequest`; `FluentValidation`'s `AbstractValidator<T>`.
 - **Concept**: presence and a length ceiling only, the shape-only posture
   [`ForgotPasswordRequestValidator`](#forgotpasswordrequestvalidator) introduced, applied here to bound
   input size rather than to avoid an enumeration oracle. `[Rubric §11, Security]`: whether a TOTP code or
   a recovery code was presented is not decided here; both shapes are short strings, so the validator can
-  only reject the obviously wrong length, and the doc comment names 64 as the ceiling
-  (`TwoFactorCodeRequestValidator.cs:17`).
-- **Walkthrough**: `public const int MaxCodeLength = 64;` (`:17`) followed by an expression-bodied
-  constructor chaining `NotEmpty().MaximumLength(MaxCodeLength)` on `Code` (`:22-24`). The constant is
-  public so a caller (or a test) can reference the same ceiling rather than re-guessing it.
+  only reject the obviously wrong length. The constant sets 64 as the ceiling, documented as "the
+  longest code the endpoint accepts before rejecting the payload outright"
+  (`TwoFactorCodeRequestValidator.cs:18-19`).
+- **Walkthrough**: `public const int MaxCodeLength = 64;` (`:19`) followed by an expression-bodied
+  constructor chaining `NotEmpty().MaximumLength(MaxCodeLength)` on `Code` (`:22-25`), each stage with an
+  explicit `WithMessage` and the error code `TwoFactorCode.Code.Required` or
+  `TwoFactorCode.Code.MaxLength`. The constant is public so a caller (or a test) can reference the same
+  ceiling rather than re-guessing it, and
+  [`LoginRequestValidator`](#loginrequestvalidator) does exactly that for its optional `TwoFactorCode`
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/LoginRequestValidator.cs:43-44`).
 - **Why it's built this way**: two-factor authentication is one of the opt-in identity completions
   ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)); the actual
   decision between a TOTP match and a recovery-code match happens downstream in
   [`TwoFactorAuthenticator`](#twofactorauthenticator), not in this validator.
 - **Where it's used**: registered by the assembly scan
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:70`).
-- **Caveats / not-in-source**: no first-party or test reference to this type appears outside its
-  defining file; the assembly scan is the only wiring visible in source.
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:72`).
+- **Caveats / not-in-source**: the only reference outside its defining file is the `MaxCodeLength`
+  constant, read by `LoginRequestValidator` and its tests
+  (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/Validation/LoginRequestValidatorTests.cs`);
+  no source or test resolves the validator itself, so the assembly scan is the only wiring visible.
 
 ### ChangePasswordRequestValidator
 
@@ -10174,7 +10484,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/ChangePasswordRequestValidator.cs:18-24`).
 - **Depends on**: [`ChangePasswordRequest`](#changepasswordrequest);
   [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:248`);
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:256`);
   `FluentValidation`'s `AbstractValidator<T>` and its `Include` composition.
 - **Concept**: the `Include` composition
   [`ResetPasswordRequestValidator`](#resetpasswordrequestvalidator) introduces, applied to the third
@@ -10200,7 +10510,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Where it's used**: registered by `AddApplication()` (the class remarks say so,
   `ChangePasswordRequestValidator.cs:14`) through the framework assembly scan
   `services.AddValidatorsFromAssemblyContaining<ClassReference>()`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:70`). It reaches the pipeline
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:72`). It reaches the pipeline
   through
   [`CommandRequestValidator<TCommand, TRequest>`](group-06-validation.md#commandrequestvalidatortcommand-trequest)
   for a command that implements `ICommandWithRequest<ChangePasswordRequest>`. The framework handler's own
@@ -10210,7 +10520,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/IUserScopedCommand.cs:7-11`), so the app's
   command declares both: ADC's
   [`ChangePasswordCommand`](group-24-identity-module.md#changepasswordcommand) does
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePassword/ChangePasswordCommand.cs:13`).
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePassword/ChangePasswordCommand.cs:15`).
   Covered by
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/Validation/ChangePasswordRequestValidatorTests.cs`,
   and its registration by
@@ -10294,7 +10604,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   around the complexity policy" (`ResetPasswordRequestValidator.cs:8-10`). `StrongPasswordRules<T>` is
   generic over the containing model and takes a selector expression, which is what lets one rule set
   attach to a differently-shaped request each time
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:248-262`): it
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:256-270`): it
   enforces non-empty, 8 to 128 characters, and one each of uppercase, lowercase, digit, and
   non-alphanumeric.
 - **Walkthrough**: three statements in a block-bodied constructor
@@ -10302,8 +10612,14 @@ live in later groups; this chapter is the engine those endpoints call into.
   matching the forgot-password half so the two steps agree on what an address is. `Token` gets
   `NotEmpty()` with a reset-specific message (`:20-21`); no format check, because the token's validity is
   a lookup, not a shape. Then
-  `Include(new StrongPasswordRules<ResetPasswordRequest>(x => x.NewPassword))` (`:23`) grafts the seven
-  policy rules onto the `NewPassword` field (`CommonValidationRules.cs:254-260`).
+  `Include(new StrongPasswordRules<ResetPasswordRequest>(x => x.NewPassword, codePrefix: "ResetPassword.NewPassword"))`
+  (`:23`) grafts the seven policy rules onto the `NewPassword` field (`CommonValidationRules.cs:262-268`).
+  Every hand-written stage carries an explicit `WithErrorCode` (`ResetPassword.Email.Required`,
+  `ResetPassword.Email.Invalid`, `ResetPassword.Token.Required`), and the `codePrefix` argument gives
+  each included policy rule its own code, `{codePrefix}.{Rule}` (for example
+  `ResetPassword.NewPassword.MinLength`), rather than one shared code
+  (`CommonValidationRules.cs:36-37,258`). Supplying both `errorCode` and `codePrefix` throws
+  (`CommonValidationRules.cs:46-52`).
 - **Why it's built this way**: the reset flow is
   [ADR-091](https://ivanball.github.io/docs/adr/091-cache-backed-password-reset.html), and the hashing
   the accepted password ends up under is
@@ -10311,7 +10627,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   ADR-032). Neither is this validator's concern, which is the point: it only decides whether the
   candidate is policy-compliant.
 - **Where it's used**: registered by the assembly scan
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:70`) and reached through
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:72`) and reached through
   [`CommandRequestValidator<TCommand, TRequest>`](group-06-validation.md#commandrequestvalidatortcommand-trequest)
   for any command implementing `ICommandWithRequest<ResetPasswordRequest>`, the constraint
   [`ResetPasswordHandlerBase<TUser, TCommand>`](group-14-module-system-composition.md#resetpasswordhandlerbasetuser-tcommand)
@@ -10319,31 +10635,33 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:51`).
   The request arrives at
   [`PasswordResetAuthControllerBase<TForgotPasswordCommand, TResetPasswordCommand>`](group-12-api-hosting-mapping.md#passwordresetauthcontrollerbasetforgotpasswordcommand-tresetpasswordcommand)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:108`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:113`),
   which is why a policy failure surfaces as the documented `400`
-  (`PasswordResetAuthControllerBase.cs:104`) while a bad token collapses to `401`
-  (`PasswordResetAuthControllerBase.cs:97,105`).
+  (`PasswordResetAuthControllerBase.cs:109`) while a bad token collapses to `401`
+  (`PasswordResetAuthControllerBase.cs:102,110`).
 
 ### SetRolePermissionsRequestValidator
 
-> MMCA.Common.Application · `MMCA.Common.Application.Auth.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/AdministrationRequestValidators.cs:30` · Level 4 · class
+> MMCA.Common.Application · `MMCA.Common.Application.Auth.Validation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/AdministrationRequestValidators.cs:31` · Level 4 · class
 
 - **What it is**: the validator for replacing a role's stored permission grants: `Permissions` must be
   non-null, and each entry must be non-empty and within `PermissionGrant.PermissionMaxLength`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/AdministrationRequestValidators.cs:34-40`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/AdministrationRequestValidators.cs:38-43`).
 - **Depends on**: `SetRolePermissionsRequest`; [`PermissionGrant`](group-08-auth.md#permissiongrant) (for
   `PermissionMaxLength`); `FluentValidation`'s `AbstractValidator<T>`.
 - **Concept**: shape validation for a role-administration write, the same posture the request validators
   earlier in this group establish, but the field it guards is a collection rather than a scalar.
-  `[Rubric §11, Security]`: an empty `Permissions` list is deliberately legal, and the doc comment on the
+  `[Rubric §11, Security]`: an empty `Permissions` list is deliberately legal, and the comment on the
   rule states why: it "is how an operator undoes every grant. It never removes what the host compiled
-  in" (`AdministrationRequestValidators.cs:37-38`). What this validator refuses is `null`, a malformed
+  in" (`AdministrationRequestValidators.cs:36-37`). What this validator refuses is `null`, a malformed
   request, not an empty intent; and it bounds each entry's length so a caller cannot smuggle an
   oversized string into a permission name.
 - **Walkthrough**: a block-bodied constructor with `RuleFor(x =>
-  x.Permissions).NotNull()` (`:39`) followed by `RuleForEach(x =>
-  x.Permissions).NotEmpty().MaximumLength(PermissionGrant.PermissionMaxLength)` (`:41-44`), each stage
-  carrying an explicit `WithMessage`. It shares its file with
+  x.Permissions).NotNull()` (`:38`) followed by `RuleForEach(x =>
+  x.Permissions).NotEmpty().MaximumLength(PermissionGrant.PermissionMaxLength)` (`:40-43`), each stage
+  carrying an explicit `WithMessage` and a `SetRolePermissions.*` `WithErrorCode`
+  (`SetRolePermissions.Permissions.Required`, `.PermissionName.Required`, `.PermissionName.MaxLength`).
+  It shares its file with
   [`SetUserRolesRequestValidator`](#setuserrolesrequestvalidator), the sibling that guards role
   assignment rather than permission grants.
 - **Why it's built this way**: what a stored permission grant is layered over, and why the compiled
@@ -10351,7 +10669,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   [`StoredPermissionRoleAdministrationService`](#storedpermissionroleadministrationservice)'s concern,
   not this validator's; this type only decides whether the *shape* of a replacement list is acceptable.
 - **Where it's used**: registered by the assembly scan
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:70`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:72`).
 - **Caveats / not-in-source**: no first-party or test reference to this type appears outside its
   defining file.
 
@@ -10361,23 +10679,31 @@ live in later groups; this chapter is the engine those endpoints call into.
 
 - **What it is**: the validator for replacing a user's role list: `Roles` must be non-null, and each
   entry must be non-empty and within `PermissionGrant.RoleMaxLength`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/AdministrationRequestValidators.cs:15-21`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/AdministrationRequestValidators.cs:19-24`).
 - **Depends on**: `SetUserRolesRequest`; [`PermissionGrant`](group-08-auth.md#permissiongrant) (for
   `RoleMaxLength`); `FluentValidation`'s `AbstractValidator<T>`.
-- **Concept**: the mirror of
-  [`SetRolePermissionsRequestValidator`](#setrolepermissionsrequestvalidator) one level up in the same
-  file: an empty list is a legitimate intent (stripping every role from an account) while `null` is a
-  malformed body. The doc comment draws the same line: "What is rejected is a null list, which is a
-  malformed body rather than an intent" (`AdministrationRequestValidators.cs:18-19`).
-- **Walkthrough**: `RuleFor(x => x.Roles).NotNull()` (`:20`) followed by `RuleForEach(x =>
-  x.Roles).NotEmpty().MaximumLength(PermissionGrant.RoleMaxLength)` (`:22-25`), each with an explicit
-  `WithMessage`.
+- **Concept**: the sibling of
+  [`SetRolePermissionsRequestValidator`](#setrolepermissionsrequestvalidator) in the same file, with one
+  difference worth noticing: an empty list passes this shape check but is not a legal intent end to end.
+  The comment says so: an empty list passes because "an app whose aggregate holds a role set may read it
+  as stripping every role", while `UserAdministrationServiceBase` refuses it, and "What is rejected here
+  is a null list, which is a malformed body rather than an intent"
+  (`AdministrationRequestValidators.cs:16-18`). The refusal lives in
+  [`UserAdministrationServiceBase<TUser, TUserDto>`](#useradministrationservicebasetuser-tuserdto):
+  `SetRolesAsync` accepts exactly one role and answers anything else, empty included, with
+  `CreateExactlyOneRoleError()` before the account is even loaded
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:163,174-177`).
+- **Walkthrough**: `RuleFor(x => x.Roles).NotNull()` (`:19`) followed by `RuleForEach(x =>
+  x.Roles).NotEmpty().MaximumLength(PermissionGrant.RoleMaxLength)` (`:21-24`), each stage with an
+  explicit `WithMessage` and a `SetUserRoles.*` `WithErrorCode` (`SetUserRoles.Roles.Required`,
+  `.RoleName.Required`, `.RoleName.MaxLength`).
 - **Why it's built this way**: the same administration surface
   [`SetRolePermissionsRequestValidator`](#setrolepermissionsrequestvalidator) guards; both validators
-  keep the shape check separate from the business rule (which roles/permissions actually exist), which
-  is decided downstream by the role-administration service.
+  keep the shape check separate from the business rule (which roles actually exist, and how many a
+  user may hold), which is decided downstream: `SetRolesAsync` validates the requested role through
+  `ValidateRequestedRole` (`UserAdministrationServiceBase.cs:179-183`).
 - **Where it's used**: registered by the assembly scan
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:70`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:72`).
 - **Caveats / not-in-source**: no first-party or test reference to this type appears outside its
   defining file.
 
@@ -10393,9 +10719,9 @@ live in later groups; this chapter is the engine those endpoints call into.
   [`EmailRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest),
   [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest),
   [`RequiredStringRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:77,112,248`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:77,115,256`),
   [`AddressValidator`](group-06-validation.md#addressvalidator)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/AddressValidationRules.cs:13`);
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/AddressValidationRules.cs:16`);
   `FluentValidation`.
 - **Concept**: composition by `Include`, the technique
   [`ResetPasswordRequestValidator`](#resetpasswordrequestvalidator) introduces, taken to its limit: four
@@ -10425,12 +10751,12 @@ live in later groups; this chapter is the engine those endpoints call into.
   depends on the host's configured terms version, which the authentication service checks
   (`RegisterRequestValidator.cs:16-18`).
 - **Where it's used**: registered by `AddApplication()` through the framework assembly scan
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:70`), resolved as
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:72`), resolved as
   `IValidator<RegisterRequest>` into [`AuthenticationValidators`](#authenticationvalidators)
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationValidators.cs:35,69`), and run at
   the top of the registration workflow in
   [`AuthenticationServiceBase<TUser>`](#authenticationservicebasetuser)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:302`). Covered by
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Registration.cs:26`). Covered by
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/Validation/RegisterRequestValidatorTests.cs`,
   with registration asserted in
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/DependencyInjectionTests.cs`.
@@ -10463,7 +10789,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   is refused here. Notice what is *absent*: no
   [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest)
   include, the one password-policy rule set
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:248`). Applying the
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:256`). Applying the
   complexity policy at login would tell an attacker that a candidate password could not possibly be the
   stored one, and would lock out any account whose password predates the current policy. Complexity
   belongs on the *writing* paths only, which is why
@@ -10471,7 +10797,9 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Walkthrough**: two public constants, `EmailMaxLength` (`LoginRequestValidator.cs:24`) and
   `PasswordMaxLength = 1024` (`LoginRequestValidator.cs:30`), then a block-bodied constructor with three
   independent `RuleFor` chains (`LoginRequestValidator.cs:32-45`), each stage given an explicit
-  `WithMessage`. `Email` runs `NotEmpty`, `MaximumLength`, `EmailAddress` (`:34-37`); `Password` runs
+  `WithMessage` and a `Login.*` `WithErrorCode` (`Login.Email.Required`, `.Email.MaxLength`,
+  `.Email.Invalid`, `Login.Password.Required`, `.Password.MaxLength`, `Login.TwoFactorCode.MaxLength`).
+  `Email` runs `NotEmpty`, `MaximumLength`, `EmailAddress` (`:34-37`); `Password` runs
   `NotEmpty`, `MaximumLength` (`:39-41`); `TwoFactorCode` runs only `MaximumLength` against
   `TwoFactorCodeRequestValidator.MaxCodeLength` (64,
   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/TwoFactorCodeRequestValidator.cs:19`)
@@ -10482,12 +10810,12 @@ live in later groups; this chapter is the engine those endpoints call into.
   the forgot-password 202, applied to a different endpoint. The complementary defence against guessing
   at scale is the per-IP rate-limit policy the login action carries,
   `[EnableRateLimiting(WebApplicationBuilderExtensions.RateLimitPolicyAuthIp)]`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:78`, with the
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:79`, with the
   posture stated in the class remarks at `:27-30`), which is
   [ADR-029](https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html).
 - **Where it's used**: registered by the assembly scan at
-  `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:70` (which names this class in
-  its comment, `DependencyInjection.cs:67`), then injected as `IValidator<LoginRequest>` into
+  `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:72` (which names this class in
+  its comment, `DependencyInjection.cs:69`), then injected as `IValidator<LoginRequest>` into
   [`AuthenticationValidators`](#authenticationvalidators), the parameter object that bundles the three
   auth validators
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationValidators.cs:34,66`), which is in
@@ -10517,7 +10845,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Depends on**: [`ConfirmEmailRequest`](#confirmemailrequest);
   [`LoginRequestValidator`](#loginrequestvalidator) for `PasswordMaxLength`;
   [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:248`);
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:256`);
   `FluentValidation`'s `AbstractValidator<T>`.
 - **Concept**: the same "validation that deliberately stops short" posture
   [`ForgotPasswordRequestValidator`](#forgotpasswordrequestvalidator) introduces: shape only, no lookup
@@ -10534,7 +10862,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   the client posts again with one of the two
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/EmailConfirmationRequests.cs:17-23`).
 - **Walkthrough**: a block-bodied constructor (`EmailConfirmationRequestValidators.cs:34-55`), each rule
-  carrying an explicit `WithMessage`, sharing the file with
+  carrying an explicit `WithMessage` and a `ConfirmEmail.*` `WithErrorCode`, sharing the file with
   [`SendEmailConfirmationRequestValidator`](#sendemailconfirmationrequestvalidator).
   - `Email` and `Token` (`:36-41`): two independent `RuleFor` chains.
   - `CurrentPassword` (`:43-46`): `MaximumLength(LoginRequestValidator.PasswordMaxLength)`, only
@@ -10543,14 +10871,20 @@ live in later groups; this chapter is the engine those endpoints call into.
     message "Enter either your current password or a new password, not both."
   - A `When` block (`:52-54`) that `Include`s `StrongPasswordRules<ConfirmEmailRequest>` on
     `NewPassword` only when a new password is supplied and no current password is, so the policy never
-    runs on an empty field or alongside the mutual-exclusion failure.
+    runs on an empty field or alongside the mutual-exclusion failure. The include passes
+    `codePrefix: "ConfirmEmail.NewPassword"`, so each policy rule answers under its own
+    `ConfirmEmail.NewPassword.{Rule}` code, the same per-rule scheme
+    [`ResetPasswordRequestValidator`](#resetpasswordrequestvalidator) uses
+    (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:36-37`).
+  - The hand-written codes are `ConfirmEmail.Email.Required`, `.Email.Invalid`, `.Token.Required`,
+    `.CurrentPassword.MaxLength` and `.NewPassword.NotAllowed` (the mutual-exclusion failure).
 - **Why it's built this way**: email confirmation is one of the opt-in identity completions
   ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)): a host calls
   `AddEmailConfirmation(config)` to register the feature, and sign-in gating only kicks in when
   `RequireConfirmedEmail` is configured and the `User` implements `IEmailConfirmableUser`
   (`MMCA.Common/CLAUDE.md`, "Identity completions" section).
 - **Where it's used**: registered by the assembly scan
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:70`) and reached through
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:72`) and reached through
   [`CommandRequestValidator<TCommand, TRequest>`](group-06-validation.md#commandrequestvalidatortcommand-trequest)
   for any command implementing `ICommandWithRequest<ConfirmEmailRequest>`, the constraint
   `ConfirmEmailHandlerBase<TUser, TCommand>` declares
@@ -10582,8 +10916,8 @@ live in later groups; this chapter is the engine those endpoints call into.
   `InternalsVisibleTo` (`MMCA.Common/Source/Core/MMCA.Common.Domain/MMCA.Common.Domain.csproj:13-14`), so
   the two Application callers share it without it becoming public API a consumer could depend on.
 - **Where it's used**: [`AuthenticationServiceBase<TUser>`](#authenticationservicebasetuser) wraps it as
-  `HasStoredCredential` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:937`),
-  which `CanSignInWithPassword` combines with the service-account check (`AuthenticationServiceBase.cs:943-944`).
+  `HasStoredCredential` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:174`),
+  which `CanSignInWithPassword` combines with the service-account check (`AuthenticationServiceBase.Login.cs:180-181`).
   `RedeemSignInLinkHandlerBase` asks it before confirming an existing unconfirmed account, and only an
   account that holds a password goes on to the
   [`IPasswordClearableUser`](#ipasswordclearableuser) branch
@@ -10626,9 +10960,9 @@ live in later groups; this chapter is the engine those endpoints call into.
   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/MemoryCacheService.cs:181` (its
   `GetOrCreateAsync` implementation),
   [`CookieSessionRefresher`](#cookiesessionrefresher) at
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:167`, and
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:168`, and
   [`IdempotencyFilter`](group-12-api-hosting-mapping.md#idempotencyfilter) at
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:225`.
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:226`.
   [`ICacheService`](group-09-caching.md#icacheservice) declares `GetOrCreateAsync` with no default
   body (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICacheService.cs:130`), so each
   store brings its own stampede protection.
@@ -10671,40 +11005,64 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Users/UserListDTO.cs`).
 
 ### PasskeySettingsValidator
-> MMCA.Common.Passkeys · `MMCA.Common.Passkeys` · `MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs:12` · Level 1 · class
+> MMCA.Common.Passkeys · `MMCA.Common.Passkeys` · `MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs:20` · Level 1 · class
 
 - **What it is**: the startup validator for the `Passkeys` configuration section. It checks the
   relying-party settings a WebAuthn ceremony needs, but only when passkeys are switched on
-  (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs:12-62`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs:20-120`).
 - **Depends on**: [PasskeySettings](#passkeysettings) (the bound options); `IValidateOptions<T>` and
   `ValidateOptionsResult` from `Microsoft.Extensions.Options`; `System.Uri` (BCL).
 - **Concept introduced: a disabled feature validates nothing.** `[Rubric §33, Developer Experience]`
   assesses how quickly a misconfiguration surfaces and how clearly it is explained. `Validate` returns
-  success immediately when `Enabled` is false (`:28-31`), so a host that registers the package but leaves
+  success immediately when `Enabled` is false (`:61-64`), so a host that registers the package but leaves
   passkeys off never has to supply a relying party. When it is on, every problem is collected into one
-  list (`:33`) and reported together (`:60`), and each message names the configuration key and gives an
-  example value, for instance "the registrable domain, for example example.com" (`:36`). This is the
+  list (`:66`) and reported together (`:94`), and each message names the configuration key and gives an
+  example value, for instance "the registrable domain, for example example.com" (`:69`). This is the
   fail-fast configuration contract of
   [ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html) applied to one
-  settings type.
+  settings type. `[Rubric §11, Security]` assesses whether configuration can quietly weaken a
+  security control. The class remarks name two origin rules that "carry security weight" (`:12-19`): an
+  `http` origin is accepted only on a loopback host, because on any other host the ceremony page and its
+  script travel in clear and anyone on the network path can rewrite them; and each origin's host must
+  be the relying party id or a subdomain of it, the rule browsers apply to `rp.id`, since an origin
+  outside it could never complete a ceremony and "is usually a configuration slip that widens the
+  accepted set".
 - **Walkthrough**:
-  - `IsAbsoluteOrigin` (`:17-22`), `internal static`: an origin passes when `Uri.TryCreate` parses it as
+  - `IsAbsoluteOrigin` (`:25-30`), `internal static`: an origin passes when `Uri.TryCreate` parses it as
     absolute, the scheme is `https` or `http`, the path is exactly `/`, and there is no query and no
     fragment. Its doc comment states the test: whether "the browser could report it as a ceremony
-    origin" (`:14-16`).
-  - `Validate` (`:25-61`) throws on a null options object (`:27`), short-circuits when disabled
-    (`:28-31`), then requires `RelyingPartyId` (`:34-37`) and `RelyingPartyName` (`:39-42`), requires at
-    least one entry in `Origins` (`:44-47`) and adds one failure per entry that `IsAbsoluteOrigin`
-    rejects, quoting the offending value (`:48-53`), and requires `DataSourceName` (`:55-58`).
-- **Why it's built this way**: the origin rule matches what the ceremony does with the value: the Fido2
-  verifier is configured with each origin cut back to scheme and authority
+    origin" (`:22-24`).
+  - `IsSecureOrLoopbackOrigin` (`:35-41`), `internal static`, takes an already-parsed `Uri` and passes
+    it when the scheme is `https`, when `Uri.IsLoopback` is true, or when the host ends in `.localhost`
+    (`:38-40`). The failure message spells out the accepted set: `localhost`, `*.localhost`,
+    `127.0.0.1` and `[::1]` (`:112`).
+  - `IsWithinRelyingParty` (`:47-55`), `internal static`, compares the origin's `IdnHost` (the
+    punycode form) to the trimmed relying party id, both with a trailing dot removed (`:51-52`), and
+    passes on an exact match or a `"." + rpId` suffix, ordinal and case-insensitive (`:53-54`). The
+    leading dot is what keeps `notexample.com` from passing for `example.com`.
+  - `Validate` (`:58-95`) throws on a null options object (`:60`), short-circuits when disabled
+    (`:61-64`), then requires `RelyingPartyId` (`:67-70`) and `RelyingPartyName` (`:72-75`), requires at
+    least one entry in `Origins` (`:77-80`) and otherwise hands each entry to `AddOriginFailures`
+    (`:83-86`), and requires `DataSourceName` (`:89-92`).
+  - `AddOriginFailures` (`:101-119`), `private static`: an entry that is not an absolute origin earns
+    one failure quoting the value and stops there (`:103-107`); otherwise it is parsed (`:109`) and can
+    earn a second failure for `http` on a non-loopback host (`:110-113`) and a third for a host outside
+    the relying party (`:115-118`). The relying party check is skipped when `RelyingPartyId` is blank,
+    because that gap is already reported on its own key (`:98`, `:115`).
+- **Why it's built this way**: the absolute-origin rule matches what the ceremony does with the value:
+  the Fido2 verifier is configured with each origin cut back to scheme and authority
   (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/Fido2PasskeyCeremony.cs:139-141`), so a configured
   path, query or fragment would be silently dropped there. Refusing it at startup turns that into a named
-  error instead.
+  error instead. The two security rules are written as separate `internal static` predicates so each
+  reads as one sentence of the rule it enforces (`:32-34`, `:43-46`).
 - **Where it's used**: registered by
   [PasskeysServiceCollectionExtensions](#passkeysservicecollectionextensions) with `TryAddEnumerable`
   next to `ValidateOnStart()`
   (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs:41-44`).
+  Covered through the registration in
+  `MMCA.Common/Tests/Core/MMCA.Common.Passkeys.Tests/AddPasskeysTests.cs`, including an `http` origin on
+  a non-loopback host (`AddPasskeysTests.cs:55`), `http` on loopback (`:71`), and origins inside and
+  outside the relying party (`:86`, `:100`).
 - **Caveats / not-in-source**: `internal sealed`, reached only through the options pipeline.
 
 ### SignInLinkEntry
@@ -10733,6 +11091,37 @@ live in later groups; this chapter is the engine those endpoints call into.
   on issue (`SignInLinkTokenService.cs:85-91`), reads it from the shared store on redeem
   (`SignInLinkTokenService.cs:113`), and maps its name fields back to a
   [`SignInLinkProfile`](#signinlinkprofile) (`SignInLinkTokenService.cs:173-176`).
+
+### AuthUserCredentialExtensions
+
+> MMCA.Common.Domain · `MMCA.Common.Domain.Auth.Credentials` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/Credentials/AuthUserCredentialExtensions.cs:8` · Level 2 · class
+
+- **What it is**: a `public static` class with one extension method, `HasStoredPassword(this IAuthUser)`,
+  that tells an app whether an account holds a stored password, using the framework's own definition
+  (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/Credentials/AuthUserCredentialExtensions.cs:8-22`).
+- **Depends on**: [`IAuthUser`](#iauthuser) (the extended type) and
+  [`PasswordCredential`](#passwordcredential) (the definition it delegates to).
+- **Concept**: the public face of an internal rule. [`PasswordCredential`](#passwordcredential)
+  introduces the "one definition of a security-relevant fact" idea; that helper is `internal`, so an app
+  could only re-implement the test itself. `[Rubric §11, Security]`: a second copy of "does this account
+  have a password" in app code is exactly the drift `PasswordCredential` exists to prevent, and the class
+  doc comment states the purpose: questions "answered by the same definition the framework's own sign-in
+  workflow uses, so an app never keeps a second copy that could drift from it"
+  (`AuthUserCredentialExtensions.cs:3-7`).
+- **Walkthrough**: `HasStoredPassword` (`:17-21`) throws on a null user (`:19`) and returns
+  `PasswordCredential.IsStored(user)` (`:20`): true only for a non-empty hash AND a non-empty salt. The
+  method doc repeats the external-login case: an account created through external login (ADR-036)
+  carries empty arrays and answers false, and password sign-in never accepts such an account (`:10-16`).
+- **Why it's built this way**: wrapping rather than publishing `PasswordCredential` keeps the internal
+  helper out of the public API while still giving apps the same answer, and the extension form lets an
+  aggregate call it on itself (`this.HasStoredPassword()`).
+- **Where it's used**: ADC's `User` exposes `HasLocalPassword => this.HasStoredPassword()`
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:178`); its doc comment says
+  the flag decides whether an OAuth identity may be attached by email match alone, and that using the
+  framework test means "the two never disagree on what a stored password is" (`User.cs:172-176`).
+  Covered by
+  `MMCA.Common/Tests/Core/MMCA.Common.Domain.Tests/Auth/Credentials/AuthUserCredentialExtensionsTests.cs`
+  (hash and salt combinations at `:18`, the null guard at `:26`).
 
 ### KeyedSemaphoreStripe
 
@@ -10791,13 +11180,13 @@ live in later groups; this chapter is the engine those endpoints call into.
   process-local lock only serializes duplicates that land on the same replica
   (`017-request-idempotency.md:91-93`), which is why
   [`IDistributedLock`](group-05-cqrs-pipeline.md#idistributedlock) is preferred when present
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:35-38`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:36-39`).
 - **Where it's used**: four holders, all `static` or instance fields that live for the lifetime of their
   owner, matching the remark that instances are "intended to be held in a static field for the process
   lifetime" and that stripes are never disposed (`KeyedSemaphoreStripe.cs:18-21`):
-  [`IdempotencyFilter`](group-12-api-hosting-mapping.md#idempotencyfilter) (`IdempotencyFilter.cs:93`),
+  [`IdempotencyFilter`](group-12-api-hosting-mapping.md#idempotencyfilter) (`IdempotencyFilter.cs:94`),
   [`CookieSessionRefresher`](#cookiesessionrefresher)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:94`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/CookieSessionRefresher.cs:95`),
   [`MemoryCacheService`](group-09-caching.md#memorycacheservice)
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/MemoryCacheService.cs:58`), and the
   `QueryCacheKeyLocks` holder behind
@@ -10841,51 +11230,9 @@ live in later groups; this chapter is the engine those endpoints call into.
   `ClearPassword()` before confirming and saving
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:300-335`).
   ADC's `User` implements it
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:39`) by emptying both arrays
-  and raising no domain event (`User.cs:605-619`), covered by
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:41`) by emptying both arrays
+  and raising no domain event (`User.cs:609-623`), covered by
   `MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.Domain.Tests/Users/UserClearPasswordTests.cs`.
-
-### IRoleAdministrationService
-> MMCA.Common.Application · `MMCA.Common.Application.Auth.Administration` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:35` · Level 3 · interface
-
-- **What it is**: the application-layer contract for a role-permission administration screen: list every role with its compiled and stored permissions, read one role, read the closed catalog of roles and permissions an editor may pick from, and replace one role's stored permissions (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:35-90`).
-- **Depends on**: `RolePermissionsResponse` and `PermissionCatalogResponse` (both in `MMCA.Common.Application.Auth.Administration`), and [Result](group-01-result-error-handling.md#result) and its generic form.
-- **Concept introduced: an editor's writable set is a strict subset of its readable catalog, and of the caller's own permissions.** `[Rubric §11, Security]` assesses whether an administrative surface can grant more than it should. The remarks on `GetCatalogAsync` (`:57-61`) state that the permission list it returns is the **compiled** catalog, so an editor built from that response can never submit anything `SetStoredPermissionsAsync` would refuse as unknown, and the parameter doc on `SetStoredPermissionsAsync` (`:70-74`) adds the one hard exclusion: no submitted list may include `AdministrationPermissions.ManageRoles`, so a role editor can never grant a role the permission to edit roles. The interface remarks name the two validation refusals, `PermissionGrant.ManageRolesMustBeCompiled` and `PermissionGrant.UnknownPermission` (`:23-26`), and a third, privilege guard: when the caller supplies a ceiling predicate, a set that ADDS a permission the caller does not hold is refused as forbidden with `UserAdministration.PrivilegeCeiling`. Only additions are checked, because the set replaces the whole stored list, so an operator may keep or remove a permission they do not hold but never grant one (`:29-32`).
-- **Walkthrough**: four methods.
-  - `ListRolesAsync(CancellationToken cancellationToken = default)` (`:43`) returns one `RolePermissionsResponse` per known role, ordered by role name.
-  - `GetRoleAsync(string role, CancellationToken cancellationToken = default)` (`:51`) reads one role's compiled and stored permissions, matched case-insensitively, or a not-found failure.
-  - `GetCatalogAsync(CancellationToken cancellationToken = default)` (`:64`) returns the two closed sets, roles and permissions, an editor renders from, both sorted ordinally.
-  - `SetStoredPermissionsAsync(string role, IReadOnlyList<string> permissions, Func<string, bool>? callerHoldsPermission = null, string? changedBy = null, CancellationToken cancellationToken = default)` (`:84-89`) replaces a role's stored permissions and invalidates the cached snapshot, recording an optional `changedBy` principal name on the rows it creates. `callerHoldsPermission` is the privilege ceiling: every permission the set adds to the role's stored list (the submitted set minus the stored one, computed under the role's edit lock) must pass it; `null` applies no ceiling, which is for a trusted caller with no principal such as a seeder or an operations script, and the HTTP surface always supplies it (`:75-80`).
-- **Why it's built this way**: separating the compiled catalog (`GetCatalogAsync`) from the writable operation (`SetStoredPermissionsAsync`), and stating the `ManageRoles` exclusion and the privilege ceiling as contract obligations rather than leaving them to each implementation, keeps every host's role editor equally safe against granting itself the permission that edits roles, or any permission its operator does not hold.
-- **Where it's used**: implemented by `StoredPermissionRoleAdministrationService` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs`); consumed by `RolesAdminControllerBase` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs`), which passes its `CallerHoldsPermission()` ceiling on every set (`RolesAdminControllerBase.cs:160`), and, through it, by each app's admin roles controller, for example `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/AdminRolesController.cs`; registered through `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs`.
-
-### IUserAdministrationService<TUserDto>
-> MMCA.Common.Application · `MMCA.Common.Application.Auth.Administration` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IUserAdministrationService.cs:25` · Level 3 · interface
-
-- **What it is**: the application-layer contract for an account administration screen: read one account, read the role it holds, lock or unlock it, and replace its roles (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IUserAdministrationService.cs:25-75`).
-- **Depends on**: the `UserIdentifierType` alias, and [Result](group-01-result-error-handling.md#result) and its generic form. Generic over `TUserDto`, the app's shape for one account. The list read is not part of this contract: the paged, filtered account list is served by the app's generic paged entity endpoint (see [IUserAdminDTO](#iuseradmindto)).
-- **Concept introduced: locking an account is a workflow, not a flag flip.** `[Rubric §11, Security]` assesses whether an administrative action actually removes access rather than merely marking it removed. The remarks on `SetLockedAsync` (`:48-57`) state the obligation and where it is already met: derive [UserAdministrationServiceBase<TUser, TUserDto>](#useradministrationservicebasetuser-tuserdto) rather than implementing the interface by hand, because a lock must both refuse the account's already-issued access tokens (the soft-deleted user marker, written through [ISoftDeletedUserMarkerWriter](#isoftdeletedusermarkerwriter)) and revoke its live refresh sessions ([RefreshSessionRevocation](#refreshsessionrevocation)'s `RevokeAllAsync` over [IRefreshSessionStore](#irefreshsessionstore)), or the lock only takes effect once the current access token expires; an unlock clears the marker. "The base does all three", and it answers a lock whose marker did not reach the shared store with an `ErrorType.Unavailable` failure (the lock itself is saved) so the administrator retries it.
-- **Walkthrough**: four methods.
-  - `GetAsync(UserIdentifierType userId, CancellationToken cancellationToken = default)` (`:33`) reads one account, or a not-found failure.
-  - `GetRoleAsync(UserIdentifierType userId, CancellationToken cancellationToken = default)` (`:43`) returns the account's current role name, or the same not-found failure. Its summary names the reader: `UsersAdminControllerBase` uses it "to refuse administering an account whose role grants a permission the caller does not hold" (`:35-39`), and the controller calls it at `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:414`.
-  - `SetLockedAsync(UserIdentifierType userId, bool locked, CancellationToken cancellationToken = default)` (`:62`) locks or unlocks an account.
-  - `SetRolesAsync(UserIdentifierType userId, IReadOnlyList<string> roles, CancellationToken cancellationToken = default)` (`:71-74`) replaces the complete set of roles an account holds.
-- **Why it's built this way**: generic over `TUserDto` so each app's admin DTO can carry app-specific columns without the framework knowing about them, while the security-relevant lock behavior (marker plus session revocation) lives once in a framework base class that the contract's remarks point implementers at, rather than being left to whichever app implements the interface first.
-- **Where it's used**: consumed by `UsersAdminControllerBase` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs`); implemented through [UserAdministrationServiceBase<TUser, TUserDto>](#useradministrationservicebasetuser-tuserdto) by each app's `UserAdministrationService`, for example `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/Administration/UserAdministrationService.cs:37-43`, and registered through `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs`.
-
-### IUserSessionsAdministrationService
-> MMCA.Common.Application · `MMCA.Common.Application.Auth.Administration` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IUserSessionsAdministrationService.cs:13` · Level 3 · interface
-
-- **What it is**: the read-only contract an administrator uses to see who is signed in: one user's live sessions, that user's sign-in history, a roster's "signed in" filter predicate, and a per-user live-session count for a roster page (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IUserSessionsAdministrationService.cs:13-75`).
-- **Depends on**: [RefreshSessionSummaryResponse](#refreshsessionsummaryresponse), [SignInSummaryResponse](#signinsummaryresponse), [BaseEntity<TIdentifierType>](group-02-domain-building-blocks.md#baseentitytidentifiertype) (the filter's `TUser` constraint), `System.Linq.Expressions.Expression`, the `UserIdentifierType` alias, and [Result](group-01-result-error-handling.md#result) and its generic form.
-- **Concept introduced: "signed in" is a question about refresh sessions, answered by a narrow read contract.** `[Rubric §11, Security]` assesses whether administrators can observe session state without being handed the means to mutate it. Revocation stays on the existing session paths ([RefreshSessionRevocation](#refreshsessionrevocation)); this interface only reads, and the history method's doc says so in as many words: "View only, like the session list" (`:30`). A live session means not revoked and not expired at the injected clock's now, so the three live-session answers agree on one definition.
-- **Walkthrough**: four methods.
-  - `GetSessionsAsync(UserIdentifierType userId, CancellationToken cancellationToken = default)` (`:23-25`) returns the user's live sessions, newest first, each with `IsCurrent` false because an administrator is never on the viewed user's device. No sessions, or no such user, yields an empty list.
-  - `GetSignInsAsync(UserIdentifierType userId, CancellationToken cancellationToken = default)` (`:36-38`) returns the user's sign-in history: one row per sign-in, ended ones included with how they ended, newest first, capped at the newest 50, each with `IsCurrent` false. A user with no retained sessions, or no such user, yields an empty list (`:28-32`).
-  - `GetSignedInFilterAsync<TUser>(bool signedIn, CancellationToken cancellationToken = default) where TUser : BaseEntity<UserIdentifierType>` (`:59-62`) builds an `Expression<Func<TUser, bool>>` that holds for an account with at least one live session or, with `signedIn` false, for an account with none (`:41-44`). The remarks (`:45-54`) fix how it scales: when the user entity and the refresh sessions resolve to the same physical data source the predicate carries the session query itself and runs as one subquery in the database, however many users are signed in; when they do not (a database-per-service host can split them) it carries a materialized id list bounded at `UserSessionsAdministrationService.MaxSignedInUsersAcrossDataSources`, and above that bound it fails with `UserSessionsAdministrationService.SignedInFilterTooLargeCode` rather than answer from a cut list.
-  - `CountLiveSessionsAsync(IReadOnlyCollection<UserIdentifierType> userIds, CancellationToken cancellationToken = default)` (`:72-74`) counts live sessions per requested user in one store query. A user with none is absent from the result rather than a zero entry, and an empty request answers empty without querying the store (`:65-68`).
-- **Why it's built this way**: the roster page needs a count for a whole page of users at once, so the batch method exists to avoid one store query per row, and the "absent, never zero" rule keeps the result a sparse map a caller can test with a plain lookup. Returning a composable predicate rather than an id list lets the roster's paged query apply the filter in the database, so the cost does not grow with the number of signed-in users; the bounded fallback refuses instead of silently filtering on a truncated list.
-- **Where it's used**: implemented by [UserSessionsAdministrationService](#usersessionsadministrationservice) and registered in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:210`; consumed by `UsersAdminControllerBase` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs`) and by ADC's `UserListEntityQueryService`, which calls `GetSignedInFilterAsync<User>` and `CountLiveSessionsAsync` over the page's ids (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UserListEntityQueryService.cs:164,190`). See [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html).
 
 ### IEmailIdentifiedUser
 
@@ -10916,13 +11263,13 @@ live in later groups; this chapter is the engine those endpoints call into.
   found by its old address (`UserEmailLookup.cs:15-16`).
 - **Where it's used**: a `TUser` constraint on
   [`AuthenticationServiceBase<TUser>`](#authenticationservicebasetuser)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:86`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:78`),
   `ForgotPasswordHandlerBase`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:70`),
   `SendEmailConfirmationHandlerBase`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/SendEmailConfirmationHandlerBase.cs:71`),
   `SendSignInLinkHandlerBase`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:69`)
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:70`)
   and `RedeemSignInLinkHandlerBase`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:68`).
   Covered by
@@ -10930,7 +11277,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   the SQL translation,
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/UserEmailLookupTranslationTests.cs`.
 - **Caveats / not-in-source**: ADC's `User` does not list this interface
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:38-39`), and both ADC and
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:40-41`), and both ADC and
   Store pin `MMCA.Common.Domain` at `1.326.0` (`MMCA.ADC/Directory.Packages.props:146`,
   `MMCA.Store/Directory.Packages.props:29`), so no consumer app implements it in source yet.
 
@@ -11001,9 +11348,9 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/SignInLinkSettings.cs:35,39,45,49,53`).
 - **Where it's used**: registered scoped by `AddSignInLinks(configuration)`, which binds
   `Authentication:SignInLinks` with `ValidateDataAnnotations().ValidateOnStart()`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:115-124`); its remarks
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:117-126`); its remarks
   note that registering issues nothing until the app wires the handler bases and a controller and sets
-  `Authentication:SignInLinks:Enabled` (`DependencyInjection.Auth.cs:111-114`). Consumers resolve the
+  `Authentication:SignInLinks:Enabled` (`DependencyInjection.Auth.cs:113-116`). Consumers resolve the
   interface, not this class. Tests construct it directly in
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/SignInLinkTokenServiceTests.cs` and in
   `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Privacy/InvitationLifetimeTests.cs:57,72`.
@@ -11074,6 +11421,126 @@ live in later groups; this chapter is the engine those endpoints call into.
   consumed by [PasskeyService](#passkeyservice). The required-verification options are covered by
   `MMCA.Common/Tests/Core/MMCA.Common.Passkeys.Tests/Fido2PasskeyCeremonyUserVerificationTests.cs`.
 - **Caveats / not-in-source**: `internal sealed`, reached only through `IPasskeyCeremony`.
+
+### PasskeysServiceCollectionExtensions
+> MMCA.Common.Passkeys · `MMCA.Common.Passkeys` · `MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs:10` · Level 9 · class
+
+- **What it is**: the one public entry point of the `MMCA.Common.Passkeys` package, an `AddPasskeys(configuration)`
+  extension member on `IServiceCollection` that registers passkey sign-in
+  (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs:10-58`).
+- **Depends on**: [PasskeySettings](#passkeysettings), [PasskeySettingsValidator](#passkeysettingsvalidator),
+  [IPasskeyCeremony](#ipasskeyceremony) and [Fido2PasskeyCeremony](#fido2passkeyceremony),
+  [PasskeyChallenges](#passkeychallenges), [IPasskeyService](#ipasskeyservice) and
+  [PasskeyService](#passkeyservice); `IConfiguration`, `TimeProvider`, and the `TryAdd*` helpers of
+  Microsoft.Extensions.DependencyInjection.
+- **Concept introduced: registering a feature is not enabling it.** `[Rubric §33, Developer
+  Experience]` assesses whether an opt-in is safe to wire before it is configured. The remarks say
+  calling this "alone turns nothing on": with `Passkeys:Enabled` false every passkey endpoint answers 404
+  and no context maps the `PasskeyCredentials` table, and a host that never calls it, or never references
+  the package, behaves the same way, "needs no migration and carries no WebAuthn library" (`:22-26`).
+  The extension-member shape is the DI surface convention of
+  [ADR-106](https://ivanball.github.io/docs/adr/106-extension-members-as-public-di-surface.html); the
+  feature is [ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html).
+- **Walkthrough**: `AddPasskeys` (`:37-56`) throws on a null configuration (`:39`), then:
+  - binds `PasskeySettings` to its `SectionName` with `ValidateOnStart()` and adds
+    `PasskeySettingsValidator` through `TryAddEnumerable` (`:41-44`), so a bad section fails the host at
+    startup ([ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html));
+  - registers `Fido2PasskeyCeremony` as a singleton `IPasskeyCeremony`, because "the verifier holds only
+    the bound relying-party settings" (`:46-47`);
+  - registers `PasskeyChallenges` and `IPasskeyService` as scoped, because the service reads the
+    request's passkey store and signs in through the app's scoped authentication service (`:49-52`);
+  - adds `TimeProvider.System` with `TryAddSingleton`, so a host's own clock registration wins (`:53`).
+- **Why it's built this way**: the remarks list what turning passkeys on still needs from the host: a
+  controller deriving from [PasskeysControllerBase](group-12-api-hosting-mapping.md#passkeyscontrollerbase)
+  routed at `auth/passkeys`, the `PasskeyCredentials` migration on the Identity database
+  (`DesignTimeDbContextOptions.EnablePasskeys`), and an app `AuthenticationService` deriving from
+  `AuthenticationServiceBase`. The passkey store comes from `AddInfrastructure`, and the challenges need
+  the shared cache and the distributed lock `AddCaching` registers (`:28-35`;
+  [ADR-108](https://ivanball.github.io/docs/adr/108-distributed-lock-primitive.html)). Every
+  registration uses a `TryAdd*` form, so a host can replace any piece before calling it.
+- **Where it's used**: no call site exists outside the defining file in the scanned source; a host opts in
+  by calling `services.AddPasskeys(configuration)`.
+
+### IRoleAdministrationService
+> MMCA.Common.Application · `MMCA.Common.Application.Auth.Administration` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:40` · Level 3 · interface
+
+- **What it is**: the application-layer contract for a role-permission administration screen: list every role with its compiled and stored permissions, read one role, read the closed catalog of roles and permissions an editor may pick from, and replace one role's stored permissions (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:40-95`).
+- **Depends on**: `RolePermissionsResponse` and `PermissionCatalogResponse` (both in `MMCA.Common.Application.Auth.Administration`), and [Result](group-01-result-error-handling.md#result) and its generic form.
+- **Concept introduced: an editor's writable set is a strict subset of its readable catalog, and of the caller's own permissions.** `[Rubric §11, Security]` assesses whether an administrative surface can grant more than it should. The remarks on `GetCatalogAsync` (`:57-61`) state that the permission list it returns is the **compiled** catalog, so an editor built from that response can never submit anything `SetStoredPermissionsAsync` would refuse as unknown, and the parameter doc on `SetStoredPermissionsAsync` (`:70-74`) adds the one hard exclusion: no submitted list may include `AdministrationPermissions.ManageRoles`, so a role editor can never grant a role the permission to edit roles. The interface remarks name the two validation refusals, `PermissionGrant.ManageRolesMustBeCompiled` and `PermissionGrant.UnknownPermission` (`:23-26`), and a third, privilege guard: when the caller supplies a ceiling predicate, a set that ADDS a permission the caller does not hold is refused as forbidden with `UserAdministration.PrivilegeCeiling`. Only additions are checked, because the set replaces the whole stored list, so an operator may keep or remove a permission they do not hold but never grant one (`:29-32`).
+- **Walkthrough**: four methods.
+  - `ListRolesAsync(CancellationToken cancellationToken = default)` (`:43`) returns one `RolePermissionsResponse` per known role, ordered by role name.
+  - `GetRoleAsync(string role, CancellationToken cancellationToken = default)` (`:51`) reads one role's compiled and stored permissions, matched case-insensitively, or a not-found failure.
+  - `GetCatalogAsync(CancellationToken cancellationToken = default)` (`:64`) returns the two closed sets, roles and permissions, an editor renders from, both sorted ordinally.
+  - `SetStoredPermissionsAsync(string role, IReadOnlyList<string> permissions, Func<string, bool>? callerHoldsPermission = null, string? changedBy = null, CancellationToken cancellationToken = default)` (`:84-89`) replaces a role's stored permissions and invalidates the cached snapshot, recording an optional `changedBy` principal name on the rows it creates. `callerHoldsPermission` is the privilege ceiling: every permission the set adds to the role's stored list (the submitted set minus the stored one, computed under the role's edit lock) must pass it; `null` applies no ceiling, which is for a trusted caller with no principal such as a seeder or an operations script, and the HTTP surface always supplies it (`:75-80`).
+- **Why it's built this way**: separating the compiled catalog (`GetCatalogAsync`) from the writable operation (`SetStoredPermissionsAsync`), and stating the `ManageRoles` exclusion and the privilege ceiling as contract obligations rather than leaving them to each implementation, keeps every host's role editor equally safe against granting itself the permission that edits roles, or any permission its operator does not hold.
+- **Where it's used**: implemented by `StoredPermissionRoleAdministrationService` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs`); consumed by `RolesAdminControllerBase` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/RolesAdminControllerBase.cs`), which passes its `CallerHoldsPermission()` ceiling on every set (`RolesAdminControllerBase.cs:161`), and, through it, by each app's admin roles controller, for example `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/AdminRolesController.cs`; registered through `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs`.
+
+### IUserAdministrationService<TUserDto>
+> MMCA.Common.Application · `MMCA.Common.Application.Auth.Administration` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IUserAdministrationService.cs:25` · Level 3 · interface
+
+- **What it is**: the application-layer contract for an account administration screen: read one account, read the role it holds, lock or unlock it, and replace its roles (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IUserAdministrationService.cs:25-75`).
+- **Depends on**: the `UserIdentifierType` alias, and [Result](group-01-result-error-handling.md#result) and its generic form. Generic over `TUserDto`, the app's shape for one account. The list read is not part of this contract: the paged, filtered account list is served by the app's generic paged entity endpoint (see [IUserAdminDTO](#iuseradmindto)).
+- **Concept introduced: locking an account is a workflow, not a flag flip.** `[Rubric §11, Security]` assesses whether an administrative action actually removes access rather than merely marking it removed. The remarks on `SetLockedAsync` (`:48-57`) state the obligation and where it is already met: derive [UserAdministrationServiceBase<TUser, TUserDto>](#useradministrationservicebasetuser-tuserdto) rather than implementing the interface by hand, because a lock must both refuse the account's already-issued access tokens (the soft-deleted user marker, written through [ISoftDeletedUserMarkerWriter](#isoftdeletedusermarkerwriter)) and revoke its live refresh sessions ([RefreshSessionRevocation](#refreshsessionrevocation)'s `RevokeAllAsync` over [IRefreshSessionStore](#irefreshsessionstore)), or the lock only takes effect once the current access token expires; an unlock clears the marker. "The base does all three", and it answers a lock whose marker did not reach the shared store with an `ErrorType.Unavailable` failure (the lock itself is saved) so the administrator retries it.
+- **Walkthrough**: four methods.
+  - `GetAsync(UserIdentifierType userId, CancellationToken cancellationToken = default)` (`:33`) reads one account, or a not-found failure.
+  - `GetRoleAsync(UserIdentifierType userId, CancellationToken cancellationToken = default)` (`:43`) returns the account's current role name, or the same not-found failure. Its summary names the reader: `UsersAdminControllerBase` uses it "to refuse administering an account whose role grants a permission the caller does not hold" (`:35-39`), and the controller calls it at `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:414`.
+  - `SetLockedAsync(UserIdentifierType userId, bool locked, CancellationToken cancellationToken = default)` (`:62`) locks or unlocks an account.
+  - `SetRolesAsync(UserIdentifierType userId, IReadOnlyList<string> roles, CancellationToken cancellationToken = default)` (`:71-74`) replaces the complete set of roles an account holds.
+- **Why it's built this way**: generic over `TUserDto` so each app's admin DTO can carry app-specific columns without the framework knowing about them, while the security-relevant lock behavior (marker plus session revocation) lives once in a framework base class that the contract's remarks point implementers at, rather than being left to whichever app implements the interface first.
+- **Where it's used**: consumed by `UsersAdminControllerBase` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs`); implemented through [UserAdministrationServiceBase<TUser, TUserDto>](#useradministrationservicebasetuser-tuserdto) by each app's `UserAdministrationService`, for example `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/Administration/UserAdministrationService.cs:37-43`, and registered through `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs`.
+
+### IUserSessionsAdministrationService
+> MMCA.Common.Application · `MMCA.Common.Application.Auth.Administration` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IUserSessionsAdministrationService.cs:13` · Level 3 · interface
+
+- **What it is**: the read-only contract an administrator uses to see who is signed in: one user's live sessions, that user's sign-in history, a roster's "signed in" filter predicate, and a per-user live-session count for a roster page (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IUserSessionsAdministrationService.cs:13-76`).
+- **Depends on**: [RefreshSessionSummaryResponse](#refreshsessionsummaryresponse), [SignInSummaryResponse](#signinsummaryresponse), [BaseEntity<TIdentifierType>](group-02-domain-building-blocks.md#baseentitytidentifiertype) (the filter's `TUser` constraint), `System.Linq.Expressions.Expression`, the `UserIdentifierType` alias, and [Result](group-01-result-error-handling.md#result) and its generic form.
+- **Concept introduced: "signed in" is a question about refresh sessions, answered by a narrow read contract.** `[Rubric §11, Security]` assesses whether administrators can observe session state without being handed the means to mutate it. Revocation stays on the existing session paths ([RefreshSessionRevocation](#refreshsessionrevocation)); this interface only reads, and the history method's doc says so in as many words: "View only, like the session list" (`:31`). A live session means not revoked and not expired at the injected clock's now, so the three live-session answers agree on one definition.
+- **Walkthrough**: four methods.
+  - `GetSessionsAsync(UserIdentifierType userId, CancellationToken cancellationToken = default)` (`:23-25`) returns the user's live sessions, newest first, each with `IsCurrent` false because an administrator is never on the viewed user's device. No sessions, or no such user, yields an empty list.
+  - `GetSignInsAsync(UserIdentifierType userId, CancellationToken cancellationToken = default)` (`:37-39`) returns the user's sign-in history: one row per sign-in, ended ones included with how they ended, plus, when view-as is enabled, one view-as row per support grant on the account, merged newest first and capped together at the newest 50 rows, each with `IsCurrent` false. A user with no retained sessions and no view-as grants, or no such user, yields an empty list (`:28-32`). The default implementation reads those grants through an optional [IViewAsGrantStore](#iviewasgrantstore) constructor parameter that defaults to `null` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserSessionsAdministrationService.cs:22`).
+  - `GetSignedInFilterAsync<TUser>(bool signedIn, CancellationToken cancellationToken = default) where TUser : BaseEntity<UserIdentifierType>` (`:60-63`) builds an `Expression<Func<TUser, bool>>` that holds for an account with at least one live session or, with `signedIn` false, for an account with none (`:42-44`). The remarks (`:47-54`) fix how it scales: when the user entity and the refresh sessions resolve to the same physical data source the predicate carries the session query itself and runs as one subquery in the database, however many users are signed in; when they do not (a database-per-service host can split them) it carries a materialized id list bounded at `UserSessionsAdministrationService.MaxSignedInUsersAcrossDataSources`, and above that bound it fails with `UserSessionsAdministrationService.SignedInFilterTooLargeCode` rather than answer from a cut list.
+  - `CountLiveSessionsAsync(IReadOnlyCollection<UserIdentifierType> userIds, CancellationToken cancellationToken = default)` (`:73-75`) counts live sessions per requested user in one store query. A user with none is absent from the result rather than a zero entry, and an empty request answers empty without querying the store (`:66-68`).
+- **Why it's built this way**: the roster page needs a count for a whole page of users at once, so the batch method exists to avoid one store query per row, and the "absent, never zero" rule keeps the result a sparse map a caller can test with a plain lookup. Returning a composable predicate rather than an id list lets the roster's paged query apply the filter in the database, so the cost does not grow with the number of signed-in users; the bounded fallback refuses instead of silently filtering on a truncated list.
+- **Where it's used**: implemented by [UserSessionsAdministrationService](#usersessionsadministrationservice) and registered in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:216`; consumed by `UsersAdminControllerBase` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs`) and by ADC's `UserListEntityQueryService`, which calls `GetSignedInFilterAsync<User>` and `CountLiveSessionsAsync` over the page's ids (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UserListEntityQueryService.cs:164,190`). See [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html).
+
+### MachineClientSettingsValidator
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Auth.MachineClients` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/MachineClients/MachineClientSettingsValidator.cs:15` · Level 4 · class
+
+- **What it is**: the startup validator for the `MachineClients` configuration section: it bounds the
+  machine access-token lifetime, requires a data source name, and, when machine clients are enabled,
+  checks that the app registered the service-account provisioner they depend on
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/MachineClients/MachineClientSettingsValidator.cs:15-45`).
+- **Depends on**: [MachineClientSettings](#machineclientsettings) (the bound options and its
+  `MinAccessTokenMinutes`/`MaxAccessTokenMinutes` bounds);
+  [IServiceAccountProvisioner](#iserviceaccountprovisioner); `IServiceProvider` and
+  `IServiceProviderIsService` (Microsoft.Extensions.DependencyInjection); `IValidateOptions<T>`.
+- **Concept introduced: a validator that checks the container, not just the values.** `[Rubric §33,
+  Developer Experience]` assesses how early and how clearly a misconfiguration is reported. Beyond the
+  value checks, this validator takes the root `IServiceProvider` in its primary constructor (`:15`) and,
+  when `Enabled` is true, asks `IServiceProviderIsService` whether `IServiceAccountProvisioner` is
+  registered (`:35-37`). A missing registration becomes a startup failure whose message spells out the
+  fix, `services.AddScoped<IServiceAccountProvisioner, ...>()` (`:39-40`), instead of a resolution
+  error on the first token request. `[Rubric §11, Security]` assesses whether credentials stay revocable:
+  the lifetime bound's own message gives the reason for the ceiling, "a longer token would outlive the
+  revocation marker" (`:27`). Both follow
+  [ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html); machine
+  clients themselves are
+  [ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html).
+- **Walkthrough**: one method, `Validate` (`:18-44`), collecting failures into one list (`:22`).
+  - `AccessTokenMinutes` outside `MinAccessTokenMinutes` to `MaxAccessTokenMinutes` fails, with the
+    message built through `string.Create(CultureInfo.InvariantCulture, ...)` (`:23-28`).
+  - A blank `DataSourceName` fails (`:30-33`). Neither this check nor the lifetime check depends on
+    `Enabled`.
+  - The provisioner check runs only when `Enabled` is true and the container exposes
+    `IServiceProviderIsService`; if the container does not, the check is skipped rather than failed
+    (`:35-41`).
+  - All failures are returned together through `ValidateOptionsResult.Fail` (`:43`).
+- **Why it's built this way**: the provisioner is the one dependency an app must supply itself (the
+  message describes it as the app's implementation over its User aggregate, `:40`), so it is the most
+  likely thing to be forgotten when a host flips `MachineClients:Enabled`.
+- **Where it's used**: registered with `TryAddEnumerable` as an `IValidateOptions<MachineClientSettings>`
+  singleton (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.MachineClients.cs:46`).
+- **Caveats / not-in-source**: `internal sealed`, reached only through the options pipeline.
 
 ### UserAdministrationServiceBase<TUser, TUserDto>
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.Administration` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:62` · Level 8 · class
@@ -11161,88 +11628,10 @@ live in later groups; this chapter is the engine those endpoints call into.
   - Two public constants bound the cross-source fallback: `MaxSignedInUsersAcrossDataSources = 2000`, kept under SQL Server's 2100-parameter ceiling so the id list still translates should EF expand it into one parameter per id (`:24-30`), and `SignedInFilterTooLargeCode = "UserSessions.SignedInFilterTooLarge"` (`:33`).
   - `GetSessionsAsync` (`:41-65`) loads the user's un-revoked rows with `GetUnrevokedByUserAsync`, keeps those where `UserId` matches and `IsActiveAt(now)` holds (the store returns expired-but-unrevoked rows on purpose, so expiry is filtered in memory), orders by `CreatedAt` then `Id` descending, and projects each to a `RefreshSessionSummaryResponse` with `IsCurrent: false` and the row's `ToDeviceMetadata()` (`:60-61`). No user lookup is made, so an unknown user is an empty list rather than a 404, revealing nothing the `GET Admin/Users/{userId}` endpoint does not (`:35-40`).
   - `GetSignInsAsync` (`:72-85`) delegates to `SignInHistory.ReadAsync` with the store, the user, the clock's now, `currentSessionId: null` and the view-as grant store (`:76-82`): "the same store-aggregated read the account holder's own history uses", with no current sign-in because an administrator is never on the viewed user's device (`:68-71`). Passing the grant store is what lets the history show each time support viewed the account ([ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html)).
-  - `GetSignedInFilterAsync<TUser>` (`:88-119`) first asks the store for `QueryUserIdsWithLiveSessions(typeof(TUser), now)` (`:95`), an unexecuted query that composes into a query over the user entity and is `null` whenever the user entity does not resolve to the same physical data source as the sessions, or the store cannot compose (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs:101-114`). With a query it returns `user => composed.Contains(user.Id)` or its negation (`:96-101`). Otherwise it reads `GetUserIdsWithLiveSessionsAsync(now, MaxSignedInUsersAcrossDataSources + 1)`, one more than the bound so a cut list is detectable (`:103-106`), fails with `Error.Validation(SignedInFilterTooLargeCode, ...)` when the count exceeds the bound (`:107-113`), and otherwise returns the same predicate shape over a materialized `List<UserIdentifierType>` (`:115-118`).
+  - `GetSignedInFilterAsync<TUser>` (`:88-119`) first asks the store for `QueryUserIdsWithLiveSessions(typeof(TUser), now)` (`:95`), an unexecuted query that composes into a query over the user entity and is `null` whenever the user entity does not resolve to the same physical data source as the sessions, or the store cannot compose (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs:103-116`). With a query it returns `user => composed.Contains(user.Id)` or its negation (`:96-101`). Otherwise it reads `GetUserIdsWithLiveSessionsAsync(now, MaxSignedInUsersAcrossDataSources + 1)`, one more than the bound so a cut list is detectable (`:103-106`), fails with `Error.Validation(SignedInFilterTooLargeCode, ...)` when the count exceeds the bound (`:107-113`), and otherwise returns the same predicate shape over a materialized `List<UserIdentifierType>` (`:115-118`).
   - `CountLiveSessionsAsync` (`:122-138`) rejects a null argument, answers an empty dictionary for an empty request without touching the store (`:128-132`), and otherwise calls `CountLiveSessionsByUserAsync(userIds, now)` (`:135`).
 - **Why it's built this way**: it reuses the same store reads as the account holder's own devices and history pages rather than adding a parallel query path, and keeps the empty-request short circuit here so every caller gets it. The filter prefers the composed subquery so a single-database host pays nothing per signed-in user, and the bounded id list keeps a database-per-service host correct: it refuses with a validation failure rather than filter on a truncated list.
-- **Where it's used**: registered with `TryAddScoped` at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:210`; exercised by `UserSessionsAdministrationServiceTests` and `UserSessionsAdministrationServiceSignedInTests` under `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/Administration/`, and by `ViewAsSignInHistoryTests` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/ViewAs/ViewAsSignInHistoryTests.cs`). See [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html).
-
-### PasskeysServiceCollectionExtensions
-> MMCA.Common.Passkeys · `MMCA.Common.Passkeys` · `MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs:10` · Level 9 · class
-
-- **What it is**: the one public entry point of the `MMCA.Common.Passkeys` package, an `AddPasskeys(configuration)`
-  extension member on `IServiceCollection` that registers passkey sign-in
-  (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs:10-58`).
-- **Depends on**: [PasskeySettings](#passkeysettings), [PasskeySettingsValidator](#passkeysettingsvalidator),
-  [IPasskeyCeremony](#ipasskeyceremony) and [Fido2PasskeyCeremony](#fido2passkeyceremony),
-  [PasskeyChallenges](#passkeychallenges), [IPasskeyService](#ipasskeyservice) and
-  [PasskeyService](#passkeyservice); `IConfiguration`, `TimeProvider`, and the `TryAdd*` helpers of
-  Microsoft.Extensions.DependencyInjection.
-- **Concept introduced: registering a feature is not enabling it.** `[Rubric §33, Developer
-  Experience]` assesses whether an opt-in is safe to wire before it is configured. The remarks say
-  calling this "alone turns nothing on": with `Passkeys:Enabled` false every passkey endpoint answers 404
-  and no context maps the `PasskeyCredentials` table, and a host that never calls it, or never references
-  the package, behaves the same way, "needs no migration and carries no WebAuthn library" (`:22-26`).
-  The extension-member shape is the DI surface convention of
-  [ADR-106](https://ivanball.github.io/docs/adr/106-extension-members-as-public-di-surface.html); the
-  feature is [ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html).
-- **Walkthrough**: `AddPasskeys` (`:37-56`) throws on a null configuration (`:39`), then:
-  - binds `PasskeySettings` to its `SectionName` with `ValidateOnStart()` and adds
-    `PasskeySettingsValidator` through `TryAddEnumerable` (`:41-44`), so a bad section fails the host at
-    startup ([ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html));
-  - registers `Fido2PasskeyCeremony` as a singleton `IPasskeyCeremony`, because "the verifier holds only
-    the bound relying-party settings" (`:46-47`);
-  - registers `PasskeyChallenges` and `IPasskeyService` as scoped, because the service reads the
-    request's passkey store and signs in through the app's scoped authentication service (`:49-52`);
-  - adds `TimeProvider.System` with `TryAddSingleton`, so a host's own clock registration wins (`:53`).
-- **Why it's built this way**: the remarks list what turning passkeys on still needs from the host: a
-  controller deriving from [PasskeysControllerBase](group-12-api-hosting-mapping.md#passkeyscontrollerbase)
-  routed at `auth/passkeys`, the `PasskeyCredentials` migration on the Identity database
-  (`DesignTimeDbContextOptions.EnablePasskeys`), and an app `AuthenticationService` deriving from
-  `AuthenticationServiceBase`. The passkey store comes from `AddInfrastructure`, and the challenges need
-  the shared cache and the distributed lock `AddCaching` registers (`:28-35`;
-  [ADR-108](https://ivanball.github.io/docs/adr/108-distributed-lock-primitive.html)). Every
-  registration uses a `TryAdd*` form, so a host can replace any piece before calling it.
-- **Where it's used**: no call site exists outside the defining file in the scanned source; a host opts in
-  by calling `services.AddPasskeys(configuration)`.
-
-### MachineClientSettingsValidator
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Auth.MachineClients` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/MachineClients/MachineClientSettingsValidator.cs:15` · Level 4 · class
-
-- **What it is**: the startup validator for the `MachineClients` configuration section: it bounds the
-  machine access-token lifetime, requires a data source name, and, when machine clients are enabled,
-  checks that the app registered the service-account provisioner they depend on
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/MachineClients/MachineClientSettingsValidator.cs:15-45`).
-- **Depends on**: [MachineClientSettings](#machineclientsettings) (the bound options and its
-  `MinAccessTokenMinutes`/`MaxAccessTokenMinutes` bounds);
-  [IServiceAccountProvisioner](#iserviceaccountprovisioner); `IServiceProvider` and
-  `IServiceProviderIsService` (Microsoft.Extensions.DependencyInjection); `IValidateOptions<T>`.
-- **Concept introduced: a validator that checks the container, not just the values.** `[Rubric §33,
-  Developer Experience]` assesses how early and how clearly a misconfiguration is reported. Beyond the
-  value checks, this validator takes the root `IServiceProvider` in its primary constructor (`:15`) and,
-  when `Enabled` is true, asks `IServiceProviderIsService` whether `IServiceAccountProvisioner` is
-  registered (`:35-37`). A missing registration becomes a startup failure whose message spells out the
-  fix, `services.AddScoped<IServiceAccountProvisioner, ...>()` (`:39-40`), instead of a resolution
-  error on the first token request. `[Rubric §11, Security]` assesses whether credentials stay revocable:
-  the lifetime bound's own message gives the reason for the ceiling, "a longer token would outlive the
-  revocation marker" (`:27`). Both follow
-  [ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html); machine
-  clients themselves are
-  [ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html).
-- **Walkthrough**: one method, `Validate` (`:18-44`), collecting failures into one list (`:22`).
-  - `AccessTokenMinutes` outside `MinAccessTokenMinutes` to `MaxAccessTokenMinutes` fails, with the
-    message built through `string.Create(CultureInfo.InvariantCulture, ...)` (`:23-28`).
-  - A blank `DataSourceName` fails (`:30-33`). Neither this check nor the lifetime check depends on
-    `Enabled`.
-  - The provisioner check runs only when `Enabled` is true and the container exposes
-    `IServiceProviderIsService`; if the container does not, the check is skipped rather than failed
-    (`:35-41`).
-  - All failures are returned together through `ValidateOptionsResult.Fail` (`:43`).
-- **Why it's built this way**: the provisioner is the one dependency an app must supply itself (the
-  message describes it as the app's implementation over its User aggregate, `:40`), so it is the most
-  likely thing to be forgotten when a host flips `MachineClients:Enabled`.
-- **Where it's used**: registered with `TryAddEnumerable` as an `IValidateOptions<MachineClientSettings>`
-  singleton (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.MachineClients.cs:46`).
-- **Caveats / not-in-source**: `internal sealed`, reached only through the options pipeline.
+- **Where it's used**: registered with `TryAddScoped` at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:216`; exercised by `UserSessionsAdministrationServiceTests` and `UserSessionsAdministrationServiceSignedInTests` under `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/Administration/`, and by `ViewAsSignInHistoryTests` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Auth/ViewAs/ViewAsSignInHistoryTests.cs`). See [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html).
 
 ### ClaimBasedUserIdProvider
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Context` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ClaimBasedUserIdProvider.cs:11` · Level 8 · class
@@ -11268,7 +11657,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   expression body returning `connection?.User.FindUserIdValue()`. Two null paths are handled without a
   branch: a null connection short-circuits to `null`, and `FindUserIdValue` is an extension on a
   nullable `ClaimsPrincipal` that returns `null` when neither claim is present
-  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:26-28`). An
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:27-29`). An
   unauthenticated connection therefore has no user id, and SignalR treats it as belonging to no user
   rather than failing connection setup.
 - **Why it's built this way**: the value returned here is compared as a *string* against the string a
@@ -11307,14 +11696,14 @@ live in later groups; this chapter is the engine those endpoints call into.
   `[Rubric §12, Performance & Scalability]` explains the `Lazy<T>` fields
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/CurrentUserService.cs:19`, `:21`):
   because the service is registered scoped
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:398`), the claim walk
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:408`), the claim walk
   happens at most once per request no matter how many handlers, filters and save operations ask.
   `[Rubric §27, i18n]` covers the trap most codebases miss: claim values are machine-written under
   `CultureInfo.InvariantCulture`, so they must be *read* invariantly too, or a request running under a
   culture with different separators misreads decimal, double and `DateTime` claims. Both parse paths
   say so explicitly (`:40`, with the comment at `:38-39`, and the identifier parse inside
   `ClaimsPrincipalExtensions.GetUserId` at
-  `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:43`).
+  `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:44`).
 - **Walkthrough**
   - The primary constructor takes `IHttpContextAccessor httpContextAccessor`
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/CurrentUserService.cs:17`) and is
@@ -11323,7 +11712,7 @@ live in later groups; this chapter is the engine those endpoints call into.
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/CurrentUserService.cs:19-20`) defers
     to `ClaimsPrincipalExtensions.GetUserId`, which reads `sub` first and falls back to the mapped
     `ClaimTypes.NameIdentifier`
-    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:26-28`) before
+    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:27-29`) before
     parsing into `UserIdentifierType`. That indirection is the reason a JWT-bearer request and a
     session-cookie request resolve to the same user.
   - `_role`
@@ -11347,10 +11736,10 @@ live in later groups; this chapter is the engine those endpoints call into.
   outside a request. Reading identity through the shared extension rather than a hand-rolled
   `FindFirst("sub")` is the load-bearing part: it is what stops a consumer's claim-mapping choice from
   silently emptying the current user
-  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:9-16`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:10-17`).
 - **Where it's used**: registered as
   `services.TryAddScoped<ICurrentUserService, CurrentUserService>()`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:398`). The
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:408`). The
   highest-traffic consumer is
   [`DbContextFactory`](group-07-persistence-ef-core.md#dbcontextfactory), which takes it as a
   constructor dependency

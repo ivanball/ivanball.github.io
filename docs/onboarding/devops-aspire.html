@@ -215,8 +215,8 @@
           resource.</p>
           <p>Building the project needs the matching Aspire CLI bundle (ASPIRE013): the build finds the CLI on <code>PATH</code>
           or fetches the paired <code>aspire.cli</code> package through <code>dnx</code> (AppHost.csproj:13-15). CI installs the CLI first
-          through MMCA.Common&#39;s <code>aspire-cli</code> composite action (<span class="cite"><span><code>MMCA.ADC/.github/workflows/e2e.yml:222</code></span></span>, and the
-          same action at <span class="cite"><span><code>deploy.yml:1021</code></span></span>).</p>
+          through MMCA.Common&#39;s <code>aspire-cli</code> composite action (<span class="cite"><span><code>MMCA.ADC/.github/workflows/e2e.yml:228</code></span></span>, and the
+          same action at <span class="cite"><span><code>deploy.yml:1095</code></span></span>).</p>
           <h3 id="infrastructure-containers">Infrastructure containers</h3>
           <p><strong>SQL Server</strong> is declared as a persistent container named <code>&quot;sql&quot;</code> (Program.cs:15-16). The
           <code>ContainerLifetime.Persistent</code> option keeps the container alive across AppHost restarts, preserving
@@ -232,8 +232,8 @@ adc-notification -&gt;  ADC_Notification  (Notification service)</code></pre>
           legacy single <code>AtlDevCon</code> database is deliberately not provisioned here, and it is gone in Azure too.
           It was exported to a bacpac blob and dropped on 2026-09-02, so the template no longer declares it,
           and the bacpac itself was deleted on 2026-10-03, so there is no restore path; the template points at
-          <code>infra/DISASTER-RECOVERY.md</code> for the outcome<span class="cite"><span> (<code>MMCA.ADC/infra/main.bicep:1408-1414</code>)</span></span>. These four databases are the entire application
-          data estate (main.bicep:1421-1433). Database-per-service is the topology everywhere, not a
+          <code>infra/DISASTER-RECOVERY.md</code> for the outcome<span class="cite"><span> (<code>MMCA.ADC/infra/main.bicep:1535-1541</code>)</span></span>. These four databases are the entire application
+          data estate (main.bicep:1546-1560). Database-per-service is the topology everywhere, not a
           local-development shortcut.</p>
           <p><strong>Redis</strong> is also persistent (Program.cs:44-45), used by service hosts for distributed output caching
           and <code>ICacheService</code>. All four service hosts receive a reference to it and a wait on it through
@@ -368,8 +368,8 @@ adc-notification -&gt;  ADC_Notification  (Notification service)</code></pre>
           check all resolve from it, and the logical name collapses onto Default: one <code>SQLServerDbContext</code>
           instance, one EF change tracker, one migrations set per service. The Azure side matches exactly: the
           Bicep hands Identity only <code>DataSources__Identity__SQLServerConnectionString</code><span class="cite"><span>
-          (<code>MMCA.ADC/infra/main.bicep:2464</code>)</span></span> plus its migrations assembly (main.bicep:2465) and
-          <code>Outbox__DatabaseName</code> (main.bicep:2466), with no top-level <code>ConnectionStrings__SQLServerConnectionString</code>
+          (<code>MMCA.ADC/infra/main.bicep:2726</code>)</span></span> plus its migrations assembly (main.bicep:2727) and
+          <code>Outbox__DatabaseName</code> (main.bicep:2728), with no top-level <code>ConnectionStrings__SQLServerConnectionString</code>
           anywhere. The <code>WaitFor(database)</code> (Extensions.cs:596) ensures the service process does not start until
           SQL Server is healthy. Its PostgreSQL peer, <code>WithPostgreSQLDataSource</code> (Extensions.cs:617-628), has the
           same shape and injects <code>DataSources__{logicalName}__PostgreSQLConnectionString</code>.</p>
@@ -441,7 +441,7 @@ adc-notification -&gt;  ADC_Notification  (Notification service)</code></pre>
           accounts. <code>WithE2eRsaKeys()</code> (Program.cs:230) is a framework extension, not AppHost-local code: when
           <code>E2E_JWT_PRIVATE_KEY_PEM</code> and <code>E2E_JWT_PUBLIC_KEY_PEM</code> are present in the AppHost&#39;s own environment
           (injected by the <code>e2e.yml</code> workflow for the ephemeral CI keypair, generated at 3072 bits because that is
-          MMCA.Common&#39;s <code>Jwt:MinimumRsaKeySizeBits</code> floor outside Development, <span class="cite"><span><code>MMCA.ADC/.github/workflows/e2e.yml:252-258</code></span></span>) it maps them onto
+          MMCA.Common&#39;s <code>Jwt:MinimumRsaKeySizeBits</code> floor outside Development, <span class="cite"><span><code>MMCA.ADC/.github/workflows/e2e.yml:260-261</code></span></span>) it maps them onto
           <code>Jwt__RsaPrivateKeyPem</code>, <code>Jwt__RsaPublicKeyPem</code> and <code>Jwks__RsaPublicKeyPem</code> on the Identity resource
           (Common.Aspire.Hosting/Extensions.cs:414-429). Without either variable the method returns the resource
           untouched (Extensions.cs:420-423), so locally and in production user-secrets and Azure Key Vault are
@@ -556,11 +556,11 @@ conferenceService.WithJwksDiscovery(identityService, gateway);</code></pre>
           <code>appsettings</code> default hardcodes the pinned dev port for a standalone F5 run, so deriving the value from
           the gateway resource means an Aspire run cannot mint wrong-issuer tokens if that port ever moves
           (Program.cs:376-382). Production sets the equivalent from the gateway&#39;s ACA FQDN as <code>Jwt__Issuer</code><span class="cite"><span>
-          (<code>MMCA.ADC/infra/main.bicep:2499</code>)</span></span>.</p>
+          (<code>MMCA.ADC/infra/main.bicep:2772</code>)</span></span>.</p>
           <p>Production does not route the discovery fetch through the gateway, and the split is deliberate. On
           Conference, Engagement and Notification the Bicep sets <code>Authentication__JwtBearer__Authority</code> to the
           Identity container app&#39;s internal address over plain HTTP, <code>http://&lt;identity app&gt;</code>, together with
-          <code>Authentication__JwtBearer__RequireHttpsMetadata=false</code><span class="cite"><span> (<code>MMCA.ADC/infra/main.bicep:2776, 2780, 2923, 2927, 3097, 3101</code>)</span></span>,
+          <code>Authentication__JwtBearer__RequireHttpsMetadata=false</code><span class="cite"><span> (<code>MMCA.ADC/infra/main.bicep:3054, 3058, 3211, 3215, 3390, 3394</code>)</span></span>,
           so the metadata fetch goes straight to Identity through Container Apps internal ingress; the framework
           honors a configured <code>RequireHttpsMetadata=false</code> outside Development, with one startup warning, because
           that internal ingress needs it (<code>MMCA.Common/AGENTS.md</code>, cross-service auth). The gateway hop is the
@@ -591,7 +591,7 @@ conferenceService.WithJwksDiscovery(identityService, gateway);</code></pre>
           <ul>
           <li><code>Api__ApiEndpoint</code> and <code>Api__WasmApiEndpoint</code> on the UI, through <code>ui.WithGatewayApiEndpoints(gateway)</code>
           (Program.cs:468; GatewayUiExtensions.cs:128-138). These are both halves of the split
-          <span class="cite"><span><code>infra/main.bicep:3424</code></span></span> and <code>3426</code> make in production, derived from the gateway&#39;s <code>https</code> endpoint
+          <span class="cite"><span><code>infra/main.bicep:3724</code></span></span> and <code>3726</code> make in production, derived from the gateway&#39;s <code>https</code> endpoint
           instead of hardcoded. The WASM one is what <code>/client-config</code> hands the <strong>browser</strong> (and what the Blazor
           CSP pins <code>connect-src</code> to), so it must be an externally reachable URL: a browser cannot resolve an
           Aspire service-discovery name. The server-side one is overridden here because exactly one consumer is
@@ -674,7 +674,7 @@ gateway.WithE2eGatewayRateLimitLift();               <span class="hljs-comment">
           hosts ever reached Application Insights, while the Gateway (which never called <code>UseSerilog</code>) did show
           up. <code>builder.Logging.AddSerilog(Log.Logger, dispose: true)</code> (line 67) adds Serilog as one provider
           alongside the others. Production then caps what ships to Azure Monitor with
-          <code>Logging__OpenTelemetry__LogLevel__Default=Warning</code><span class="cite"><span> (<code>MMCA.ADC/infra/main.bicep:331-341</code>)</span></span>; Serilog
+          <code>Logging__OpenTelemetry__LogLevel__Default=Warning</code><span class="cite"><span> (<code>MMCA.ADC/infra/main.bicep:341-351</code>)</span></span>; Serilog
           keeps writing Information to stdout, so container logs stay complete while only warnings and above
           bill against the workspace.</li>
           <li><strong><code>ConfigureEndpointsWithHealthProbe(protocols, redeclareCleartextEndpoint, cleartextPort)</code></strong><span class="cite"><span>
@@ -693,8 +693,8 @@ gateway.WithE2eGatewayRateLimitLift();               <span class="hljs-comment">
           owns. A non-integer probe port throws at startup rather than silently producing no listener, since
           the platform would then probe a closed port and the revision would never come up
           (KestrelEndpointExtensions.cs:72-76). In Azure the key is <code>8081</code> on Identity, Conference and
-          Engagement (main.bicep:2460, 2753, 2906) and <code>8082</code> on Notification (main.bicep:3080), because the
-          <a href="https://ivanball.github.io/docs/adr/012-grpc-host-transport.html" target="_blank" rel="noopener">ADR-012</a> mixed profile already owns 8080 for ingress and 8081 for gRPC there (main.bicep:3028, 3032-3041).
+          Engagement (main.bicep:2722, 3028, 3186) and <code>8082</code> on Notification (main.bicep:3370), because the
+          <a href="https://ivanball.github.io/docs/adr/012-grpc-host-transport.html" target="_blank" rel="noopener">ADR-012</a> mixed profile already owns 8080 for ingress and 8081 for gRPC there (main.bicep:3316, 3320-3330).
           Locally the key is absent on every host, which is exactly why the AppHost has to use the h2c probe
           instead.</li>
           <li><strong><code>AddAzureKeyVaultConfiguration()</code></strong><span class="cite"><span>
@@ -780,7 +780,7 @@ gateway.WithE2eGatewayRateLimitLift();               <span class="hljs-comment">
           client rather than by ADC code and tagged with <code>model</code>, <code>prompt_name</code>, <code>prompt_version</code> and <code>provider</code>
           (<span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.AI/Observability/AiUsageMeter.cs:26-32</code></span></span>, tags at <span class="cite"><span><code>:161-164</code></span></span>).
           They replace the former per-service <code>MMCA.ADC.Conference.Scoring</code> meter and its <code>scoring.tokens.*</code>
-          counters, and the AI spend alert queries the new names<span class="cite"><span> (<code>MMCA.ADC/infra/main.bicep:512-546</code>)</span></span>. Reusing
+          counters, and the AI spend alert queries the new names<span class="cite"><span> (<code>MMCA.ADC/infra/main.bicep:522-556</code>)</span></span>. Reusing
           the one name is the point: it is also the governed client&#39;s <code>ActivitySource</code>, so one name turns on both
           the token metrics and the per-call spans. The tags that move spend are the model (a swap changes the
           per-token price) and the prompt version (a revision changes the token count), which is why these
@@ -978,21 +978,21 @@ gateway.WithE2eGatewayRateLimitLift();               <span class="hljs-comment">
           dependency traces already report, while the <code>resilience.polly.strategy.events</code> counter (retries,
           circuit opens and closes, timeouts) is never dropped, because it is the signal the meter exists for
           (Extensions.Telemetry.cs:340-347). ADC&#39;s production Bicep sets four of the first five explicitly:
-          <code>Telemetry__TracesSampleRatio=0.25</code> (<span class="cite"><span><code>MMCA.ADC/infra/main.bicep:326-329</code></span></span>, rationale at 322-325),
-          <code>Telemetry__DisableHttpClientMetrics=true</code> (main.bicep:360-363)
-          and <code>Telemetry__DisableRuntimeMetrics=true</code> (main.bicep:364-367), those two measured at roughly 65% of
-          AppMetrics ingestion, about 290 MB of a 500 MB daily stream (main.bicep:353-359), and
-          <code>Telemetry__DisableAspNetCoreMetrics=true</code> (main.bicep:373-376), whose family was 73% of workspace
+          <code>Telemetry__TracesSampleRatio=0.25</code> (<span class="cite"><span><code>MMCA.ADC/infra/main.bicep:336-339</code></span></span>, rationale at 332-335),
+          <code>Telemetry__DisableHttpClientMetrics=true</code> (main.bicep:370-373)
+          and <code>Telemetry__DisableRuntimeMetrics=true</code> (main.bicep:374-377), those two measured at roughly 65% of
+          AppMetrics ingestion, about 290 MB of a 500 MB daily stream (main.bicep:363-369), and
+          <code>Telemetry__DisableAspNetCoreMetrics=true</code> (main.bicep:383-386), whose family was 73% of workspace
           ingestion over 2026-09-22..28 with no alert reading it, since request latency and failures alert off
-          <code>AppRequests</code> (main.bicep:369-372). Alongside them it sets the distro&#39;s own
-          <code>AzureMonitor__EnableLiveMetrics=false</code> (main.bicep:383-386): Live Metrics is on by default and keeps
+          <code>AppRequests</code> (main.bicep:379-382). Alongside them it sets the distro&#39;s own
+          <code>AzureMonitor__EnableLiveMetrics=false</code> (main.bicep:393-396): Live Metrics is on by default and keeps
           every replica talking to the Live Metrics service with nobody watching, which held every app just
           above the Container Apps idle line so that 64% of vCPU-seconds billed at the active rate
-          (main.bicep:378-382). All six container apps carry that entry (for example main.bicep:2454 on
-          Identity and 3270 on the gateway). It also stretches the OTel export cadence with the
-          standard <code>OTEL_METRIC_EXPORT_INTERVAL=300000</code> (main.bicep:394-397): the exporter ships cumulative
+          (main.bicep:388-392). All six container apps carry that entry (for example main.bicep:2716 on
+          Identity and 3563 on the gateway). It also stretches the OTel export cadence with the
+          standard <code>OTEL_METRIC_EXPORT_INTERVAL=300000</code> (main.bicep:404-407): the exporter ships cumulative
           aggregates, so a 5x longer interval drops roughly 80% of the remaining datapoints while five-minute
-          alert windows keep the same signal (main.bicep:388-393). The Bicep sets no
+          alert windows keep the same signal (main.bicep:398-403). The Bicep sets no
           <code>Telemetry__EnablePollyDurationMetrics</code>, so production keeps the Polly histograms dropped. An unset
           host keeps every other metric family, samples every trace and exports on the SDK&#39;s 60 second default.</p>
           </li>
@@ -1061,8 +1061,8 @@ gateway.WithE2eGatewayRateLimitLift();               <span class="hljs-comment">
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:42-68</code>)</span></span> calls
           <code>UseAzureMonitor()</code> only when <code>APPLICATIONINSIGHTS_CONNECTION_STRING</code> is present
           (AzureMonitorExporterExtensions.cs:56-59, 65), injected by the Bicep deployment so logs, metrics, and traces flow
-          to the workspace-based Application Insights resource (<span class="cite"><span><code>MMCA.ADC/infra/main.bicep:296-312</code></span></span>, env entry at
-          317-320). Keeping the vendor SDK in an adapter package is what lets the core packages stay cloud-neutral, and
+          to the workspace-based Application Insights resource (<span class="cite"><span><code>MMCA.ADC/infra/main.bicep:306-322</code></span></span>, env entry at
+          327-330). Keeping the vendor SDK in an adapter package is what lets the core packages stay cloud-neutral, and
           two guards keep the split from failing silently:</p>
           <ul>
           <li><strong>Ordering.</strong> The call throws unless <code>AddServiceDefaults()</code> (or <code>ConfigureOpenTelemetry()</code>) has already
@@ -1112,7 +1112,7 @@ gateway.WithE2eGatewayRateLimitLift();               <span class="hljs-comment">
           that does not take the persistence stack (OutboxPollFilterProcessor.cs:19-25).</p>
           <p>[Rubric §31, Cost and FinOps] assesses whether observability costs are controlled. Suppressing poll
           spans on a 300 s polling interval in production (<code>Outbox__PollingIntervalSeconds=300</code> on all four ADC
-          container apps, <span class="cite"><span><code>MMCA.ADC/infra/main.bicep:2472, 2760, 2913, 3089</code></span></span>) eliminates the majority of
+          container apps, <span class="cite"><span><code>MMCA.ADC/infra/main.bicep:2738, 3036, 3194, 3380</code></span></span>) eliminates the majority of
           idle-process telemetry ingestion. The framework makes this the default for every consumer; individual
           services do not need to configure it.</p>
           <h3 id="probe-telemetry-filtering">Probe telemetry filtering</h3>
@@ -1318,7 +1318,7 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           <p><strong>The framework line is a build argument.</strong> Each file declares <code>ARG MMCA_NET=net11.0</code>
           (Gateway.Dockerfile:5): <code>net11.0</code> is production and <code>net10.0</code> the permanent second line, selected with
           <code>--build-arg MMCA_NET=net10.0</code>, which <code>deploy.yml</code> passes from its <code>runtime</code> input
-          (Gateway.Dockerfile:1-4, deploy.yml:1514-1521). That one argument picks the runtime base image and,
+          (Gateway.Dockerfile:1-4, deploy.yml:1588-1595). That one argument picks the runtime base image and,
           through the <code>MmcaNet</code> environment variable in the build stage, the target framework and the lock-file set.</p>
           <p><strong>Stage <code>base</code></strong>: one runtime stage per line, <code>base-net11.0</code> on
           <code>mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra</code> and <code>base-net10.0</code> on
@@ -1331,8 +1331,8 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           package manager or coreutils in the runtime image, and non-root by default; the <code>-extra</code> variant keeps
           ICU and tzdata, which the <code>es</code> culture and the event time zones need, and SkiaSharp&#39;s
           <code>NativeAssets.Linux.NoDependencies</code> removes any fontconfig requirement (Gateway.Dockerfile:12-14). The
-          human-readable versions (11.0.0 and 10.0.15 for aspnet, 11.0.100 for the SDK) live in the comment
-          directly above each <code>FROM</code>, because a Dockerfile comment has to sit on its own line, and each is bumped
+          human-readable versions (11.0.1 and 10.0.16 for aspnet, 11.0.101 for the SDK) live in the comment
+          directly above each <code>FROM</code> (the <code>net11.0</code> note adds that .NET 11 ships no <code>noble</code> images, which is why the two lines name different distributions), because a Dockerfile comment has to sit on its own line, and each is bumped
           together with its digest (Gateway.Dockerfile:15, 17, 26).</p>
           <p><strong>Stage <code>build</code></strong>: a single <code>mcr.microsoft.com/dotnet/sdk:11.0</code> image, digest-pinned for the same reason,
           because the .NET 11 SDK builds both framework lines (Gateway.Dockerfile:26-28). It re-declares
@@ -1343,7 +1343,7 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           <code>RUN --mount=type=secret,id=github_token</code> and reads <code>/run/secrets/github_token</code> into <code>GITHUB_TOKEN</code> for
           that one command (Gateway.Dockerfile:55-57). The header comment says why: an <code>ARG</code> promoted to <code>ENV</code>
           lands in image layers, the build cache, and <code>docker history</code> (Gateway.Dockerfile:34-36). CI therefore
-          hands it over as a <code>github_token</code> secret (deploy.yml:1536-1537), not a <code>--build-arg</code>.</p>
+          hands it over as a <code>github_token</code> secret (deploy.yml:1610-1611), not a <code>--build-arg</code>.</p>
           <p><strong>Restore runs in locked mode wherever a lock file exists.</strong> The gateway copies <strong>both</strong> lock files
           alongside its <code>.csproj</code>: <code>packages.lock.json</code> belongs to the <code>net11.0</code> line, and on <code>net10.0</code>
           <code>Directory.Build.props</code> points <code>NuGetLockFilePath</code> at <code>packages.net10.0.lock.json</code> instead
@@ -1376,24 +1376,25 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           (UI.Web.Dockerfile:70-72, 81-84). Every publish also passes <code>-p:RunAnalyzers=$RUN_ANALYZERS</code>, an
           argument declared in the publish stage only, so its value never invalidates the build stage&#39;s restore
           layer, and defaulting to <code>true</code> (Gateway.Dockerfile:74-78, 89). <code>deploy.yml</code> passes <code>false</code> on <code>main</code>
-          and <code>true</code> from any other ref (deploy.yml:1516-1521), because a squash merge onto an up-to-date branch
+          and <code>true</code> from any other ref (deploy.yml:1590-1595), because a squash merge onto an up-to-date branch
           means the PR jobs already ran the analyzers at error severity on this exact tree; source generators run
           either way (Gateway.Dockerfile:69-70, 74-77). The analyzer gate (<code>TreatWarningsAsErrors</code>,
           <code>AnalysisMode=All</code>) therefore lives in the PR jobs, and the image build on <code>main</code> does not pay for it a
           second time.</p>
           <p><strong>Stage <code>final</code></strong>: <code>COPY --from=publish /app/publish .</code> into the <code>base</code> layer
-          (Gateway.Dockerfile:91-93), sets <code>ASPNETCORE_ENVIRONMENT=Production</code> (line 94), and then <strong>drops
-          privileges</strong> with <code>USER $APP_UID</code> (Gateway.Dockerfile:104, UI.Web.Dockerfile:98,
-          <span class="cite"><span><code>MMCA.ADC.Identity.Service/Dockerfile:106</code></span></span>). <code>APP_UID</code> (1654) and its matching non-root <code>app</code> user come
+          (Gateway.Dockerfile:91-93), sets <code>ASPNETCORE_ENVIRONMENT=Production</code> (line 94), declares <code>HEALTHCHECK NONE</code> (Gateway.Dockerfile:95-98, UI.Web.Dockerfile:90-93,
+          <span class="cite"><span><code>MMCA.ADC.Identity.Service/Dockerfile:101</code></span></span>), because the chiseled image has no shell or HTTP client to run a container-level check and Azure Container Apps ignores <code>HEALTHCHECK</code> anyway (liveness and readiness are the ACA probes in <code>infra/main.bicep</code>, see <a href="#local-to-cloud-parity">Local-to-cloud parity</a>), and then <strong>drops
+          privileges</strong> with <code>USER $APP_UID</code> (Gateway.Dockerfile:108, UI.Web.Dockerfile:102,
+          <span class="cite"><span><code>MMCA.ADC.Identity.Service/Dockerfile:110</code></span></span>). <code>APP_UID</code> (1654) and its matching non-root <code>app</code> user come
           from the aspnet base image. Nothing in these images writes to the container filesystem at runtime: the
           Gateway, for one, registers no Serilog file sink at all, because unlike the service hosts it never
           calls <code>AddCommonSerilog</code> and logs through the default console and OpenTelemetry providers
-          (Gateway.Dockerfile:95-100); the UI&#39;s Serilog rolling file sink is skipped in Production
-          (UI.Web.Dockerfile:90-94); and the DataProtection key ring, where configured, lives in blob storage. Read
+          (Gateway.Dockerfile:99-104); the UI&#39;s Serilog rolling file sink is skipped in Production
+          (UI.Web.Dockerfile:94-98); and the DataProtection key ring, where configured, lives in blob storage. Read
           and execute on the root-owned <code>/app</code> payload is all the runtime needs. Every port the hosts bind is 8080
           or higher, outside the privileged range a non-root user cannot bind. The line is kept <strong>last</strong> in the
           final stage on purpose: the build and publish stages still need write access to <code>/src</code> and the NuGet
-          folder (Gateway.Dockerfile:101-103). The <code>ENTRYPOINT</code> form of the <code>dotnet</code> invocation closes each file.</p>
+          folder (Gateway.Dockerfile:105-107). The <code>ENTRYPOINT</code> form of the <code>dotnet</code> invocation closes each file.</p>
           <h3 id="gateway-dockerfile">Gateway Dockerfile</h3>
           <p><code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Dockerfile</code></p>
           <p>The build stage copies only the gateway&#39;s <code>.csproj</code> and its two lock files before restoring
@@ -1405,7 +1406,7 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           comment at Gateway.Dockerfile:46); the partial restore approach is feasible, and the lock files
           travelling with the project file are what let that restore run <code>--locked-mode</code>
           (Gateway.Dockerfile:47-51, 57).</p>
-          <p>Entrypoint: <code>dotnet MMCA.ADC.Gateway.dll</code> (Gateway.Dockerfile:105).</p>
+          <p>Entrypoint: <code>dotnet MMCA.ADC.Gateway.dll</code> (Gateway.Dockerfile:109).</p>
           <h3 id="ui-blazor-web-dockerfile">UI (Blazor Web) Dockerfile</h3>
           <p><code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Dockerfile</code></p>
           <p>The build stage copies the solution file (UI.Web.Dockerfile:43) and then eight <code>.csproj</code> files
@@ -1414,7 +1415,7 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           projects, and the two web host projects (<code>MMCA.ADC.UI.Web</code> + <code>MMCA.ADC.UI.Web.Client</code>). This is a
           layer-caching optimization: a change in a source file does not invalidate the restore cache. After
           restoring, the full <code>Source/</code> tree is copied (UI.Web.Dockerfile:68) and the publish stage builds it.</p>
-          <p>Entrypoint: <code>dotnet MMCA.ADC.UI.Web.dll</code> (UI.Web.Dockerfile:99).</p>
+          <p>Entrypoint: <code>dotnet MMCA.ADC.UI.Web.dll</code> (UI.Web.Dockerfile:103).</p>
           <h3 id="four-service-dockerfiles">Four service Dockerfiles</h3>
           <p><code>MMCA.ADC/Source/Services/MMCA.ADC.{Identity,Conference,Engagement,Notification}.Service/Dockerfile</code></p>
           <p>All four are identical in structure; the line numbers below are the Identity file&#39;s (Notification&#39;s sit a few lines lower, because its image exposes three ports). Each opens with a pinned BuildKit
@@ -1428,7 +1429,7 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           build-configuration change busts it (lines 49-55). Each service then restores its own <code>.Service.csproj</code>
           in locked mode (lines 59-61), copies the full <code>Source/</code> tree for publish because <code>Directory.Build.props</code>
           links each module&#39;s <code>GlobalUsings.IdentifierType.cs</code> (lines 62-65), and publishes with ReadyToRun
-          (lines 90-92); all four drop to <code>USER $APP_UID</code> on line 106 and carry their entrypoint on line 107:</p>
+          (lines 90-92); all four drop to <code>USER $APP_UID</code> on line 110 and carry their entrypoint on line 111:</p>
           <ul>
           <li><code>dotnet MMCA.ADC.Identity.Service.dll</code></li>
           <li><code>dotnet MMCA.ADC.Conference.Service.dll</code></li>
@@ -1437,67 +1438,71 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           </ul>
           <p>[Rubric §17, DevOps and Deployment] continues: having one Dockerfile per deployable means each image
           is independently versioned and deployed. CI declares all six as a six-way parallel matrix<span class="cite"><span>
-          (<code>.github/workflows/deploy.yml:1461-1482</code>)</span></span>, gated as a whole on the <code>changes</code> job classifying the diff as
-          code<span class="cite"><span> (<code>deploy.yml:1452</code>)</span></span>, and each leg additionally carries a <code>changed</code> column from that job&#39;s per-image
-          dirty map<span class="cite"><span> (<code>deploy.yml:1467, 1470, 1473, 1476, 1479, 1482</code>)</span></span>. A leg whose image is clean skips the build and
-          push<span class="cite"><span> (<code>deploy.yml:1509</code>)</span></span> and re-tags the last <code>:latest</code> to this sha instead<span class="cite"><span>
-          (<code>deploy.yml:1557-1570</code>)</span></span>, a registry-side <code>az acr import</code> manifest copy that pulls and pushes no layer
-          (deploy.yml:1566-1570), so it still concludes <strong>success</strong>: the comment above the job
-          (deploy.yml:1443-1447) records why that matters, since <code>deploy</code> gates on the job-level
-          <code>needs.build-images.result == &#39;success&#39;</code> equality<span class="cite"><span> (<code>deploy.yml:1692</code>)</span></span> and a skipped leg would turn the
+          (<code>.github/workflows/deploy.yml:1537-1556</code>)</span></span>, gated as a whole on the <code>changes</code> job classifying the diff as
+          code<span class="cite"><span> (<code>deploy.yml:1526</code>)</span></span>, and it also waits on the <code>foundation</code> job, which deploys <code>infra/foundation.bicep</code>
+          (the ACR and the Log Analytics workspace only, nothing traffic-facing) ahead of the gates so the images
+          build concurrently with the roughly 20-minute <code>e2e-gate</code> instead of after it, and whose job outputs carry
+          the registry name and login server every leg pushes to, since <code>acrName</code> comes from a <code>uniqueString</code>
+          that cannot be recomputed outside Bicep (deploy.yml:1453-1465, 1478-1481, 1525). Each leg additionally carries a <code>changed</code> column from the <code>changes</code> job&#39;s per-image
+          dirty map<span class="cite"><span> (<code>deploy.yml:1541, 1544, 1547, 1550, 1553, 1556</code>)</span></span>. A leg whose image is clean skips the build and
+          push<span class="cite"><span> (<code>deploy.yml:1583</code>)</span></span> and re-tags the last <code>:latest</code> to this sha instead<span class="cite"><span>
+          (<code>deploy.yml:1631-1644</code>)</span></span>, a registry-side <code>az acr import</code> manifest copy that pulls and pushes no layer
+          (deploy.yml:1640-1644), so it still concludes <strong>success</strong>: the comment above the job
+          (deploy.yml:1517-1521) records why that matters, since <code>deploy</code> gates on the job-level
+          <code>needs.build-images.result == &#39;success&#39;</code> equality<span class="cite"><span> (<code>deploy.yml:1766</code>)</span></span> and a skipped leg would turn the
           whole job <code>skipped</code> and silently cancel the deploy. The <code>UseAppHost=false</code> publish flag strips the native
           executable wrapper; the Docker entrypoint invokes the DLL directly via the already-present runtime in the
           base image.</p>
           <p>A dirty leg builds with <code>docker/build-push-action</code> on a Buildx builder, because the default docker
           driver cannot import or export a layer cache and every leg starts on a fresh runner with an empty local
-          cache (deploy.yml:1501-1505). The cache lives in the ACR the job already authenticates to, <code>mode=max</code>,
-          one ref per image and framework line (deploy.yml:1546-1547). The comment gives the reasons: the GitHub
+          cache (deploy.yml:1575-1579). The cache lives in the ACR the job already authenticates to, <code>mode=max</code>,
+          one ref per image and framework line (deploy.yml:1620-1621). The comment gives the reasons: the GitHub
           Actions cache has a hard 10 GB per-repo quota with LRU eviction that six multi-stage SDK images would
           thrash; <code>max</code> is required because the expensive restore and publish layers sit in the build stage, which
           <code>min</code> does not cache; and the per-line ref keeps a rollback build from reading or overwriting the
-          production line&#39;s layers (deploy.yml:1538-1545). The leg always pushes the sha tag and pushes <code>:latest</code>
+          production line&#39;s layers (deploy.yml:1612-1619). The leg always pushes the sha tag and pushes <code>:latest</code>
           only on a <code>net11.0</code> build, so a <code>net10.0</code> rollback build never moves the tag a later clean leg copies
-          from (deploy.yml:1523-1530).</p>
-          <p>The same clean leg then copies the fresh sha tag back onto <code>:latest</code> (deploy.yml:1579-1583). That
+          from (deploy.yml:1597-1604).</p>
+          <p>The same clean leg then copies the fresh sha tag back onto <code>:latest</code> (deploy.yml:1653-1657). That
           second copy exists because of the registry&#39;s own housekeeping: the daily ACR purge task keeps only the
           three most recently updated tags per repository and deletes anything older than three days, and minting
           a sha tag never touches <code>:latest</code>, so after a few deploys that leave an image clean the very tag the
           re-tag reads from would age out, get purged, and fail the next clean leg, which blocks the whole deploy
-          through the same <code>success</code> equality (deploy.yml:1571-1578). Copying the identical digest moves only the
+          through the same <code>success</code> equality (deploy.yml:1645-1652). Copying the identical digest moves only the
           tag&#39;s timestamp; the build-and-push leg already pushes <code>:latest</code> on every <code>net11.0</code> build, so both legs
           keep it alive.</p>
-          <p>Every leg, built or re-tagged, then <strong>pins the image digest</strong> this run produced (deploy.yml:1592-1614).
+          <p>Every leg, built or re-tagged, then <strong>pins the image digest</strong> this run produced (deploy.yml:1666-1688).
           The comment gives the reason: the sha tag is mutable, so anyone holding <code>AcrPush</code> could re-point it
-          between this job and the rollout, and Container Apps would pull whatever it names (deploy.yml:1585-1591).
+          between this job and the rollout, and Container Apps would pull whatever it names (deploy.yml:1659-1665).
           A built leg takes the digest <code>build-push-action</code> reports for the manifest it pushed (the build step
-          carries <code>id: build</code> for this, deploy.yml:1508), a re-tagged leg reads the digest the <code>az acr import</code>
-          just wrote with <code>az acr repository show</code> (deploy.yml:1602-1606), and anything that is not a
-          <code>sha256:</code> digest fails the leg rather than fall back to the tag (deploy.yml:1607-1610). Matrix legs
+          carries <code>id: build</code> for this, deploy.yml:1582), a re-tagged leg reads the digest the <code>az acr import</code>
+          just wrote with <code>az acr repository show</code> (deploy.yml:1676-1680), and anything that is not a
+          <code>sha256:</code> digest fails the leg rather than fall back to the tag (deploy.yml:1681-1684). Matrix legs
           cannot publish per-leg job outputs reliably, so each leg hands its digest on as a one-line
           <code>image-digest-{image}</code> artifact kept for one day, with <code>if-no-files-found: error</code>
-          (deploy.yml:1616-1622). The <code>deploy</code> job downloads all six (deploy.yml:1712-1719) and builds every
+          (deploy.yml:1690-1696). The <code>deploy</code> job downloads all six (deploy.yml:1792-1798) and builds every
           image parameter for <code>main.bicep</code> as <code>{acr}/{image}@{digest}</code>, refusing to deploy by tag when a digest is
-          missing or malformed (deploy.yml:1809-1826, 1841-1846).</p>
+          missing or malformed (deploy.yml:1893-1910, 1925-1930).</p>
           <p>Each leg ends with a <strong>container-image CVE scan</strong> of that exact digest, so the scanned image is the
-          deployed image (deploy.yml:1589-1590): Trivy
+          deployed image (deploy.yml:1663-1664): Trivy
           against <code>{acr}/{image}@{digest}</code>, table format, <code>CRITICAL,HIGH</code>, <code>ignore-unfixed: true</code>, <code>exit-code: &#39;1&#39;</code>
-          (deploy.yml:1643-1650). It exists because the supply-chain job&#39;s CycloneDX SBOM and
+          (deploy.yml:1717-1724). It exists because the supply-chain job&#39;s CycloneDX SBOM and
           <code>dotnet list --vulnerable</code> cover the managed NuGet graph only, so nothing else inspects the OS layer
-          (openssl, zlib, the ICU tail) of any of the six images (deploy.yml:1624-1626). It runs on every leg, the
+          (openssl, zlib, the ICU tail) of any of the six images (deploy.yml:1698-1700). It runs on every leg, the
           re-tagged clean images included: their content has not changed but the vulnerability database has, so
-          re-scanning is what catches a CVE disclosed after the image was built (deploy.yml:1628-1630). It is a
+          re-scanning is what catches a CVE disclosed after the image was built (deploy.yml:1702-1704). It is a
           <strong>deploy gate</strong> (ADR-093): the step carries no <code>continue-on-error</code>, so a fixable CRITICAL/HIGH finding
-          fails the leg, and because <code>deploy</code> needs <code>build-images</code>, nothing rolls out (deploy.yml:1632-1633). The
+          fails the leg, and because <code>deploy</code> needs <code>build-images</code>, nothing rolls out (deploy.yml:1706-1707). The
           gate was switched on only after the baseline was observed clean: all six chiseled images scanned 0 OS
-          and 0 dotnet-core CRITICAL/HIGH findings on the v1.277.0 deploy (deploy.yml:1633-1634). Because the
+          and 0 dotnet-core CRITICAL/HIGH findings on the v1.277.0 deploy (deploy.yml:1707-1708). Because the
           bases are digest-pinned (Gateway.Dockerfile:16, 18, 28), a CVE disclosed against a pinned digest reds
           every deploy until the digest is bumped, and the comment states that this is the intent, with two
           deliberate exits: bump the base-image digest to a patched one (the normal fix), or accept a specific CVE
           in a repo-root <code>.trivyignore</code>, one line per id with a written justification and a review date above it
-          (deploy.yml:1635-1639). A failure of the action itself (an ACR pull, a vulnerability-database download)
+          (deploy.yml:1709-1713). A failure of the action itself (an ACR pull, a vulnerability-database download)
           also fails the leg, and the instruction is to re-run the failed job rather than bypass the gate;
           <code>ignore-unfixed: true</code> stays because a CVE with no fixed package version is not actionable inside a
-          deploy (deploy.yml:1640-1642).</p>
+          deploy (deploy.yml:1714-1716).</p>
           <p>[Rubric §32, Dependency and Supply-Chain] assesses whether what ships is known, pinned and checked. The
           digest-pinned bases, the <code>--locked-mode</code> restores in all six images, the BuildKit-secret token
           and the per-image Trivy scan of the digest the deploy then rolls out are four independent halves of that: what the image is built <em>from</em> is
@@ -1516,55 +1521,55 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           </thead>
           <tbody><tr>
           <td>SQL Server container (persistent)</td>
-          <td>Azure SQL Server; the same four databases (<code>ADC_Identity</code>, <code>ADC_Conference</code>, <code>ADC_Engagement</code>, <code>ADC_Notification</code>, main.bicep:1428-1433), each Basic 5 DTU / 2 GB (main.bicep:1445-1451) outside conference mode, with <code>conferenceMode</code> lifting the attendee hot-path pair <code>ADC_Conference</code> and <code>ADC_Engagement</code> to S2 for the day (main.bicep:232-235, 1443-1446), and carrying a <code>service</code> tag equal to the owning container app&#39;s, so one tag-grouped cost report splits compute and storage per service (main.bicep:237-241, 1439-1441), with weekly/monthly/yearly long-term retention on top of Basic-tier PITR (main.bicep:1455-1471). The three databases that hold an audit-trail table (<code>ADC_Identity</code>, <code>ADC_Conference</code>, <code>ADC_Engagement</code>; Notification has no audited entities) also get a database-level audit policy recording every <code>UPDATE</code> or <code>DELETE</code> on <code>dbo.AuditTrailEntries</code> outside the database (main.bicep:1502-1506, 1524-1541), because the services connect with the server admin login and could otherwise rewrite the <a href="https://ivanball.github.io/docs/adr/075-audit-trail.html" target="_blank" rel="noopener">ADR-075</a> trail without a record (main.bicep:1476-1484). The legacy <code>AtlDevCon</code> database is declared in neither place (main.bicep:1408-1414), and with its bacpac deleted on 2026-10-03 it has no rollback source (main.bicep:1458-1459)</td>
+          <td>Azure SQL Server; the same four databases (<code>ADC_Identity</code>, <code>ADC_Conference</code>, <code>ADC_Engagement</code>, <code>ADC_Notification</code>, main.bicep:1555-1560), each Basic 5 DTU / 2 GB (main.bicep:1572-1576) outside conference mode, with <code>conferenceMode</code> lifting the attendee hot-path pair <code>ADC_Conference</code> and <code>ADC_Engagement</code> to S2 for the day (main.bicep:228-229, 242-245, 1570-1574), and carrying a <code>service</code> tag equal to the owning container app&#39;s, so one tag-grouped cost report splits compute and storage per service (main.bicep:247-251, 1566-1568), with weekly/monthly/yearly long-term retention on top of Basic-tier PITR (main.bicep:1582-1598). The three databases that hold an audit-trail table (<code>ADC_Identity</code>, <code>ADC_Conference</code>, <code>ADC_Engagement</code>; Notification has no audited entities) also get a database-level audit policy recording every <code>UPDATE</code> or <code>DELETE</code> on <code>dbo.AuditTrailEntries</code> outside the database, routed both to the Log Analytics workspace and to a year-long archive storage account in the SQL region (main.bicep:1629-1642, 1653-1670), because the services connect with the server admin login and could otherwise rewrite the <a href="https://ivanball.github.io/docs/adr/075-audit-trail.html" target="_blank" rel="noopener">ADR-075</a> trail without a record (main.bicep:1603-1611). The legacy <code>AtlDevCon</code> database is declared in neither place (main.bicep:1535-1541), and with its bacpac deleted on 2026-10-03 it has no rollback source (main.bicep:1585-1586)</td>
           </tr>
           <tr>
           <td>Redis container (persistent)</td>
-          <td>Azure Managed Redis (<code>Microsoft.Cache/redisEnterprise</code>, Balanced B0, no HA, main.bicep:2038-2049), OSS-cluster policy and volatile-LRU eviction (main.bicep:2069, 2072), injected as <code>ConnectionStrings__redis</code> from Key Vault (main.bicep:2487)</td>
+          <td>Azure Managed Redis (<code>Microsoft.Cache/redisEnterprise</code>, Balanced B0, no HA, main.bicep:2171-2182), OSS-cluster policy and volatile-LRU eviction (main.bicep:2202, 2205), injected as <code>ConnectionStrings__redis</code> from Key Vault (main.bicep:2753)</td>
           </tr>
           <tr>
           <td>RabbitMQ container (persistent, management plugin), or the Service Bus emulator container under <code>ADC_BROKER=servicebus</code></td>
-          <td>Azure Service Bus (Standard tier, main.bicep:1574-1577; Basic only supports queues, while the transport publishes each event on its own topic and binds each consuming host with a subscription that forwards into that host&#39;s queue, main.bicep:1564-1566). The template declares that topology itself: one queue per consuming host, one topic per event, and the forwarding subscriptions (main.bicep:1601-1614, 1668, 1689, 1707), with one per-service SAS rule rather than one credential for the whole fleet (main.bicep:1752, 1763, 1774, 1785)</td>
+          <td>Azure Service Bus (Standard tier, main.bicep:1703-1706; Basic only supports queues, while the transport publishes each event on its own topic and binds each consuming host with a subscription that forwards into that host&#39;s queue, main.bicep:1693-1695). The template declares that topology itself: one queue per consuming host, one topic per event, and the forwarding subscriptions (main.bicep:1730-1743, 1797, 1818, 1836), with one per-service SAS rule rather than one credential for the whole fleet (main.bicep:1881, 1892, 1903, 1914)</td>
           </tr>
           <tr>
           <td>MailDev container (fixed ports 1080/1025)</td>
-          <td>Not provisioned; a real SMTP relay via <code>Smtp__Host</code> / <code>Smtp__Port</code> / <code>Smtp__From</code> (main.bicep:2554 for Identity, 3126 for Notification)</td>
+          <td>Not provisioned; a real SMTP relay via <code>Smtp__Host</code> / <code>Smtp__Port</code> / <code>Smtp__From</code> (main.bicep:2827 for Identity, 3419 for Notification)</td>
           </tr>
           <tr>
           <td><code>MessageBus__Provider=RabbitMq</code> (AppHost default)</td>
-          <td><code>MessageBus__Provider=AzureServiceBus</code> (Bicep env var on all four services, main.bicep:2528, 2793, 2953, 3117)</td>
+          <td><code>MessageBus__Provider=AzureServiceBus</code> (Bicep env var on all four services, main.bicep:2801, 3071, 3241, 3410)</td>
           </tr>
           <tr>
           <td>Aspire dashboard (OTLP)</td>
-          <td>Application Insights workspace-based resource (<code>APPLICATIONINSIGHTS_CONNECTION_STRING</code>, main.bicep:317-320)</td>
+          <td>Application Insights workspace-based resource (<code>APPLICATIONINSIGHTS_CONNECTION_STRING</code>, main.bicep:327-330)</td>
           </tr>
           <tr>
           <td><code>WithSQLServerDataSource</code> injects one connection-string env var</td>
-          <td>Bicep injects the same one plus <code>DataSources__{Module}__SQLServerMigrationsAssembly</code> and <code>Outbox__DatabaseName</code> (main.bicep:2464-2466)</td>
+          <td>Bicep injects the same one plus <code>DataSources__{Module}__SQLServerMigrationsAssembly</code> and <code>Outbox__DatabaseName</code> (main.bicep:2726-2728)</td>
           </tr>
           <tr>
           <td>h2c health probe from the AppHost (<code>WithH2cHealthCheck</code>)</td>
-          <td>Dedicated HTTP/1.1 probe listener via <code>HealthProbe__Port</code>, 8081 on the three h2c services (main.bicep:2460, 2753, 2906) and 8082 on Notification (main.bicep:3080), because the ACA platform probes speak HTTP/1.1</td>
+          <td>Dedicated HTTP/1.1 probe listener via <code>HealthProbe__Port</code>, 8081 on the three h2c services (main.bicep:2722, 3028, 3186) and 8082 on Notification (main.bicep:3370), because the ACA platform probes speak HTTP/1.1</td>
           </tr>
           <tr>
           <td><code>WithJwksDiscovery(identity, gateway)</code>: the JwtBearer authority is the gateway&#39;s <code>https</code> endpoint, which proxies the discovery fetch to Identity</td>
-          <td><code>Authentication__JwtBearer__Authority=http://&lt;identity app&gt;</code> with <code>Authentication__JwtBearer__RequireHttpsMetadata=false</code> on Conference, Engagement and Notification (main.bicep:2776, 2780, 2923, 2927, 3097, 3101): the fetch goes to Identity through Container Apps internal ingress, not through the gateway, a deliberate split the Store AppHost records beside its own <code>WithJwksDiscovery</code> calls (<code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:324-336</code>). On Identity, the one app with configured keys, the signing key id comes from the <code>jwksKeyId</code> parameter (main.bicep:70, 2576); during a key rotation the optional <code>rsaPreviousPublicKeyPem</code> (fed by <code>deploy.yml</code> from the <code>JWT_RSA_PREVIOUS_PUBLIC_KEY_PEM</code> secret, deploy.yml:1729-1731, 1872-1879) keeps the outgoing public key published under its old kid as <code>Jwks__AdditionalKeys__0__*</code>, and drops <code>Jwt__MinimumRsaKeySizeBits</code> to 2048 only while that pre-rotation key is configured (main.bicep:2592-2604), so the three validators see both keys through the one JWKS document</td>
+          <td><code>Authentication__JwtBearer__Authority=http://&lt;identity app&gt;</code> with <code>Authentication__JwtBearer__RequireHttpsMetadata=false</code> on Conference, Engagement and Notification (main.bicep:3054, 3058, 3211, 3215, 3390, 3394): the fetch goes to Identity through Container Apps internal ingress, not through the gateway, a deliberate split the Store AppHost records beside its own <code>WithJwksDiscovery</code> calls (<code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:324-336</code>). On Identity, the one app with configured keys, the signing key id comes from the <code>jwksKeyId</code> parameter (main.bicep:70, 2849); during a key rotation the optional <code>rsaPreviousPublicKeyPem</code> (fed by <code>deploy.yml</code> from the <code>JWT_RSA_PREVIOUS_PUBLIC_KEY_PEM</code> secret, deploy.yml:1811, 1959-1960) keeps the outgoing public key published under its old kid as <code>Jwks__AdditionalKeys__0__*</code>, and drops <code>Jwt__MinimumRsaKeySizeBits</code> to 2048 only while that pre-rotation key is configured (main.bicep:2873-2876), so the three validators see both keys through the one JWKS document</td>
           </tr>
           <tr>
           <td><code>WaitFor</code> gates on <code>/alive</code>; only the UI gates on <code>/health/ready</code></td>
-          <td>The ACA probe block splits the same two paths by job: startup and liveness on <code>/alive</code>, readiness on <code>/health/ready</code>, all three against the probe port (main.bicep:2658-2683). Readiness polls every 30 s rather than 10 s, because the DB-aware check issues a <code>SELECT 1</code> per probe and neither the probe request nor its dependency row is sampled (main.bicep:2652-2657)</td>
+          <td>The ACA probe block splits the same two paths by job: startup and liveness on <code>/alive</code>, readiness on <code>/health/ready</code>, all three against the probe port (main.bicep:2931-2956). Readiness polls every 30 s rather than 10 s, because the DB-aware check issues a <code>SELECT 1</code> per probe and neither the probe request nor its dependency row is sampled (main.bicep:2925-2930)</td>
           </tr>
           <tr>
           <td>Outbox poll interval: framework default 2 s</td>
-          <td><code>Outbox__PollingIntervalSeconds=300</code> on every service (main.bicep:2472, 2760, 2913, 3089); Identity, Conference and Engagement, the three hosts that call <code>AddScheduledJobs</code>, also slow the runner&#39;s idle wake to <code>Scheduler__PollingIntervalSeconds=300</code> (main.bicep:2483, 2768, 2916). Internal commands (ADR-114) deliberately poll faster at <code>InternalCommands__PollingIntervalSeconds=60</code> on all four (main.bicep:2478, 2761, 2914, 3090), because a row is signalled when it is written or, when enrolled in a transaction, once that transaction commits, so the interval mainly bounds the retry of a row that failed, and 60 s keeps such a retry from waiting five minutes (comment above the Identity entry at main.bicep:2478)</td>
+          <td><code>Outbox__PollingIntervalSeconds=300</code> on every service (main.bicep:2738, 3036, 3194, 3380); Identity, Conference and Engagement, the three hosts that call <code>AddScheduledJobs</code>, also slow the runner&#39;s idle wake to <code>Scheduler__PollingIntervalSeconds=300</code> (main.bicep:2749, 3044, 3202). Internal commands (ADR-114) deliberately poll faster at <code>InternalCommands__PollingIntervalSeconds=60</code> on all four (main.bicep:2744, 3037, 3195, 3381), because a row is signalled when it is written or, when enrolled in a transaction, once that transaction commits, so the interval mainly bounds the retry of a row that failed, and 60 s keeps such a retry from waiting five minutes (comment above the Identity entry at main.bicep:2744)</td>
           </tr>
           <tr>
           <td>Telemetry knobs at their defaults (sample everything, all metric families on, probe traces filtered)</td>
-          <td><code>Telemetry__TracesSampleRatio=0.25</code>, <code>Telemetry__DisableHttpClientMetrics=true</code>, <code>Telemetry__DisableRuntimeMetrics=true</code>, <code>Telemetry__DisableAspNetCoreMetrics=true</code>, <code>OTEL_METRIC_EXPORT_INTERVAL=300000</code>, plus the distro switch <code>AzureMonitor__EnableLiveMetrics=false</code> (main.bicep:326-329, 360-367, 373-376, 383-386, 394-397). <code>Telemetry__FilterProbeTelemetry</code> is set nowhere, because its default is already the production behavior</td>
+          <td><code>Telemetry__TracesSampleRatio=0.25</code>, <code>Telemetry__DisableHttpClientMetrics=true</code>, <code>Telemetry__DisableRuntimeMetrics=true</code>, <code>Telemetry__DisableAspNetCoreMetrics=true</code>, <code>OTEL_METRIC_EXPORT_INTERVAL=300000</code>, plus the distro switch <code>AzureMonitor__EnableLiveMetrics=false</code> (main.bicep:336-339, 370-377, 383-386, 393-396, 404-407). <code>Telemetry__FilterProbeTelemetry</code> is set nowhere, because its default is already the production behavior</td>
           </tr>
           <tr>
           <td>Gateway: YARP request-routing lines at <code>Information</code> (Gateway/appsettings.json:6)</td>
-          <td><code>Logging__LogLevel__Yarp=Warning</code> on the gateway container and no other (main.bicep:342-351, 3266), because YARP&#39;s two lines per proxied request duplicated <code>AppRequests</code> and <code>AppDependencies</code> in the console-log stream; <code>Warning</code> keeps the forwarder&#39;s error lines</td>
+          <td><code>Logging__LogLevel__Yarp=Warning</code> on the gateway container and no other (main.bicep:352-361, 3559), because YARP&#39;s two lines per proxied request duplicated <code>AppRequests</code> and <code>AppDependencies</code> in the console-log stream; <code>Warning</code> keeps the forwarder&#39;s error lines</td>
           </tr>
           </tbody></table></div>
           <p>The transport switch (<code>RabbitMq</code> to <code>AzureServiceBus</code>) is entirely environment-driven. No code path
@@ -1583,10 +1588,10 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           Bus transport<span class="cite"><span> (<code>AzureServiceBusTransport.cs:37</code>)</span></span> with ADC&#39;s real integration-event contracts and the
           production entity names against the same emulator, proving admin-plane topology provisioning and the
           AMQP round-trip<span class="cite"><span> (<code>ServiceBusRoundTripSmokeTests.cs:9-18</code>)</span></span>. It runs as the <code>servicebus-emulator-smoke</code>
-          job on the weekday nightly<span class="cite"><span> (<code>.github/workflows/cross-service-tests.yml:28-31</code>)</span></span>, and it is
+          job on the weekday nightly<span class="cite"><span> (<code>.github/workflows/cross-service-tests.yml:37-41</code>)</span></span>, and it is
           deploy-gating: the <code>cross-service-freshness</code> gate in <code>deploy.yml</code> requires both it and the RabbitMQ
           <code>cross-service</code> job to have succeeded in the same qualifying run, so a red here is fixed rather than
-          waved through (cross-service-tests.yml:122-133). The residual gap is what
+          waved through (cross-service-tests.yml:146-152). The residual gap is what
           the emulator itself does not model (real quotas, real throttling, the real admin plane), which is
           narrower than the gap a RabbitMQ-only inner loop leaves.</p>
           <p>[Rubric §7, Microservices Architecture] is directly served by the fact that the extraction boundaries
@@ -1790,8 +1795,8 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           so the availability web test polling <code>/health</code> still alerts on a downstream outage and the report names
           the service that failed (GatewayHealthCheckExtensions.cs:129-132).</p>
           <p>Production points the platform&#39;s readiness probe at <code>/alive</code> as well. The gateway container app probes
-          <code>/alive</code> for startup, liveness <strong>and</strong> readiness, all on port 8080<span class="cite"><span> (<code>MMCA.ADC/infra/main.bicep:3315-3346</code>)</span></span>,
-          and the comment on the readiness entry records why (main.bicep:3331-3337): <code>/alive</code> makes no downstream
+          <code>/alive</code> for startup, liveness <strong>and</strong> readiness, all on port 8080<span class="cite"><span> (<code>MMCA.ADC/infra/main.bicep:3615-3646</code>)</span></span>,
+          and the comment on the readiness entry records why (main.bicep:3631-3637): <code>/alive</code> makes no downstream
           request, so a 30 second probe never keeps an idle service replica off the Container Apps idle rate, and
           because the downstream checks sit outside <code>/health/ready</code>, one failed downstream never marks the
           <strong>only</strong> gateway replica unready and takes the whole site down, healthy routes included. The full
@@ -1811,7 +1816,7 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           the YARP health monitor, <code>Yarp.ReverseProxy.Health</code>) write a line per probe for traffic no user made, so
           they sit at <code>Warning</code> while YARP&#39;s own request-routing lines stay at <code>Information</code> (appsettings.json:6,
           13). Production goes one step further and caps YARP too: the Bicep sets <code>Logging__LogLevel__Yarp=Warning</code>
-          on the gateway container and no other host (main.bicep:342-351, 3266), because at <code>Information</code> YARP writes two lines per
+          on the gateway container and no other host (main.bicep:352-361, 3559), because at <code>Information</code> YARP writes two lines per
           proxied request that Container Apps ships to Log Analytics, measured at about 177k lines and 77 MB a week,
           the largest console-log stream in the workspace and all of it already recorded as <code>AppRequests</code> and
           <code>AppDependencies</code>. <code>Warning</code> keeps the forwarder&#39;s error lines, so a failed proxy hop still logs.</p>
@@ -1875,11 +1880,11 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           directly through <code>WebApplicationFactory</code> and bypass the orchestration. Two places run the orchestration
           for real. The framework owns the test base: MMCA.Common&#39;s <code>apphost-testing</code> job boots a sample AppHost
           through <code>Aspire.Hosting.Testing</code> and is blocking in Common&#39;s CI, though not a required merge check
-          (<span class="cite"><span><code>MMCA.Common/.github/workflows/ci.yml:1454-1474</code></span></span>; the base is
+          (<span class="cite"><span><code>MMCA.Common/.github/workflows/ci.yml:1494-1514</code></span></span>; the base is
           <a href="https://ivanball.github.io/docs/adr/117-apphost-integration-test-base.html" target="_blank" rel="noopener">ADR-117</a>). And ADC&#39;s
-          <code>e2e.yml</code> starts this AppHost for every Playwright run (<span class="cite"><span><code>MMCA.ADC/.github/workflows/e2e.yml:277</code></span></span>, after the Aspire CLI install through MMCA.Common&#39;s <code>aspire-cli</code> composite action at e2e.yml:222; the step sets <code>ASPIRE_SUPPRESS_CLI_RUN_HOOK=true</code> so Aspire 17&#39;s run hook does not turn that <code>dotnet run -c Release --no-build</code> into an <code>aspire run</code> that drops <code>-c Release</code> and starts a never-built <code>bin/Debug</code>, e2e.yml:285-289), so a
+          <code>e2e.yml</code> starts this AppHost for every Playwright run (<span class="cite"><span><code>MMCA.ADC/.github/workflows/e2e.yml:283</code></span></span>, after the Aspire CLI install through MMCA.Common&#39;s <code>aspire-cli</code> composite action at e2e.yml:228; the step sets <code>ASPIRE_SUPPRESS_CLI_RUN_HOOK=true</code> so Aspire 17&#39;s run hook does not turn that <code>dotnet run -c Release --no-build</code> into an <code>aspire run</code> that drops <code>-c Release</code> and starts a never-built <code>bin/Debug</code>, e2e.yml:293-295), so a
           wiring break surfaces as a failed stack start or a red browser suite: on the deploy path through the
-          chromium <code>e2e-gate</code> on a UI diff<span class="cite"><span> (<code>MMCA.ADC/.github/workflows/deploy.yml:1224-1246</code>)</span></span>, and on the scheduled
+          chromium <code>e2e-gate</code> on a UI diff<span class="cite"><span> (<code>MMCA.ADC/.github/workflows/deploy.yml:1306-1324</code>)</span></span>, and on the scheduled
           firefox and webkit legs. ADC carries no AppHost test project of its own.</p>
           <p>[Rubric §14, Testability and Test Strategy] assesses whether the test suite covers the risks the system
           actually carries. An orchestration file is a genuine failure surface with no compiler covering it, and the
@@ -1900,7 +1905,7 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           </tr>
           <tr>
           <td>§11 Security</td>
-          <td>The GitHub Packages token as a BuildKit secret in all six Dockerfiles (Gateway.Dockerfile:34-36, 55-57), and the non-root <code>USER $APP_UID</code> final stage (Gateway.Dockerfile:104); JWKS discovery with no shared symmetric secret, routed through the gateway locally and issuer-pinned from the same resource (Program.cs:365-384); <code>AddAzureKeyVaultConfiguration</code> and <code>AddAzureDataProtection</code> as single framework calls gated on configuration keys absent locally; the hardened default CSP baseline (SecurityHeaders.cs:53-55)</td>
+          <td>The GitHub Packages token as a BuildKit secret in all six Dockerfiles (Gateway.Dockerfile:34-36, 55-57), and the non-root <code>USER $APP_UID</code> final stage (Gateway.Dockerfile:108); JWKS discovery with no shared symmetric secret, routed through the gateway locally and issuer-pinned from the same resource (Program.cs:365-384); <code>AddAzureKeyVaultConfiguration</code> and <code>AddAzureDataProtection</code> as single framework calls gated on configuration keys absent locally; the hardened default CSP baseline (SecurityHeaders.cs:53-55)</td>
           </tr>
           <tr>
           <td>§12 Performance &amp; Scalability</td>
@@ -1916,7 +1921,7 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           </tr>
           <tr>
           <td>§17 DevOps &amp; Deployment</td>
-          <td>Persistent container lifetimes shared by the inner loop and the Aspire-driven E2E CI run; one Dockerfile per deployable behind the six-way <code>build-images</code> matrix with per-image dirty gating (<code>deploy.yml:1461-1482</code>); the parity table&#39;s environment-driven local-to-cloud mapping</td>
+          <td>Persistent container lifetimes shared by the inner loop and the Aspire-driven E2E CI run; one Dockerfile per deployable behind the six-way <code>build-images</code> matrix with per-image dirty gating (<code>deploy.yml:1537-1556</code>); the parity table&#39;s environment-driven local-to-cloud mapping</td>
           </tr>
           <tr>
           <td>§29 Resilience &amp; Business Continuity</td>
@@ -1924,11 +1929,11 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           </tr>
           <tr>
           <td>§31 Cost / FinOps</td>
-          <td>The five telemetry knobs, the Live Metrics switch (main.bicep:378-386) and the metric export interval; <code>OutboxPollFilterProcessor</code> and <code>ProbeTelemetryFilterProcessor</code> suppressing the two highest-volume classes of span nobody asked for; the gateway&#39;s probe-log trim (Gateway/appsettings.json:2-16) and its production-only YARP log floor (main.bicep:342-351, 3266); the 30 s readiness cadence in the ACA probe block (main.bicep:2652-2657); the gateway&#39;s YARP active probe switched off (Gateway/appsettings.json:51-54) and its readiness probe on <code>/alive</code> rather than the downstream fan-out (main.bicep:3331-3346)</td>
+          <td>The five telemetry knobs, the Live Metrics switch (main.bicep:388-396) and the metric export interval; <code>OutboxPollFilterProcessor</code> and <code>ProbeTelemetryFilterProcessor</code> suppressing the two highest-volume classes of span nobody asked for; the gateway&#39;s probe-log trim (Gateway/appsettings.json:2-16) and its production-only YARP log floor (main.bicep:352-361, 3559); the 30 s readiness cadence in the ACA probe block (main.bicep:2925-2930); the gateway&#39;s YARP active probe switched off (Gateway/appsettings.json:51-54) and its readiness probe on <code>/alive</code> rather than the downstream fan-out (main.bicep:3631-3646)</td>
           </tr>
           <tr>
           <td>§32 Dependency &amp; Supply-Chain</td>
-          <td>Digest-pinned <code>aspnet</code> and <code>sdk</code> base images in all six Dockerfiles (Gateway.Dockerfile:16, 18, 28); <code>--locked-mode</code> restore in all six (Gateway.Dockerfile:57, UI.Web.Dockerfile:65); deploy by digest, pinned per image in <code>build-images</code> and refused when missing (<code>deploy.yml:1585-1622, 1809-1826</code>); the per-image Trivy scan of that same digest, a deploy gate on any fixable CRITICAL/HIGH finding (<code>deploy.yml:1632-1650</code>)</td>
+          <td>Digest-pinned <code>aspnet</code> and <code>sdk</code> base images in all six Dockerfiles (Gateway.Dockerfile:16, 18, 28); <code>--locked-mode</code> restore in all six (Gateway.Dockerfile:57, UI.Web.Dockerfile:65); deploy by digest, pinned per image in <code>build-images</code> and refused when missing (<code>deploy.yml:1659-1696, 1893-1910</code>); the per-image Trivy scan of that same digest, a deploy gate on any fixable CRITICAL/HIGH finding (<code>deploy.yml:1706-1724</code>)</td>
           </tr>
           <tr>
           <td>§33 Developer Experience</td>
@@ -1951,10 +1956,10 @@ object-src &#39;none&#39;; base-uri &#39;self&#39;; form-action &#39;self&#39;; 
           <li>Every ingestion figure quoted in the cost sections (roughly 65% of AppMetrics, about 290 MB of a
           500 MB daily stream, 100% of <code>AppRequests</code> rows from probes, the ASP.NET Core meter family at 73% of
           ingestion, Live Metrics holding 64% of vCPU-seconds on the active rate, the YARP forwarder&#39;s roughly 177k console lines a week) comes from the inline comment that records the measurement, not from a workspace query this
-          chapter ran: <span class="cite"><span><code>MMCA.ADC/infra/main.bicep:342-347</code></span></span>, <code>353-359</code>, <code>369-372</code> and <code>378-382</code>,
+          chapter ran: <span class="cite"><span><code>MMCA.ADC/infra/main.bicep:352-357</code></span></span>, <code>363-369</code>, <code>379-382</code> and <code>388-392</code>,
           and <span class="cite"><span><code>MMCA.Common.Aspire/Telemetry/ProbeTelemetryFilter.cs:8-11</code></span></span>.</li>
           <li>That the <code>AtlDevCon</code> database is actually gone from the Azure SQL server is asserted by the template&#39;s
-          comment (main.bicep:1408-1414), which is explicit that Incremental-mode Bicep never deleted it and an
+          comment (main.bicep:1535-1541), which is explicit that Incremental-mode Bicep never deleted it and an
           operator did, after the template stopped declaring it. The template can only prove the declaration is
           absent, not the server&#39;s current state.</li>
           </ul>

@@ -97,9 +97,9 @@ That delegate is the extension point to the second half of the chapter. Its sign
 `Func<IReadOnlyCollection<TEntity>, NavigationMetadata, bool, bool, CancellationToken, Task>`
 (`EntityQueryPipeline.cs:45`), is exactly the shape of
 [`INavigationPopulator<in TEntity>`](#inavigationpopulatorin-tentity)
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Navigation/INavigationPopulator.cs:9`), the
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Navigation/INavigationPopulator.cs:11`), the
 per-entity port a module implements to load its own cross-source navigations
-(`INavigationPopulator.cs:20-25`). The `in` variance makes it contravariant on the entity type; the
+(`INavigationPopulator.cs:22-27`). The `in` variance makes it contravariant on the entity type; the
 boolean pair mirrors the metadata provider's so a populator only loads what the caller asked for.
 Entities with **no** cross-source navigations do not need a real implementation: the framework
 supplies [`NullNavigationPopulator<TEntity>`](#nullnavigationpopulatortentity)
@@ -109,11 +109,11 @@ textbook Null Object whose `PopulateAsync` is a single `Task.CompletedTask`
 branches on null (`[Rubric §2, Design Patterns]`). `AddApplication()` registers it as the
 **open-generic default** for every entity,
 `services.TryAdd(ServiceDescriptor.Scoped(typeof(INavigationPopulator<>), typeof(NullNavigationPopulator<>)))`
-(`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:58`), so a module registers a
+(`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:60`), so a module registers a
 closed `INavigationPopulator<TEntity>` only for an entity that actually has a cross-data-source
 navigation, and the container prefers that closed registration over the default. The framework's own
 push-notification entity registers no closed populator and relies on that open-generic default
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:45-46`). The default
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:48-49`). The default
 is not a silent hole: `NullNavigationPopulator` also implements
 [`INavigationPopulatorCoverage`](group-05-cqrs-pipeline.md#inavigationpopulatorcoverage)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Navigation/INavigationPopulatorCoverage.cs:13`)
@@ -144,8 +144,8 @@ predicate as an expression tree at runtime** so it translates to one `WHERE ... 
 [`IReadRepository<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#ireadrepositorytentity-tidentifiertype)
 as a [`BoundedChildLoad<TChildEntity, TChildIdentifierType>`](#boundedchildloadtchildentity-tchildidentifiertype)
 specification (`NavigationLoader.cs:203-205`). `BoundedChildLoad` is a private nested
-`QuerySpecification` (`NavigationLoader.cs:232`) that sets the criteria, orders by the child `Id` so
-the ceiling is deterministic, and pages `0` to `MaxChildRowsPerLoad + 1` (`NavigationLoader.cs:236-241`);
+`QuerySpecification` (`NavigationLoader.cs:233`) that sets the criteria, orders by the child `Id` so
+the ceiling is deterministic, and pages `0` to `MaxChildRowsPerLoad + 1` (`NavigationLoader.cs:237-242`);
 it never calls `WithTracking`, so the read stays untracked
 (`MMCA.Common/Source/Core/MMCA.Common.Domain/Specifications/QuerySpecification.cs:77`). **Every load is
 bounded**: `MaxChildRowsPerLoad` is ten children per parent at the pipeline's parent ceiling, 10,000
@@ -158,7 +158,7 @@ match or slice via a callback, `O(1)` per parent after one query for the whole b
 Scalability]`). A `fields=` projection is applied by the pipeline only after the populator ran, so
 these loads always read whole child entities (`NavigationLoader.cs:35-36`). The compiled grouping
 selectors are cached in a static `ConcurrentDictionary` (`NavigationLoader.cs:51`) keyed by source
-type plus a parameter-name-independent member path (`NavigationLoader.cs:250-282`), so repeated calls
+type plus a parameter-name-independent member path (`NavigationLoader.cs:251-283`), so repeated calls
 for the same selector skip `Expression.Compile()`.
 
 Writing a populator by hand for every entity would mean repeating the "is this navigation requested?
@@ -213,16 +213,16 @@ End to end, the runtime flow for a list query is: a module query handler asks th
 [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#entityqueryservicetentity-tentitydto-tidentifiertype)
 to run; the service calls `NavigationMetadataProvider.BuildIncludes<TEntity>` to get the
 supported/unsupported split
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:344`); it hands that
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:345`); it hands that
 split plus its module's injected `INavigationPopulator<TEntity>` (as the method-group delegate
 `NavigationPopulator.PopulateAsync`) to `EntityQueryPipeline.ExecuteAsync`
-(`EntityQueryService.cs:406-411`); the pipeline JOINs the supported navigations and, if any are
+(`EntityQueryService.cs:407-412`); the pipeline JOINs the supported navigations and, if any are
 unsupported, materializes the page and calls the populator; the populator (almost always a
 `DeclarativeNavigationPopulator` built from descriptors) iterates its descriptors and calls
 `NavigationLoader` once per cross-source navigation. The same metadata also gates the service's keyed
 by-id fast path: requested includes alone do not disqualify a keyed read, but a single unsupported
 include does, because only the pipeline's populator can batch-load across physical sources
-(`EntityQueryService.cs:265-269`). In the current ADC tree no module registers a populator of its own:
+(`EntityQueryService.cs:266-270`). In the current ADC tree no module registers a populator of its own:
 the Conference query services still take an `INavigationPopulator<TEntity>`, for example
 `INavigationPopulator<Session>` in
 `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/SessionEntityQueryService.cs:20`,
@@ -287,7 +287,7 @@ no-ops.
   `IsCollection` boolean is the same FK-versus-collection axis that
   [`NavigationType`](#navigationtype) names one level up.
 - **Where it's used**: applied on domain entity properties (for example
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:77` and `:72`
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:78` and `:72`
   tag `SpeakerCategoryItems` and `SpeakerQuestionAnswers` with `[Navigation(IsCollection = true)]`,
   and `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sponsors/Sponsor.cs:48` tags the
   `Event` reference with a bare `[Navigation]`). Read by
@@ -410,12 +410,12 @@ no-ops.
   [`INavigationPopulator<in TEntity>`](#inavigationpopulatorin-tentity)'s `PopulateAsync`.
 - **Caveats**: the populator contract takes the **concrete** `NavigationMetadata`, not
   [`INavigationMetadata`](#inavigationmetadata)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Navigation/INavigationPopulator.cs:22`). The
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Navigation/INavigationPopulator.cs:24`). The
   interface therefore documents the shape but is not the type most consumers actually program
   against.
 
 ### BoundedChildLoad<TChildEntity, TChildIdentifierType>
-> MMCA.Common.Application · `MMCA.Common.Application.Services.Navigation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs:232` · Level 4 · class (private, sealed, nested in [`NavigationLoader`](#navigationloader))
+> MMCA.Common.Application · `MMCA.Common.Application.Services.Navigation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Navigation/NavigationLoader.cs:233` · Level 4 · class (private, sealed, nested in [`NavigationLoader`](#navigationloader))
 
 - **What it is**: the one query shape every [`NavigationLoader`](#navigationloader) load runs: a
   specification carrying the batch `IN (...)` criteria, a deterministic order, and a row ceiling one
@@ -465,9 +465,9 @@ no-ops.
   and no `Task`: the work is pure reflection plus a configuration lookup, so it is synchronous.
 - **Where it's used**: implemented by [`NavigationMetadataProvider`](#navigationmetadataprovider) and
   registered as a singleton by `AddApplication()`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:49`). Injected into
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:51`). Injected into
   [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#entityqueryservicetentity-tentitydto-tidentifiertype)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:37`, null-guarded
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:38`, null-guarded
   at line 48), which calls it three times, once per read shape: the by-id fast-path qualifier
   `TryGetFastPathIncludes` (line 265), which uses it to decide whether a keyed read can serve the
   requested includes; the list path in `GetAllAsync` (line 344); and the shared `BuildQueryAsync`
@@ -476,7 +476,7 @@ no-ops.
   pass it through to that base constructor.
 
 ### INavigationPopulator<in TEntity>
-> MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Navigation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Navigation/INavigationPopulator.cs:9` · Level 4 · interface
+> MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Navigation` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Navigation/INavigationPopulator.cs:11` · Level 4 · interface
 
 - **What it is**: the manual-loading port for navigations EF `Include` cannot serve. An
   implementation receives a page of already-materialized entities and fills in their cross-source
@@ -503,7 +503,7 @@ no-ops.
   [ADR-002](https://ivanball.github.io/docs/adr/002-navigation-populators.html).
 - **Where it's used**: injected into
   [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#entityqueryservicetentity-tentitydto-tidentifiertype)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:40`, exposed as the
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:41`, exposed as the
   `NavigationPopulator` property at line 97 with a null guard). The service does not call it directly:
   it passes the **method group** `NavigationPopulator.PopulateAsync` into the pipeline (lines 410 and
   808), which declares the parameter as a plain delegate
@@ -511,7 +511,7 @@ no-ops.
   awaits it on the materialized page (line 199). A module registers a closed
   `INavigationPopulator<TEntity>` only for an entity with a cross-data-source navigation; every other
   entity resolves the open-generic default that `AddApplication()` registers
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:52-58`). ADC registers no
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:54-60`). ADC registers no
   closed populator, so its query services (for example the `INavigationPopulator<Speaker>` parameter at
   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/SpeakerEntityQueryService.cs:20`)
   receive that default.
@@ -565,13 +565,13 @@ no-ops.
   handles the unsupported bucket).
 - **Where it's used**: registered as the singleton
   [`INavigationMetadataProvider`](#inavigationmetadataprovider) by `AddApplication()`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:49`), so one cache lives per
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:51`), so one cache lives per
   service provider. Through that interface it serves
   [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#entityqueryservicetentity-tentitydto-tidentifiertype)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:37`), whose
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:38`), whose
   `BuildIncludes` result feeds
   [`EntityQueryPipeline`](group-03-querying-specifications.md#entityquerypipeline) and the by-id fast
-  path decision (`EntityQueryService.cs:265-266`). The host-start check
+  path decision (`EntityQueryService.cs:266-267`). The host-start check
   [`NavigationPopulatorStartupValidator`](group-07-persistence-ef-core.md#navigationpopulatorstartupvalidator)
   also constructs its own instance
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Navigation/NavigationPopulatorStartupValidator.cs:71`)
@@ -592,7 +592,7 @@ no-ops.
   pattern use). Because
   [`EntityQueryService`](group-03-querying-specifications.md#entityqueryservicetentity-tentitydto-tidentifiertype)
   hard-requires a populator (it throws `ArgumentNullException` when the constructor argument is null,
-  `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:97`), every entity
+  `MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:98`), every entity
   must have one. A null-object implementation lets the pipeline keep one uniform call site with no
   null checks and no conditional branch: branchless polymorphism.
 - **Walkthrough**
@@ -608,12 +608,12 @@ no-ops.
   default is reported by the host-start check instead of being returned empty.
 - **Where it's used**: registered once as the **open-generic** default by `AddApplication()`,
   `services.TryAdd(ServiceDescriptor.Scoped(typeof(INavigationPopulator<>), typeof(NullNavigationPopulator<>)))`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:58`, with the rationale in
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:60`, with the rationale in
   the comment at lines 52-57). The container prefers any closed `INavigationPopulator<TEntity>`
   registration over it, so a module registers a populator only for an entity with a cross-source
   navigation. The notification composition relies on that default rather than a closed
   registration: the comment at
-  `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:45-46` states
+  `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:48-49` states
   that `PushNotification`'s populator is the open-generic `NullNavigationPopulator<>`. Read by
   [`NavigationPopulatorStartupValidator`](group-07-persistence-ef-core.md#navigationpopulatorstartupvalidator),
   whose `IsHandled` switch
@@ -693,7 +693,8 @@ no-ops.
     load reads at most 10,000 child rows: ten per parent at the parent ceiling (doc comment, lines
     41-44).
   - `CompiledExpressionCache` (line 51): a `static readonly ConcurrentDictionary<string, Delegate>`,
-    process-wide, holding compiled selectors.
+    process-wide, holding compiled selectors keyed by source type plus member access path (doc
+    comment, lines 47-50).
   - **`LoadFKPropertyAsync`** (line 77) handles the reference direction (a parent holds an optional
     key of one related entity). It null-guards `parents`, `parentKeySelector` and `assignAction`
     (lines 87-89). The parent key selector is typed `Func<TEntity, object?>` (line 79) so a nullable
@@ -723,14 +724,15 @@ no-ops.
     `TKey` is the key, and anything else throws `InvalidOperationException` naming both types (lines
     220-226).
   - [`BoundedChildLoad<TChildEntity, TChildIdentifierType>`](#boundedchildloadtchildentity-tchildidentifiertype)
-    (line 232): the nested specification each load runs, ordered by child key and paged to one row
-    past the ceiling.
-  - **`GetOrCompileExpression`** (line 250) builds the cache key as
-    `"{TSource.FullName}:{memberPath}"` (line 252) and `GetOrAdd`s the compiled delegate.
-  - **`GetMemberPath`** (line 263) walks the `MemberExpression` chain and joins the names with `.`,
+    (line 233): the nested specification each load runs, ordered by the child's primary key (`Id`,
+    not the load's match key) so the ceiling is deterministic, and paged to one row past the
+    ceiling (lines 237-242).
+  - **`GetOrCompileExpression`** (line 251) builds the cache key as
+    `"{TSource.FullName}:{memberPath}"` (line 253) and `GetOrAdd`s the compiled delegate.
+  - **`GetMemberPath`** (line 264) walks the `MemberExpression` chain and joins the names with `.`,
     so the key is independent of the lambda's parameter name: `x => x.Category.Name` and
-    `e => e.Category.Name` both key on `"Category.Name"` (the doc comment at lines 258-262 says so).
-    A non-member body falls back to `expression.ToString()` (line 281). The overflow message reuses it
+    `e => e.Category.Name` both key on `"Category.Name"` (the doc comment at lines 259-263 says so).
+    A non-member body falls back to `expression.ToString()` (line 282). The overflow message reuses it
     (line 211).
 - **Why it's built this way**: the predicate must stay an **expression** so EF translates it to
   server-side SQL, while the grouping selector must be a **compiled delegate** because it runs in
@@ -937,7 +939,7 @@ no-ops.
   example a `long?` against an `int` key) compiles and fails only when the load runs, with an
   `InvalidOperationException` naming both types (`NavigationLoader.cs:224`). If more than one related
   row shares a key, the parent receives the first one (`g.First()`, `NavigationLoader.cs:110`), which
-  is the lowest `Id` because each load is ordered by the child key (`NavigationLoader.cs:239`).
+  is the lowest `Id` because each load is ordered by the child key (`NavigationLoader.cs:240`).
 
 
 ---
