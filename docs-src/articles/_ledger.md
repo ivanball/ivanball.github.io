@@ -21,16 +21,16 @@ Working file for `/update-medium` (underscore-prefixed, so the site build skips 
 **Anchor facts (current state, verify before publishing)**
 - .NET 10 and .NET 11 from one source tree (libraries multi-target `net10.0;net11.0`, `MMCA.Common/build/Frameworks.props:23`, ADR-141; ADC runs net11.0, Store and Helpdesk net10.0), Apache-2.0, repo `https://github.com/ivanball/MMCA.Common`
   (confirmed via git remote).
-- Framework version **v1.319.0**, tracked in lockstep by every consumer (per `MMCA.Common/FACTS.md:14`).
-- 30 NuGet packages released in lockstep (`FACTS.md:20`); **147 ADRs (001-147)** (per `Website/docs-src/adr/README.md:6`).
-- `MMCA.Common.Testing.Architecture` defines 186 test methods across 74 base classes;
-  Common's own build runs 767, plus a compile-time MSBuild layer guard (per `FACTS.md:98,101`).
+- Framework version **v1.344.0**, tracked in lockstep by every consumer (per `MMCA.Common/FACTS.md:14`).
+- 30 NuGet packages released in lockstep (`FACTS.md:20`); **149 ADRs (001-149)** (per `Website/docs-src/adr/README.md:6`).
+- `MMCA.Common.Testing.Architecture` defines 218 test methods across 87 base classes;
+  Common's own build runs 1020, plus a compile-time MSBuild layer guard (per `FACTS.md:98,101`).
 - Two-axis architecture index (current per-repo scorecards): Common **Maturity 97.3% (319/328),
   Implementation 85.1% (698/820)** across all 34 categories (none N/A now: §27 i18n is scored after
-  ADR-027 superseded the single-locale ADR-011); ADC **Maturity 97.5% (316/324), Implementation 85.7% (694/810)**; Store **Maturity 96.8% (306/316), Implementation 83.2% (657/790)**.
-- About 13,190 tests executed per framework leg by Common's CI (13,188 net11.0 and 13,185 net10.0, CI run 45693724979), no Docker, held
-  above an 11250-per-leg floor (`MMCA.Common/.github/workflows/ci.yml:185`). Two real consumer apps: MMCA.ADC (conference, Azure Container Apps) and
-  MMCA.Store (e-commerce, Stripe). Every consumer (ADC, Store, Helpdesk) is pinned at 1.319.0 in lockstep.
+  ADR-027 superseded the single-locale ADR-011); ADC **Maturity 96.6% (313/324), Implementation 85.3% (691/810)**; Store **Maturity 97.5% (308/316), Implementation 83.0% (656/790)** (all three scorecards stamped 2026-12-08 at v1.341.0, indices re-derived 2026-12-11 by `Tools/Scripts/scorecard-indices.ps1 -Json`).
+- About 15,440 tests executed per framework leg by Common's CI (15,444 net11.0 and 15,441 net10.0, CI run 48659996745), no Docker, held
+  above an 11250-per-leg floor (`MMCA.Common/.github/workflows/ci.yml:193`). Two real consumer apps: MMCA.ADC (conference, Azure Container Apps) and
+  MMCA.Store (e-commerce, Stripe). Every consumer (ADC, Store, Helpdesk) is pinned at 1.344.0 in lockstep.
 
 > **Note on the scorecard:** the repo's committed `Website/docs-src/governance/common-ArchitectureScorecard.md` is now the
 > canonical **two-axis** scorecard (Maturity 97.3% (319/328) / Implementation 85.4% (700/820) as of the 2026-10-29 evidence stamp at v1.265.1;
@@ -74,17 +74,17 @@ Working file for `/update-medium` (underscore-prefixed, so the site build skips 
 > applicable categories, "eleven packages"), which survives in git history as the historical baseline
 > (MMCA.Common commit `f518099`, `ArchitectureScorecard.md:3`: "80% (218 of 272 weighted points across
 > 28 applicable categories; 6 N/A categories excluded)").
-> ADC's two-axis scorecard is `Website/docs-src/governance/adc-ArchitectureScorecard.md` (Maturity 97.5% (316/324) / Implementation
-> 86.0% (697/810) as of the 2026-10-22 re-score). Store's is
+> ADC's two-axis scorecard is `Website/docs-src/governance/adc-ArchitectureScorecard.md` (Maturity 96.6% (313/324) / Implementation
+> 85.3% (691/810) as of the 2026-12-08 re-score). Store's is
 > `Website/docs-src/governance/store-ArchitectureScorecard.md` (Maturity 97.5% (308/316) / Implementation
-> 83.2% (657/790) as of the 2026-10-07 re-score). The cornerstone articles
+> 83.0% (656/790) as of the 2026-12-08 re-score). The cornerstone articles
 > frame proof as "scored, published, then fixed, then re-scored": the 80% snapshot predated several
 > remediations (the 13th package, lock files, the SBOM-gated release, `DependencyVersionTests`, the
 > ADR-005 erasure pathway), and the two-axis re-verification re-scored after they landed. The former
 > workspace eval files (`Docs/Architecture/ArchitectureEvaluation-MMCA.*.md`) are now pointer stubs, so
 > cite the in-repo scorecards. Re-derive numbers before publishing.
 
-> **Note on ADRs:** the set has grown to **147 (001-147)**. Each ADR maps to an article or is a recorded
+> **Note on ADRs:** the set has grown to **149 (001-149)**. Each ADR maps to an article or is a recorded
 > scope-out. Shared homes: ADR-017 (request idempotency) and ADR-021 (consumer-side inbox idempotency) are
 > both taught in **Article 18**; ADR-018 (polyglot persistence) is **Article 11**; ADR-001 (manual DTO
 > mapping) is **Article 23**; ADR-026 (two-tier caching) is **Article 19**; ADR-024 (two-channel
@@ -416,6 +416,22 @@ Working file for `/update-medium` (underscore-prefixed, so the site build skips 
 > 15, 18, 32 and 53 now teach the native transports. ADR-066, ADR-086 and ADR-087 still describe
 > MassTransit in their own text; that ADR drift is left to `/update-adrs`. Every ADR in 001-147 and every
 > functional group in G01-G29 has an article cell or a recorded scope-out.
+>
+> **2026-12-11 coverage audit** (full sweep at v1.344.0, against the grown ADR set 148-149 plus a
+> re-inversion of the whole matrix): no new article, three sections. **ADR-148** (model contributors for
+> optional framework tables: `IModelContributor`, phase-ordered, `AppliesTo(PhysicalDataSource)`, with
+> `ModelContributorKey` in the model cache key) in **Article 10** beside `DataSourceModelCacheKeyFactory`;
+> **ADR-149** (crypto agility for token signing: the 3072-bit RSA / P-384 floor enforced at start-up by
+> `JwtKeyStrengthValidator` and `JwksKeyStrengthValidator`, kid rotation through `Jwks:AdditionalKeys`) in
+> **Article 16**; **ADR-123**'s framework half (`DocumentContentSniffer` gating document bytes at upload)
+> in **Article 43**, which had only mentioned it in passing (the ADC `SessionAsset` aggregate stays inside
+> the per-module group-axis scope-out). One pattern is recorded as a **deliberate deferral**: origin
+> signing (HMAC-SHA256 over the ambient identity that background hops restore, the `MMCA-Origin-Signature`
+> broker header and the outbox / internal-command signature member, `OriginSigningSettings`, shipped
+> v1.343.0) has no ADR and no adopter in ADC or Store (Permissive with no key by default), so it follows the
+> shipped-but-unadopted precedent of ADR-037 and ADR-104: it earns a section in **Article 09** once an ADR
+> exists and a consumer turns it on. Every ADR in 001-149 and every functional group in G01-G29 has an
+> article cell or a recorded scope-out.
 
 **Coverage history**
 

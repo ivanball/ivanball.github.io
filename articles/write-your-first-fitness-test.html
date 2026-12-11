@@ -198,15 +198,20 @@
           assemblies, catching the subtler violations a project-reference check cannot see (a type in the
           wrong namespace, a transitive <code>using</code>, a missing convention).</li>
           </ol>
-          <p>A third gate sits alongside those two, and ADR-015 as revised records the enforcement as running in
-          three layers. It is neither MSBuild nor the runtime rule suite: <code>Microsoft.CodeAnalysis.PublicApiAnalyzers</code> runs on
+          <p>ADR-015 records the enforcement as running in four layers, and two more sit alongside those two. The
+          third carries the compile-time layer rules out to consumers: <code>MMCA.Common.Shared.targets</code> ships in the
+          <code>MMCA.Common.Shared</code> package&#39;s <code>buildTransitive/</code>, so NuGet imports it into every project that takes any
+          MMCA.Common package, and it applies the same layer boundaries to each project named
+          <code>{App}.{Module}.{Layer}</code> with nothing to opt into. The fourth is neither a layer rule nor the runtime
+          suite: <code>Microsoft.CodeAnalysis.PublicApiAnalyzers</code> runs on
           every published package except <code>MMCA.Common.UI.Maui</code> (excluded by name, because it builds only on the
           Windows MAUI job outside the main solution) against committed baselines (a <code>PublicAPI.Shipped.txt</code> /
           <code>PublicAPI.Unshipped.txt</code> pair per gated package, twenty-nine pairs), so adding or removing a public
           member fails the compile until the change is declared in that package&#39;s <code>PublicAPI.Unshipped.txt</code> in the
           same pull request; the release step then folds every unshipped file into its shipped baseline. It guards the shipped package surface rather than layer
-          flow, which is why the two speeds above are the ones this tutorial teaches.</p>
-          <p>This article is about adding the second layer to your own code, and optionally the first.</p>
+          flow, which is why the compile-time and runtime layer checks above are the pair this tutorial teaches.</p>
+          <p>This article is about adding the runtime layer to your own code, and the compile-time layer guard
+          alongside it (which an MMCA consumer already has).</p>
           <h2 id="prerequisites">Prerequisites</h2>
           <ul>
           <li>A .NET solution with a layered shape you want to protect. The MMCA layers are
@@ -221,12 +226,12 @@
           </ul>
           <p>The key design idea: the rule <em>bodies</em> ship in the package once. You do not copy them. You supply a tiny
           map of your assemblies and subclass the bases, and you inherit roughly the same suite that runs across
-          MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk (186 test methods across 74 abstract <code>*TestsBase</code>
-          classes; the framework&#39;s own build executes 767 of them).</p>
+          MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk (218 test methods across 87 abstract <code>*TestsBase</code>
+          classes; the framework&#39;s own build executes 1020 of them).</p>
           <blockquote>
           <p><strong>If you scaffolded with <code>dotnet new mmca-app</code>, steps 1 through 4 are already done.</strong> The generated
           solution ships the architecture-test project, the <code>IArchitectureMap</code>, and the reference app&#39;s set of
-          base subclasses (46 sealed subclasses in the current seed), including the wire-contract
+          base subclasses (65 sealed subclasses in the current seed), including the wire-contract
           freeze, which arrives frozen under your own names and green on the first <code>dotnet test</code>. Read those
           steps anyway to know what you have, then skip to Step 5. If you are retrofitting an existing
           solution, the steps are the work.</p>
@@ -237,7 +242,7 @@
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet add package MMCA.Common.Testing.Architecture</code></pre>
           <p>The package brings its own rule engine (<code>ArchitectureTypes</code>, which reads your compiled assemblies
           through <code>System.Reflection.Metadata</code> and needs no third-party package), the <code>ArchitectureRules</code> rule
-          library, the diagnostic helpers, and the 74 abstract <code>*TestsBase</code> classes. You will not write rule
+          library, the diagnostic helpers, and the 87 abstract <code>*TestsBase</code> classes. You will not write rule
           logic; you will point the rules at your assemblies and subclass the bases.</p>
           <h2 id="step-2-implement-iarchitecturemap-one-anchor-type-per-layer">Step 2: implement <code>IArchitectureMap</code>, one anchor type per layer</h2>
           <p>This is the only real work, and it is small. <code>IArchitectureMap</code> is the single extension point every rule is
@@ -319,7 +324,7 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Architecture/MyApp
           <p>Because they run in the normal tier, a violated invariant fails CI exactly like a failing unit test. One
           operational note: Microsoft Testing Platform fails the build if a test project discovers zero tests, so
           make sure your subclasses are public and actually inherit <code>[Fact]</code>s. The framework&#39;s CI even floors its
-          test steps with <code>--minimum-expected-tests</code> (<code>5000</code> on each of ADC&#39;s two framework legs, <code>2650</code> on Store&#39;s CI run, <code>11250</code> on each of
+          test steps with <code>--minimum-expected-tests</code> (<code>6800</code> on each of ADC&#39;s two framework legs, <code>3800</code> on Store&#39;s CI run, <code>11250</code> on each of
           MMCA.Common&#39;s own two framework legs, <code>40</code> on its Helpdesk canary) so neither an empty suite nor a silently shrunken one can
           pass. Where a step carries no floor the workflow says why, as ADC&#39;s live-judge step does: every case
           there skips itself without an API key, and a zero-run must not red the deploy.</p>
@@ -329,21 +334,28 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Architecture/MyApp
           difference between a diagram and a guarantee.</p>
           <h2 id="step-5-optional-add-the-compile-time-layer-guard-too">Step 5 (optional): add the compile-time layer guard too</h2>
           <p>The runtime suite is the broad net. For the single most common mistake, a bad project reference, you can
-          get even faster feedback by also adding the compile-time guard, so the build fails before tests even
-          run. MMCA.Common does this with an MSBuild targets file imported for every one of its own source
-          projects (the condition scopes it to projects under <code>Source</code> whose name starts with <code>MMCA.Common</code>; use
-          your own prefix). The shape:</p>
+          get even faster feedback from a compile-time guard, so the build fails before tests even run.</p>
+          <p>If your projects take any MMCA.Common package, you already have one. The <code>MmcaEnforceConsumerLayerBoundaries</code>
+          target in <code>MMCA.Common.Shared.targets</code> (imported through the Shared package&#39;s <code>buildTransitive/</code>) runs
+          before <code>ResolveProjectReferences</code> in every project whose name ends in <code>.Shared</code>, <code>.Domain</code>,
+          <code>.Application</code>, <code>.Infrastructure</code>, <code>.API</code> or <code>.UI</code>, and it is on by default. Name your layer projects
+          <code>{App}.{Module}.{Layer}</code> so the guard can judge them (a project ending in none of those six suffixes is
+          skipped), and opt a single project out with <code>&lt;MmcaLayerEnforcement&gt;false&lt;/MmcaLayerEnforcement&gt;</code> in its
+          csproj, next to a comment saying why.</p>
+          <p>If you are not on MMCA packages, copy the pattern. MMCA.Common guards its own projects with an MSBuild
+          targets file imported for every one of its own source projects (the condition scopes it to projects
+          under <code>Source</code> whose name starts with <code>MMCA.Common</code>; use your own prefix). The shape:</p>
           <pre class="doc-pre" tabindex="0" data-lang="XML"><code class="language-xml hljs"><span class="hljs-comment">&lt;!-- Imported from Directory.Build.props for each layer project (representative) --&gt;</span>
 <span class="hljs-tag">&lt;<span class="hljs-name">Import</span> <span class="hljs-attr">Project</span>=<span class="hljs-string">&quot;$(MSBuildThisFileDirectory)Source\Build\MMCA.Common.LayerEnforcement.targets&quot;</span>
         <span class="hljs-attr">Condition</span>=<span class="hljs-string">&quot;$(MSBuildProjectDirectory.Contains(&#x27;Source&#x27;)) AND $(MSBuildProjectName.StartsWith(&#x27;MMCA.Common&#x27;))&quot;</span> /&gt;</span></code></pre>
           <p>The file holds fourteen targets of the same <code>BeforeTargets=&quot;ResolveProjectReferences&quot;</code> shape, each guarding
           one reference rule; the layer target is the one to copy first. It inspects each project&#39;s
           <code>ProjectReference</code> set, and fails the build with a descriptive error if a layer references a forbidden
-          upstream layer. This is the &quot;two speeds&quot; design from ADR-015: the MSBuild guard catches the common case
-          at compile time on the developer&#39;s machine; the runtime rule suite catches the subtler assembly-level
-          violations a reference check cannot see. ADR-015 frames that pair as &quot;two speeds&quot;; counting the public
-          API surface gate described earlier, enforcement runs in three layers, so what pairs here is the speeds,
-          not the layer count. When you change project references or move a type between layers, expect both
+          upstream layer. This is the &quot;layers at different speeds&quot; design from ADR-015: the MSBuild guards catch
+          the common case at compile time on the developer&#39;s machine; the runtime rule suite catches the subtler
+          assembly-level violations a reference check cannot see. ADR-015 counts four layers in all (the
+          framework guard, the consumer guard, the runtime suite and the public API surface gate described
+          earlier), so what pairs here is the speeds, not the layer count. When you change project references or move a type between layers, expect both
           gates to react, and add new rules in both places.</p>
           <h2 id="trade-offs-and-gotchas-honestly">Trade-offs and gotchas, honestly</h2>
           <p>ADR-015 names its own rough edges, and you should know them before you trust the green:</p>
@@ -395,8 +407,8 @@ dotnet test <span class="hljs-literal">--project</span> Tests/Architecture/MyApp
           <p><strong>What we covered:</strong> why rules-as-code beats code review for architecture invariants, installing
           <code>MMCA.Common.Testing.Architecture</code>, implementing <code>IArchitectureMap</code> with one anchor type per layer,
           subclassing <code>LayerDependencyTestsBase</code> and <code>DomainPurityTestsBase</code> to inherit a large rule library,
-          running the suite under Microsoft Testing Platform, and optionally adding the compile-time MSBuild layer
-          guard for the fastest feedback on the common case. ADR-015 is the decision behind all of it.</p>
+          running the suite under Microsoft Testing Platform, and the compile-time MSBuild layer guard for the
+          fastest feedback on the common case (shipped to MMCA consumers, copyable for everyone else). ADR-015 is the decision behind all of it.</p>
           <p><strong>Next in the series:</strong> two real apps on one framework, the proof that every pattern in this series
           holds in two unrelated production systems.</p>
           <p><em>MMCA.Common is Apache-2.0 licensed and open source. Star the repo, read the 2-minute ADR-015, or

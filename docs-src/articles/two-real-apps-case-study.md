@@ -1,8 +1,8 @@
 # Two real apps on one framework: a conference platform and a store
 
-> Series: MMCA.Common · Article #41 (case study) · Pillar P6 · Rubric: §4, §5, §7, §10, §32 · ADR-016 · ADR-118 · ADR-141 ·
+> Series: MMCA.Common · Article #41 (case study) · Pillar P6 · Rubric: §4, §5, §7, §10, §32 · ADR-016 · ADR-026 · ADR-118 · ADR-141 ·
 > Status: grounded in `MMCA.ADC/README.md`, `MMCA.ADC/AGENTS.md`, `MMCA.Store/README.md`,
-> `MMCA.Store/AGENTS.md`, `MMCA.Common/FACTS.md`, `MMCA.Common/build/Frameworks.props`, both consumers' `Directory.Packages.props` and `Directory.Build.props`, `Website/docs-src/adr/141-two-framework-lines-from-one-tree.md`, and `Website/docs-src/governance/common-ArchitectureScorecard.md` (the §4/§5 downstream-evidence rows).
+> `MMCA.Store/AGENTS.md`, `MMCA.ADC/CONTRIBUTING.md`, `MMCA.Common/FACTS.md`, `MMCA.Common/build/Frameworks.props`, `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs`, `MMCA.Common/.github/workflows/load-tests.yml`, both consumers' `Directory.Packages.props` and `Directory.Build.props`, `Website/docs-src/adr/141-two-framework-lines-from-one-tree.md`, and `Website/docs-src/governance/common-ArchitectureScorecard.md` (the §4/§5 downstream-evidence rows).
 > No em dashes.
 
 **Subtitle:** A framework's README can claim anything. The real test is whether two unrelated
@@ -32,17 +32,18 @@ sessions, speakers, rooms, categories, and the questions attendees ask. It carri
 
 - **Identity** (the `User` aggregate, JWT auth, plus social login via Google, GitHub and Sign in with Apple),
 - **Conference** (events, sessions, speakers, rooms, categories, questions and answers, social
-  activities, partners and session assets, across twenty-three domain REST controllers),
-- **Engagement** (session bookmarks, the event and session feedback screens, check-ins, attendee
+  activities, partners, sponsors and session assets, across twenty-three domain REST controllers),
+- **Engagement** (session bookmarks, the event and session feedback screens, ticket rosters, check-ins, attendee
   badges and leaderboard points, and the conference-day live layer: the `LivePolls` and
   `SessionQuestions` aggregates behind Happening Now, the session Live view, and the presenter UI),
 - **Notification** (a thin SignalR module hosting the real-time notification hub).
 
 It is deployed to Azure Container Apps, one container image per deployable (the four services, the
-Gateway, and the web UI), and a merge to `main` is the deploy: the required test checks (build,
-integration and coverage) gate the pull request against the exact tree that merges, and the merge push runs the
+Gateway, and the web UI), and a merge to `main` is the deploy: ten required checks (the build and test
+suites on both framework lines, integration, coverage, supply chain, the security scans, and the
+cross-service broker round-trip among them) gate the pull request against the exact tree that merges, and the merge push runs the
 chromium end-to-end tier when the diff touches the UI, refuses to deploy when a scheduled tier such as
-the cross-service or load run has no recent success, then builds the images and rolls the release out. That is a harder claim than "it builds": the framework is carrying a six-image
+the load run or the nightly cross-service run has no recent success, then builds the images and rolls the release out. That is a harder claim than "it builds": the framework is carrying a six-image
 production topology, not a sample project.
 
 **MMCA.Store** is an e-commerce application. Its domain is selling things: a product catalog, orders and
@@ -68,7 +69,8 @@ pinned to `https://localhost:6001`. Services talk to each other synchronously ov
 defined in `*.Contracts` projects) and asynchronously over a broker using the outbox pattern. User
 tokens are signed with RS256 and validated through JWKS discovery, with no shared secret. Each app
 makes one deliberate exception for service-to-service gRPC: a few internal edges (Identity's Customers
-edge in Store; Identity's VerifiedUserLookup and Notification's LiveChannelPush edges in ADC) require
+edge in Store; in ADC, Identity's VerifiedUserLookup and Attendees edges, Engagement's
+TicketInvitation edge and Notification's LiveChannelPush edge) require
 an internal or service-only caller, so the calling service attaches an HS256 service token on the
 calls that have no user token to forward.
 
@@ -82,9 +84,10 @@ None of that topology is hand-rolled per app. It comes from the framework:
   `.Testing.Aspire`, `.Testing.Azure`, `.Testing.E2E`, `.Testing.UI`), Store pins twenty of those,
   taking none of the `.AI` packages and none of `.Passkeys`, `.Mcp` or `.Testing.Aspire`.
 - **The same patterns.** `Result<T>` for error flow, the CQRS command/query split with the same
-  decorator order (commands run ViewAs then FeatureGate then Authorization then Logging then Caching
-  then Validating then Timeout then Transactional then the handler; queries run FeatureGate then
-  Authorization then Logging then Caching then Validating then Timeout then the handler), the
+  decorator order (commands run ViewAs then FeatureGate then Authorization then Logging then
+  Validating then Timeout then Transactional then the handler; queries run FeatureGate then
+  Authorization then Logging then Validating then Timeout then the handler; the framework's Caching
+  layer after Logging is a host opt-in, ADR-026, that neither app takes), the
   `AuditableAggregateRootEntity` base with `AddDomainEvent()`, the transactional outbox captured in
   `SaveChangesAsync()`, and database-per-service routing by logical data source name. Both apps run one
   SQL database per service (`ADC_Identity`, `ADC_Conference`, and so on for ADC; `Store_Catalog`,
@@ -172,8 +175,8 @@ service owning its own database and its own `OutboxMessages` table, rolled to Az
 **Store proves a second, independent shape.** Catalog publishing `ProductVariantChanged` so Sales
 auto-creates a zero-stock inventory record is a different integration than ADC's, with a different
 consistency story (publish-after-commit so the database-generated variant ID is known). Store also
-exercises surfaces ADC does not: Stripe payments with a webhook, and compensating saga handlers that
-restore inventory on order cancellation. Ownership authorization is not one of them: both apps
+exercises surfaces ADC does not: Stripe payments with a webhook, and a compensating saga handler that
+restores inventory on order cancellation. Ownership authorization is not one of them: both apps
 configure the framework's `OwnerOrAdminFilter`, Store over customer-owned rows and ADC over its
 bookmark list endpoints, which is a nice illustration of the same extension point landing in two
 different vocabularies. Notably,
@@ -196,8 +199,8 @@ handler bases across ten folders) and the slice gate does reach abstract bases, 
 fifteen declare their handler contract over a generic parameter and are exempt by design, so the
 family deepens the pattern without widening the enforced surface.
 **For both, the real surface lives in MMCA.Store and MMCA.ADC.** For performance and
-cost, the framework ships an in-repo BenchmarkDotNet hot-path harness plus a weekly load tier on SQLite
-(§12) and a released cost guide (§31); what a library cannot carry is capacity-provisioning evidence,
+cost, the framework ships an in-repo BenchmarkDotNet hot-path harness plus a weekly load tier on SQLite, SQL
+Server and PostgreSQL (§12) and a released cost guide (§31); what a library cannot carry is capacity-provisioning evidence,
 which only a deployed app can supply.
 
 That is not a weakness to hide; it is the reason the two apps exist. The framework supplies the base
@@ -234,27 +237,50 @@ honest part), or `dotnet add package MMCA.Common.API` and build your own third a
 
 *Tags: .NET, Software Architecture, Microservices, DDD, Open Source*
 
-*Notes: re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`, snapshot dated
-2026-11-25 at `:4`); prior passes 2026-10-29, 2026-10-22, 2026-10-08 and 2026-10-02. 2026-11-25 entry,
-changed claims: the framework publishes 30 packages (`MMCA.Common/FACTS.md:20`, the metapackage
-thirtieth at `:52`); ADC pins twenty-six `MMCA.Common.*` entries, all at 1.319.0
-(`MMCA.ADC/Directory.Packages.props:143-198`, `.Passkeys` `:163`, `.ServiceHost` `:166`, `.Mcp` `:170`,
-`.Azure.Startup` `:179`, `.Testing.Aspire` `:191`), and Store pins twenty, all at 1.319.0 and every one
-in ADC's list (`MMCA.Store/Directory.Packages.props:28-53`, `.Azure.Startup` `:41`, `.ServiceHost`
-`:44`, `.Grpc` `:94`, `.Aspire.Hosting` `:129`), with no `.AI`, `.Passkeys`, `.Mcp` or `.Testing.Aspire`
-entry (counted this run); the Conference module's
+*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`, snapshot dated
+2026-12-11 at `:4`); prior passes 2026-11-25, 2026-10-29, 2026-10-22, 2026-10-08 and 2026-10-02.
+2026-12-11 entry, changed claims: both pipelines run without Caching, because the Caching decorators are
+conditional at `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:178` and `:190`
+(the host opt-in is `AddQueryCaching` at `:227`, ADR-026, added to the header) and no ADC or Store host
+takes it (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:28-30`,
+`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:28-30`,
+no `AddQueryCaching(` call under either repo's `Source/` by Grep this run), with the command order
+registered at `:174-181` (ViewAs outermost, ADR-137) and the query order at `:187-192`; ADC's
+service-only gRPC edges are four: Identity's Attendees and VerifiedUserLookup edges take `InternalCaller`
+(`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:314`, `:326`), Engagement's
+TicketInvitation edge takes `ServiceCaller`
+(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:286`) and Notification's
+LiveChannelPush edge takes `ServiceCaller` (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:167`),
+with Engagement, Identity and Notification each attaching the HS256 `Grpc:ServiceToken` on their calls
+(`MMCA.ADC/AGENTS.md:72`); Store's Customers edge takes `InternalCaller`
+(`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:150`, `MMCA.Store/AGENTS.md:63`);
+ADC's pull requests pass ten required checks, `cross-service` and `servicebus-emulator-smoke` among them
+(`MMCA.ADC/CONTRIBUTING.md:84-89`; `MMCA.ADC/.github/workflows/cross-service-tests.yml:33-35` runs on
+every pull request to `main`), while the four freshness gates (dr, load, cross-service, cross-browser)
+still block a deploy after a stale scheduled run (`MMCA.ADC/.github/workflows/deploy.yml:1326-1334`);
+the weekly load tier runs an engine matrix of SQLite, SQL Server and PostgreSQL
+(`MMCA.Common/.github/workflows/load-tests.yml:19` cron, `:44` matrix, `:74` `MMCA_LOAD_ENGINE`), as
+the category 12 row also states (`Website/docs-src/governance/common-ArchitectureScorecard.md:76`);
+Conference's list gains sponsors
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sponsors/SponsorsController.cs`,
+`MMCA.ADC/AGENTS.md:64`) and Engagement's gains ticket rosters (`MMCA.ADC/AGENTS.md:65`); Store's
+inventory compensation is one handler, `OrderCancelledSagaHandler`
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Saga/OrderCancelledSagaHandler.cs:13`),
+while `OrderPaymentFailedSagaHandler` re-arms unpaid-order expiry (`MMCA.Store/AGENTS.md:54`).
+Re-anchored this run: ADC pins twenty-six `MMCA.Common.*` entries, all at 1.344.0
+(`MMCA.ADC/Directory.Packages.props:144-199`, `.Passkeys` `:164`, `.ServiceHost` `:167`, `.Mcp` `:171`,
+`.Azure.Startup` `:180`, `.Testing.Aspire` `:192`), and Store pins twenty, all at 1.344.0 and every one
+in ADC's list (`MMCA.Store/Directory.Packages.props:28-130`, `.Azure.Startup` `:41`, `.ServiceHost`
+`:44`, `.Grpc` `:94`, `.Aspire.Hosting` `:130`), with no `.AI`, `.Passkeys`, `.Mcp` or `.Testing.Aspire`
+entry (counted this run). 2026-11-25 entry, carried with anchors refreshed where re-read: the framework
+publishes 30 packages (`MMCA.Common/FACTS.md:20`, the metapackage thirtieth at `:52`); the Conference module's
 `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/` tree holds 26 controller
 classes, 23 of them domain controllers (the one added since the last count is
 `Controllers/Events/RoomCheckInCodesController.cs`) plus `ServiceInfoController`,
 `FeatureFlags/AdminFeatureFlagsController` and `AuditHistory/AuditHistoryController` (Glob this run);
-the command pipeline gains `ViewAsCommandDecorator` as its outermost decorator (ADR-137), registered
-last at `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:159` after
-Transactional `:151` through FeatureGate `:158` (Scrutor `TryDecorate`, innermost first), with the
-query order unchanged at `:162-167`; the service-to-service exception is stated for both apps, because
-ADC's Identity VerifiedUserLookup edge requires `InternalCaller`, Notification's LiveChannelPush edge
-requires `ServiceCaller`, and Engagement attaches the HS256 `Grpc:ServiceToken`
-(`MMCA.ADC/AGENTS.md:72`), while Store's Customers edge, with Sales attaching the token, is at
-`MMCA.Store/AGENTS.md:63`; the MassTransit pin sentence is replaced by the messaging-library ban,
+`ViewAsCommandDecorator` is the outermost command decorator (ADR-137; current anchors in the
+2026-12-11 entry above); the service-to-service exception is stated for both apps (current edge list
+and anchors in the 2026-12-11 entry above); the MassTransit pin sentence is replaced by the messaging-library ban,
 `DependencyVersionTestsBase.MassTransit_MustNotBeReferenced`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:10-18`,
 ADR-118, `MMCA.Common/AGENTS.md:45`); the transport-leakage rule is restated as Domain, Application and
@@ -267,24 +293,26 @@ fifteen `*HandlerBase.cs` files across ten folders under
 only `GetPreferences/GetUserPreferencesHandlerBase.cs:19-20` implements a concrete contract
 (`IQueryHandler<GetUserPreferencesQuery, Result<UserPreferencesResponse>>`); the framework's
 implementation index is 85.1% (698/820), maturity unchanged at 97.3% (319/328)
-(`Website/docs-src/governance/common-ArchitectureScorecard.md:10-11`, evidence as of 2026-11-23 at
-v1.315.0 at `:5`). Added this run: the "Two framework lines, one release" section, grounded in
+(`Website/docs-src/governance/common-ArchitectureScorecard.md:10-11`, evidence as of 2026-12-08 at
+v1.341.0 at `:5`, indices unchanged this run). Added this run: the "Two framework lines, one release" section, grounded in
 `Website/docs-src/adr/141-two-framework-lines-from-one-tree.md` (decisions 1, 2, 3 and 6, and the
 trade-offs on test time and ADC's two lock file sets), `MMCA.Common/build/Frameworks.props:11-17` (the
 forward-only `#if NET11_0_OR_GREATER` rule and the identical public API) and `:23` (`MmcaNetVersions` =
 `net10.0;net11.0`); ADC at `MMCA.ADC/Directory.Build.props:7-8` (net11.0 with net10.0 as the permanent
-second line), `:17` (`MmcaDefaultNet` = `net11.0`), `:41-42` (`MmcaNet` feeds `TargetFramework`), `:89`
-(the per-line lock file), and the `build-and-test-net10` job at `MMCA.ADC/.github/workflows/deploy.yml:561`;
+second line), `:17` (`MmcaDefaultNet` = `net11.0`), `:41-42` (`MmcaNet` feeds `TargetFramework`), `:90`
+(the per-line lock file), and the `build-and-test-net10` job at `MMCA.ADC/.github/workflows/deploy.yml:629`;
 Store at `MMCA.Store/Directory.Build.props:14` (`MmcaDefaultNet` = `net10.0`) with no second line in CI
 (`:7-8`); Helpdesk at `MMCA.Helpdesk/Directory.Build.props:9`. Re-checked this run and unchanged: the
 query decorator order; the release version is the git tag and every other build carries `0.0.0-dev`
 (`MMCA.Common/Directory.Build.props:90`, `Website/docs-src/guides/common-VERSIONING.md:27`); the category 4 row
 text "realized downstream, since the Domain layer holds one aggregate family (Notifications) plus auth
-support types" (`Website/docs-src/governance/common-ArchitectureScorecard.md:69`) and the category 5 row text
+support types" (`Website/docs-src/governance/common-ArchitectureScorecard.md:68`) and the category 5 row text
 "is an SDK with no business use-case slices of its own", "slice cohesion is proven in the consumer
-repos" (`:70`); categories 12 and 31 at `:77` and `:96`. Source disagreement recorded, not resolved: the audit reports
-that `MMCA.ADC/AGENTS.md:64` counts 25 Conference controllers including `ServiceInfoController`, while
-disk holds 26; `Website/docs-src/guides/common-VERSIONING.md:103` still describes a MassTransit v8 pin.
+repos" (`:69`); categories 12 and 31 at `:76` and `:95` (re-anchored 2026-12-11). Source disagreement
+recorded, not resolved: `MMCA.ADC/AGENTS.md:64` counts 25 Conference REST controllers including
+`ServiceInfoController`, while disk holds 26 (still true 2026-12-11). Resolved 2026-12-11:
+`Website/docs-src/guides/common-VERSIONING.md:103-106` states the MassTransit ban (ADR-118), no
+longer a v8 pin.
 Carried from the 2026-10-29 and earlier passes, not re-read line by line this run (the audit confirmed
 27 body claims against disk): module contents and Store's aggregates, the topology (Gateway on
 `https://localhost:6001`, gRPC via `*.Contracts`, outbox to a broker), the deploy gates, the two
@@ -294,7 +322,7 @@ auto-link `EmailVerified` check
 `IArchitectureMap` keyed by `LayerRef(Module, Layer, Assembly, RootNamespace)`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/IArchitectureMap.cs:31`),
 `BookmarkCountServiceGrpcAdapter` registered by `AddEngagementBookmarkCountClient`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:49`), and Apache-2.0 at
+(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:46`, re-anchored 2026-12-11), and Apache-2.0 at
 `MMCA.Common/LICENSE:2`. Removed in an earlier pass and still out: the "real attendees used it" framing,
 which no repo document supports. The scorecard's original-snapshot-then-re-scored framing stands; the
 earlier single-axis 80% figure survives only in git history and is a history assertion.*

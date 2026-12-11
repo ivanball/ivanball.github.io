@@ -211,13 +211,15 @@
           a path that has already validated it, and the only way to change it is through a method that enforces
           the invariant. If you are holding an <code>Order</code>, it is valid, by construction.</p>
           <h2 id="the-mmca-answer-a-three-rung-hierarchy-one-capability-per-rung">The MMCA answer: a three-rung hierarchy, one capability per rung</h2>
-          <p>MMCA.Common builds every entity on a three-class inheritance chain. Read it bottom-up; each rung adds
+          <p>MMCA.Common builds its entities on a three-class inheritance chain. Read it bottom-up; each rung adds
           exactly one capability.</p>
           <pre class="doc-pre" tabindex="0"><code class="">BaseEntity&lt;TId&gt;                    // identity
    -&gt; AuditableBaseEntity&lt;TId&gt;     // + soft-delete, audit fields, optimistic concurrency
       -&gt; AuditableAggregateRootEntity&lt;TId&gt;   // + domain events, child-collection helpers</code></pre>
-          <p><strong><code>BaseEntity&lt;TId&gt;</code></strong> is almost nothing: a single <code>required init TId Id</code> with a <code>where TId : notnull</code>
-          constraint. The <code>required init</code> is the load-bearing choice. A factory method sets <code>Id</code> once at
+          <p><strong><code>BaseEntity&lt;TId&gt;</code></strong> carries identity and nothing else: a <code>required init TId Id</code> with a
+          <code>where TId : notnull</code> constraint, plus identity equality (<code>Equals</code>, <code>GetHashCode</code> and <code>==</code> / <code>!=</code>
+          compare the concrete type and the id, and two transient instances whose ids are still the default are
+          never equal). The <code>required init</code> is the load-bearing choice. A factory method sets <code>Id</code> once at
           construction, and <code>init</code> makes it immutable thereafter, while EF Core still materializes existing rows
           through the parameterless constructor and assigns <code>Id</code> via the same <code>init</code> accessor. One identity, set
           once, never reassigned, on both the application path and the persistence path.</p>
@@ -236,6 +238,10 @@
           failure), and the rest of the child lifecycle in <code>RemoveChildOrNotFound</code>, <code>RestoreChild</code> and
           <code>DeleteChildren</code>. Only aggregate roots raise domain events, which is how the persistence layer knows
           where to look.</p>
+          <p>One optional rung extends the top of the chain rather than changing it.
+          <code>ProcessManagerAggregateRoot&lt;TId&gt;</code> derives from <code>AuditableAggregateRootEntity&lt;TId&gt;</code> for an aggregate
+          that <em>is</em> the state of a long-running process, and it adds behavior only: no property and no field, so
+          deriving from it leaves the EF model untouched. Store&#39;s <code>Order</code> is built on it.</p>
           <h3 id="the-factory-method-that-returns-result">The factory method that returns Result</h3>
           <p>Here is the heart of it. The constructor is private. The only public way in is a static <code>Create</code> that
           returns <code>Result&lt;T&gt;</code>:</p>
@@ -291,18 +297,19 @@
           match, not because they are the same row.</p>
           <p>Each concrete value object (<code>Email</code>, <code>Money</code>, <code>Address</code>) uses the same private-constructor
           plus static <code>Create</code> returning <code>Result&lt;T&gt;</code> idiom, so an invalid <code>Email</code> simply cannot be constructed.
-          The validation lives in static <em>invariants</em> classes (<code>EmailInvariants</code>, <code>AddressInvariants</code>). Only
-          <code>AddressInvariants</code>&#39;s <code>MaxLength</code> fields are actually reused elsewhere, and both reuse sites sit
-          inside MMCA.Common: <code>AddressValidationRules</code> reads them for FluentValidation, and the <code>OwnsAddress</code>
-          mapping extension reads the same six fields for <code>HasMaxLength</code> on the owned <code>Address</code> columns, so a
-          consuming app (Store&#39;s <code>CustomerConfiguration</code>) gets the field-length rule from one source of truth
-          through a single <code>builder.OwnsAddress(p =&gt; p.Address);</code> call that names no length itself.
-          <code>EmailInvariants.MaxLength</code> does not get
-          the same treatment: each consumer declares its own, separate email length limit instead (Store&#39;s
-          <code>CustomerInvariants.EmailMaxLength</code> aliases the 100 its own DTO declares, ADC&#39;s
-          <code>UserInvariants.EmailMaxLength</code> is 100, and ADC&#39;s
-          <code>SpeakerInvariants.EmailMaxLength</code> aliases the 255 its own DTO declares), none derived from the 256
-          <code>EmailInvariants</code> itself declares.</p>
+          The validation lives in static <em>invariants</em> classes (<code>EmailInvariants</code>, <code>AddressInvariants</code>), and
+          their <code>MaxLength</code> fields are read rather than restated. Inside MMCA.Common, <code>AddressValidationRules</code>
+          reads the six <code>AddressInvariants</code> fields for FluentValidation, and the <code>OwnsAddress</code> mapping extension
+          reads the same six for <code>HasMaxLength</code> on the owned <code>Address</code> columns, so a consuming app (Store&#39;s
+          <code>CustomerConfiguration</code>) gets the field-length rule from one source of truth through a single
+          <code>builder.OwnsAddress(p =&gt; p.Address);</code> call that names no length itself. Store&#39;s checkout validator
+          reads the same fields for the delivery address. <code>EmailInvariants.MaxLength</code> (256) works as a ceiling:
+          Common&#39;s <code>EmailRules&lt;T&gt;</code> validator clamps any caller-supplied limit to it, so a validator cannot admit an
+          address the <code>Email</code> factory refuses, the UI&#39;s <code>OptionalEmailAttribute</code> checks against it, and ADC&#39;s
+          <code>TicketInvariants.OrderEmailMaxLength</code> is defined as it. An app that wants a tighter column declares
+          its own limit beneath that ceiling (Store&#39;s <code>CustomerInvariants.EmailMaxLength</code> aliases the 100 its own
+          DTO declares, ADC&#39;s <code>UserInvariants.EmailMaxLength</code> is 100, and ADC&#39;s
+          <code>SpeakerInvariants.EmailMaxLength</code> aliases the 255 its own DTO declares).</p>
           <h3 id="identifier-aliases-the-war-on-primitive-obsession">Identifier aliases: the war on primitive obsession</h3>
           <p>There is one more piece that is easy to miss but does heavy lifting against bugs. Look back at the
           factory signature: <code>Create(CustomerIdentifierType customerId, Money total)</code>, not
@@ -347,7 +354,7 @@
           container for the registry inside <code>ConfigureConventions</code> and, when it finds one, hands it to
           <code>StronglyTypedIdModelConfiguration.Apply</code>, which declares a pre-convention type mapping per identifier
           built from <code>StronglyTypedIdValueConverter&lt;TSelf, TValue&gt;</code> and <code>StronglyTypedIdValueComparer&lt;TSelf&gt;</code>
-          (<code>NullableStronglyTypedIdValueConverter&lt;TSelf, TValue&gt;</code> is the optional-property form). Two
+          (the same converter serves an optional <code>OrderId?</code>, because EF lifts it over <code>Nullable&lt;T&gt;</code>). Two
           consequences follow: the column stays the primitive, so wrapping an identifier is a code change rather
           than a schema migration, and because the mapping lives on the one base context every engine context
           inherits, every database engine gets it with no engine branch. A host that never calls
@@ -360,7 +367,11 @@
           binding, filtering and OpenAPI answered in one place instead of hand-rolling a variant at six
           boundaries.</p>
           <h3 id="soft-delete-not-destruction">Soft-delete, not destruction</h3>
-          <p>Entities are never hard-deleted. <code>Delete()</code> flips <code>IsDeleted</code> to <code>true</code> and an EF global query filter
+          <p>Entities are soft-deleted by default, and a fitness test holds the default:
+          <code>SoftDeleteEnforcementTestsBase</code> fails any call to EF Core&#39;s row-erasing members outside a reviewed
+          list, which holds the framework&#39;s own erasers (the repository&#39;s <code>ExecuteDeleteAsync</code> escape hatch and
+          the retention sweeps, among others) plus the purge types a repo names for itself. <code>Delete()</code> flips
+          <code>IsDeleted</code> to <code>true</code> and an EF global query filter
           hides the row; the data and its foreign-key relationships stay intact. <code>Delete()</code> returns <code>Result</code> and
           guards against double-deletion (returning <code>Error.AlreadyDeleted</code>), so even &quot;remove this&quot; flows through
           the same error railway as everything else.</p>

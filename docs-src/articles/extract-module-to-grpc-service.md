@@ -51,8 +51,9 @@ We will extract a module (call it Engagement) whose interface `IBookmarkCountSer
 ## Step 1: define the .Contracts project
 
 The wire surface lives in its own project whose name ends in `.Contracts`. That suffix is load-bearing.
-`Directory.Build.props` gives any `*.Contracts` project special treatment: it auto-pulls `Grpc.Tools`
-and `Google.Protobuf` and compiles every `Protos/**/*.proto` with `GrpcServices="Both"`, generating
+`Directory.Build.props` gives any `*.Contracts` project special treatment: it auto-pulls `Grpc.Tools`,
+`Google.Protobuf` and `Grpc.Net.ClientFactory` and compiles every `Protos/**/*.proto` with
+`GrpcServices="Both"`, generating
 **both** the server base class and the client stub. One shared package serves the producer and the
 consumer.
 
@@ -119,8 +120,8 @@ services.AddEngagementBookmarkCountClient();   // ships in the .Contracts projec
 ```
 
 `AddTypedGrpcClient<TClient>(serviceName)` wires the generated client to Aspire service discovery,
-addressing `http://{serviceName}` over **HTTP/2 cleartext (h2c) with prior knowledge**. Two interceptor
-and resilience details ride along automatically:
+addressing `http://{serviceName}` over **HTTP/2 cleartext (h2c) with prior knowledge**, with 4 MiB
+send and receive message limits. Three interceptor and resilience details ride along automatically:
 
 - A `JwtForwardingClientInterceptor` copies the inbound `Authorization` header off the current
   `HttpContext` onto the outgoing call's metadata, so the caller's JWT rides along downstream and
@@ -131,8 +132,12 @@ and resilience details ride along automatically:
   background processor, and it forwards only the user's token: a call with no user goes out with no
   credential unless its client opts into the framework's service token with `WithServiceToken()`
   (covered in `Website/docs-src/articles/jwks-cross-service-auth.md`).
-- `AddStandardResilienceHandler()` gives every gRPC client a Polly retry, timeout, and
-  circuit-breaker pipeline whose values come from the `Grpc`-prefixed members of
+- A `GrpcDefaultDeadlineInterceptor` gives every unary call that sets no deadline of its own a
+  5 second one, so no typed client waits on a hung peer indefinitely.
+- `AddStandardResilienceHandler()` gives every gRPC client a Polly retry, timeout, circuit-breaker
+  and concurrency-limiter pipeline, and it is the client's only one: the pipeline that
+  `AddServiceDefaults()` puts on every factory client is stripped from this one first, so two breakers
+  never stack. Its values come from the `Grpc`-prefixed members of
   `HttpResilienceDefaults`. The timeouts are the east-west path's own (8 seconds per attempt, 20 in
   total, against the HTTP clients' 30 and 90), while the retry budget of one is shared with the HTTP
   clients. The retry fires only on a failure to reach the peer before the
@@ -140,7 +145,10 @@ and resilience details ride along automatically:
   connect, or the TLS handshake), because every gRPC call is a POST and replaying one that reached the
   handler could run it twice; an `HttpRequestException` raised after the request frames were written is
   not retried. The circuit breaker's failure ratio, minimum throughput and break duration are
-  explicit gRPC values, while its sampling window is the HTTP clients' own. A deliberate `SocketsHttpHandler` override forces
+  explicit gRPC values, while its sampling window is the HTTP clients' own, and it counts the two
+  ways a gRPC peer fails that an HTTP predicate cannot see: an HTTP 200 carrying a failing
+  `grpc-status`, and a call cut off by its deadline. The concurrency limiter admits 1000 calls in
+  flight with no queue. A deliberate `SocketsHttpHandler` override forces
   explicit HTTP/2 so the resilience handler cannot defeat the h2c negotiation.
 
 The `services.Replace(...)` is deliberate and uses `Replace`, not `TryAdd`. By the time this runs (after
@@ -189,8 +197,9 @@ through the gateway; in Azure Container Apps each service points straight at the
 in-cluster address (ADR-004, ADR-012). Validating a user's token never requires services to share a
 symmetric secret, which is what makes the fleet safe to grow. The framework's one shared key is opt-in
 and separate: an HS256 service token (configuration section `Grpc:ServiceToken`) for calls that carry
-no user, which Store enables on its Sales-to-Identity edge and ADC on three edges (the verified-user
-lookup, the live-channel push and the ticket-invitation call) (ADR-007).
+no user, which Store enables on its Sales-to-Identity edge and ADC on four edges (the verified-user
+lookup, the live-channel push, the ticket-invitation call and Notification's attendee lookup against
+Identity) (ADR-007).
 
 ## Step 6: wire it in the AppHost with MMCA.Common.Aspire.Hosting
 
@@ -198,8 +207,10 @@ Local orchestration is where the topology becomes runnable. `MMCA.Common.Aspire.
 AppHost extension methods for the cross-cutting infrastructure of an extracted deployment: the broker
 (RabbitMQ, or the Azure Service Bus emulator, with an `AddSelectedBroker`/`WithSelectedBroker` pair),
 JWKS service discovery, the per-service data sources, `WithMmcaServiceInfrastructure` for the chain
-every service shares, and the signing key for the opt-in service token. The peer gRPC edge is not one
-of them, as the snippet below shows: peers are wired with stock Aspire `WithReference`.
+every service shares, the signing key for the opt-in service token, and the gateway wiring step 7
+uses (`WithMmcaGateway`, alongside `WithMmcaUi`, `WithH2cHealthCheck` and `WithMmcaReplicas`). The
+peer gRPC edge is not one of them, as the snippet below shows: peers are wired with stock Aspire
+`WithReference`.
 
 ```csharp
 // AppHost Program.cs
@@ -237,13 +248,15 @@ the new service resolves keys through that same gateway:
 
 ```csharp
 var gateway = builder.AddProject<Projects.MMCA_App_Gateway>("gateway")
-    .WithReference(engagementService)
-    .WithReference(conferenceService)
-    .WaitFor(engagementService)
-    .WaitFor(conferenceService);
+    .WithMmcaGateway(6001, engagementService, conferenceService);
+// a reference to and a wait on each service, external endpoints, an /alive startup probe,
+// and the https endpoint pinned to port 6001
 
 engagementService.WithJwksDiscovery(identityService, gateway);  // Profile A form (see below)
 ```
+
+The gateway's startup probe is `/alive`, not `/health/ready`, so a resource that waits on the gateway
+(the UI, for one) waits for a gateway that is up and serving, never for cross-resource state behind it.
 
 Centralizing the entry point keeps client config trivial (one URL), centralizes CORS and
 auth-forwarding, and lets the internal services run cleartext h2c without exposing that to clients
@@ -258,7 +271,8 @@ that makes the client IP the caller's rather than the ingress's, ships in `MMCA.
 alongside `AddMmcaGateway`, the shared YARP forwarder profile both gateways chain onto
 `AddReverseProxy`. The package placement is a constraint, not a preference: a YARP host has no
 controllers, so it references those two framework packages plus `MMCA.Common.Azure.Startup` (Key Vault
-configuration and Azure Monitor export only, with no persistence or messaging code, see
+configuration, Azure Monitor export and the DataProtection key ring, with no persistence or messaging
+code, see
 [the cloud adapters article](cloud-neutral-vendor-adapters.md)) and nothing else from the framework, and
 it cannot reach the service-tier `CorrelationIdMiddleware` or `AddCommonRateLimiting` that live in
 `MMCA.Common.API`.
@@ -315,12 +329,14 @@ app.MapReverseProxy();
   validate on both construction paths, the options pipeline (`ValidateOnStart`) and a
   `Validator.ValidateObject` call at registration, because the limiter closes over an eagerly bound
   copy and a caller can hand it settings without passing through options at all.
-- **Readiness that reflects the downstreams, liveness that does not.**
+- **Downstream visibility that gates neither probe.**
   `AddGatewayDownstreamHealthChecks("identity", "conference", ...)` registers one check per named
   service, each GETting `/alive` through a service-discovery-resolved client under a 2 second budget,
-  and tags them `Ready`. The tag is the design: a `Ready` check reaches `/health/ready` and never
-  reaches `/alive`, so a downstream outage pulls the gateway out of the load balancer without
-  restarting a gateway process that is perfectly healthy.
+  and tags them `Optional`. The tag is the design: an `Optional` check shows on `/health`, where a
+  failing downstream reports `Unhealthy` (so the endpoint answers 503 to a dashboard or availability
+  test), but it reaches neither `/health/ready` nor `/alive`. One unreachable downstream therefore
+  never pulls the gateway out of the load balancer, which would take every healthy route down with
+  it, and never restarts a gateway process that is perfectly healthy.
 
 There is a fourth thing the edge deliberately does **not** do, and the refusal is the decision:
 **no JWT pre-validation at the gateway.** ADR-004 puts validation authority in the services, and a
@@ -455,7 +471,7 @@ client-side `AddTypedGrpcClient<T>(serviceName)` with JWT forwarding and Polly o
 `IMessageBus` to `BrokerMessageBus` via settings, JWKS so the new service validates tokens, AppHost
 wiring through `MMCA.Common.Aspire.Hosting`, routing through the YARP gateway, the edge
 responsibilities the gateway process owns (forwarded headers, ensured correlation, an
-anonymous-counting rate limiter, downstream-aware readiness) plus the JWT pre-validation it declines
+anonymous-counting rate limiter, downstream health checks that gate neither probe) plus the JWT pre-validation it declines
 and the route table it keeps in configuration, ADR-012's two Kestrel transport profiles, and why the
 whole thing stays reversible.
 
@@ -472,85 +488,83 @@ behind this walkthrough, or `dotnet add package MMCA.Common.Grpc` and try it.*
 
 *Tags: .NET, C Sharp, Microservices, gRPC, Software Architecture*
 
-*Notes: 2026-11-25 pass, re-verified 2026-11-25 against MMCA.Common v1.319.0
-(`MMCA.Common/FACTS.md:14`). Audit input: this run's findings file for Article 32 (9 drifted or
-unverifiable claims, 28 confirmed). Body corrections, each re-read this pass: (1) Step 0: application
-code publishes through `IEventBus`
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs:13`); `IMessageBus`
-is the transport `OutboxProcessor` drains through
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Messaging/IMessageBus.cs:5-10`, interface `:29`).
-(2) The forbidden core-layer transport list is `MassTransit`, `RabbitMQ.Client`,
-`Azure.Messaging.ServiceBus`, `Amazon.SQS`, `Amazon.SimpleNotificationService`, `Grpc` and
-`Google.Protobuf`
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.Transport.cs:14-23`;
-MassTransit "banned outright, ADR-118" at `:6-8`; the failure message names `IEventBus` at `:37-39`;
-the `MicroserviceExtractionTests` name per `MMCA.Common/AGENTS.md`, "Microservices Extraction
-Boundaries"). (3) `BrokerMessageBus` publishes through the selected transport's `IBrokerPublisher`,
-RabbitMQ and PostgreSQL built in and an adapter such as MMCA.Common.Azure or MMCA.Common.Aws
-registering its own
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs:13-18`, ctor
-`:46-51`); `IntegrationEventConsumer<TEvent>` at
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/IntegrationEventConsumer.cs:40`;
-`WithBroker` injects `MessageBus__Provider=RabbitMq` at
-`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:321` (the Service Bus emulator
-overload sets `AzureServiceBus` at `:350`). (4) Service token: ADC opts in on three edges,
-`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:74` (verified-user
-lookup), `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs:51`
-(live-channel push) and `MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:110`
-(ticket invitation), with the signing key shared at
-`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:244-247`; ADR-007's 2026-11-23 revision at
-`Website/docs-src/adr/007-grpc-extraction.md:15-17`; Store's Sales-to-Identity edge
-(`MMCA.Store/Source/Services/MMCA.Store.Identity.Contracts/DependencyInjection.cs:46`) and HS256 with
-section `Grpc:ServiceToken` (`ServiceTokenSettings.cs:13`, `:21`) per this run's audit. (5)
-`MMCA.Common.Aspire.Hosting` surface, re-read: `AddMessageBroker` `Extensions.cs:220`,
-`AddServiceBusEmulatorBroker` `:261`, `WithBroker` `:312` and `:341`, `WithJwksDiscovery` `:370`,
-data sources `:587`/`:617`/`:646`/`:671`; `AddSelectedBroker` and `WithSelectedBroker`
-(`BrokerSelection.cs:58`, `:82`); `WithMmcaServiceInfrastructure`
-(`ServiceInfrastructureExtensions.cs:57`, used by ADC's AppHost at `Program.cs:137`, `:159`, `:197`,
-`:222`); `AddServiceTokenSigningKey` and `WithServiceTokenSigningKey` (`ServiceTokenExtensions.cs:46`,
-`:67`); no method wires a peer gRPC edge, and ADC wires its peers with stock `WithReference`
-(`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:269`, `:276`). (6) Both gateways reference
-`MMCA.Common.Aspire`, `MMCA.Common.Azure.Startup` and `MMCA.Common.Gateway`
-(`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/MMCA.ADC.Gateway.csproj:3-7`, the "does not reference
-MMCA.Common.Azure" comment at `:4-5`; `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/MMCA.Store.Gateway.csproj:27-29`,
-comment `:16-17`); ADC calls `AddAzureKeyVaultConfiguration` and `AddAzureMonitorExporter` at
-`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:75`, `:82`; that `MMCA.Common.Azure.Startup`
-references only `MMCA.Common.Aspire` (`MMCA.Common.Azure.Startup.csproj:33`) is per this run's audit.
-(7) Three kinds of request skip both limiters, and a trusted caller skips only the concurrency cap and
-is counted per visitor by default
-(`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:33-43`);
-`TrustedCallerMode.PerVisitor` `TrustedCallerMode.cs:17`, `Exempt` `:23`, default at
-`GatewayRateLimitingSettings.cs:166` (documented `:160-163`); ADC's gateway configuration names the
-header and the Key Vault secret and sets no mode
-(`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:25-32`). (8) Route counts 45 and 18,
-counted as `"ClusterId"` lines in `MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json` (`Routes`
-opens `:80`) and `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json` (`Routes` opens `:52`);
-ADR-089's 2026-11-23 recount at `Website/docs-src/adr/089-gateway-topology-owned-by-configuration.md:28-29`.
-(9) Trade-offs: the inbox resolves on for any broker transport
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:142`, override
-`EnableInbox` `:134`, the `InboxMessages` opt-out note `:128-131`). Header: ADR-021 and ADR-118 added
-for (2), (3) and (9). Re-read and unchanged: `MessageBusSettings.cs` section `:16`, string `Provider`
-defaulting to `MessageBusProviders.InProcess` `:25`, `EnableOutbox` `:172`, `IsOutboxEnabled` `:180`;
-`AddEngagementBookmarkCountClient`
-`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:46`, typed client
-`:48`, `services.Replace` `:52`, called at
-`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:359`; ADC gateway ordering
-(`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs`) `AddGatewayRateLimiting` `:89`,
-`AddGatewayDownstreamHealthChecks` `:105`, `AddCommonSecurityHeaders` `:135`, `AddReverseProxy` `:171`,
-`UseCommonForwardedHeaders` `:183`, `UseGatewayCorrelation` `:188`, `UseCommonSecurityHeaders` `:193`,
-`UseCors` `:196`, `UseGatewayRateLimiting` `:203`, `MapReverseProxy` `:236`; bypass lists `"/hubs"`
-(ADC `appsettings.json:25`) and `"/Payments"` (Store `appsettings.json:20`); ADC Notification maps
+*Notes: 2026-12-11 pass, re-verified 2026-12-11 against MMCA.Common v1.344.0
+(`MMCA.Common/FACTS.md:14`; ADC, Store and Helpdesk pin 1.344.0). Audit input: run wf_8bed0277-173,
+findings file for Article 32 (7 drifted claims plus anchor drift). Body corrections this pass, each
+re-read at source: (1) Step 8: the downstream checks are tagged `HealthCheckTags.Optional` with
+failure status `Unhealthy`
+(`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayHealthCheckExtensions.cs:244-245`,
+rationale `:117-130`, 2 s probe budget `:86`); on `/health` only, gating neither `/health/ready` nor
+`/alive`; ADR-088's 2026-12-01 revision per this run's audit
+(`Website/docs-src/adr/088-gateway-edge-responsibilities.md:60`, `:322-343`). The bullet title and
+the "What we covered" line changed with it. (2) Step 5: ADC opts into the service token on four
+edges: `AddIdentityAttendeeClient`
+(`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:43`, called at
+`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:119`), verified-user lookup
+(same file `:72`), live-channel push
+(`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs:51`) and ticket
+invitation (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:103`);
+ADR-007's 2026-12-06 revision counts the fifth edge overall
+(`Website/docs-src/adr/007-grpc-extraction.md:19-20`); Store's Sales-to-Identity edge
+`MMCA.Store/Source/Services/MMCA.Store.Identity.Contracts/DependencyInjection.cs:45`. (3) Step 8:
+`MMCA.Common.Azure.Startup` also ships `AddAzureDataProtection`
+(`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureDataProtectionExtensions.cs:54`;
+DataProtection Blob and Key Vault packages at `MMCA.Common.Azure.Startup.csproj:22`, `:26`; only
+project reference `MMCA.Common.Aspire` `:33`). (4) Step 3: `AddTypedGrpcClient`
+(`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs`) adds
+`GrpcDefaultDeadlineInterceptor` `:125`, `:132` (a deadline only when the call sets none,
+`Interceptors/GrpcDefaultDeadlineInterceptor.cs:42-47`; `HttpResilienceDefaults.GrpcCallDeadline`
+5 s at `MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:87`), 4 MiB
+message limits `:139-140` (`GrpcMaxMessageSize` `HttpResilienceDefaults.cs:135`), strips the
+`AddServiceDefaults` resilience handlers `:171-180`, retries only on
+NameResolution/Connection/SecureConnection `:203-208`, breaker values with the shared sampling window
+`:209-212` widened by `GrpcCircuitBreakerPredicate.Extend` `:216` (grpc-status and deadline, comment
+`:214-215`), concurrency limiter `:220-221` (`GrpcMaxConcurrentCalls` 1000 `HttpResilienceDefaults.cs:117`,
+queue 0 `:125`); timeouts 8 s and 20 s `:79`, `:90`. (5) Steps 6 and 7: `MMCA.Common.Aspire.Hosting`
+ships `WithMmcaGateway`
+(`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/GatewayUiExtensions.cs:40`, `/alive`
+startup-probe rationale `:22-35`), `WithMmcaUi` `:95`, `WithGatewayApiEndpoints` `:139`,
+`WithH2cHealthCheck` (`H2cHealthCheckExtensions.cs:111`), `WithIssuer`/`WithUiLinks`
+(`IdentityLinkExtensions.cs:100`, `:74`) and `WithMmcaReplicas` (`MmcaReplicas.cs:63`); ADC wires
+its gateway with `.WithMmcaGateway(6001, ...)`
+(`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:367`); the step 7 snippet now shows that form.
+(6) Step 1: the `.Contracts` block also adds `Grpc.Net.ClientFactory`
+(`MMCA.ADC/Directory.Build.props:181-188`, `GrpcServices="Both"` `:188`; Store `:178-185` per this
+run's audit; `MMCA.Common/AGENTS.md` "`.Contracts` convention"). Carried claims, re-anchored this
+pass: `IEventBus` (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs:13`);
+`IMessageBus` (`MMCA.Common/Source/Core/MMCA.Common.Application/Messaging/IMessageBus.cs:30`);
+`MessageBusSettings.cs` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/`) section
+`:17`, `Provider` defaulting to `MessageBusProviders.InProcess` `:26`, `EnableInbox` `:139`,
+`IsInboxEnabled` `:149`, `EnableOutbox` `:179`, `IsOutboxEnabled` `:187`, `InboxMessages` note
+`:130`; `AddEngagementBookmarkCountClient` typed client
+`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:43`,
+`services.Replace` `:46`, called at `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:362`;
+`MMCA.Common.Aspire.Hosting` `Extensions.cs` `AddMessageBroker` `:220`, `AddServiceBusEmulatorBroker`
+`:261`, `WithBroker` `:312` and `:341`, `WithJwksDiscovery` `:370`, data sources
+`:587`/`:618`/`:648`/`:674`; `WithSelectedBroker` (`BrokerSelection.cs:82`);
+`WithMmcaServiceInfrastructure` (`ServiceInfrastructureExtensions.cs:57`, used by ADC's AppHost at
+`Program.cs:137`, `:160`, `:197`, `:222`); `AddServiceTokenSigningKey` and
+`WithServiceTokenSigningKey` (`ServiceTokenExtensions.cs:46`, `:67`); ADC peers wired with stock
+`WithReference` (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:270`, `:279`);
+`TrustedCallerMode` default `PerVisitor` at
+`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs:168`; route
+counts 45 and 18 with `Routes` opening at `MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:82`
+and `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:58`; ADC gateway ordering
+(`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs`) `AddAzureKeyVaultConfiguration` `:75`,
+`AddAzureMonitorExporter` `:82`, `AddGatewayRateLimiting` `:89`, `AddGatewayDownstreamHealthChecks`
+`:105`, `AddCommonSecurityHeaders` `:135`, `AddReverseProxy` `:171`, `UseCommonForwardedHeaders`
+`:183`, `UseGatewayCorrelation` `:188`, `UseCommonSecurityHeaders` `:193`, `UseCors` `:196`,
+`UseGatewayRateLimiting` `:203`, `MapReverseProxy` `:236`; ADC Notification maps
 `LiveChannelGrpcService` with `RequireAuthorization(ServiceTokenDefaults.ServiceCallerPolicy)` and the
 export service with `RequireAuthorization()`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:160`, `:168`). Per this run's
-audit, not reopened: `HttpResilienceDefaults.cs` gRPC and HTTP values at `:15`/`:18`/`:21`/`:32`/`:72`/`:75`/`:81`/`:87`/`:93`;
-ADC Bicep in-cluster identity authority `MMCA.ADC/infra/main.bicep:2672`, `:2816`, `:2986`; the
-gateway-kit, health-check, correlation, `ResultGrpcExtensions`, `ModuleLoader`, `ErrorHttpMapping`
-and ADR-012 Profile anchors of earlier passes (values confirmed, lines not re-pinned). The
-Notification `Program.cs` no longer carries the `ConfigureEndpointsWithHealthProbe` and
-`AddGrpcServiceDefaults` calls an earlier pass anchored there; the mixed-endpoint prose rests on ADR-012
-and this run's audit. The Program.cs, .proto and adapter code blocks are illustrative composites in a
-generic "MMCA.App" namespace; `AddEngagementBookmarkCountClient` is the real ADC helper with its body
-abridged. Not settled: the ADR-004 attribution (validation authority in the services) is read only as
-ADR-088 states it. Earlier passes: 2026-07-27, 2026-09-19, 2026-10-02 (v1.221.0), 2026-10-08
-(v1.233.0), 2026-10-22 (v1.250.0) and 2026-10-29; their line anchors are superseded by this pass.*
+(`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:167`, `:175`). Per this run's
+audit, not reopened: ADC Bicep in-cluster identity authority `MMCA.ADC/infra/main.bicep:3054`,
+`:3211`, `:3390`; HTTP resilience values `HttpResilienceDefaults.cs:15`, `:21`, `:32`; the
+`ArchitectureRules.Transport.cs` forbidden-transport list, `BrokerMessageBus`,
+`IntegrationEventConsumer`, gateway csproj references, rate-limit bypass and ADR-012 Profile anchors
+of the 2026-11-25 pass (values confirmed, lines not re-pinned). The Program.cs, .proto, AppHost and
+adapter code blocks are illustrative composites in a generic "MMCA.App" namespace;
+`AddEngagementBookmarkCountClient` is the real ADC helper with its body abridged. Not settled: the
+ADR-004 attribution (validation authority in the services) is read only as ADR-088 states it.
+Earlier passes: 2026-07-27, 2026-09-19, 2026-10-02 (v1.221.0), 2026-10-08 (v1.233.0), 2026-10-22
+(v1.250.0), 2026-10-29 and 2026-11-25 (v1.319.0); their line anchors are superseded by this pass.*

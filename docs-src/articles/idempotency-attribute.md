@@ -4,7 +4,10 @@
 > Status: grounded in `MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs`,
 > `MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyRecord.cs`,
 > `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/EfInboxStore.cs`,
+> `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/InboxHandlerLoop.cs`,
+> `MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs`,
 > `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs`,
+> `Website/docs-src/adr/021-consumer-inbox-idempotency.md`,
 > `Website/docs-src/adr/017-request-idempotency.md`, `Website/docs-src/adr/144-offline-writes-and-delta-reads.md`,
 > `Website/docs-src/onboarding/group-12-api-hosting-mapping.md`,
 > and `Website/docs-src/governance/common-ArchitectureScorecard.md` (§6, §9, §10, §29). No em dashes.
@@ -58,8 +61,8 @@ The generic create and update actions in the framework's controller bases carry 
 default, so most write endpoints get it for free. The opt-in is not silent either: every `POST` action has
 to declare its intent, `[Idempotent]` or `[NonIdempotent("why")]`, and an architecture fitness test fails
 any that declares neither. The attribute is a `ServiceFilterAttribute`, which means the real work
-happens in a filter resolved from DI (so it can depend on scoped services like the cache). The attribute
-itself is a one-line marker.
+happens in a filter resolved from DI (registered scoped, taking only a logger and reading the singleton
+cache service from the request's services). The attribute itself is a one-line marker.
 
 The runtime contract is:
 
@@ -67,13 +70,14 @@ The runtime contract is:
    value across its own retries).
 2. On the **first** request with a given key, the action runs, and its response (status code, JSON body,
    and the `Location` and `ETag` headers a client may act on) is serialized into an `IdempotencyRecord`,
-   together with a SHA-256 hash of the request body that produced it, and cached.
-3. On a subsequent request with the same key **and the same body**, within the retention window, the
-   cached response is replayed verbatim, with an extra header `X-Idempotent-Replay: true`, and **the
-   action does not run again**.
-4. On a request that reuses the key with a **different** body, nothing is replayed and nothing runs:
-   the caller gets a `422 Unprocessable Entity` `ProblemDetails` saying the key was already used with a
-   different request body.
+   together with SHA-256 hashes of the request body and of the concrete request target (path plus query
+   string) that produced it, and cached.
+3. On a subsequent request with the same key, **the same body and the same target**, within the
+   retention window, the cached response is replayed verbatim, with an extra header
+   `X-Idempotent-Replay: true`, and **the action does not run again**.
+4. On a request that reuses the key with a **different** body, or against a **different** target,
+   nothing is replayed and nothing runs: the caller gets a `422 Unprocessable Entity` `ProblemDetails`
+   saying the key was already used with a different request body, or for a different request target.
 5. No `Idempotency-Key` header means the action just runs normally. Idempotency is opt-in per request.
 
 The cache window defaults to **24 hours** (bound from an `IdempotencySettings` section, range-guarded to a
@@ -100,7 +104,11 @@ retry-with-the-same-key situation, while key reuse with a different body is not 
 client picks a new key. Two details keep this honest: a body stream that cannot be rewound hashes as empty
 rather than throwing (such a request stays exactly as idempotent as it was before), and every stored record
 carries the hash of the body that produced it, so the compare on replay is ordinal and total: there is no
-hash-less record and therefore no path that replays without checking the payload.
+hash-less record and therefore no path that replays without checking the payload. The target hash is
+checked the same way, after the body, and for a reason of its own: the cache key holds only the route
+template, so `PUT /orders/1` and `PUT /orders/2` share a key, and replaying the first one's response to the
+second would report a write to a resource that was never touched. The target field is nullable, and a
+record that carries none is matched on its body alone.
 
 One thing that contract does not say out loud: the client's key is not the cache key. The filter derives
 `idempotency:{SHA-256(subject | method | route template | client key)}`, where the subject is the caller's
@@ -124,8 +132,8 @@ in between the action finishing and its response reaching the cache, and you are
 The lock it takes is an `IDistributedLock` resolved from DI:
 
 ```text
-1. Hash the request body, then read the cache without a lock (fast path). A hit whose stored hash
-   matches replays; a hit whose stored hash differs answers 422. Either way, done.
+1. Hash the request body and target, then read the cache without a lock (fast path). A hit whose
+   stored hashes match replays; a hit whose body or target hash differs answers 422. Either way, done.
 2. Miss -> try to acquire the distributed lock on the cache key (30s time-to-live, 5s wait).
 3. Acquired -> re-check the cache (the previous holder may have finished while we waited).
 4. Still a miss -> run the action, store the response plus the body hash, release on dispose.
@@ -188,7 +196,7 @@ such as the 204 from `NoContent()`, which stores an empty body and replays as a 
 than as JSON with no content. Non-2xx results are deliberately not stored, because replaying a transient
 500 for the whole retention window is worse than letting the retry actually execute. Redirects and file
 results are skipped: the record carries a status code, a JSON body, the `Location` and `ETag` headers, and
-the hash of the request that produced them, and nothing else.)
+the hashes of the request body and target that produced them, and nothing else.)
 
 ## The same problem shows up on the broker, and the inbox is the matching mechanism
 
@@ -205,20 +213,21 @@ counterpart to the HTTP filter, documented in ADR-021 and credited on the scorec
 genuinely idempotent inbox consumer (dedup by `MessageId` via `IInboxStore`):
 
 - `IInboxStore` (`EfInboxStore` for the real EF implementation, `NoOpInboxStore` when it is turned off)
-  records each handled message by its `MessageId` in an `InboxMessages` table with a unique index.
-- `IntegrationEventConsumer` calls `TryBeginAsync(MessageId, eventType)` before invoking handlers: a
-  message the inbox already holds is skipped and acked, never reapplied. `TryBegin` also *stages* the
-  inbox row, unsaved, in the consume scope's unit of work, so a handler that calls `SaveChangesAsync`
-  through that same scope's context commits the row in the same transaction as its own mutations. The
-  framework's own handlers do not take that path: they derive from `ScopedIntegrationEventHandlerBase`,
-  which opens a DI scope of its own per delivery, so their saves never carry the staged row. For them the
-  row is written by `CompleteAsync(...)` once every handler has succeeded, which makes their mutations
-  and the inbox row two transactions: a crash between the two redelivers the event. A handler that throws
-  has the staged row abandoned before the rethrow, so the redelivery is not mistaken for a duplicate, as
-  long as the row is still unsaved. If an earlier same-scope handler's save already committed it, the
-  abandon cannot take it back: the store logs that case, the redelivery is skipped as a duplicate, and the
-  handlers that had not yet run never run. A consume that reaches the end calls `CompleteAsync(...)` to
-  persist whatever is still unsaved.
+  records each handler that processed a message as one row in an `InboxMessages` table, keyed per
+  handler on the pair (`MessageId`, consumer) with a unique index on that pair, so an at-least-once
+  redelivery skips exactly the handlers that already succeeded.
+- `IntegrationEventConsumer` hands the delivered event to one shared consume loop. The loop reads the
+  handlers already recorded for the message once, then takes each handler in registration order: a
+  recorded one is skipped, any other runs and is then recorded with `RecordAsync`. A handler that throws
+  rethrows at once with nothing recorded for it; the handlers before it stay recorded, so the retry or
+  redelivery runs only the failed handler and the ones after it. The framework's own handlers derive from
+  `ScopedIntegrationEventHandlerBase`, which opens a DI scope of its own per delivery and, before the
+  subclass runs, stages that handler's inbox row in that scope. A subclass that saves on the scope
+  commits the row in the same transaction as its own writes, as long as those writes go to the same
+  physical database as the inbox; a handler writing elsewhere is back to two transactions, and the
+  loop's record after it returns covers it. The row rides the scope's first successful save, so when a
+  subclass saves and then throws, the base revokes its row before the rethrow and the redelivery runs
+  that handler again.
 - The posture is resolved from the transport. `MessageBusSettings.EnableInbox` is a nullable bool left
   unset by default, and `IsInboxEnabled` reads that as on for a broker and off for the in-process
   provider, which has no redelivery to dedup. The setting only acts on a broker host, because the
@@ -233,10 +242,11 @@ redelivery and dead-letters the message only once those are spent too. The consu
 failure so that pipeline sees it. So the honest framing is: the HTTP write path is idempotent-by-attribute (the
 scorecard credits the filter under §9 and §10, where the §10 row, scored Implementation 8, lists the
 filter taking a distributed lock with the stripe as fallback among its evidence, while §29 covers the Polly
-handlers and the outbox's graceful degradation), and the broker consumer path dedups by `MessageId` by
-default on any broker transport. That dedup is at-least-once-with-dedup, not exactly-once: the crash
-window above still redelivers an event whose handlers already committed, so handlers must stay safe to
-repeat with the inbox on. The remaining discipline is treating the explicit opt-out as a decision with a
+handlers and the outbox's graceful degradation), and the broker consumer path dedups each handler by
+`MessageId` by default on any broker transport. That dedup is at-least-once-with-dedup, not
+exactly-once: a crash after a handler's own commit and before its row is recorded redelivers the message
+to that handler (only a base-class handler saving on the inbox's database closes that window, because its
+row commits with its writes), so handlers must stay safe to repeat with the inbox on. The remaining discipline is treating the explicit opt-out as a decision with a
 cost, and writing every handler to be safe to repeat.
 
 ## Trade-offs, honestly
@@ -246,11 +256,12 @@ cost, and writing every handler to be safe to repeat.
   because the cache key includes the caller, a retry that arrives under a different identity (a token
   exchange between the attempts, a rotated anonymous address) misses and re-executes. That is the correct
   trade against replaying one caller's response to another.
-- **A key reused with a different body is refused, not replayed.** The record stores a hash of the request
-  that produced it, so the same key arriving with a changed payload gets a `422` instead of the earlier
-  response. That is the safe answer (replaying would report success for a write that never ran), but it
-  means a client that mutates its payload between attempts, adding a client-side timestamp to the body,
-  say, has to mint a new key too.
+- **A key reused with a different body or target is refused, not replayed.** The record stores hashes of
+  the request body and target that produced it, so the same key arriving with a changed payload, or aimed
+  at another resource behind the same route, gets a `422` instead of the earlier response. That is the
+  safe answer (replaying would report success for a write that never ran), but it means a client that
+  mutates its payload between attempts, adding a client-side timestamp to the body, say, has to mint a
+  new key too, and so does a client that reuses one key across resources.
 - **The window is bounded.** Replay works for the retention window (default 24h, max one week). A retry
   after the window expires re-executes. Size the window to your realistic retry horizon.
 - **Only successful, JSON-shaped responses replay.** A 2xx `ObjectResult` or a body-less 2xx
@@ -272,14 +283,16 @@ cost, and writing every handler to be safe to repeat.
 - **The inbox narrows the consumer-side duplicate problem; it does not remove it.** The inbox above
   resolves on for a broker and off for the in-process provider, and a broker host can turn it off with
   `MessageBus:EnableInbox=false`. Wherever it resolves off, every duplicate reaches your handlers; wherever it
-  resolves on, a crash between a handler's commit and the inbox write still redelivers the event once
-  more. Either way, every consumer's idempotency is code you own and test.
-- **Partial failure across the handlers of one event cuts both ways.** A handler that saves through the
-  consume scope's own context commits the inbox row with it, so a later handler that then fails is not
-  retried: the redelivery is skipped as a duplicate. Handlers built on `ScopedIntegrationEventHandlerBase`
-  save on their own scope and leave the row to `CompleteAsync`, so a failure among them redelivers the
-  event to every handler, including the ones that already committed. Ordering and partial failure across
-  handlers of one event are therefore yours to reason about.
+  resolves on, a crash between a handler's commit and its inbox record still redelivers the message to
+  that handler, unless the row committed with the handler's own writes. Either way, every consumer's
+  idempotency is code you own and test.
+- **Partial failure across the handlers of one event re-runs only what failed, not what it wrote.** The
+  inbox records each handler separately, so a redelivery skips the handlers that already succeeded and
+  runs the failed one and those after it. Revoking a failed base-class handler's inbox row does not undo
+  whatever that handler saved before it threw: that is its own idempotency concern. And if the revoke
+  itself fails, it is logged at Error and the redelivery skips that handler for that message. Registration
+  order decides which handlers a failure holds back, so ordering across the handlers of one event is still
+  yours to reason about.
 
 None of these are reasons to skip idempotent writes. They are the reasons to make the key contract
 explicit and to write your broker consumers defensively.
@@ -295,7 +308,8 @@ The pattern ports to any HTTP stack:
    method plus route plus the client's key, never on the bare client value: otherwise two callers who pick
    the same string read each other's responses. **Store a hash of the request body with the record** and
    compare it before replaying, so a key reused with a different payload is refused rather than answered
-   with a success that never happened.
+   with a success that never happened; if the key holds a route template rather than the concrete path,
+   store and compare a hash of the path plus query as well.
 3. **Hold a lock across execute-and-store**, not just across the cache check, and re-check after
    acquiring. Use a lock every replica can see (`SET NX PX` with a compare-and-delete release is enough),
    because a per-process lock only serializes duplicates that land on the same instance. Answer a
@@ -317,8 +331,9 @@ at-least-once delivery will eventually hand you a duplicate.**
 
 **What we covered:** why a retrying client turns a non-idempotent `POST` into a double-write, how
 the `[Idempotent]` attribute plus an `Idempotency-Key` header caches and replays the first response under a
-distributed lock that spans execute-and-store, why the record is bound to a hash of the request body so a
-reused key with a changed payload is refused instead of replayed, what the filter does when the cache or
+distributed lock that spans execute-and-store, why the record is bound to hashes of the request body and
+target so a reused key with a changed payload or a different resource is refused instead of replayed,
+what the filter does when the cache or
 lock itself is down, how this ties to the outbox's at-least-once delivery, and the consumer-side inbox
 that handles the same duplicate problem on the broker, on by default for any broker transport.
 
@@ -331,137 +346,80 @@ onboarding guide, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Web API, Distributed Systems, Resilience*
 
-*Notes: re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:4,14`). **Corrected this
-pass (2026-11-25):** (A) The broker retry sentence named a MassTransit `UseMessageRetry` policy. MassTransit is
-out of the framework (removed in v1.316.0, ADR-118, and `DependencyVersionTests` bans it) and no
-`UseMessageRetry` exists, so the sentence describes the framework's own receive pipeline, shared by every
-transport (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:12-26`):
-up to `RetryLimit + 1` attempts, each in a fresh scope (`:179-215`, loop `:193`), waiting
-`BrokerTransportPolicies.RetryDelay` between them (`.../Messaging/Transports/BrokerTransportPolicies.cs:27`,
-called at `BrokerReceivePipeline.cs:197`), then a second-level redelivery while one is left and a dead-letter
-after that (`:152-177`, redeliver `:162-167`, dead-letter `:176`). `RetryLimit` defaults to 5, `[Range(0, 20)]`,
-with intervals that double from `RetryMinIntervalSeconds` up to `RetryMaxIntervalSeconds`
-(`.../Messaging/MessageBusSettings.cs:86-94`, `:96-107`). The consumer abandons the staged row and rethrows
-into that pipeline (`.../Messaging/Consumers/IntegrationEventConsumer.cs:113`, comment `:115-118`, rethrow
-`:120`). (B) Added the ADR-144 paragraph in the mechanism section: `PendingWrite` carries an `IdempotencyKey`,
-the caller's or a GUID the queue mints (`Website/docs-src/adr/144-offline-writes-and-delta-reads.md:20`); the
-handler resends the write with it (`:25`); the queue's `MaxAge` defaults to 24 hours, the same as the server's
-default window, as two separate settings (`:23`); the rejected key-less replay alternative records that the key
-is what makes "resend until answered" safe (`:72`); a replay starts when connectivity turns online (`:24`). The
-link target covers `IConnectivityStatusService` (`Website/docs-src/articles/device-capability-abstraction.md:30`)
-but not the queue itself, so the sentence links it for the connectivity service only. The header adds ADR-144,
-`BrokerReceivePipeline.cs` and the ADR-144 file to the grounding. (C) Line anchors that moved are corrected in
-place below; anchors not listed as re-read in this pass were confirmed by the 2026-11-25 audit, not re-read
-during the apply.
-**Flag (2026-11-25):** ADR-021 still describes MassTransit applying the retry and dead-letter policy
-(`Website/docs-src/adr/021-consumer-inbox-idempotency.md:48`, `:75`, `:308`); the article's retry sentence
-rests on the source above, not on that wording, and the ADR text is outside this article's scope.
-**Earlier pass (2026-10-29):** (A) "Why it matters" names the one HTTP handler that disables the retry for POST and
-PATCH, the global `ConfigureHttpClientDefaults` handler (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:50`,
-handler `:60-85`, `DisableFor` at `:74`), because the framework ships no typed HTTP service-client helper
-(`Website/docs-src/adr/009-resilience-and-recovery-objectives.md:64-67`); the gRPC handler, where every call
-is a POST, keeps a retry limited to pre-send failures (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:148-160`).
-(B) The inbox table is `InboxMessages`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:883`, unique
-`IX_InboxMessages_MessageId` `:888`). (C) The `EnableInbox` override is stated as broker-only:
-`AddBrokerMessaging` returns before any inbox registration for the in-process provider
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:72-75`), so `true` on an
-in-process host registers nothing; both the posture bullet and the trade-off bullet follow. (D) Header adds
-ADR-021, which the body relies on and the series README row already lists. **Earlier pass (2026-10-22):** (i) "Why it matters": the UI client's key requirement is narrowed to a POST that may have
-reached the server. A response-based retry of a POST or PATCH needs a key (`IsReplaySafe`,
-`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:135-159`, method `:145`,
-applied at `:126`), while a transport failure is retried key-less when it happened before the send (name
-resolution, connect, TLS handshake; `IsRetryableException` `:188-192`, replay safety recorded by
-`MarkReplaySafety` `:177`). (ii) Mechanism: the generic update action carries `[Idempotent]` as well as create
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/CrudEntityControllerBase.cs:88-89`), and the opt-in
-is declared, not silent: `NonIdempotentAttribute`
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/NonIdempotentAttribute.cs:23`) and the
-`IdempotencyConventionTestsBase` gate
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/IdempotencyConventionTestsBase.cs:3-10`,
-fact `:14-16`), recorded in ADR-017 (`Website/docs-src/adr/017-request-idempotency.md:8-13`, Revision 2026-08-18
-`:143`; Revised 2026-10-28 at `:20`). (iii) The §10 row scores Implementation 8
-(`Website/docs-src/governance/common-ArchitectureScorecard.md:75`; listed among the Implementation-8-or-below
-categories at `:14`), still listing the filter's `IDistributedLock` with the striped fallback; the body figure
-follows. **Earlier pass (2026-10-08), re-anchored 2026-10-22:** (a) Opener
-and "Why it matters": MMCA's own resilience handlers never replay a POST or PATCH (the current single handler
-and its anchors are in the 2026-10-29 entry above), and `EntityServiceBase` stamps
-an `Idempotency-Key` on creates and holds it across attempts (`.../Services/Api/EntityServiceBase.cs:18`, `:174`).
-The opener's retry premise is framed around a client or third-party retry policy; the subtitle and recap follow.
-(b) Inbox bullet: the framework's handlers derive from `ScopedIntegrationEventHandlerBase`, which opens its own scope
-(`MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:51`), so their
-saves never carry the staged row; `CompleteAsync` writes it after every handler succeeds
-(`IntegrationEventConsumer.cs:88-92`, `:134`; `EfInboxStore.cs:18-27`; ADR-021 Revision 2026-10-06,
-`Website/docs-src/adr/021-consumer-inbox-idempotency.md:29-32`, the handler-base passage `:92-94`,
-Revision section `:409`). (c) Handlers must be idempotent with the inbox on too (`IntegrationEventConsumer.cs:91-92`;
-ADR-021 `:80-82`, `:92-93`). (d) The several-handlers trade-off is narrowed to same-scope handlers and carries the
-`ScopedIntegrationEventHandlerBase` full-redelivery case (`EfInboxStore.cs:109-133`, log-and-false `:128-132`;
-`IInboxStore.cs:57-62`). (e) Replicas: both apps run `minReplicas: 1` and autoscale to two or more
-(`MMCA.ADC/infra/main.bicep:2103`, `:2256`, `:2391`, `:2577`, `:2729-2730`, with `conferenceScaledMaxReplicas` 2,
-or 4 in conference mode, at `:192`; `MMCA.Store/infra/main.bicep:1689`, `:1813`, `:1961`, `:2079-2080`,
-`:2197-2198`). (f) Newline separator: narrowed to the client key, since an HTTP header value cannot carry a
-newline; the source comment (`IdempotencyFilter.cs:547`) asserts it for every component, but nothing validates
-the subject claim or the decoded-path route fallback (`:543-545`). **Earlier pass (2026-10-02):** (1)
-`IdempotencyRecord` is `(int StatusCode, string ResponseBody, string RequestBodyHash, string? Location = null,
-string? ETag = null)` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyRecord.cs:21-26`;
-hash doc `:9-13`, header docs `:14-20`). `BuildRecord` (`.../Idempotency/IdempotencyFilter.cs:463-500`) stores
-the ETag the action wrote and the `Location` of a `Created`, `CreatedAtRoute` or `CreatedAtAction` result
-(`ResolveLocation` `:506-527`, called at `:486`); `TryReplayAsync` (`:352-404`) re-emits both (`:386-392`).
-Tested at `Tests/Presentation/MMCA.Common.API.Tests/Idempotency/IdempotencyFilterTests.cs:550` (Location) and
-`:561` (ETag). (2) The cache-key subject is `FindUserIdValue()` (`IdempotencyFilter.cs:540`), which reads `sub`
-then `ClaimTypes.NameIdentifier` (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:26-28`),
-else `anon:{ip}` or `anon:unknown` (`IdempotencyFilter.cs:540-541`); the components are joined with a newline
-(`:548`) and SHA-256 hashed (`:549-551`) under the `idempotency:` prefix (`:76`) in `BuildCacheKey`
-(`:538-552`), with the SECURITY rationale in the class remarks (`:60-66`). (3) Inbox abandon: the consumer
-calls `inbox.Abandon(...)` and ignores its result
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/IntegrationEventConsumer.cs:113`).
-`EfInboxStore.Abandon` (`.../Persistence/Inbox/EfInboxStore.cs:109-133`) returns false and logs when a handler's
-save already committed the row (`:128-132`), and the contract says the redelivery is then treated as a duplicate
-and the remaining handlers do not run again (`.../Persistence/Inbox/IInboxStore.cs:57-62`). (4) §10 attribution:
-the §10 row (`Website/docs-src/governance/common-ArchitectureScorecard.md:75`) lists `IdempotencyFilter`
-resolving an `IDistributedLock` among its evidence. (5) ADR-017 documents the caller-scoped `sub` subject
-(`Website/docs-src/adr/017-request-idempotency.md:40-50`), Location and ETag replay (`:57-59`), the body
-binding and 422 (`:60-65`) and the fail-open behavior (`:77-80`, `:128-131`). **Anchors in
-`IdempotencyFilter.cs`:** class `IAsyncActionFilter, IAsyncResourceFilter` `:68-69`; two-stage remarks
-`:45-51`; fail-open remarks `:54-58`; `KeyLocks` `:91` (xmldoc `:83-90`); 30s time-to-live `:98`; 5s wait
-`:105`; `EmptyBodyHash` `:111-112`; `OnResourceExecutionAsync` `:120-126` (buffering only with a key,
-`:122-123`); cache key built `:139`; fast path `:144`; `IDistributedLock` from DI `:149`, stripe fallback when
-null `:150-154`; `ReadIdempotencyKey` `:164-171`; `ComputeRequestBodyHashAsync` `:183-194` (hash `:190`,
-non-seekable stream takes the empty hash, `:186-187`); `ExecuteUnderProcessLockAsync` `:200-215` (acquire
-`:207`); distributed acquire `:250-252`; lock fault `:254-260` (rationale `:234-236`); 409 path `:262-274`;
-double-check `:279` then execute-and-store `:282` (`ExecuteAndStoreAsync` `:287-296`);
-`InFlightDuplicateResult` `:302-311`; `BodyMismatchResult` `:323-332` (422-not-409 rationale `:318-322`);
-cache read fault `:363-368`; ordinal hash compare `:373`; `X-Idempotent-Replay` `:384`; bare-status replay
-`:394-395`; `BuildRecord` called `:438`; store fault `:452-456`; `IsSuccess` `:529` (2xx range). Faults count
-on `idempotency.degraded` (`.../Idempotency/IdempotencyMetrics.cs:47`, conflict kinds `:24,29`). Tests
-(`IdempotencyFilterTests.cs`, re-read this pass): same body `:776`, different body `:810`, body-less `:843`,
-resource stage `:876` and `:891`, cache read fault `:908`, store fault `:940`, distributed-lock facts `:632`,
-`:672`, `:707`, `:743`; no test exercises the lock-acquisition-fault path. **Also confirmed:**
-`IdempotentAttribute` is a `ServiceFilterAttribute` (`.../Idempotency/IdempotentAttribute.cs:16`); the generic
-create action carries it (`.../Controllers/AggregateRootEntityControllerBase.cs:76`, `[HttpPost]` `:75`);
-`IdempotencySettings.CacheExpirationHours` defaults to 24 with `[Range(1, 168)]`
-(`.../Idempotency/IdempotencySettings.cs:15-16`). Lock registration (re-read this pass): `AddInfrastructure`
-calls `AddCaching` at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:141`, and
-`AddCaching` (`.../DependencyInjection.Caching.cs:30`) registers the lock through
-`TryAddSingleton<IDistributedLock>` (`:109-123`; `RedisDistributedLock` `:117`, `InProcessDistributedLock`
-`:122`). The Redis acquire is `SET ... NX PX` (`.../Concurrency/RedisDistributedLock.cs:11`, `When.NotExists` at
-`:67`), single-instance and not Redlock (`:20`), with a Lua compare-and-delete release script (`:37`); the
-in-process fallback warns once (`.../Concurrency/InProcessDistributedLock.cs:52-54`, message `:75-76`). Contract:
-`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IDistributedLock.cs:30` (not reentrant `:20`,
-best-effort and not consensus `:24`). Stripe: `MMCA.Common/Source/Core/MMCA.Common.Shared/Concurrency/KeyedSemaphoreStripe.cs:22`
-(width 256 `:25`, acquire `:60`, the `Releaser` only releases `:78-85`), class doc `:8-16`. Inbox posture
-(re-read this pass): `MessageBusSettings.EnableInbox` is `bool?` (`.../Messaging/MessageBusSettings.cs:134`),
-`IsInboxEnabled` `:142`, `RetryLimit` default 5 `:94`; registration in `.../DependencyInjection.Messaging.cs`
-(`EfInboxStore` `:134`, `NoOpInboxStore` `:142`, `InboxDisabledWarningService` `:147`), after the in-process
-early return `:72-75`. Consumer: `TryBeginAsync` `IntegrationEventConsumer.cs:93` (staging rationale
-`:88-92`), `Abandon` `:113`, rethrow `:120`, `CompleteAsync` `:134`. `InboxMessages` table
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:883`) with a
-unique `MessageId` index (`:887-888`) inside `ConfigureInbox` (`:880`, invoked `:562`). ADR-021
-(`Website/docs-src/adr/021-consumer-inbox-idempotency.md`, revised 2026-10-06 through 2026-11-23, `:29-42`).
-At-least-once outbox delivery from ADR-003. Scorecard: evidence as of 2026-11-23 (`common-ArchitectureScorecard.md:5`),
-facts re-verified 2026-11-24 at v1.318.0 (`:6`), Maturity 97.3% (319/328) `:10`, Implementation 85.1%
-(698/820) `:11`; §6 credits the inbox consumer `:71`, §9 the filter `:74`, §10 the filter's `IDistributedLock`
-`:75`, §29 the Polly handlers plus outbox degradation `:94`. Owner decision 2026-10-22: the header and the
-series README mapping row widen to Rubric §6, §9, §10, §29, matching the grounding line and the four scorecard
-credits above.*
+*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:4,14`). **Corrected this
+pass (2026-12-11):** (A) The inbox bullets describe the per-handler key. The row is keyed on (`MessageId`,
+`Consumer`) with the unique `IX_InboxMessages_MessageId_Consumer`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:157-159`,
+table `:141`, `Consumer` column `:148-152`, `ConfigureInbox` `:138`; `.../Persistence/Inbox/IInboxStore.cs:3-16`,
+`GetProcessedConsumersAsync` `:28`, `RecordAsync` `:41`; ADR-021 Revision 2026-11-30,
+`Website/docs-src/adr/021-consumer-inbox-idempotency.md:47`). No inbox `TryBeginAsync`, `CompleteAsync` or
+`Abandon` exists in `Source/`: `IntegrationEventConsumer` delegates to `InboxHandlerLoop.RunAsync`
+(`.../Messaging/Consumers/IntegrationEventConsumer.cs:83-90`), which reads the recorded consumers once
+(`.../Messaging/Consumers/InboxHandlerLoop.cs:51-59`), skips a recorded handler (`:61-65`), otherwise invokes it
+and calls `RecordAsync` (`:69-77`, crash comment `:73-76`), and rethrows a failure with nothing recorded for it
+(`:97-104`; per-handler rationale `:11-18`). (B) `ScopedIntegrationEventHandlerBase` stages its own row through
+`IInboxRecorder` before the subclass runs
+(`MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:36-43`, `Stage`
+call `:79-84`); atomicity holds only when the handler writes to the inbox's physical source
+(`.../Persistence/Inbox/EfInboxRecorder.cs:14-22`); the base revokes its row on any failure
+(`ScopedIntegrationEventHandlerBase.cs:45-51`, `:96-103`), and a failed revoke is logged at Error, after which the
+redelivery skips that handler (`:147-149`, log `:172-176`). The two inbox trade-off bullets and the "honest
+framing" paragraph follow. (C) `IdempotencyRecord` carries a sixth field, the nullable `RequestTargetHash`
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyRecord.cs:27-33`, doc `:21-26`), the
+SHA-256 of path plus query (`.../Idempotency/IdempotencyFilter.cs:209-213`, fingerprint built `:143-145`). Replay
+checks the body (`:412-418`) and then the target when one is stored (`:422-429`), answering `TargetMismatchResult`,
+a 422 "already used for a different request target" (`:360-369`); ADR-017
+(`Website/docs-src/adr/017-request-idempotency.md:75-84`); conflict kinds `body_mismatch` and `target_mismatch`
+(`.../Idempotency/IdempotencyMetrics.cs:24`, `:29`). The contract list, the body-binding paragraph, the step-1
+pseudo-code, the caching parenthetical, the trade-off bullet, step 2 of "Apply this" and the recap follow. (D) The
+filter is not described as depending on scoped services: it takes only a logger (`IdempotencyFilter.cs:71`) and
+reads `ICacheService`, a singleton (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:84`),
+from the request's services (`IdempotencyFilter.cs:146`), and is registered scoped
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:87-90`); the attribute is a
+`ServiceFilterAttribute` (`.../Idempotency/IdempotentAttribute.cs:22`). (E) The header grounding adds
+`InboxHandlerLoop.cs`, `ScopedIntegrationEventHandlerBase.cs` and the ADR-021 file; the ADR list is unchanged.
+**Anchors re-read 2026-12-11.** `IdempotencyFilter.cs`: class `IAsyncActionFilter, IAsyncResourceFilter` `:71-72`;
+`idempotency:` prefix `:79`; `KeyLocks` `:94`; 30s time-to-live `:101`; 5s wait `:108`; `EmptyBodyHash` `:114-115`;
+`OnResourceExecutionAsync` `:123` (`EnableBuffering` `:126`); cache key built `:142`; fast path `:149`;
+`IDistributedLock` from DI `:154`, stripe fallback `:157`; `ReadIdempotencyKey` `:169`; `ComputeRequestBodyHashAsync`
+`:188` (hash `:195`); `ExecuteUnderProcessLockAsync` `:219`; distributed acquire `:270`; lock fault counted `:275`
+and run unguarded `:277`; 409 path `:285-289`; `ExecuteAndStoreAsync` `:306`; `InFlightDuplicateResult` `:321`;
+422-not-409 rationale `:338-340`; `BodyMismatchResult` `:342-351`; `TryReplayAsync` `:391`; cache read fault
+`:402-407`; `X-Idempotent-Replay` `:434`; `Location` and `ETag` replay `:438-442`; store fault `:505`; `BuildRecord`
+`:514` (`ResolveLocation` called `:537`, defined `:563`); `IsSuccess` `:586` (2xx range); `BuildCacheKey` `:600`
+(subject `:602-603`, newline join `:610`, SHA-256 `:611`). Faults count on `idempotency.degraded`
+(`IdempotencyMetrics.cs:52`). The generic create and update actions carry `[Idempotent]`
+(`.../Controllers/AggregateRootEntityControllerBase.cs:76`, `.../Controllers/CrudEntityControllerBase.cs:90`). Lock
+registration: `AddInfrastructure` calls `AddCaching`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:153`); `AddCaching`
+(`.../DependencyInjection.Caching.cs:29`) registers `TryAddSingleton<IDistributedLock>` (`:118`; `RedisDistributedLock`
+`:126`, `InProcessDistributedLock` `:131`). Inbox posture: `MessageBusSettings.EnableInbox` is `bool?`
+(`.../Messaging/MessageBusSettings.cs:139`), `IsInboxEnabled` `:149`, `RetryLimit` default 5 `:95`; registration in
+`.../DependencyInjection.Messaging.cs` (in-process early return `:75-77`, `EfInboxStore` `:162`, `NoOpInboxStore`
+`:176`, `InboxDisabledWarningService` `:181`). POST and PATCH retry off in the global handler
+(`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:99`). Scorecard: evidence as of 2026-12-08 at
+v1.341.0 (`Website/docs-src/governance/common-ArchitectureScorecard.md:5`), Maturity 97.3% (319/328) `:9`,
+Implementation 85.1% (698/820) `:10`; section 6 credits the inbox consumer `:70`, section 9 the filter `:73`, section 10 (Implementation
+8) the filter's `IDistributedLock` `:74`, section 29 the Polly handlers plus outbox degradation `:93`.
+**Carried from earlier passes, NOT re-read 2026-12-11** (the 2026-12-11 audit raised no finding on them; anchors
+as last recorded on 2026-11-25 and may have shifted): the broker receive pipeline
+(`.../Messaging/Consumers/BrokerReceivePipeline.cs:12-26`, attempts `:179-215`, redeliver `:162-167`, dead-letter
+`:176`; `.../Messaging/Transports/BrokerTransportPolicies.cs:27`); the ADR-144 paragraph
+(`Website/docs-src/adr/144-offline-writes-and-delta-reads.md:20`, `:23-25`, `:72`; the link target covers
+`IConnectivityStatusService` only, `Website/docs-src/articles/device-capability-abstraction.md:30`); the UI client key
+rule (`.../UI/Services/Api/AuthenticatedServiceBase.cs:126-192`; `.../Services/Api/EntityServiceBase.cs:18`, `:174`);
+the gRPC retry limited to pre-send failures (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:148-160`);
+`NonIdempotentAttribute.cs:23` and `IdempotencyConventionTestsBase.cs:3-16`; `IdempotencySettings.cs:15-16` (24 hours,
+`[Range(1, 168)]`); `RedisDistributedLock.cs:11`, `:20`, `:37`, `:67`; `InProcessDistributedLock.cs:52-54`;
+`IDistributedLock.cs:20-30`; `KeyedSemaphoreStripe.cs:8-25`; replica counts in `MMCA.ADC/infra/main.bicep` and
+`MMCA.Store/infra/main.bicep`; ADR-017 caller-scoped subject and fail-open sections. The newline-separator claim
+stays narrowed to the client key, since nothing validates the subject claim or the decoded-path route fallback.
+**History (ledger only):** the 2026-11-25 pass replaced a MassTransit retry policy with the framework's own receive
+pipeline (MassTransit removed in v1.316.0, ADR-118). The 2026-12-11 pass replaced the message-wide inbox
+description (`TryBeginAsync`, `Abandon`, `CompleteAsync`, unique index on `MessageId` alone in
+`ApplicationDbContext.cs`), which ADR-021's 2026-11-30 Revision (v1.324.0) retired, and added the target hash from
+ADR-017's 2026-12-03 Revision. **Flag (2026-11-25, not re-checked):** ADR-021 described MassTransit applying the
+retry and dead-letter policy; outside this article's scope. Owner decision 2026-10-22: the header and the series
+README mapping row carry Rubric sections 6, 9, 10 and 29, matching the four scorecard credits above.*
 
 - Full series index: https://ivanball.github.io/writing.html

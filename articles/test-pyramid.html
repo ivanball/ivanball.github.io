@@ -5,24 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
-  <title>The test pyramid, not the ice-cream cone: 13,000 fast tests, zero Docker · MMCA · Ivan Ball-llovera</title>
+  <title>The test pyramid, not the ice-cream cone: 15,000 fast tests, zero Docker · MMCA · Ivan Ball-llovera</title>
   <meta name="description" content="How the framework&#39;s tests stack up: fast unit and architecture tests at the base, E2E at the tip.">
   <link rel="canonical" href="https://ivanball.github.io/articles/test-pyramid.html">
   <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
-  <meta property="og:title" content="The test pyramid, not the ice-cream cone: 13,000 fast tests, zero Docker">
+  <meta property="og:title" content="The test pyramid, not the ice-cream cone: 15,000 fast tests, zero Docker">
   <meta property="og:description" content="How the framework&#39;s tests stack up: fast unit and architecture tests at the base, E2E at the tip.">
   <meta property="og:url" content="https://ivanball.github.io/articles/test-pyramid.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/articles/article-35.png">
-  <meta property="og:image:alt" content="The test pyramid, not the ice-cream cone: 13,000 fast tests, zero Docker">
+  <meta property="og:image:alt" content="The test pyramid, not the ice-cream cone: 15,000 fast tests, zero Docker">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="The test pyramid, not the ice-cream cone: 13,000 fast tests, zero Docker">
+  <meta name="twitter:title" content="The test pyramid, not the ice-cream cone: 15,000 fast tests, zero Docker">
   <meta name="twitter:description" content="How the framework&#39;s tests stack up: fast unit and architecture tests at the base, E2E at the tip.">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/articles/article-35.png">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"The test pyramid, not the ice-cream cone: 13,000 fast tests, zero Docker","description":"How the framework's tests stack up: fast unit and architecture tests at the base, E2E at the tip.","url":"https://ivanball.github.io/articles/test-pyramid.html","mainEntityOfPage":"https://ivanball.github.io/articles/test-pyramid.html","image":"https://ivanball.github.io/assets/img/articles/article-35.png","datePublished":"2026-08-04T11:46:55Z","author":{"@type":"Person","name":"Ivan Ball-llovera","url":"https://ivanball.github.io"},"isPartOf":{"@type":"CreativeWorkSeries","name":"The MMCA.Common series","url":"https://ivanball.github.io/articles/index.html"},"position":35,"sameAs":"https://medium.com/@ivanball76/the-test-pyramid-not-the-ice-cream-cone-1-880-fast-tests-zero-docker-cb459fda73d9"}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"The test pyramid, not the ice-cream cone: 15,000 fast tests, zero Docker","description":"How the framework's tests stack up: fast unit and architecture tests at the base, E2E at the tip.","url":"https://ivanball.github.io/articles/test-pyramid.html","mainEntityOfPage":"https://ivanball.github.io/articles/test-pyramid.html","image":"https://ivanball.github.io/assets/img/articles/article-35.png","datePublished":"2026-08-04T11:46:55Z","author":{"@type":"Person","name":"Ivan Ball-llovera","url":"https://ivanball.github.io"},"isPartOf":{"@type":"CreativeWorkSeries","name":"The MMCA.Common series","url":"https://ivanball.github.io/articles/index.html"},"position":35,"sameAs":"https://medium.com/@ivanball76/the-test-pyramid-not-the-ice-cream-cone-1-880-fast-tests-zero-docker-cb459fda73d9"}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Writing","item":"https://ivanball.github.io/writing.html"},{"@type":"ListItem","position":2,"name":"The MMCA.Common series","item":"https://ivanball.github.io/articles/index.html"},{"@type":"ListItem","position":3,"name":"35 · The test pyramid","item":"https://ivanball.github.io/articles/test-pyramid.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
   <link rel="preload" href="../assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -162,11 +162,11 @@
     </aside>
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Proof &amp; getting started · No. 35</p>
-          <h1 id="the-test-pyramid-not-the-ice-cream-cone-13000-fast-tests-zero-docker">The test pyramid, not the ice-cream cone: 13,000 fast tests, zero Docker</h1>
+          <h1 id="the-test-pyramid-not-the-ice-cream-cone-15000-fast-tests-zero-docker">The test pyramid, not the ice-cream cone: 15,000 fast tests, zero Docker</h1>
           <p class="article-meta"><time datetime="2026-08-04T11:46:55Z">August 4, 2026</time> <span aria-hidden="true">·</span> Ivan Ball-llovera <span aria-hidden="true">·</span> <a href="https://medium.com/@ivanball76/the-test-pyramid-not-the-ice-cream-cone-1-880-fast-tests-zero-docker-cb459fda73d9" target="_blank" rel="noopener">Also on Medium ↗</a></p>
           <figure class="article-hero"><img src="../assets/img/articles/article-35.webp" srcset="../assets/img/articles/article-35.webp 800w, ../assets/img/articles/article-35-1600.webp 1600w" sizes="(max-width: 900px) 100vw, 900px" alt="" width="800" height="420" decoding="async"></figure>
           <p class="article-subtitle">A suite you run constantly is worth more than a suite you run nervously. Here is how
-          MMCA.Common keeps more than 13,000 tests per framework leg fast enough to live in the inner loop, with
+          MMCA.Common keeps more than 15,000 tests per framework leg fast enough to live in the inner loop, with
           real-database integration coverage and no Docker in that loop.</p>
           <hr>
           <p>There is a failure mode that almost every long-lived codebase drifts into, and it has a name: the
@@ -175,11 +175,11 @@
           takes twenty minutes, fails intermittently for reasons nobody can reproduce, and developers stop running
           it locally because the inner loop is too painful. The tests that were supposed to give you confidence
           instead give you a reason to avoid them.</p>
-          <p>MMCA.Common deliberately builds the right shape. <strong>About 10,400 <code>[Fact]</code>/<code>[Theory]</code> attributes, nearly
+          <p>MMCA.Common deliberately builds the right shape. <strong>About 11,900 <code>[Fact]</code>/<code>[Theory]</code> attributes, nearly
           half of them in the Core tests,</strong> form a correct, non-inverted pyramid, with a wide base that runs in
           milliseconds and needs no database and no Docker. Expanded into theory data rows, each framework leg of
-          the CI unit run (<code>net11.0</code> and <code>net10.0</code>) executes about 13,190 tests (13,188 and 13,185 in the
-          <code>build-and-test</code> jobs of CI run 45693724979). That suite, and the architecture
+          the CI unit run (<code>net11.0</code> and <code>net10.0</code>) executes about 15,440 tests (15,444 and 15,441 in the
+          <code>build-and-test</code> jobs of CI run 48659996745). That suite, and the architecture
           behind it, is the single most-cited evidence in the framework&#39;s testability score: category 14 stands
           at <strong>maturity 4 / implementation 9</strong>, carried by the enforced coverage floor and the size of the suite
           behind it.</p>
@@ -283,8 +283,9 @@
           with a few lines of fixture glue instead of re-deriving the HTTP, auth, and reset plumbing. One base
           evolves, all consumers inherit the fix.</p>
           <p>That first package carries more than an integration base, though. <code>MMCA.Common.Testing</code> also ships the
-          framework&#39;s <strong>runtime conformance suites</strong> (ADR-058): seven abstract contract bases, one per runtime
-          contract, that a consuming host subclasses to prove it wired the framework correctly.</p>
+          framework&#39;s <strong>runtime conformance suites</strong> (ADR-058): abstract contract bases that a consuming host
+          subclasses to prove it wired the framework correctly. ADR-058 is built around seven of them, one per
+          runtime contract.</p>
           <ul>
           <li><code>ProblemDetailsContractTestsBase&lt;TFixture&gt;</code> asserts both error-shaping paths, ASP.NET Core model
           validation (400, <code>application/problem+json</code> carrying <code>type</code>, <code>traceId</code>, and <code>errors</code>) and the
@@ -310,6 +311,10 @@
           decorated handler out of a built provider and walks the constructed object graph, asserting the
           documented nesting order.</li>
           </ul>
+          <p>The same <code>Conformance</code> folder ships five host-level bases beyond those seven
+          (<code>AuthPreferencesTestsBase</code>, <code>FallbackAuthorizationTestsBase</code>, <code>UiHostHardeningTestsBase</code>,
+          <code>AppHostBicepParityTestsBase</code>, <code>TenantResolutionTestsBase</code>), plus the <code>MiddlewarePipelineOrderTestsBase</code>
+          that freezes the request pipeline&#39;s middleware order.</p>
           <p>This is the boundary against the architecture-fitness tier from the section above. Those rules assert
           structure and registration, and their ADR draws that line itself in its trade-offs: &quot;The tests assert
           <strong>structure / registration</strong>, not runtime behavior.&quot; Fitness functions check shape. These check
@@ -323,8 +328,9 @@
           emission) are the ones actually under test, and captures the started <code>IHost</code>, because <code>StopAsync</code> is not reachable through the <code>WebApplicationFactory</code>
           surface at all.</p>
           <p>The cost of adopting one stays small, which is the point of writing the body once: a subclass supplies
-          two probe requests, or a path-count floor plus a pinned resource list, or a client factory, and the two
-          gateway shutdown subclasses are single-line declarations with no body. The OpenAPI base&#39;s default
+          two probe requests, or a path-count floor plus a pinned resource list, or a client factory. The two
+          gateway shutdown subclasses are single-line declarations with no body, and the two UI web head ones
+          override only <code>CreateFactory</code>. The OpenAPI base&#39;s default
           assertions run against the live document rather than a checked-in file, so a new controller can never
           leave a stale snapshot behind. A subclass that overrides <code>BaselineDocumentPath</code> also gets a
           breaking-change diff: the live document is compared with a committed baseline by
@@ -339,11 +345,13 @@
           guard and the problem-details guard both run on every extracted REST host: four ADC services and three
           Store services. Versioning is subclassed once per repo (ADC Conference and Store Catalog), enough to keep
           the machinery exercised and no more; Article 44 takes that one apart in detail. Security headers run on
-          four hosts, the two Gateways plus both web heads, while graceful shutdown stays <strong>on the two Gateways
-          only</strong>, so no service host asserts that contract. And MMCA.Helpdesk, the minimal reference app, takes the
-          two bases that need no booted service: it subclasses <code>DecoratorPipelineOrderTestsBase</code> and the
-          <code>MiddlewarePipelineOrderTestsBase</code> that ships beside the conformance suites, and leaves the HTTP contracts
-          to the two larger apps. Shipping a base is not the same as gating a host, and the inventory, not the
+          five hosts: the two Gateways, the ADC and Store web heads, and the Helpdesk UI host. Graceful shutdown
+          runs on four, the two Gateways plus the ADC and Store web heads, and <strong>no REST service host</strong> asserts
+          that contract. And MMCA.Helpdesk, the minimal reference app, takes what fits a one-service seed: its
+          architecture suite subclasses <code>DecoratorPipelineOrderTestsBase</code>, <code>MiddlewarePipelineOrderTestsBase</code> and
+          <code>TenantResolutionTestsBase</code>, and its booted UI host runs <code>SecurityHeadersTestsBase</code> and
+          <code>UiHostHardeningTestsBase&lt;Program, BoundedCircuitHandler&gt;</code>, while the service-host HTTP contracts
+          (problem details, OpenAPI, versioning) stay with the two larger apps. Shipping a base is not the same as gating a host, and the inventory, not the
           package list, is the honest answer to &quot;is this contract actually guarded here.&quot;</p>
           <h2 id="the-apphost-tier-a-compiled-claim-about-the-composition">The AppHost tier: a compiled claim about the composition</h2>
           <p>There is one file the tiers above never execute: the AppHost. It is the only place that states how a
@@ -355,7 +363,7 @@
           stack (ADC&#39;s E2E workflow brings the Aspire stack up in CI), but it asserts browser journeys rather than
           the wiring contracts, and the deploy path runs it only for UI-affecting changes.
           ADR-117 closes that gap as a package rather than a per-repo copy, exercised in the framework&#39;s own CI
-          over a sample AppHost. ADC also boots its real AppHost through the packaged base, in an opt-in outage
+          over a sample AppHost as a required merge check. ADC also boots its real AppHost through the packaged base, in an opt-in outage
           tier that derives <code>AppHostFixtureBase</code> and <code>DependencyOutageTestBase</code>, stops Redis and RabbitMQ one at a
           time and asserts its Notification service&#39;s probes; that tier runs only when opted in and is neither a
           required check nor a deploy gate.</p>
@@ -451,14 +459,14 @@
           (<code>-- --filter-class &quot;*FooTests*&quot;</code> or <code>-- --filter-method &quot;*Pattern*&quot;</code>). One sharp edge worth knowing: every test
           project must contain at least one test or MTP exits with code 8. Each framework leg of the unit run also
           floors at <code>--minimum-expected-tests 11250</code>, so a discovery or filter regression that leaves only part of
-          the suite discovered fails the job instead of passing green. Against the roughly 13,190 tests each leg
-          executes (CI run 45693724979), the floor sits about 1,940 below: a regression that drops a large slice of
+          the suite discovered fails the job instead of passing green. Against the roughly 15,440 tests each leg
+          executes (CI run 48659996745), the floor sits about 4,190 below: a regression that drops a large slice of
           the suite fails, while one that drops fewer tests than that still clears it.</p>
           <p>And the suite is a real gate, not a suggestion. CI collects coverage via <code>dotnet-coverage</code> (which wraps
           the MTP run and returns its exit code, so a test failure still fails the build) and <strong>enforces a
           coverage floor</strong>: the unit tier must stay at or above <strong>68.3%</strong> line coverage as a regression backstop,
           gated on the unit tier alone rather than a gallery-diluted merged report. The unit tier measures
-          <strong>89.2%</strong> (the <code>coverage</code> job of CI run 45693724979), so the floor sits about 21 points below the
+          <strong>90.0%</strong> (the <code>coverage</code> job of CI run 48659996745), so the floor sits about 22 points below the
           suite it guards.</p>
           <h2 id="the-ratchet-beside-the-floor-new-risk-only-adr-147">The ratchet beside the floor: new risk only (ADR-147)</h2>
           <p>A line floor bounds volume. It says nothing about where untested complexity lands, and a new, branchy,
@@ -501,16 +509,16 @@
           deliberately latent, with no production entity on them. The trade buys a fast, Docker-free inner loop
           at the cost of needing the consumer apps and CI to cover the SQL-Server-specific paths.</li>
           <li><strong>The honest limits are mutation testing and the container tiers, not coverage.</strong> The unit tier holds a <strong>68.3%</strong> line-coverage
-          floor, enforced in CI, against a measured 89.2%. What holds category 14 below the top band starts with mutation testing: there is none
+          floor, enforced in CI, against a measured 90.0%. What holds category 14 below the top band starts with mutation testing: there is none
           on the Core tier, so a green suite proves the lines run, not that every assertion would catch a
-          mutant. Three structural gaps sit beside it: the integration tier (Redis, PostgreSQL, RabbitMQ, SQL
-          Server, the AWS LocalStack, Google Cloud and Azure Service Bus emulator jobs, package consumption,
-          Bicep) runs on pull requests but is not a merge gate, and neither is the <code>coverage-risk</code> ratchet; the
-          AppHost tier blocks the run (a red fails it) without being a required merge check; and real-broker
-          coverage lives entirely in those non-required jobs: all four transports meet a live endpoint (the
-          built-in PostgreSql transport against a real PostgreSQL, RabbitMQ against a real broker container,
-          SQS/SNS against LocalStack, Azure Service Bus against its emulator), but no required check runs any of
-          them. Those are real limits, stated plainly.</li>
+          mutant. Two structural gaps sit beside it. The integration tier is only partly a merge gate: Redis,
+          RabbitMQ, package consumption and the AppHost tier are required checks, while PostgreSQL, SQL Server,
+          the AWS LocalStack, Google Cloud and Azure Service Bus emulator jobs and the Bicep validation run on
+          pull requests without blocking a merge, and the <code>coverage-risk</code> ratchet does not block one either. And real-broker
+          coverage is only partly gated: all four transports meet a live endpoint (the built-in PostgreSql
+          transport against a real PostgreSQL, RabbitMQ against a real broker container, SQS/SNS against
+          LocalStack, Azure Service Bus against its emulator), but only the RabbitMQ run is a required check, so
+          the other three can go red without stopping a merge. Those are real limits, stated plainly.</li>
           </ul>
           <p>None of these argue against the pyramid. They are the cost of keeping the base fast and honest about
           what each tier actually proves.</p>
@@ -536,7 +544,7 @@
           <p><strong>What we covered:</strong> why the pyramid&#39;s shape matters more than its count, the fast no-Docker base
           (pure unit tests plus <code>FakeTimeProvider</code>), the real-SQLite middle tier with two databases in
           <code>MultiSourceSqliteIntegrationTests</code>, the thin bUnit/Playwright cap and the orthogonal fitness-test tier,
-          the seven shipped test packages that let consumers reuse the harness, the seven runtime conformance bases
+          the seven shipped test packages that let consumers reuse the harness, the runtime conformance bases
           that prove a really-booted host wired the framework&#39;s contracts (ADR-058) and their partial adoption, the
           AppHost tier that compiles a claim about the composition itself (ADR-117), WCAG 2.1 AA shipped as a named
           axe target with one recorded exception (ADR-063), the xUnit v3 / MTP runner and the CI coverage floor, the

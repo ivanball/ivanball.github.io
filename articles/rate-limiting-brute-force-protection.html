@@ -6,23 +6,23 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>Defending the API edge: three controls that cover the whole surface · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Two layers that cover the whole API edge: endpoint rate limits plus lockout-based brute-force defense on identity.">
+  <meta name="description" content="Three controls that cover the whole API edge: a global limiter sized for ordinary traffic, an identity-keyed lockout, and a per-source throttle on anonymous credential submission.">
   <link rel="canonical" href="https://ivanball.github.io/articles/rate-limiting-brute-force-protection.html">
   <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="Defending the API edge: three controls that cover the whole surface">
-  <meta property="og:description" content="Two layers that cover the whole API edge: endpoint rate limits plus lockout-based brute-force defense on identity.">
+  <meta property="og:description" content="Three controls that cover the whole API edge: a global limiter sized for ordinary traffic, an identity-keyed lockout, and a per-source throttle on anonymous credential submission.">
   <meta property="og:url" content="https://ivanball.github.io/articles/rate-limiting-brute-force-protection.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/articles/article-30.png">
   <meta property="og:image:alt" content="Defending the API edge: three controls that cover the whole surface">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Defending the API edge: three controls that cover the whole surface">
-  <meta name="twitter:description" content="Two layers that cover the whole API edge: endpoint rate limits plus lockout-based brute-force defense on identity.">
+  <meta name="twitter:description" content="Three controls that cover the whole API edge: a global limiter sized for ordinary traffic, an identity-keyed lockout, and a per-source throttle on anonymous credential submission.">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/articles/article-30.png">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Defending the API edge: three controls that cover the whole surface","description":"Two layers that cover the whole API edge: endpoint rate limits plus lockout-based brute-force defense on identity.","url":"https://ivanball.github.io/articles/rate-limiting-brute-force-protection.html","mainEntityOfPage":"https://ivanball.github.io/articles/rate-limiting-brute-force-protection.html","image":"https://ivanball.github.io/assets/img/articles/article-30.png","datePublished":"2026-07-30T12:20:41Z","author":{"@type":"Person","name":"Ivan Ball-llovera","url":"https://ivanball.github.io"},"isPartOf":{"@type":"CreativeWorkSeries","name":"The MMCA.Common series","url":"https://ivanball.github.io/articles/index.html"},"position":30,"sameAs":"https://medium.com/@ivanball76/defending-the-api-edge-three-controls-that-cover-the-whole-surface-d958ecae1091"}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Defending the API edge: three controls that cover the whole surface","description":"Three controls that cover the whole API edge: a global limiter sized for ordinary traffic, an identity-keyed lockout, and a per-source throttle on anonymous credential submission.","url":"https://ivanball.github.io/articles/rate-limiting-brute-force-protection.html","mainEntityOfPage":"https://ivanball.github.io/articles/rate-limiting-brute-force-protection.html","image":"https://ivanball.github.io/assets/img/articles/article-30.png","datePublished":"2026-07-30T12:20:41Z","author":{"@type":"Person","name":"Ivan Ball-llovera","url":"https://ivanball.github.io"},"isPartOf":{"@type":"CreativeWorkSeries","name":"The MMCA.Common series","url":"https://ivanball.github.io/articles/index.html"},"position":30,"sameAs":"https://medium.com/@ivanball76/defending-the-api-edge-three-controls-that-cover-the-whole-surface-d958ecae1091"}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Writing","item":"https://ivanball.github.io/writing.html"},{"@type":"ListItem","position":2,"name":"The MMCA.Common series","item":"https://ivanball.github.io/articles/index.html"},{"@type":"ListItem","position":3,"name":"30 · Rate limiting and brute-force protection","item":"https://ivanball.github.io/articles/rate-limiting-brute-force-protection.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
   <link rel="preload" href="../assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -165,12 +165,11 @@
           <h1 id="defending-the-api-edge-three-controls-that-cover-the-whole-surface">Defending the API edge: three controls that cover the whole surface</h1>
           <p class="article-meta"><time datetime="2026-07-30T12:20:41Z">July 30, 2026</time> <span aria-hidden="true">·</span> Ivan Ball-llovera <span aria-hidden="true">·</span> <a href="https://medium.com/@ivanball76/defending-the-api-edge-three-controls-that-cover-the-whole-surface-d958ecae1091" target="_blank" rel="noopener">Also on Medium ↗</a></p>
           <figure class="article-hero"><img src="../assets/img/articles/article-30.webp" srcset="../assets/img/articles/article-30.webp 800w, ../assets/img/articles/article-30-1600.webp 1600w" sizes="(max-width: 900px) 100vw, 900px" alt="" width="800" height="420" decoding="async"></figure>
-          <p class="article-subtitle">A global &quot;N requests per minute&quot; limiter feels like edge protection until you notice what
-          it cannot do: it cannot key an anonymous login attempt to a principal, because at login time there is no
-          principal yet. So the credential-stuffing bot sails straight through the exemption. Lock the account
-          after five failures and you catch the bot guessing one address; you still miss one password sprayed
-          across a thousand of them. Here are the three complementary controls that close the gap, and why it
-          takes three.</p>
+          <p class="article-subtitle">A global &quot;N requests per minute&quot; limiter feels like edge protection until you ask what N is
+          sized for. Size the anonymous window for browsing and a credential-stuffing bot fits comfortably inside it:
+          300 guesses a minute from one address is 432,000 a day. Lock the account after five failures and you
+          catch the bot guessing one address; you still miss one password sprayed across a thousand of them. Here
+          are the three complementary controls that close the gap, and why it takes three.</p>
           <hr>
           <p>You turn on rate limiting and you feel safer. The middleware ships in ASP.NET Core, you wire a global
           limiter at &quot;300 requests per minute,&quot; and the abusive-client problem feels handled. A scraper stuck in a
@@ -183,85 +182,113 @@
           registration endpoints, is exactly where there is no principal yet. A credential-stuffing bot submitting a
           thousand email/password guesses is, to a per-principal limiter, a thousand unauthenticated requests with
           nothing to count them by.</p>
-          <p>So the global limiter has to make a choice, and it makes the honest one: it exempts anonymous traffic
-          rather than throttle legitimate shared-origin browsing, with one narrow metered exception for the
-          real-time hub paths. Which means the most-attacked endpoints in the whole application are the ones the
-          limiter deliberately does not cover. That is not a bug in the limiter. It is the boundary of what a
-          per-principal request cap can do, and it is the reason one layer is never enough at the edge.</p>
+          <p>So the global limiter keys every caller on the best identity it can prove: the principal when there is
+          one, the client address when there is not. And it sizes the anonymous window for what most anonymous
+          traffic is, browsing, at 300 a minute per address. Which means the most-attacked endpoints in the whole
+          application sit inside a window generous enough for a page of browsing, and therefore generous enough for
+          a password spray. That is not a bug in the limiter. A window sized for browsing cannot also be sized for
+          credentials, and that is the reason one layer is never enough at the edge.</p>
           <h2 id="why-it-matters">Why it matters</h2>
           <p>&quot;Add rate limiting&quot; is not a decision. The load-bearing questions are <em>who</em> gets limited, <em>by what
           partition key</em>, and <em>what is exempt</em>. A naive global IP bucket gets all three wrong for this deployment:
           it throttles cached public reads that should be cheap, it throttles every Blazor Server visitor as one
           shared-IP abuser, and it treats login brute-force as if it were the same threat as general overload when
           it is a completely different one with a completely different control.</p>
-          <p>The threats genuinely differ. General overload is an authenticated principal driving too much database
-          work, and the right control is a per-principal request cap. Credential stuffing is an anonymous attacker
-          guessing passwords against a <em>known</em> email, and the right control is account lockout keyed on the
-          submitted identity. Registration spam is an anonymous attacker creating accounts in bulk from an IP, and
-          the right control is a per-IP signup throttle. And password spray is one password tried once each against
-          a thousand different emails, which every per-account counter reads as a single failure and the
-          anonymous-exempt global limiter never sees at all: the right control there is a cap on credential
-          submission per source. One global bucket conflates all of them and serves none of them well.</p>
-          <p>So MMCA.Common does not ship one limiter. It ships three controls, drawn precisely along the lines the
-          first one cannot cross: an authenticated-only global limiter that caps attributable, expensive traffic per
-          principal, a pre-authentication service that keys on the identity being tried rather than on a principal,
-          and a per-IP throttle on the anonymous auth endpoints that catches the spray neither of the other two can
-          count. Together they cover the whole edge.</p>
-          <h2 id="the-mmca-answer-an-authenticated-only-global-limiter-plus-two-controls-for-the-surface-it-exempts">The MMCA answer: an authenticated-only global limiter, plus two controls for the surface it exempts</h2>
-          <h3 id="layer-one-cap-the-traffic-that-is-both-attributable-and-expensive">Layer one: cap the traffic that is both attributable and expensive</h3>
+          <p>The threats genuinely differ. General overload is a caller driving too much database work, and the right
+          control is a request cap per principal, or per address for a caller without one. Credential stuffing is
+          an anonymous attacker guessing passwords against a <em>known</em> email, and the right control is account
+          lockout keyed on the submitted identity. Registration spam is an anonymous attacker creating accounts in
+          bulk from an IP, and the right control is a per-IP signup throttle. And password spray is one password
+          tried once each against a thousand different emails, which every per-account counter reads as a single
+          failure and a browsing-sized anonymous window barely slows: the right control there is a tight cap on
+          credential submission per source. One global bucket conflates all of them and serves none of them well.</p>
+          <p>So MMCA.Common does not ship one limiter. It ships three controls, drawn along the lines where the first
+          one runs out: a global limiter that caps ordinary traffic per principal or per address, a
+          pre-authentication service that keys on the identity being tried and the network trying it rather than
+          on a principal, and a tight per-IP throttle on the anonymous auth endpoints that catches the spray neither
+          of the other two can stop. Together they cover the whole edge.</p>
+          <h2 id="the-mmca-answer-a-global-limiter-sized-for-ordinary-traffic-plus-two-controls-sized-for-credentials">The MMCA answer: a global limiter sized for ordinary traffic, plus two controls sized for credentials</h2>
+          <h3 id="layer-one-cap-every-caller-by-the-best-key-it-has">Layer one: cap every caller by the best key it has</h3>
           <p><code>AddCommonRateLimiting</code> (in <code>MMCA.Common.API</code>, the partial
-          <code>Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:425</code>) installs a
-          <code>GlobalLimiter</code> (<code>:437-438</code>) that runs on every request. Its partition function,
-          <code>GlobalRateLimitPartition</code> (<code>WebApplicationBuilderExtensions.RateLimiting.cs:172-197</code>), makes three decisions
+          <code>Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:436</code>) installs a
+          <code>GlobalLimiter</code> (<code>:454-455</code>) that runs on every request. Its partition function,
+          <code>GlobalRateLimitPartition</code> (<code>WebApplicationBuilderExtensions.RateLimiting.cs:127-152</code>), makes three decisions
           in order, and the order is the whole design.</p>
-          <p>First, it exempts infrastructure traffic outright. <code>IsRateLimitBypassed</code> (<code>:76-80</code>) sends the request to
-          <code>GetNoLimiter(&quot;__infra&quot;)</code> (<code>:176</code>) for <code>/health</code> (<code>:77</code>), <code>/alive</code> (<code>:78</code>), JWKS and OIDC discovery under
-          <code>/.well-known</code> (<code>:79</code>), and any request that routed to a mapped gRPC method (<code>IsGrpcEndpoint</code>, <code>:80</code>,
-          implemented at <code>:137-156</code>). That last arm is keyed on the routed endpoint&#39;s <code>Grpc.AspNetCore.Server</code>
-          metadata (<code>GrpcServerMetadataNamespace</code>, <code>:129</code>), never on the request&#39;s <code>Content-Type</code>, and the remark above
-          it says why (<code>:62-70</code>, SEC-Common-44 at <code>:64</code>): a content type is caller-supplied and unverifiable, so keying on one
+          <p>First, it exempts infrastructure traffic outright. <code>IsRateLimitBypassed</code> (<code>:73-77</code>) sends the request to
+          <code>GetNoLimiter(&quot;__infra&quot;)</code> (<code>:131</code>) for <code>/health</code> (<code>:74</code>), <code>/alive</code> (<code>:75</code>), JWKS and OIDC discovery under
+          <code>/.well-known</code> (<code>:76</code>), and any request that routed to a mapped gRPC method (<code>IsGrpcEndpoint</code>, <code>:77</code>,
+          implemented at <code>:92-111</code>). That last arm is keyed on the routed endpoint&#39;s <code>Grpc.AspNetCore.Server</code>
+          metadata (<code>GrpcServerMetadataNamespace</code>, <code>:84</code>), never on the request&#39;s <code>Content-Type</code>, and the remark above
+          it says why (<code>:58-72</code>, SEC-Common-44 at <code>:61</code>): a content type is caller-supplied and unverifiable, so keying on one
           hands any authenticated account the no-limiter partition for the price of stamping
           <code>Content-Type: application/grpc</code> on an ordinary request. Endpoint metadata is produced by routing from the
           server&#39;s own <code>MapGrpcService</code> registrations, so it cannot be forged, and the predicate runs from middleware
-          that sits after <code>UseRouting</code>, so the endpoint is already resolved (<code>:68-69</code>). All of these are legitimately
+          that sits after <code>UseRouting</code>, so the endpoint is already resolved (<code>:65-66</code>). All of these are legitimately
           high-frequency: a probe that gets throttled is an outage, and a JWKS fetch the auth middleware depends on
-          must never be capped.</p>
-          <p>Second, it hands anonymous traffic to its own partition, which is a no-limiter for almost all of it. When
-          <code>httpContext.User?.Identity?.IsAuthenticated != true</code> (<code>:179</code>) the request goes to <code>AnonymousPartition</code>
-          (<code>:181</code>, declared at <code>:92-102</code>), which returns <code>GetNoLimiter(&quot;__anonymous&quot;)</code> (<code>:102</code>) for every path but one.
-          That is the deliberate gap: public reads are output-cached and cheap, anonymous Blazor Server browsing
-          shares one IP (<code>:86-91</code>), and login brute-force has its own controls (<code>:363-364</code>). None of those should be
-          counted by a per-principal limiter.</p>
-          <p>The exception is a real-time hub. <code>IsAnonymousHubRequest</code> (<code>:112-122</code>) matches the request path against
-          <code>HubPathPrefixes</code> (default <code>[&quot;/hubs&quot;]</code>, <code>RateLimitingSettings.cs:87</code>), and a match is metered per client
-          IP at <code>AnonymousHubPermitLimit</code> (default 60, <code>RateLimitingSettings.cs:95</code>) under Redis scope <code>&quot;hub&quot;</code>
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:97</code>) with <code>allowDistributed: true</code> (<code>:101</code>). A hub request
-          with no readable IP is not waved through: it shares one <code>&quot;anonymous-hub&quot;</code> bucket (<code>:96</code>). The reason for
-          metering sits on the setting (<code>RateLimitingSettings.cs:70-86</code>, SEC-ADC-25): the gateway bypasses <code>/hubs</code> at
-          the edge, because ADR-024&#39;s hub authenticates from a query-string token the edge cannot read, which leaves
-          <code>/hubs/*/negotiate</code> as the one anonymous route nothing else counts, where an unauthenticated loop costs full
-          middleware plus auth-reject CPU per request. Authenticated hub traffic is untouched by this: it already
-          takes the per-user partition (<code>RateLimitingSettings.cs:84</code>).</p>
-          <p>Third, and only for an authenticated caller, it caps. The partition key is the subject claim from
-          <code>FindUserIdValue()</code>, falling back to the principal&#39;s identity name, then the remote IP, then a literal
-          <code>&quot;authenticated&quot;</code> (<code>WebApplicationBuilderExtensions.RateLimiting.cs:184-187</code>). The subject leads because it
-          is unique per account, while the name claim carries the full name, which two users can share (<code>:160-161</code>).
-          The final fallback is a shared bucket, not a free pass: an authenticated request with no subject, no name
-          and no IP is still counted, together with every other such request. That key goes to
-          <code>CreateLimitedPartition</code> (<code>:189-196</code>, declared at <code>:259-319</code>), which by default builds a fixed one-minute
-          window with a permit limit of <code>GlobalPermitLimit</code>, which defaults to 300 (<code>RateLimitingSettings.cs:28</code>),
-          and a queue limit of zero so overage is rejected rather than buffered
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:310-318</code>). Rejection is a <code>429 Too Many Requests</code>
-          (<code>:431</code>), and the refused caller learns when its window resets: <code>WithRetryAfterHeader</code> (<code>:22-40</code>, wired
-          at <code>:435</code>) writes a <code>Retry-After</code> header, in whole seconds rounded up, whenever the rejecting lease
-          carries a retry hint, which the fixed-window and Redis limiters do (<code>:433-434</code>). The fixed window is a
+          must never queue behind a per-user cap. The discovery documents are not unbounded, though: the endpoints
+          that serve them carry a named policy of their own, covered below.</p>
+          <p>Second, it hands anonymous traffic to its own partition. When
+          <code>httpContext.User?.Identity?.IsAuthenticated != true</code> (<code>:134</code>) the request goes to <code>AnonymousPartition</code>
+          (<code>:136</code>), declared in a second partial,
+          <code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:53-83</code>. Outside the hub paths it meters one
+          window per client address at <code>AnonymousPermitLimit</code>, which defaults to 300 a minute
+          (<code>RateLimitingSettings.cs:109-128</code>), under Redis scope <code>&quot;anonymous&quot;</code> and an <code>anon:</code> key prefix
+          (<code>AnonymousRateLimiting.cs:72-82</code>, prefix <code>:22</code>), so an anonymous client never shares a bucket with an
+          authenticated caller whose only key is the same address (<code>:18-21</code>). An address it cannot read gets
+          <code>GetNoLimiter(&quot;__unknown-ip&quot;)</code> (<code>:73-74</code>) rather than one bucket every such request shares (<code>:49-51</code>), and
+          a limit of null or 0 turns the window off, returning <code>GetNoLimiter(&quot;__anonymous&quot;)</code> (<code>:67-70</code>).</p>
+          <p>The shared-IP problem from the opening has an answer here, in two parts. The address is the connection&#39;s,
+          after the forwarded-headers step, except for a caller that proves it is a trusted internal one: a
+          server-rendered UI host presenting <code>TrustedCallerSecret</code> in the <code>X-Internal-Caller-Key</code> header
+          (<code>RateLimitingSettings.cs:130-147</code>), compared in constant time (<code>IsTrustedAnonymousCaller</code>,
+          <code>AnonymousRateLimiting.cs:133-148</code>), is counted per visitor it forwards in <code>X-Forwarded-For</code> rather than
+          all against its own address (<code>AnonymousClientAddress</code>, <code>:103-121</code>). <code>X-Forwarded-For</code> from any other sender
+          is never read here, so a forged header buys nothing (<code>:39-40</code>). And a service behind the gateway sets the
+          limit to 0 (<code>RateLimitingSettings.cs:116-119</code>): the gateway already meters anonymous traffic per visitor at
+          the edge, while every request it forwards reaches the service from the gateway&#39;s own address, so a window
+          at the service would count every visitor as one client. Both apps do exactly that in production: ADC sets
+          <code>RateLimiting__AnonymousPermitLimit=0</code> on its four services (<code>MMCA.ADC/infra/main.bicep:2769</code>, <code>:3052</code>,
+          <code>:3210</code>, <code>:3389</code>) and Store on its services (<code>MMCA.Store/infra/main.bicep:2194</code>).</p>
+          <p>The hub paths keep a window of their own, checked first. <code>IsAnonymousHubRequest</code>
+          (<code>AnonymousRateLimiting.cs:158-168</code>) matches the request path against <code>HubPathPrefixes</code> (default
+          <code>[&quot;/hubs&quot;]</code>, <code>RateLimitingSettings.cs:89</code>), and a match is metered per client IP at
+          <code>AnonymousHubPermitLimit</code> (default 60, <code>RateLimitingSettings.cs:97</code>) under Redis scope <code>&quot;hub&quot;</code>
+          (<code>AnonymousRateLimiting.cs:60</code>), even where <code>AnonymousPermitLimit</code> is off (<code>RateLimitingSettings.cs:78-79</code>).
+          A hub request with no readable IP is not waved through: it shares one <code>&quot;anonymous-hub&quot;</code> bucket
+          (<code>AnonymousRateLimiting.cs:59</code>). The reason for metering sits on the setting (<code>RateLimitingSettings.cs:71-88</code>,
+          SEC-ADC-25): the gateway bypasses <code>/hubs</code> at the edge, because ADR-024&#39;s hub authenticates from a
+          query-string token the edge cannot read, which leaves <code>/hubs/*/negotiate</code> as the one anonymous route
+          nothing else counts, where an unauthenticated loop costs full middleware plus auth-reject CPU per request.
+          Authenticated hub traffic is untouched by this: it already takes the per-user partition
+          (<code>RateLimitingSettings.cs:86</code>).</p>
+          <p>Third, for an authenticated caller, it caps per principal. The partition key is the subject claim from
+          <code>FindUserIdValue()</code>, falling back to the principal&#39;s identity name, then the client address, then a literal
+          <code>&quot;authenticated&quot;</code> (<code>WebApplicationBuilderExtensions.RateLimiting.cs:139-142</code>). The subject leads because it
+          is unique per account, while the name claim carries the full name, which two users can share (<code>:113-116</code>).
+          The address step goes through <code>ClientAddressKey.For</code>
+          (<code>Source/Build/RateLimiting/ClientAddressKey.cs:42-65</code>), the key every per-IP limiter in the framework
+          shares: it unmaps an IPv4-mapped address and masks an IPv6 address to its /64, because a subscriber
+          normally holds a whole /64 and rotating the low bits would otherwise buy a fresh window per request
+          (<code>:13-18</code>). The final fallback is a shared bucket, not a free pass: an authenticated request with no
+          subject, no name and no IP is still counted, together with every other such request. That key goes to
+          <code>CreateLimitedPartition</code> (<code>WebApplicationBuilderExtensions.RateLimiting.cs:144-151</code>, declared at
+          <code>:241-301</code>), which by default builds a fixed one-minute window with a permit limit of <code>GlobalPermitLimit</code>,
+          which defaults to 300 (<code>RateLimitingSettings.cs:28</code>), and a queue limit of zero so overage is rejected
+          rather than buffered (<code>WebApplicationBuilderExtensions.RateLimiting.cs:294-300</code>). Rejection is a
+          <code>429 Too Many Requests</code> (<code>:446</code>), and the refused caller learns when its window resets:
+          <code>RetryAfterRejection.WithRetryAfterHeader</code> (<code>Source/Build/RateLimiting/RetryAfterRejection.cs:60</code>, wired
+          at <code>WebApplicationBuilderExtensions.RateLimiting.cs:452</code>) writes a <code>Retry-After</code> header, in whole seconds
+          rounded up (<code>RetryAfterRejection.cs:45-48</code>), whenever the rejecting lease carries a retry hint, which the
+          fixed-window and Redis limiters do, as does the sliding window on .NET 11
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:448-451</code>). The fixed window is a
           <code>RemainingWindowFixedWindowRateLimiter</code> rather than the stock fixed-window limiter, because the stock
           limiter&#39;s hint is always the whole window, while the wrapper reports the time actually left in it
-          (<code>:310-311</code>).</p>
+          (<code>:292-293</code>).</p>
           <p>The code is short enough to read whole. This is condensed from the real partition function
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:172-197</code>) plus the anonymous partition it delegates to
-          (<code>:92-102</code>). The factory both of them call has two further branches, a sliding window (<code>:298-308</code>) and a
-          shared Redis counter (<code>:268-296</code>), which are the configuration layer covered further down; neither is on by
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:127-152</code>) plus the anonymous partition it delegates to
+          (<code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:53-83</code>). The factory all of them call has two
+          further branches, a sliding window (<code>WebApplicationBuilderExtensions.RateLimiting.cs:280-290</code>) and a shared
+          Redis counter (<code>:252-278</code>), which are the configuration layer covered further down; neither is on by
           default:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Illustrative of the real GlobalRateLimitPartition shape (condensed, default settings).</span>
 <span class="hljs-comment">// Order is load-bearing: infra exempt, then the anonymous partition, then cap the principal.</span>
@@ -270,333 +297,381 @@
     <span class="hljs-keyword">if</span> (IsRateLimitBypassed(ctx))                          <span class="hljs-comment">// /health, /alive, /.well-known, gRPC endpoints</span>
         <span class="hljs-keyword">return</span> RateLimitPartition.GetNoLimiter(<span class="hljs-string">&quot;__infra&quot;</span>);
 
-    <span class="hljs-keyword">if</span> (ctx.User?.Identity?.IsAuthenticated != <span class="hljs-literal">true</span>)       <span class="hljs-comment">// the deliberate gap layers two and three fill</span>
+    <span class="hljs-keyword">if</span> (ctx.User?.Identity?.IsAuthenticated != <span class="hljs-literal">true</span>)       <span class="hljs-comment">// no principal: key on the client address</span>
         <span class="hljs-keyword">return</span> AnonymousPartition(ctx, settings);
 
     <span class="hljs-keyword">var</span> partitionKey = ctx.User.FindUserIdValue()          <span class="hljs-comment">// the subject claim: unique per account</span>
         ?? ctx.User.Identity.Name                          <span class="hljs-comment">// the name claim: a full name, not unique</span>
-        ?? ctx.Connection.RemoteIpAddress?.ToString()
+        ?? ClientAddressKey.For(ctx.Connection.RemoteIpAddress) <span class="hljs-comment">// an IPv6 client by its /64</span>
         ?? <span class="hljs-string">&quot;authenticated&quot;</span>;                                <span class="hljs-comment">// one shared bucket, still counted</span>
 
     <span class="hljs-keyword">return</span> CreateLimitedPartition(ctx, partitionKey, redisScope: <span class="hljs-string">&quot;global&quot;</span>,
         permitLimit: settings.GlobalPermitLimit,           <span class="hljs-comment">// default 300</span>
         queueLimit: <span class="hljs-number">0</span>,                                     <span class="hljs-comment">// reject overage, do not buffer</span>
-        settings, allowDistributed: <span class="hljs-literal">true</span>);
+        settings, countLocallyOnRedisFault: <span class="hljs-literal">false</span>);        <span class="hljs-comment">// capacity protection fails open</span>
 }
 
-<span class="hljs-comment">// ...and the anonymous partition: no limiter anywhere except a configured hub path.</span>
-<span class="hljs-function"><span class="hljs-keyword">private</span> <span class="hljs-keyword">static</span> RateLimitPartition&lt;<span class="hljs-built_in">string</span>&gt; <span class="hljs-title">AnonymousPartition</span>(<span class="hljs-params">HttpContext ctx, RateLimitingSettings settings</span>)</span> =&gt;
-    IsAnonymousHubRequest(ctx, settings)
-        ? CreateLimitedPartition(ctx,
-            partitionKey: ctx.Connection.RemoteIpAddress?.ToString() ?? <span class="hljs-string">&quot;anonymous-hub&quot;</span>,
+<span class="hljs-comment">// ...and the anonymous partition: a hub window, else one window per client address.</span>
+<span class="hljs-function"><span class="hljs-keyword">private</span> <span class="hljs-keyword">static</span> RateLimitPartition&lt;<span class="hljs-built_in">string</span>&gt; <span class="hljs-title">AnonymousPartition</span>(<span class="hljs-params">HttpContext ctx, RateLimitingSettings settings</span>)</span>
+{
+    <span class="hljs-keyword">if</span> (IsAnonymousHubRequest(ctx, settings))              <span class="hljs-comment">// metered even when the window below is off</span>
+        <span class="hljs-keyword">return</span> CreateLimitedPartition(ctx,
+            partitionKey: ClientAddressKey.For(ctx.Connection.RemoteIpAddress) ?? <span class="hljs-string">&quot;anonymous-hub&quot;</span>,
             redisScope: <span class="hljs-string">&quot;hub&quot;</span>,
             permitLimit: settings.AnonymousHubPermitLimit, <span class="hljs-comment">// default 60</span>
             queueLimit: <span class="hljs-number">0</span>,
-            settings, allowDistributed: <span class="hljs-literal">true</span>)
-        : RateLimitPartition.GetNoLimiter(<span class="hljs-string">&quot;__anonymous&quot;</span>);</code></pre>
-          <p>The same registration adds two named policies alongside the global limiter, each inert until an endpoint
-          names it (<code>WebApplicationBuilderExtensions.RateLimiting.cs:440-454</code>). <code>mcp</code> (<code>:57</code>, registered at <code>:442</code>) is
-          the MCP endpoint&#39;s policy, which <code>MapCommonMcp</code> applies (<code>:51-56</code>): <code>McpRateLimitPartition</code> (<code>:209-225</code>)
-          keys it subject-first like the global limiter, falls back to the client IP so an anonymous caller of a
-          public tool is metered too, and allows <code>McpPermitLimit</code> requests a minute (default 60,
-          <code>RateLimitingSettings.cs:43</code>). The other is the per-IP auth throttle registered at
-          <code>WebApplicationBuilderExtensions.RateLimiting.cs:452-454</code>, and the framework attaches that one for you. That
-          is layer three.</p>
+            settings, countLocallyOnRedisFault: <span class="hljs-literal">false</span>);
+
+    <span class="hljs-keyword">if</span> (settings.AnonymousPermitLimit <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> { } permitLimit || permitLimit &lt;= <span class="hljs-number">0</span>)
+        <span class="hljs-keyword">return</span> RateLimitPartition.GetNoLimiter(<span class="hljs-string">&quot;__anonymous&quot;</span>); <span class="hljs-comment">// 0 on a service behind the gateway</span>
+
+    <span class="hljs-comment">// A proven trusted UI host is counted per visitor it forwards, everyone else per connection.</span>
+    <span class="hljs-keyword">var</span> clientKey = ClientAddressKey.For(AnonymousClientAddress(ctx, settings));
+    <span class="hljs-keyword">return</span> clientKey <span class="hljs-keyword">is</span> <span class="hljs-literal">null</span>
+        ? RateLimitPartition.GetNoLimiter(<span class="hljs-string">&quot;__unknown-ip&quot;</span>)
+        : CreateLimitedPartition(ctx, partitionKey: <span class="hljs-string">&quot;anon:&quot;</span> + clientKey, redisScope: <span class="hljs-string">&quot;anonymous&quot;</span>,
+            permitLimit,                                   <span class="hljs-comment">// default 300: sized for browsing</span>
+            queueLimit: <span class="hljs-number">0</span>,
+            settings, countLocallyOnRedisFault: <span class="hljs-literal">false</span>);
+}</code></pre>
+          <p>The same registration adds three named policies alongside the global limiter, each inert until an
+          endpoint names it (<code>WebApplicationBuilderExtensions.RateLimiting.cs:457-477</code>). <code>mcp</code> (<code>:39</code>, registered at
+          <code>:459</code>) is the MCP endpoint&#39;s policy, which <code>MapCommonMcp</code> applies (<code>:32-37</code>): <code>McpRateLimitPartition</code>
+          (<code>:164-172</code>) keys it subject-first like the global limiter, falls back to the client IP so an anonymous
+          caller of a public tool is metered too, and allows <code>McpPermitLimit</code> requests a minute (default 60,
+          <code>RateLimitingSettings.cs:43</code>). <code>wellknown</code> (<code>WebApplicationBuilderExtensions.RateLimiting.cs:53</code>,
+          registered at <code>:475-477</code>) is the discovery documents&#39; policy: <code>MapJwksEndpoint</code> and
+          <code>MapOidcDiscoveryEndpoint</code> apply it (<code>:41-52</code>), and <code>WellKnownRateLimitPartition</code> (<code>:349-363</code>) gives each
+          client IP <code>WellKnownPermitLimit</code> requests a minute (default 60, <code>RateLimitingSettings.cs:99-107</code>). The
+          global limiter still bypasses <code>/.well-known</code>; this policy is what bounds it (<code>:473-474</code>). The third is the
+          per-IP auth throttle registered at <code>WebApplicationBuilderExtensions.RateLimiting.cs:469-471</code>, and the
+          framework attaches that one for you. That is layer three.</p>
           <h3 id="layer-two-a-pre-authentication-guard-keyed-on-the-submitted-identity">Layer two: a pre-authentication guard keyed on the submitted identity</h3>
-          <p>The second layer exists for one reason: the first layer exempts the anonymous surface, and the login and
-          registration endpoints live on it. <code>ILoginProtectionService</code>
-          (<code>Source/Core/MMCA.Common.Application/Auth/ILoginProtectionService.cs:10</code>) is the contract, and
-          <code>LoginProtectionService</code> (<code>Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:38</code>) is
-          the implementation. It is registered unconditionally by <code>AddInfrastructure</code>
-          (<code>Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:58</code>) via
-          <code>TryAddScoped&lt;ILoginProtectionService, LoginProtectionService&gt;()</code> (<code>DependencyInjection.cs:159</code>), so every
-          host that wires infrastructure has it. Its state lives entirely in <code>ICacheService</code>, never in a table, and
-          that sets its outage posture too: when the cache throws, a check answers success and an increment or reset
-          does nothing, each with a Warning log, so an unreachable cache suspends the limits instead of failing every
-          sign-in and registration (<code>LoginProtectionService.cs:22-28</code>, implemented at <code>:92-96</code>, <code>:177-180</code>,
-          <code>:192-195</code>, <code>:215-219</code> and <code>:247-250</code>).</p>
-          <p>It keys on the <em>submitted</em> identity and the client IP, not on a principal, which is exactly what lets it
-          work before authentication.</p>
-          <p><strong>Login lockout, keyed by email.</strong> <code>IncrementFailedAttemptsAsync(email)</code>
-          (<code>LoginProtectionService.cs:127</code>) counts consecutive failures under a <code>login:attempts:{email}</code> cache key
-          (<code>AttemptsKey</code>, <code>:62</code>) inside a window of <code>FailedAttemptWindowMinutes</code> (default 30,
-          <code>LoginProtectionSettings.cs:31</code>). Once the count reaches <code>MaxFailedAttempts</code> (default 5,
-          <code>LoginProtectionSettings.cs:18</code>), it writes a lockout key with exponential backoff:
-          <code>Math.Min(1 &lt;&lt; Math.Min(excessAttempts, 30), _settings.MaxLockoutSeconds)</code>
-          (<code>LoginProtectionService.cs:159</code>), so each extra failure doubles the wait up to the <code>MaxLockoutSeconds</code>
-          cap (default 300, <code>LoginProtectionSettings.cs:24</code>). The inner <code>Math.Min(excessAttempts, 30)</code> clamps the
-          shift exponent: a large <code>excessAttempts</code> would overflow the <code>int</code> shift (C# masks the count to five
-          bits, so <code>1 &lt;&lt; 31</code> is negative and <code>1 &lt;&lt; 32</code> wraps back to 1), silently shrinking the lockout, and 30
-          already exceeds any permitted cap. Beside the lockout flag it stores the instant the lockout ends, under
-          <code>LockoutUntilKey</code> (<code>LoginProtectionService.cs:69</code>, written at <code>:162-166</code>) with the same lifetime.
-          <code>CheckLockoutAsync(email)</code> (<code>:72</code>) reads the lockout key from the shared store rather than a replica&#39;s
-          in-process copy (<code>:79-82</code>) and, while it is present, returns
+          <p>The second layer exists for one reason: the login and registration endpoints have no principal, and a
+          window sized for browsing is far too loose for credentials. <code>ILoginProtectionService</code>
+          (<code>Source/Core/MMCA.Common.Application/Auth/ILoginProtectionService.cs:23</code>) is the contract, and
+          <code>LoginProtectionService</code> (<code>Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:44</code>, with
+          its lockout half in the partial <code>LoginProtectionService.Lockout.cs:31</code>) is the implementation. It is
+          registered unconditionally by <code>AddInfrastructure</code>
+          (<code>Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:60</code>) via
+          <code>TryAddScoped&lt;ILoginProtectionService, LoginProtectionService&gt;()</code> (<code>DependencyInjection.cs:183</code>), so every
+          host that wires infrastructure has it. Its state lives in two stores, never in a table: the counters in
+          <code>ICounterStore</code>, atomic and in a fixed window, and the lockout flag and its expiry in <code>ICacheService</code>
+          (<code>LoginProtectionService.cs:14-16</code>).</p>
+          <p>It keys on the <em>submitted</em> identity, the client network and the client IP, not on a principal, which is
+          exactly what lets it work before authentication.</p>
+          <p><strong>Login lockout, keyed by account and network.</strong> <code>IncrementFailedAttemptsAsync(email, clientIpAddress)</code>
+          (<code>LoginProtectionService.Lockout.cs:85</code>) counts every failure in two scopes at once (<code>:87-88</code>). The
+          network scope is the account on one client network, an IPv4 /24 or an IPv6 /64 (<code>NetworkScope</code>,
+          <code>:285-297</code>; <code>NetworkKeySegment</code>, <code>:318-344</code>), and it locks after <code>MaxFailedAttempts</code> (default 5,
+          <code>LoginProtectionSettings.cs:20</code>). The account scope is the account on every network (<code>AccountScope</code>,
+          <code>Lockout.cs:300-310</code>), and it locks after the much higher <code>MaxFailedAttemptsPerAccount</code> (default 50,
+          <code>LoginProtectionSettings.cs:30</code>), the backstop against guessing spread across many networks. A lockout
+          tripped from one network never refuses another, so knowing an address is not enough to keep its owner
+          out (<code>Lockout.cs:14-18</code>). Each increment is atomic in the counter store, so a burst of genuinely
+          concurrent guesses counts every one, inside a window of <code>FailedAttemptWindowMinutes</code> (default 30,
+          <code>LoginProtectionSettings.cs:43</code>) that the first failure fixes and later failures never extend
+          (<code>Lockout.cs:206-215</code>).</p>
+          <p>Once a scope reaches its threshold, <code>LockAsync</code> (<code>:230-261</code>) writes the lockout with exponential backoff:
+          <code>Math.Min(1 &lt;&lt; Math.Min(excessAttempts, 30), _settings.MaxLockoutSeconds)</code> (<code>:238</code>), so each extra
+          failure doubles the wait up to the <code>MaxLockoutSeconds</code> cap (default 300, <code>LoginProtectionSettings.cs:36</code>).
+          The inner <code>Math.Min(excessAttempts, 30)</code> clamps the shift exponent: a large <code>excessAttempts</code> would overflow
+          the <code>int</code> shift (C# masks the count to five bits, so <code>1 &lt;&lt; 31</code> is negative and <code>1 &lt;&lt; 32</code> wraps back to 1),
+          silently shrinking the lockout, and 30 already exceeds any permitted cap (<code>Lockout.cs:234-237</code>). The
+          lockout is written three times: a counter-store marker first (<code>:241-245</code>), so a cache that throws on the
+          flag write still leaves a lockout, then the cache flag (<code>:246</code>) and the instant the lockout ends
+          (<code>:247-251</code>). <code>CheckLockoutAsync(email, clientIpAddress)</code> (<code>:45</code>) reads the network scope and then the
+          account scope (<code>:47-58</code>), takes the flag from the shared store rather than a replica&#39;s in-process copy
+          (<code>:142-145</code>), and, while either is locked, returns
           <code>Result.Failure(lockedOut with { RetryAfter = retryAfter })</code>, where <code>lockedOut</code> is
           <code>Error.TooManyRequests(&quot;Auth.TooManyAttempts&quot;, ...)</code> and <code>retryAfter</code> is the time left on the lockout
-          (<code>:103-107</code>, rationale <code>:29-36</code>). <code>ResetFailedAttemptsAsync(email)</code> (<code>:184</code>) clears the attempt, lockout
-          and lockout-until keys on a successful login (<code>:188-190</code>).</p>
-          <p>That <code>{email}</code> segment is neither the raw request string nor the address itself, and the difference is
-          the whole control. The key builders, <code>LockoutKey</code> (<code>LoginProtectionService.cs:60</code>), <code>AttemptsKey</code>
-          (<code>:62</code>) and <code>LockoutUntilKey</code> (<code>:69</code>), take the segment from <code>EmailIdentity.KeySegment</code>
+          (<code>:70-74</code>, rationale <code>LoginProtectionService.cs:35-42</code>). <code>ResetFailedAttemptsAsync(email, clientIpAddress)</code>
+          (<code>Lockout.cs:111</code>) clears the four keys of each scope on a successful login (<code>:264-278</code>). The email-only
+          overloads stay compilable but carry <code>[Obsolete]</code> (<code>:39-41</code>, <code>:79-81</code>, <code>:105-107</code>), and a call with no
+          usable address counts in the account&#39;s own &quot;unknown network&quot; bucket, which never stands in for a known
+          network (<code>:16-18</code>, <code>:23-28</code>).</p>
+          <p>That account segment is neither the raw request string nor the address itself, and the difference is
+          the whole control. <code>NetworkScope</code> and <code>AccountScope</code> take it from <code>EmailIdentity.KeySegment</code>
           (<code>Source/Core/MMCA.Common.Infrastructure/Auth/EmailIdentity.cs:25-26</code>): a hex SHA-256 of the address after
           <code>EmailIdentity.Normalize</code> (<code>EmailIdentity.cs:36-45</code>), the one address normalization the auth services
           share. <code>Normalize</code> runs the address through the same <code>Email</code> value object the user lookup uses and falls
-          back to a plain trim-and-lowercase when the address is malformed, so every builder produces one key per
-          account. Key off raw input instead and <code>User@x.com</code>, <code>user@x.com</code> and a padded variant hit one account
-          but get three independent counters: an attacker defeats the backoff by varying capitalization
-          (<code>LoginProtectionService.cs:51-59</code>). The hash keeps the address itself out of the key, because a key
-          travels further than the entry it names (Redis key names, cache read-fault warnings, Redis client
-          exception text) and none of those places may carry an email address (<code>EmailIdentity.cs:16-22</code>).</p>
+          back to a plain trim-and-lowercase when the address is malformed, so <code>User@x.com</code>, <code>user@x.com</code> and a
+          padded variant share one counter (<code>LoginProtectionService.Lockout.cs:280-284</code>). Key off raw input instead
+          and they hit one account but get three independent counters: an attacker defeats the backoff by varying
+          capitalization. The hash keeps the address itself out of the key, because a key travels further than the
+          entry it names (Redis key names, cache read-fault warnings, Redis client exception text) and none of those
+          places may carry an email address (<code>EmailIdentity.cs:16-22</code>). The network segment is a hash for the same
+          reason (<code>LoginProtectionService.Lockout.cs:312-317</code>, <code>:343</code>).</p>
           <p><strong>Registration throttle, keyed by IP.</strong> <code>CheckRegistrationRateLimitAsync(ip)</code>
-          (<code>LoginProtectionService.cs:199</code>) fails with
-          <code>Error.Unauthorized(&quot;Auth.RegistrationRateLimitExceeded&quot;, ...)</code> (<code>:221-226</code>) once
-          <code>MaxRegistrationsPerIpPerHour</code> (default 10, <code>LoginProtectionSettings.cs:37</code>) signups from one IP land
-          inside <code>RegistrationRateLimitWindowMinutes</code> (default 60, <code>LoginProtectionSettings.cs:43</code>), tracked under a
-          <code>registration:ip:{ip}</code> key whose segment is a hex SHA-256 of the trimmed IP, for the same reason the
-          email keys are hashed (<code>RegistrationKey</code>, <code>LoginProtectionService.cs:259</code>, segment <code>:261-262</code>, rationale
-          <code>:253-258</code>; built at <code>:206</code> and read at <code>:213</code>). <code>IncrementRegistrationCountAsync(ip)</code> (<code>:230</code>) bumps that
-          counter. A missing or empty IP is a deliberate no-op that fails open (<code>:201-204</code>, <code>:232-235</code>): the check returns <code>Result.Success()</code> rather than
-          blocking a request it cannot attribute.</p>
+          (<code>LoginProtectionService.cs:77</code>) fails with
+          <code>Error.TooManyRequests(&quot;Auth.RegistrationRateLimitExceeded&quot;, ...)</code>, carrying the full window as its
+          <code>RetryAfter</code> (<code>:96-107</code>), once <code>MaxRegistrationsPerIpPerHour</code> (default 10, <code>LoginProtectionSettings.cs:49</code>)
+          signups from one IP land inside <code>RegistrationRateLimitWindowMinutes</code> (default 60,
+          <code>LoginProtectionSettings.cs:55</code>). The count lives under a <code>registration:ip:{ip}</code> key whose segment is a hex
+          SHA-256 of <code>ClientAddressKey.For(ip)</code>, so an IPv6 client counts as its /64 and rotating inside it buys no
+          fresh allowance (<code>RegistrationKey</code>, <code>LoginProtectionService.cs:145</code>, segment <code>:147-148</code>, rationale
+          <code>:132-144</code>). <code>IncrementRegistrationCountAsync(ip)</code> (<code>:111</code>) bumps that counter atomically, in a fixed window
+          anchored to the first registration from the address (<code>:118-124</code>). A missing or empty IP is a deliberate
+          no-op that fails open (<code>:79-82</code>, <code>:113-116</code>): the check returns <code>Result.Success()</code> rather than blocking a
+          request it cannot attribute.</p>
           <p>Every check returns <code>Result</code> (ADR-013), so the HTTP edge maps each failure through the shared error-type
-          table without the endpoint special-casing it, and the two failures land on different status codes. The
-          lockout is a <code>TooManyRequests</code> error, which maps to <code>429</code> (<code>Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:34</code>), and its
-          <code>RetryAfter</code> becomes a <code>Retry-After</code> header on that response, in the same whole rounded-up seconds the rate
-          limiters send (<code>Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:87-99</code>); the
-          registration throttle is an <code>Unauthorized</code> error, which maps to <code>401</code> (<code>ErrorHttpMapping.cs:29</code>). And
-          because the counters live in the same swappable <code>ICacheService</code> substrate, they self-expire by TTL: a
-          lockout is inherently ephemeral, so cache expiry <em>is</em> the reset.</p>
-          <p>Here is the backoff, the one line that does the work. It mirrors the tail of
-          <code>IncrementFailedAttemptsAsync</code> (<code>LoginProtectionService.cs:151-175</code>, backoff at <code>:159</code>), with the source
-          comment condensed, the enclosing cache-outage <code>try</code> and the trailing <code>.ConfigureAwait(false)</code> elided, and
-          three statements left out: the Information log each failed attempt writes before it (<code>:145-149</code>), the
-          <code>LockoutUntilKey</code> write (<code>:162-166</code>) and the one Warning logged when the lockout first trips (<code>:171-174</code>):</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">if</span> (newCount &gt;= _settings.MaxFailedAttempts)              <span class="hljs-comment">// default 5</span>
-{
-    <span class="hljs-comment">// newCount is a long; clamp before the int shift.</span>
-    <span class="hljs-keyword">var</span> excessAttempts = (<span class="hljs-built_in">int</span>)Math.Min(newCount - _settings.MaxFailedAttempts, <span class="hljs-built_in">int</span>.MaxValue);
-    <span class="hljs-comment">// Clamp the shift exponent to 30: C# masks int shift counts to 5 bits, so 1 &lt;&lt; 31 is</span>
-    <span class="hljs-comment">// negative and 1 &lt;&lt; 32 wraps back to 1, silently shrinking the lockout.</span>
-    <span class="hljs-keyword">var</span> lockoutSeconds = Math.Min(<span class="hljs-number">1</span> &lt;&lt; Math.Min(excessAttempts, <span class="hljs-number">30</span>), _settings.MaxLockoutSeconds); <span class="hljs-comment">// doubles, cap 300s</span>
-    <span class="hljs-comment">// LockoutKey hashes the normalized email: one key per account, no principal needed.</span>
-    <span class="hljs-keyword">await</span> cacheService.SetAsync(LockoutKey(email), <span class="hljs-literal">true</span>, TimeSpan.FromSeconds(lockoutSeconds), cancellationToken);
-}</code></pre>
+          table without the endpoint special-casing it. Both failures are <code>TooManyRequests</code> errors, which map to
+          <code>429</code> (<code>Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:33</code>), and each <code>RetryAfter</code>
+          becomes a <code>Retry-After</code> header on that response, in the same whole rounded-up seconds the rate limiters
+          send (<code>Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:89-111</code>). And because every
+          key carries a lifetime, the state self-expires: a lockout is inherently ephemeral, so expiry <em>is</em> the
+          reset.</p>
+          <p>Here is the backoff, the one line that does the work. It mirrors <code>LockAsync</code>
+          (<code>LoginProtectionService.Lockout.cs:230-261</code>, backoff at <code>:238</code>), with the source comments condensed and
+          the trailing <code>.ConfigureAwait(false)</code> elided, and two statements left out: the <code>LockoutUntil</code> write
+          (<code>:247-251</code>) and the one Warning and lockout metric recorded when a scope first trips (<code>:253-260</code>):</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// scope is the network scope (threshold 5) or the account scope (threshold 50).</span>
+<span class="hljs-keyword">var</span> excessAttempts = (<span class="hljs-built_in">int</span>)Math.Min(failureCount - scope.Threshold, <span class="hljs-built_in">int</span>.MaxValue);
+<span class="hljs-comment">// Clamp the shift exponent to 30: C# masks int shift counts to 5 bits, so 1 &lt;&lt; 31 is</span>
+<span class="hljs-comment">// negative and 1 &lt;&lt; 32 wraps back to 1, silently shrinking the lockout.</span>
+<span class="hljs-keyword">var</span> lockoutSeconds = Math.Min(<span class="hljs-number">1</span> &lt;&lt; Math.Min(excessAttempts, <span class="hljs-number">30</span>), _settings.MaxLockoutSeconds); <span class="hljs-comment">// doubles, cap 300s</span>
+<span class="hljs-keyword">var</span> lockoutDuration = TimeSpan.FromSeconds(lockoutSeconds);
+
+<span class="hljs-comment">// The counter-store marker first, so a cache that throws on the flag write still leaves a lockout.</span>
+<span class="hljs-keyword">await</span> counterStore.ResetAsync(scope.Marker, cancellationToken);
+<span class="hljs-keyword">await</span> counterStore.IncrementAsync(scope.Marker, lockoutDuration, cancellationToken);
+<span class="hljs-comment">// The scope&#x27;s keys hash the normalized email (and the network): no principal needed.</span>
+<span class="hljs-keyword">await</span> cacheService.SetAsync(scope.Lockout, <span class="hljs-literal">true</span>, lockoutDuration, cancellationToken);</code></pre>
           <h3 id="layer-three-throttle-anonymous-credential-submission-per-source-by-default">Layer three: throttle anonymous credential submission per source, by default</h3>
           <p>Two layers still leave one threat standing, and it is the one an attacker reaches for precisely because
-          lockout works. Per-email lockout counts failures against a <em>single</em> account, so it sees five bad guesses
-          at one address. Password spray inverts the shape: one popular password tried once each against a
-          thousand different addresses. Every per-account counter reads one failure, nothing trips, and the global
-          limiter never sees it either, because the attempts are anonymous and the anonymous partition meters only
-          the hub paths.</p>
-          <p><code>RateLimitPolicyAuthIp</code>, the <code>&quot;auth-ip&quot;</code> policy (<code>WebApplicationBuilderExtensions.RateLimiting.cs:49</code>,
-          rationale in its XML docs at <code>:42-48</code>), is the control shaped for that: a fixed one-minute window keyed on
-          the client IP, applied to the anonymous credential endpoints only. Its partition selector is
-          <code>AuthIpRateLimitPartition</code> (<code>:341-355</code>), which reads <code>Connection.RemoteIpAddress</code> (<code>:343</code>), the same
-          canonical source the global partition uses and the value <code>UseForwardedHeaders</code> has already resolved from
-          <code>X-Forwarded-For</code> earlier in the shared pipeline (<code>:444-447</code>). An IP it cannot read returns
-          <code>GetNoLimiter(&quot;__unknown-ip&quot;)</code> (<code>:345-346</code>) rather than collapsing every unattributable request into one
-          shared bucket, which would throttle the in-process test server and the integration tier to a standstill
-          (<code>:325-331</code>). That is a deliberate difference from the global limiter, which does pool unattributable
-          traffic into the shared <code>&quot;authenticated&quot;</code> and <code>&quot;anonymous-hub&quot;</code> buckets (<code>:184-187</code>, <code>:96</code>), and ADR-019
-          records the difference rather than a shared posture (<code>Website/docs-src/adr/019-rate-limiting.md:135-143</code>,
-          <code>:373-386</code>). Everything else goes through the same factory with <code>permitLimit: settings.AuthIpPermitLimit</code> and
-          <code>queueLimit: 0</code> (<code>WebApplicationBuilderExtensions.RateLimiting.cs:347-354</code>), rejected with the same <code>429</code>.
-          It is registered by the same <code>AddCommonRateLimiting</code> call (<code>:452-454</code>), which takes a second parameter for
-          it:</p>
+          lockout works. Per-account lockout counts failures against a <em>single</em> account, so it sees five bad
+          guesses at one address from one network. Password spray inverts the shape: one popular password tried
+          once each against a thousand different addresses. Every per-account counter reads one failure, nothing
+          trips, and the global limiter&#39;s anonymous window, where a host runs it, is sized for browsing: 300 a
+          minute from one address is 432,000 guesses a day.</p>
+          <p><code>RateLimitPolicyAuthIp</code>, the <code>&quot;auth-ip&quot;</code> policy (<code>WebApplicationBuilderExtensions.RateLimiting.cs:30</code>,
+          rationale in its XML docs at <code>:22-29</code>, which name that anonymous window as too loose for credentials), is
+          the control shaped for that: a fixed one-minute window keyed on the client IP, applied to the anonymous
+          credential endpoints only. Its partition selector is <code>AuthIpRateLimitPartition</code> (<code>:326-341</code>), which keys
+          on <code>ClientAddressKey.For(Connection.RemoteIpAddress)</code> (<code>:329</code>), so an IPv6 client counts as its /64, from
+          the value <code>UseForwardedHeaders</code> has already resolved from <code>X-Forwarded-For</code> earlier in the shared pipeline
+          (<code>:461-468</code>). An IP it cannot read returns <code>GetNoLimiter(&quot;__unknown-ip&quot;)</code> (<code>:331-332</code>) rather than
+          collapsing every unattributable request into one shared bucket, which would throttle the in-process test
+          server and the integration tier to a standstill (<code>:307-312</code>). The global limiter&#39;s anonymous window makes
+          the same choice (<code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:73-74</code>), while its authenticated
+          and hub fallbacks do pool unattributable traffic into the shared <code>&quot;authenticated&quot;</code> and <code>&quot;anonymous-hub&quot;</code>
+          buckets (<code>WebApplicationBuilderExtensions.RateLimiting.cs:142</code>, <code>AnonymousRateLimiting.cs:59</code>), and ADR-019
+          records that difference rather than a shared posture (<code>Website/docs-src/adr/019-rate-limiting.md:155-161</code>,
+          Revision 2026-10-01 from <code>:458</code>). Everything else goes through the same factory with
+          <code>permitLimit: settings.AuthIpPermitLimit</code> and <code>queueLimit: 0</code>
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:333-340</code>), rejected with the same <code>429</code>. It is registered
+          by the same <code>AddCommonRateLimiting</code> call (<code>:469-471</code>), which takes a second parameter for it:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Illustrative of the real AuthIpRateLimitPartition shape (condensed).</span>
 <span class="hljs-comment">// No limiter on an IP it cannot read, rather than pooling every such request into one bucket.</span>
 <span class="hljs-function"><span class="hljs-keyword">internal</span> <span class="hljs-keyword">static</span> RateLimitPartition&lt;<span class="hljs-built_in">string</span>&gt; <span class="hljs-title">AuthIpRateLimitPartition</span>(<span class="hljs-params">HttpContext ctx, RateLimitingSettings settings</span>)</span>
 {
-    <span class="hljs-keyword">var</span> clientIp = ctx.Connection.RemoteIpAddress?.ToString();
+    <span class="hljs-keyword">var</span> clientIp = ClientAddressKey.For(ctx.Connection.RemoteIpAddress); <span class="hljs-comment">// an IPv6 client by its /64</span>
 
     <span class="hljs-keyword">return</span> clientIp <span class="hljs-keyword">is</span> <span class="hljs-literal">null</span>
         ? RateLimitPartition.GetNoLimiter(<span class="hljs-string">&quot;__unknown-ip&quot;</span>)
         : CreateLimitedPartition(ctx, clientIp, redisScope: <span class="hljs-string">&quot;auth-ip&quot;</span>,
             permitLimit: settings.AuthIpPermitLimit,       <span class="hljs-comment">// default 30</span>
             queueLimit: <span class="hljs-number">0</span>,
-            settings, allowDistributed: <span class="hljs-literal">false</span>);            <span class="hljs-comment">// never the shared counter: see below</span>
+            settings, countLocallyOnRedisFault: <span class="hljs-literal">true</span>);     <span class="hljs-comment">// a Redis fault counts per replica, never fails open</span>
 }</code></pre>
           <p>The signature that registers all of this reads
           <code>AddCommonRateLimiting(int globalPermitLimit = 300, int authIpPermitLimit = 30)</code>
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:388</code>), although every Store and ADC service host reaches the
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:398</code>), although every Store and ADC service host reaches the
           <code>IConfiguration</code> overload, covered under the settings layer below, instead. The
-          default of 30 rather than a tighter 10 is documented on the parameter itself (<code>:380-387</code>): Blazor Server
+          default of 30 rather than a tighter 10 is documented on the parameter itself (<code>:390-397</code>): Blazor Server
           circuits issue the login call server-side, so every Server-circuit user shares the UI host&#39;s IP and a
-          legitimate login burst has to fit inside the window. At 30 a minute a spray still drops from unlimited to
-          roughly 43,000 attempts per day per IP, with per-account lockout intact on top (<code>:384-386</code>). Tightening
-          toward 10 waits on real client IPs being forwarded end to end.</p>
+          legitimate login burst has to fit inside the window. At 30 a minute a spray from one address is held to
+          roughly 43,000 attempts per day, a tenth of what the browsing window allows, with per-account lockout
+          intact on top (<code>:394-396</code>). Tightening toward 10 waits on real client IPs being forwarded end to end.</p>
           <p>The part worth copying is not the policy, though. It is that the framework attaches it for you.
           <code>AuthControllerBase.LoginAsync</code>
-          (<code>Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:78</code>, action at <code>:82</code>) and
-          <code>RegisterAsync</code> (<code>:103</code>, action at <code>:109</code>) both carry
+          (<code>Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:79</code>, action at <code>:83</code>) and
+          <code>RegisterAsync</code> (<code>:104</code>, action at <code>:110</code>) both carry
           <code>[EnableRateLimiting(WebApplicationBuilderExtensions.RateLimitPolicyAuthIp)]</code>, so any consumer
           inheriting the base gets per-IP protection without opting in. Its sibling
-          <code>PasswordResetAuthControllerBase</code> carries the same attribute on <code>forgot-password</code> (<code>:78</code>) and
-          <code>reset-password</code> (<code>:102</code>), and <code>EmailConfirmationControllerBase</code> carries it on <code>send-email-confirmation</code>
-          (<code>EmailConfirmationControllerBase.cs:81</code>) and <code>confirm-email</code> (<code>:109</code>). Four more bases carry it the same
+          <code>PasswordResetAuthControllerBase</code> carries the same attribute on <code>forgot-password</code> (<code>:83</code>) and
+          <code>reset-password</code> (<code>:107</code>), and <code>EmailConfirmationControllerBase</code> carries it on <code>send-email-confirmation</code>
+          (<code>EmailConfirmationControllerBase.cs:88</code>) and <code>confirm-email</code> (<code>:116</code>). Four more bases carry it the same
           way: <code>MachineTokenControllerBase</code> on the machine-client token action
-          (<code>Controllers/MachineClients/MachineTokenControllerBase.cs:48</code>), <code>OAuthControllerBase</code> on <code>discover</code>
-          (<code>OAuthControllerBase.cs:176</code>), <code>PasskeysControllerBase</code> on <code>signin/options</code> and <code>signin</code>
-          (<code>Controllers/Passkeys/PasskeysControllerBase.cs:232</code>, <code>:257</code>), and <code>SignInLinkControllerBase</code> on
-          <code>sign-in-link</code> and <code>sign-in-link/redeem</code> (<code>Controllers/SignInLinks/SignInLinkControllerBase.cs:83</code>,
-          <code>:111</code>). So the framework&#39;s default surface is twelve anonymous credential actions on seven bases. It is
-          not every anonymous action on those bases: in <code>OAuthControllerBase</code> only <code>discover</code> carries the policy.
-          Both apps&#39; <code>EmailConfirmationController</code> derive from that base and add no attribute of their own (ADC
-          <code>EmailConfirmationController.cs:32</code>, Store <code>:33</code>), and ADR-019 records the whole list
-          (<code>Website/docs-src/adr/019-rate-limiting.md:93-121</code>). The base documents why the default is attached rather
-          than opt-in (<code>AuthControllerBase.cs:26-35</code>): a policy that ships in the framework but leaves each app to
+          (<code>Controllers/MachineClients/MachineTokenControllerBase.cs:48</code>), <code>OAuthControllerBase</code> on <code>discover</code> and
+          on the <code>exchange</code> POST (<code>OAuthControllerBase.cs:178</code>, <code>:316</code>), <code>PasskeysControllerBase</code> on <code>signin/options</code>
+          and <code>signin</code> (<code>Controllers/Passkeys/PasskeysControllerBase.cs:240</code>, <code>:265</code>), and <code>SignInLinkControllerBase</code>
+          on <code>sign-in-link</code> and <code>sign-in-link/redeem</code> (<code>Controllers/SignInLinks/SignInLinkControllerBase.cs:89</code>,
+          <code>:117</code>). So the framework&#39;s default surface is thirteen anonymous credential actions on seven bases. It is
+          not every anonymous action on those bases: in <code>OAuthControllerBase</code> only <code>discover</code> and <code>exchange</code> carry
+          the policy. Both apps&#39; <code>EmailConfirmationController</code> derive from that base and add no attribute of their
+          own (ADC <code>EmailConfirmationController.cs:32</code>, Store <code>:33</code>), and ADR-019 records the whole list
+          (<code>Website/docs-src/adr/019-rate-limiting.md:111-161</code>). The base documents why the default is attached rather
+          than opt-in (<code>AuthControllerBase.cs:27-35</code>): a policy that ships in the framework but leaves each app to
           attach it is a policy an app can silently lack, and an app that simply inherited these actions would
-          have no spray protection at all. A consumer that inherits the base without calling <code>AddCommonRateLimiting</code> fails
-          at startup on an unregistered policy (<code>:43-47</code>), which is the loud failure rather than the silent one.</p>
-          <p><code>RefreshAsync</code> carries no rate-limit attribute at all (attribute block <code>:164-169</code>, action <code>:170</code>), and
+          have no spray protection at all. A consumer that inherits the base without calling <code>AddCommonRateLimiting</code>
+          fails loudly on the unregistered policy, at startup when no rate limiter is registered at all and
+          otherwise on the first request to the action (<code>:43-48</code>), which is the loud failure rather than the silent
+          one.</p>
+          <p><code>RefreshAsync</code> carries no rate-limit attribute at all (attribute block <code>:165-170</code>, action <code>:171</code>), and
           that is deliberate rather than an oversight (<code>:36-42</code>): refresh is automatic and periodic rather than
           user-initiated, Blazor Server circuits issue it server-side so every Server-circuit user shares one IP,
           and refresh tokens are high-entropy, so brute force is not the threat password spraying is. A per-IP
           window there would throttle ordinary token renewal for everyone behind that host.</p>
           <h3 id="the-settings-layer-the-same-three-controls-tunable-without-a-recompile">The settings layer: the same three controls, tunable without a recompile</h3>
           <p>There are three controls, not four: the settings layer is configuration, not another defence. ADR-019
-          (<code>Website/docs-src/adr/019-rate-limiting.md:239-297</code>) records what it buys, the ability to tune the three
-          without a recompile, and one way to make several of them mean the same thing behind a load balancer.</p>
+          (<a href="../docs/adr/019-rate-limiting.html">ADR-019: Layered Rate Limiting with an Authenticated-Only Global Limiter</a>, Revision 2026-08-18 from <code>:324</code>) records what it buys, the
+          ability to tune the three without a recompile, and one way to make each of them mean the same thing
+          behind a load balancer.</p>
           <p>The limits live in <code>RateLimitingSettings</code>
           (<code>Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:21</code>), bound from a
           <code>&quot;RateLimiting&quot;</code> configuration section (<code>:24</code>) with a <code>[Range]</code> on every count.
           <code>AddCommonRateLimiting</code> has three overloads: the permit-count one quoted above
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:388-393</code>), which only builds a settings object and
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:398-403</code>), which only builds a settings object and
           delegates; an <code>IConfiguration</code> one that binds the section with validation on start and falls back to a
-          default instance when it is absent (<code>:403-415</code>, <code>ValidateOnStart</code> at <code>:410</code>); and the settings one that
-          actually calls <code>AddRateLimiter</code> (<code>:425-456</code>, the call at <code>:429</code>). Every default matches the framework&#39;s
+          default instance when it is absent (<code>:413-425</code>, <code>ValidateOnStart</code> at <code>:420</code>); and the settings one that
+          actually calls <code>AddRateLimiter</code> (<code>:436-479</code>, the call at <code>:444</code>). Every default matches the framework&#39;s
           shipped value, so a host that configures nothing behaves exactly as described above.</p>
-          <p>The section also holds the two hub controls layer one uses, <code>HubPathPrefixes</code>
-          (<code>RateLimitingSettings.cs:87</code>) and <code>AnonymousHubPermitLimit</code> (<code>:95</code>), so which anonymous paths are
-          metered, and how hard, is a deployment decision rather than a constant.</p>
+          <p>The section also holds the controls layer one uses for anonymous traffic, <code>AnonymousPermitLimit</code>
+          (<code>RateLimitingSettings.cs:128</code>), <code>TrustedCallerSecret</code> (<code>:141</code>), <code>HubPathPrefixes</code> (<code>:89</code>) and
+          <code>AnonymousHubPermitLimit</code> (<code>:97</code>), plus the <code>wellknown</code> budget, <code>WellKnownPermitLimit</code> (<code>:107</code>), so which
+          anonymous traffic is metered, how hard and by which address is a deployment decision rather than a
+          constant.</p>
           <p>Two knobs do more than relocate a constant. <code>Algorithm</code> (<code>RateLimitingSettings.cs:49</code>) can select
           <code>RateLimitAlgorithm.SlidingWindow</code> (<code>RateLimitAlgorithm.cs:22</code>) instead of the default <code>FixedWindow</code>
           (<code>:15</code>), dividing the same one-minute window into <code>SegmentsPerWindow</code> segments (default 4,
           <code>RateLimitingSettings.cs:58</code>) so a caller cannot spend a full minute&#39;s allowance at the end of one
           window and again at the start of the next. That is a smoothing choice, not a new cap. And <code>Distributed</code>
-          (<code>:68</code>, default <code>false</code>) swaps the in-process counter for <code>RedisFixedWindowRateLimiter</code>
-          (<code>RateLimiting/RedisFixedWindowRateLimiter.cs:41</code>), which counts one key per partition per minute in
+          (<code>:69</code>, default <code>false</code>) swaps the in-process counter for <code>RedisFixedWindowRateLimiter</code>
+          (<code>RateLimiting/RedisFixedWindowRateLimiter.cs:55</code>), which counts one key per partition per minute in
           Redis so N replicas share one allowance instead of holding N of them. The increment and the key&#39;s expiry
-          run as one atomic Lua script (<code>:50-53</code>, rationale at <code>:29-30</code>), so no fault between the two can leave a
-          counter key without a TTL.</p>
-          <p>Exactly three partitions may take that shared counter: the global limiter (Redis scope <code>&quot;global&quot;</code>,
-          <code>WebApplicationBuilderExtensions.RateLimiting.cs:192</code>, <code>allowDistributed: true</code> at <code>:196</code>), the anonymous
-          hub partition (scope <code>&quot;hub&quot;</code> at <code>:97</code>, <code>:101</code>) and the <code>mcp</code> policy (scope <code>&quot;mcp&quot;</code> at <code>:220</code>, <code>:224</code>). The
-          <code>&quot;auth-ip&quot;</code> policy alone passes <code>allowDistributed: false</code> (<code>:354</code>). That is
-          deliberate, and the reason sits on the factory parameter itself (<code>:254-258</code>): per-account login protection
-          already backs the per-IP window, and a login throttle that fails open on a Redis outage is a worse trade
-          than one that stays local. ADR-019 adds the cost side, that
-          making <code>auth-ip</code> distributed would put a Redis round trip on the login path to tighten a limit whose
-          per-replica multiplication its generous default already absorbs (<code>019-rate-limiting.md:274-279</code>).</p>
+          run as one atomic Lua script (<code>RedisCounterScript.Increment</code>, <code>:34-37</code>), so no fault between the two can
+          leave a counter key without a TTL.</p>
+          <p>Every partition the framework builds may take that shared counter, each under its own Redis scope: the
+          global limiter (<code>&quot;global&quot;</code>, <code>WebApplicationBuilderExtensions.RateLimiting.cs:147</code>), the anonymous window
+          (<code>&quot;anonymous&quot;</code>, <code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:78</code>), the anonymous hub partition
+          (<code>&quot;hub&quot;</code>, <code>:60</code>), and the <code>mcp</code>, <code>wellknown</code> and <code>auth-ip</code> policies
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:168</code>, <code>:358</code>, <code>:336</code>). What differs is the answer to a
+          Redis fault, which the factory&#39;s <code>countLocallyOnRedisFault</code> parameter carries (<code>:234-239</code>). The capacity
+          windows (global, anonymous, hub and <code>wellknown</code>) fail open, because capacity protection must never reject a
+          healthy request. <code>auth-ip</code> (<code>:340</code>) and <code>mcp</code> (<code>:172</code>) count in this process for the outage instead,
+          because a login throttle, or a limit on calls that can drive a paid model, that fails open for an
+          outage&#39;s length is the worse trade (<code>:160-161</code>). ADR-019 records <code>auth-ip</code> joining the distributed windows
+          (<code>019-rate-limiting.md:56-59</code>, Revision 2026-12-06 from <code>:839</code>).</p>
           <p>Whether the section reaches the limiter is a host decision, because a declared section only binds through
           the <code>IConfiguration</code> overload. Every ADC and Store service reaches it the same way: each host calls
-          <code>AddMmcaServiceHost</code> (ADC Identity <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:79</code>,
-          Conference <code>MMCA.ADC.Conference.Service/Program.cs:82</code>, Engagement <code>MMCA.ADC.Engagement.Service/Program.cs:58</code>,
+          <code>AddMmcaServiceHost</code> (ADC Identity <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:76</code>,
+          Conference <code>MMCA.ADC.Conference.Service/Program.cs:88</code>, Engagement <code>MMCA.ADC.Engagement.Service/Program.cs:59</code>,
           Notification <code>MMCA.ADC.Notification.Service/Program.cs:58</code>; Store Catalog
-          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:32</code>, Identity
-          <code>MMCA.Store.Identity.Service/Program.cs:37</code>, Sales <code>MMCA.Store.Sales.Service/Program.cs:51</code>), and that
+          <code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33</code>, Identity
+          <code>MMCA.Store.Identity.Service/Program.cs:38</code>, Sales <code>MMCA.Store.Sales.Service/Program.cs:52</code>), and that
           composed host calls <code>services.AddCommonRateLimiting(configuration)</code>
           (<code>Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:110</code>) and registers the Redis
           connection the shared counter needs through <code>AddRedisCaching</code> (<code>:91</code>). Notification also declares a
           section in its own settings, <code>&quot;RateLimiting&quot;: { &quot;AnonymousHubPermitLimit&quot;: 600 }</code>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/appsettings.json:57-59</code>), with a rationale above it
-          (<code>:48-56</code>) that the venue&#39;s NAT puts roughly 67 attendees behind a single address, so a 60-per-minute
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/appsettings.json:54-56</code>), with a rationale above it
+          (<code>:45-53</code>) that the venue&#39;s NAT puts roughly 67 attendees behind a single address, so a 60-per-minute
           budget goes in seconds when the room reconnects, while 600 still bounds an unauthenticated loop to 10 a
           second from one address. ADC production sets the rest as container-app environment variables.
           <code>RateLimiting__Distributed=true</code> is on the Identity, Conference, Engagement and Notification apps
-          (<code>MMCA.ADC/infra/main.bicep:2407</code>, <code>:2670</code>, <code>:2815</code>, <code>:2985</code>; the apps are declared at <code>:2312</code>, <code>:2590</code>,
-          <code>:2749</code> and <code>:2901</code>), so ADC&#39;s global and anonymous-hub partitions count in Redis while <code>auth-ip</code> stays per
-          replica. <code>RateLimiting__AuthIpPermitLimit=300</code> is set on Identity under <code>conferenceMode</code> only
-          (<code>main.bicep:2536</code>, rationale at <code>:2527-2533</code>), beside <code>LoginProtection__MaxRegistrationsPerIpPerHour=500</code>
-          (<code>:2537</code>) for the registration throttle; without the key the window stays at the default 30, as the
-          Identity host&#39;s comment says (<code>MMCA.ADC.Identity.Service/Program.cs:113-116</code>). Store&#39;s <code>main.bicep</code> sets no
-          key in the services&#39; <code>RateLimiting</code> section (its rate-limit keys are the Gateway&#39;s <code>GatewayRateLimiting__*</code>,
-          <code>MMCA.Store/infra/main.bicep:2580</code>, <code>:2586</code>, <code>:2711</code>), so Store runs the in-memory fixed-window defaults
-          this article describes, with one deliberate addition: Sales declares
-          <code>&quot;RateLimiting&quot;: { &quot;HubPathPrefixes&quot;: [ &quot;/hubs&quot;, &quot;/Payments&quot; ] }</code>
+          (<code>MMCA.ADC/infra/main.bicep:2762</code>, <code>:3050</code>, <code>:3208</code>, <code>:3387</code>; the apps are declared at <code>:2658</code>, <code>:2967</code>,
+          <code>:3134</code> and <code>:3300</code>), beside the <code>AnonymousPermitLimit=0</code> that hands anonymous metering to the gateway, so
+          every ADC partition, <code>auth-ip</code> included, counts in Redis. <code>RateLimiting__AuthIpPermitLimit=1200</code> is set on
+          Identity under <code>conferenceMode</code> only (<code>main.bicep:2913</code>), and its rationale is that shared counter
+          (<code>:2902-2910</code>): the venue NAT makes every attendee one client IP, and one Redis window shared by every
+          Identity replica at 1200 keeps the capacity of four replicas at 300 each. Beside it,
+          <code>LoginProtection__MaxRegistrationsPerIpPerHour=500</code> (<code>:2914</code>) widens the registration throttle; without
+          the <code>auth-ip</code> key the window stays at the default 30, as the Identity host&#39;s comment says
+          (<code>MMCA.ADC.Identity.Service/Program.cs:110-113</code>). Store&#39;s <code>main.bicep</code> sets <code>AnonymousPermitLimit=0</code> for
+          its services (<code>MMCA.Store/infra/main.bicep:2194</code>) and no other key in their <code>RateLimiting</code> section (its
+          other rate-limit keys are the Gateway&#39;s <code>GatewayRateLimiting__*</code> secrets, <code>:2989</code>, <code>:2995</code>, <code>:3118</code>), so
+          Store runs the in-memory fixed-window defaults this article describes, with one deliberate addition: Sales
+          declares <code>&quot;RateLimiting&quot;: { &quot;HubPathPrefixes&quot;: [ &quot;/hubs&quot;, &quot;/Payments&quot; ] }</code>
           (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:100-102</code>, rationale <code>:93-99</code>), which
           meters the anonymous Stripe webhook per client IP on the anonymous hub partition, because the Gateway
           bypasses <code>/Payments</code> and nothing else counts it. Sales also registers a policy of its own beside the
-          framework&#39;s, through <code>AddQuoteRateLimiting</code> (<code>MMCA.Store.Sales.Service/Program.cs:97</code>): a per-IP window
-          for the anonymous bag quote, so busy checkouts never spend the shared <code>auth-ip</code> bucket (<code>:95-96</code>). ADR-019
+          framework&#39;s, through <code>AddQuoteRateLimiting</code> (<code>MMCA.Store.Sales.Service/Program.cs:98</code>): a per-IP window
+          for the anonymous bag quote, so busy checkouts never spend the shared <code>auth-ip</code> bucket (<code>:96-97</code>). ADR-019
           records it as the one consumer-registered policy (<code>019-rate-limiting.md:46-52</code>).</p>
           <h3 id="where-the-three-controls-meet">Where the three controls meet</h3>
-          <p>This is the connective tissue, and it is worth stating plainly. The global limiter protects authenticated
-          <em>throughput</em> per principal and exempts anonymous traffic outside the hub paths. The <code>&quot;auth-ip&quot;</code> policy
-          covers that exempted surface at the HTTP edge, keyed per <em>source</em>, and catches the one-guess-per-account
-          spray that no per-account counter can see. The login-protection service covers the same surface one level
-          in, keyed per <em>submitted identity</em> for lockout and per <em>IP</em> for signup, and catches the
-          many-guesses-at-one-account run the per-source window would not reach on its own. Anonymous read abuse,
-          meanwhile, is absorbed by output caching rather than any of the three. Four mechanisms, one edge, no
-          overlap: each one is keyed on something the others structurally cannot key on.</p>
+          <p>This is the connective tissue, and it is worth stating plainly. The global limiter protects <em>throughput</em>:
+          per principal for an authenticated caller, per client address for an anonymous one, at limits sized for
+          ordinary use, with infrastructure exempt and the hub paths on a window of their own. The <code>&quot;auth-ip&quot;</code>
+          policy covers the credential endpoints at the HTTP edge at a tenth of that rate, keyed per <em>source</em>, and
+          catches the one-guess-per-account spray that no per-account counter can see. The login-protection service
+          covers the same surface one level in, keyed per <em>submitted identity and network</em> for lockout, with an
+          account-wide ceiling behind it, and per <em>IP</em> for signup, and catches the many-guesses-at-one-account run
+          the per-source window would not reach on its own. Anonymous read abuse, meanwhile, is absorbed by output
+          caching as well as the anonymous window. Four mechanisms, one edge: each one is keyed
+          on, or sized for, something the others are not.</p>
           <p>Both real apps adopt the second layer through one shared base rather than wiring it per app. The
           check-before, increment-on-failure, reset-on-success sequence around login and the registration check
-          around sign-up lives in <code>AuthenticationServiceBase&lt;TUser&gt;</code>
-          (<code>Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs</code>), which calls
-          <code>CheckLockoutAsync</code> (<code>:180</code>), <code>IncrementFailedAttemptsAsync</code> (<code>:204</code>, <code>:214</code>, and a third time later in the
-          class at <code>:885</code>), <code>ResetFailedAttemptsAsync</code> (<code>:274</code>), <code>CheckRegistrationRateLimitAsync</code> (<code>:322</code>), and
-          <code>IncrementRegistrationCountAsync</code> (<code>:385</code>). The ADC and Store <code>AuthenticationService</code> are sealed subclasses
-          that take <code>ILoginProtectionService</code> as a constructor parameter (ADC <code>AuthenticationService.cs:55</code>, Store
-          <code>:29</code>) and forward it to the base constructor (ADC <code>:65</code>, Store <code>:36</code>); ADC&#39;s subclass additionally injects
-          <code>IExternalLoginEmailVerifier</code> (<code>:56</code>) for its external OAuth flow. The login and registration workflow, and
-          every protection call in it, lives once in the base.</p>
-          <p>Five framework call sites sit outside it. <code>ResetPasswordHandlerBase</code> takes <code>ILoginProtectionService</code> as a
-          constructor dependency
+          around sign-up lives in <code>AuthenticationServiceBase&lt;TUser&gt;</code>, split across partial files under
+          <code>Source/Core/MMCA.Common.Application/Auth/</code>: <code>AuthenticationServiceBase.Login.cs</code> calls
+          <code>CheckLockoutAsync</code> (<code>:46</code>), <code>IncrementFailedAttemptsAsync</code> (<code>:73</code>, <code>:83</code>) and <code>ResetFailedAttemptsAsync</code>
+          (<code>:144</code>), <code>AuthenticationServiceBase.SignInGates.cs</code> increments once more (<code>:79</code>), and
+          <code>AuthenticationServiceBase.Registration.cs</code> calls <code>CheckRegistrationRateLimitAsync</code> (<code>:41</code>) and
+          <code>IncrementRegistrationCountAsync</code> (<code>:104</code>), every one passing the client&#39;s IP. The ADC and Store
+          <code>AuthenticationService</code> are sealed subclasses that take <code>ILoginProtectionService</code> as a constructor
+          parameter (ADC <code>AuthenticationService.cs:57</code>, Store <code>:30</code>) and forward it to the base constructor (ADC
+          <code>:66</code>, Store <code>:37</code>). The login and registration workflow, and every protection call in it, lives once in
+          the base.</p>
+          <p>Six framework call sites sit outside it, and each passes no client address, so it counts in the
+          account&#39;s unknown-network bucket and the account scope (<code>LoginProtectionService.Lockout.cs:23-28</code>).
+          <code>ResetPasswordHandlerBase</code> takes <code>ILoginProtectionService</code> as a constructor dependency
           (<code>Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:46</code>) and
-          calls <code>ResetFailedAttemptsAsync(request.Email)</code> once the new credential is persisted (<code>:120</code>), so a user
-          who resets the password because of a lockout is not left locked out by it. <code>ChangePasswordHandlerBase</code>
-          takes it too
+          calls <code>ResetFailedAttemptsAsync</code> once the new credential is persisted (<code>:122</code>), so a user who resets the
+          password because of a lockout is not left locked out by it. <code>ChangePasswordHandlerBase</code> takes it too
           (<code>Source/Core/MMCA.Common.Application/Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:60</code>) and
-          runs the whole sequence on its own key: <code>CheckLockoutAsync</code> before the current-password check (<code>:102</code>),
-          <code>IncrementFailedAttemptsAsync</code> on a wrong current password (<code>:110</code>) and <code>ResetFailedAttemptsAsync</code> on a
-          right one (<code>:115</code>). The counter is keyed per principal, <code>password-change:{userId}</code> (<code>:144-145</code>, rationale
+          runs the whole sequence on its own key: <code>CheckLockoutAsync</code> before the current-password check (<code>:104</code>),
+          <code>IncrementFailedAttemptsAsync</code> on a wrong current password (<code>:112</code>) and <code>ResetFailedAttemptsAsync</code> on a
+          right one (<code>:117</code>). The counter is keyed per principal, <code>password-change:{userId}</code> (<code>:146-147</code>, rationale
           at <code>:48-53</code>), so a signed-in session is not an unthrottled password oracle, and a change-password lockout
-          does not lock the owner out of sign-in. ADR-029 records both
-          (<code>Website/docs-src/adr/029-authentication-brute-force-protection.md:17-19</code>, <code>:86-90</code>). The other three
-          are the post-sign-in second-factor handlers under <code>Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/</code>:
-          <code>ConfirmTwoFactorEnrollmentHandlerBase</code> (<code>ConfirmTwoFactorEnrollmentHandlerBase.cs:75-91</code>),
-          <code>DisableTwoFactorHandlerBase</code> (<code>DisableTwoFactorHandlerBase.cs:54-82</code>) and
-          <code>RegenerateRecoveryCodesHandlerBase</code> (<code>RegenerateRecoveryCodesHandlerBase.cs:57-83</code>). Each runs the same
+          does not lock the owner out of sign-in. <code>AccountClaimService</code> runs the same check, increment and reset on
+          the email it claims
+          (<code>Source/Core/MMCA.Common.Application/Auth/EmailConfirmation/AccountClaimService.cs:39</code>, <code>:50</code>, <code>:89</code>). The
+          other three are the post-sign-in second-factor handlers under
+          <code>Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/</code>:
+          <code>ConfirmTwoFactorEnrollmentHandlerBase</code> (<code>ConfirmTwoFactorEnrollmentHandlerBase.cs:78-93</code>),
+          <code>DisableTwoFactorHandlerBase</code> (<code>DisableTwoFactorHandlerBase.cs:57-84</code>) and
+          <code>RegenerateRecoveryCodesHandlerBase</code> (<code>RegenerateRecoveryCodesHandlerBase.cs:60-85</code>). Each runs the same
           check, increment and reset sequence on one shared per-account key, <code>two-factor:{userId}</code>
           (<code>TwoFactorAttemptKey.cs:20-21</code>), so a wrong code on any of them counts against one budget, kept apart
-          from both the sign-in counter and the change-password counter (<code>:10-14</code>). Change-password and the
-          second-factor handlers are the two principal-keyed uses of the service (ADR-029 Revision 2026-11-23,
-          <code>029-authentication-brute-force-protection.md:517</code>). Settings bind from
-          the <code>&quot;LoginProtection&quot;</code> configuration section (<code>LoginProtectionSettings.cs:12</code>).</p>
+          from both the sign-in counter and the change-password counter (<code>:10-14</code>). ADR-029 records the six
+          (<code>Website/docs-src/adr/029-authentication-brute-force-protection.md:17-19</code>, <code>:44-48</code>, the principal-keyed
+          two-factor uses at <code>:566</code>). Settings bind from the <code>&quot;LoginProtection&quot;</code> configuration section
+          (<code>LoginProtectionSettings.cs:12</code>).</p>
           <p>They adopt the third the same way, and the redundancy in that is deliberate. ADC&#39;s Identity service
           re-declares the attribute on both actions it overrides
           (<code>MMCA.ADC.Identity.API/Controllers/AuthController.cs:55</code> on register and <code>:123</code> on login, the overrides
           at <code>:60</code> and <code>:127</code>) and tunes the window from configuration through the <code>RateLimiting</code> section its
-          composed host binds (<code>MMCA.ADC.Identity.Service/Program.cs:113-116</code>, the comment recording that the host&#39;s
+          composed host binds (<code>MMCA.ADC.Identity.Service/Program.cs:110-113</code>, the comment recording that the host&#39;s
           limiter carries <code>auth-ip</code>, tuned by <code>RateLimiting:AuthIpPermitLimit</code>). Store&#39;s Identity service binds the
           same section through the same composed host, declares none, and so runs the framework default
-          (<code>MMCA.Store.Identity.Service/Program.cs:37</code>), and its <code>RegisterAsync</code> override re-declares the attribute
-          too (<code>MMCA.Store.Identity.API/Controllers/AuthController.cs:54</code>, the override at <code>:59</code>), with a doc
-          comment saying exactly what that line is for (<code>:41-51</code>): the attribute is inherited by an override, so
+          (<code>MMCA.Store.Identity.Service/Program.cs:38</code>), and its <code>RegisterAsync</code> override re-declares the attribute
+          too (<code>MMCA.Store.Identity.API/Controllers/AuthController.cs:55</code>, the override at <code>:60</code>), with a doc
+          comment saying exactly what that line is for (<code>:42-52</code>): the attribute is inherited by an override, so
           re-applying it is convention parity with ADC plus a regression pin, not a live hole being closed.</p>
           <p>That an override keeps the policy anyway is asserted rather than taken on faith about framework
           internals. <code>AuthControllerBaseRateLimitTests</code> pins both halves of it directly.
           <code>EnableRateLimitingAttribute_IsDeclaredInherited</code>
-          (<code>MMCA.Common.API.Tests/Controllers/Auth/AuthControllerBaseRateLimitTests.cs:51-55</code>) reads
+          (<code>MMCA.Common.API.Tests/Controllers/Auth/AuthControllerBaseRateLimitTests.cs:55-59</code>) reads
           <code>AttributeUsage.Inherited</code> off the attribute type by reflection and requires it to be <code>true</code>, because
           ADR-019 cites attribute inheritance as the reason a derived override keeps the per-IP policy.
-          <code>DerivedOverride_WithoutTheAttribute_StillCarriesTheAuthIpPolicy</code> (<code>:61-79</code>) then builds a derived
+          <code>DerivedOverride_WithoutTheAttribute_StillCarriesTheAuthIpPolicy</code> (<code>:65-83</code>) then builds a derived
           controller that overrides <code>RegisterAsync</code> without the attribute and asserts the policy still resolves
           through <code>GetCustomAttributes(inherit: true)</code>. The test&#39;s own comment is careful about what that buys
-          (<code>:57-60</code>): it pins the mechanism, it does not bless a bare override. Applying the attribute on every
+          (<code>:61-64</code>): it pins the mechanism, it does not bless a bare override. Applying the attribute on every
           override stays the convention precisely because a dropped security attribute is invisible.</p>
           <h3 id="the-ui-origin-is-its-own-edge-and-the-framework-ships-its-kit">The UI origin is its own edge, and the framework ships its kit</h3>
           <p>Every control above bounds traffic at an API host. The server-rendered Blazor UI host is the case none of
           them reaches: it is a separate externally reachable origin on its own Container Apps FQDN, so the gateway&#39;s
           edge limiter guards the gateway&#39;s own hostname and never sees a single request to the front door a browser
-          actually loads (ADR-124, <code>Website/docs-src/adr/124-blazor-circuit-ceiling-ui-edge.md:26-31</code>).</p>
+          actually loads (ADR-124, <code>Website/docs-src/adr/124-blazor-circuit-ceiling-ui-edge.md:34-38</code>).</p>
           <p>So that origin carries its own limiter. <code>AddUiRateLimiting</code>
-          (<code>Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:217</code>) and
-          <code>UseUiRateLimiting</code> (<code>:271</code>) put a per-client-IP fixed window, chained with a replica-wide concurrency
-          ceiling, in front of the host, both rejecting with <code>429</code> (<code>:16-19</code>), and a fixed-window refusal carries
-          the same <code>Retry-After</code> header as the API hosts (<code>UiRateLimitingExtensions.cs:47-66</code>, wired at <code>:236</code>); the concurrency half defaults to 200
-          permits (<code>GlobalConcurrencyLimit</code>, <code>UiRateLimitingSettings.cs:76</code>). The Blazor circuit transport,
+          (<code>Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:196</code>) and
+          <code>UseUiRateLimiting</code> (<code>:250</code>) put a per-client-IP fixed window, chained with a replica-wide concurrency
+          ceiling, in front of the host, both rejecting with <code>429</code> (<code>:15-18</code>), and a fixed-window refusal carries
+          the same <code>Retry-After</code> header as the API hosts, through the same <code>RetryAfterRejection.WithRetryAfterHeader</code>
+          (<code>UiRateLimitingExtensions.cs:215</code>); the concurrency half defaults to 200
+          permits (<code>GlobalConcurrencyLimit</code>, <code>UiRateLimitingSettings.cs:77</code>). The Blazor circuit transport,
           <code>/_blazor</code>, stays inside the per-IP window but out of the concurrency ceiling, because a circuit WebSocket
-          would hold its lease for the circuit&#39;s whole lifetime (<code>UiRateLimitingExtensions.cs:39-45</code>).</p>
+          would hold its lease for the circuit&#39;s whole lifetime (<code>UiRateLimitingExtensions.cs:38-44</code>).</p>
           <p>A page load there is also not a cheap request. Under the Interactive Auto render strategy the first render
           is always a Server circuit, so every page load opens one, and each open circuit holds live render state
           for as long as the connection lives, inside a container of 0.25 vCPU and 0.5 GiB
@@ -649,161 +724,173 @@
           naming the ceiling (<code>:111-114</code>).</p>
           <p>Both halves are one framework kit in <code>MMCA.Common.UI.Web</code>, and both apps consume the same copy through the
           composed UI host builder: each UI host calls <code>AddMmcaBlazorWebHost</code>
-          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:26</code>,
-          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30</code>) and <code>UseMmcaBlazorWebPipeline</code> (ADC <code>:128</code>,
-          <code>:130</code>, Store <code>:92</code>), which register <code>AddBoundedBlazorCircuits()</code> and <code>AddUiRateLimiting</code>
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:27</code>,
+          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30</code>) and <code>UseMmcaBlazorWebPipeline</code> (ADC <code>:120</code>,
+          <code>:122</code>, Store <code>:86</code>), which register <code>AddBoundedBlazorCircuits()</code> and <code>AddUiRateLimiting</code>
           (<code>Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:95</code>, <code>:96</code>) and place
           <code>UseUiRateLimiting()</code> in the pipeline (<code>:187</code>). ADR-124 records the decision as three layers from one
-          framework kit (<code>124-blazor-circuit-ceiling-ui-edge.md:53-55</code>). A limiter and a ceiling bound different
+          framework kit (<code>124-blazor-circuit-ceiling-ui-edge.md:61-62</code>). A limiter and a ceiling bound different
           resources, so the kit keeps them as two settings types bound from two sections rather than folding the
           concurrency bound into the limiter (<code>BlazorCircuitLimitSettings.cs:10-13</code>).</p>
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
           <p>None of the three is a complete edge defence on its own, and the §11 review is explicit about the
           boundaries.</p>
           <ul>
-          <li><strong>Per-principal keying needs an authenticated identity, full stop.</strong> The global limiter can only key
-          what it can attribute, so the anonymous surface <em>must</em> be covered separately. That is not a workaround;
-          it is precisely why the other two controls exist. An uncached anonymous endpoint added later would have
-          no global cap and would need its own control or a named policy.</li>
+          <li><strong>Address keying for anonymous traffic is only as good as the address.</strong> The global limiter can key a
+          principal only when there is one, so anonymous traffic falls back to the client address, and that
+          address is wrong in two common topologies. Behind a gateway every request arrives from the gateway, so
+          the window must be off at the service (<code>RateLimitingSettings.cs:116-119</code>) and the gateway&#39;s per-visitor
+          window carries anonymous metering instead, which is how both apps run. Behind a server-rendered UI host
+          every visitor arrives from the UI host, so the window counts them as one client unless the host shares
+          <code>TrustedCallerSecret</code> (<code>:130-141</code>, <code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:103-121</code>).
+          Neither mistake fails loudly; one throttles real visitors together, the other meters nothing.</li>
           <li><strong>The limiter&#39;s placement is load-bearing.</strong> Per-user partitioning depends on the authenticated
           principal already being populated when the limiter runs
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:179</code>, <code>:184-185</code>). Move the limiter relative to
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:134</code>, <code>:139-140</code>). Move the limiter relative to
           authentication in the pipeline and the partition sees a different or empty principal, which drops an
           authenticated caller into the anonymous partition. The gRPC exemption has the same property in the other
-          direction: it reads the routed endpoint, so it depends on running after <code>UseRouting</code> (<code>:68-69</code>). This is
+          direction: it reads the routed endpoint, so it depends on running after <code>UseRouting</code> (<code>:65-66</code>). This is
           a config-order trap, not a code bug.</li>
           <li><strong>Attribute-shaped protection fails silently when it goes missing.</strong> The per-IP throttle is applied by
           an attribute, so dropping it breaks nothing loudly: the endpoint simply stops being throttled and the
-          app keeps serving traffic. A host missing the attribute has no spray protection while every build
-          and analyzer stays green, which is why
+          app keeps serving traffic. A host missing the attribute has no spray protection beyond the browsing
+          window while every build and analyzer stays green, which is why
           <code>AuthControllerBaseRateLimitTests</code> asserts the attribute&#39;s presence on login and register and its
-          deliberate absence on refresh, directly
+          deliberate absence on refresh and session end, directly
           (<code>MMCA.Common.API.Tests/Controllers/Auth/AuthControllerBaseRateLimitTests.cs:15-21</code> for the reasoning,
-          <code>:24-34</code> and <code>:40-45</code> for the assertions), and sibling tests pin it on seven of the other ten
+          <code>:24-34</code> and <code>:42-49</code> for the assertions), and sibling tests pin it on eight of the other eleven
           anonymous credential actions (<code>PasswordResetAuthControllerBaseTests.cs:132</code>,
-          <code>EmailConfirmationControllerBaseTests.cs:132</code>, <code>OAuthControllerBaseOidcTests.cs:188</code>,
-          <code>MMCA.Common.Passkeys.Tests/PasskeysControllerBaseTests.cs:341</code>). The machine-client token and the two
-          sign-in-link actions carry the attribute with no test asserting it, so for those three the gap this
+          <code>EmailConfirmationControllerBaseTests.cs:132</code>, <code>OAuthControllerBaseOidcTests.cs:188</code> and <code>:202</code>,
+          <code>MMCA.Common.Passkeys.Tests/PasskeysControllerBaseTests.cs:389-390</code>). The machine-client token and the
+          two sign-in-link actions carry the attribute with no test asserting it, so for those three the gap this
           bullet describes is open. A security control that is invisible when
           it is missing needs a test whose only job is to notice.</li>
-          <li><strong>The per-IP auth throttle is coarse, fail-open, and deliberately loose.</strong> Shared NAT, proxies and
-          Blazor Server circuits put many users behind one IP, which is exactly why the default is 30 a minute
-          rather than 10 (<code>WebApplicationBuilderExtensions.RateLimiting.cs:380-387</code>), and an IP it cannot read is
-          not limited at all (<code>:345-346</code>). It covers the twelve anonymous credential actions the seven framework
-          bases carry, and deliberately not refresh. It raises the cost of spray from one source by orders of
-          magnitude; it does not stop an attacker rotating across many.</li>
-          <li><strong>Email-keyed lockout is a denial-of-service-on-the-user lever.</strong> An attacker can lock a <em>known</em>
-          account out by deliberately failing its logins. That is why the control is exponential backoff with a
-          short cap (default 300s, <code>LoginProtectionSettings.cs:24</code>) plus a <code>429</code> whose <code>Retry-After</code> header names the
-          time left (<code>LoginProtectionService.cs:103-107</code>, <code>ApiControllerBase.cs:87-99</code>), not a hard permanent block. It bounds the harm to a brief
-          self-healing lockout, an accepted availability-for-security trade.</li>
-          <li><strong>Cache-scoped state weakens under scale-out, and for the limiter the fix is opt-in.</strong> In memory mode
-          the login-protection counters are per-replica and evaporate on restart, so a multi-replica deployment
-          that did not wire a distributed cache does not aggregate an attacker hitting different replicas; the
-          answer there is to wire a distributed cache once scaled out, which both apps do. The global limiter&#39;s
-          in-process counters have the same shape: across N replicas the effective ceiling is roughly N times the
-          configured limit. The framework ships a way out for that one, the shared Redis counter behind
-          <code>Distributed = true</code> for the global, anonymous-hub and <code>mcp</code> partitions
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:195</code>, <code>:101</code>, <code>:223</code>), but it defaults to <code>false</code>
-          (<code>RateLimitingSettings.cs:68</code>). ADC turns it on for its four services in production
-          (<code>MMCA.ADC/infra/main.bicep:2407</code>); Store does not, so there the ceiling is N times the limit.
-          ADR-019 calls the trade-off narrowed rather than removed
-          (<code>Website/docs-src/adr/019-rate-limiting.md:292-296</code>), and it stands exactly as written for <code>auth-ip</code>
-          alone, which never takes the shared counter.</li>
-          <li><strong>Login protection fails open on a cache outage.</strong> The counters are a cache, and the cache never turns
-          its own outage into an error, so when it throws a lockout or registration check answers success and an
-          increment or reset does nothing, with one Warning log per call naming the operation
-          (<code>LoginProtectionService.cs:22-28</code>, <code>:279-281</code>). An unreachable cache therefore suspends lockout and the
-          registration throttle rather than failing every sign-in; the <code>auth-ip</code> window, which keeps its counters
-          in process, still stands during the outage. ADR-029 records the decision (Revised 2026-10-03).</li>
+          <li><strong>The per-IP auth throttle is coarse and deliberately loose.</strong> Shared NAT, proxies and Blazor Server
+          circuits put many users behind one IP, which is exactly why the default is 30 a minute rather than 10
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:390-397</code>), and an IP it cannot read is not limited at
+          all (<code>:331-332</code>). It covers the thirteen anonymous credential actions the seven framework bases carry,
+          and deliberately not refresh. Keying IPv6 by its /64 closes the cheapest rotation, but it raises the cost
+          of spray from one source; it does not stop an attacker rotating across many networks.</li>
+          <li><strong>Account lockout is still a denial-of-service lever, narrowed.</strong> A lockout tripped from one network
+          never refuses another (<code>LoginProtectionService.Lockout.cs:14-18</code>), so an attacker who knows an address
+          cannot lock its owner out from elsewhere by failing five logins. The account-wide ceiling still can: 50
+          failures from any mix of networks lock the account everywhere (<code>LoginProtectionSettings.cs:22-30</code>). That
+          is why the control is exponential backoff with a short cap (default 300s, <code>LoginProtectionSettings.cs:36</code>)
+          plus a <code>429</code> whose <code>Retry-After</code> header names the time left
+          (<code>LoginProtectionService.Lockout.cs:70-74</code>, <code>ApiControllerBase.cs:89-111</code>), not a hard permanent block.
+          It bounds the harm to a brief self-healing lockout, an accepted availability-for-security trade.</li>
+          <li><strong>Shared state weakens under scale-out unless it is shared, and for the limiter that is opt-in.</strong> In
+          memory mode the login-protection counters are per replica and evaporate on restart, so a multi-replica
+          deployment that did not wire Redis does not aggregate an attacker hitting different replicas; the
+          answer there is to wire it once scaled out, which both apps do. The limiter&#39;s in-process counters have
+          the same shape: across N replicas the effective ceiling is roughly N times the configured limit. The
+          framework ships a way out for every partition, the shared Redis counter behind <code>Distributed = true</code>
+          (<code>RateLimitingSettings.cs:60-69</code>), but it defaults to <code>false</code>. ADC turns it on for its four services in
+          production (<code>MMCA.ADC/infra/main.bicep:2762</code>); Store does not, so there the ceiling is N times the limit.
+          ADR-019 calls the trade-off narrowed rather than removed (<code>Website/docs-src/adr/019-rate-limiting.md:377</code>).</li>
+          <li><strong>Login protection degrades through an outage rather than failing open, until both stores fail.</strong> A
+          lockout is recorded in the counter store as well as the cache, and the check honors either, so a cache
+          outage does not lift a lockout (<code>LoginProtectionService.cs:26-34</code>, <code>LoginProtectionService.Lockout.cs:159-163</code>).
+          On a Redis fault the counter store counts in this process, so the limits keep applying per replica.
+          Only when the counter store fails as well does a lockout check answer success, with a Warning log
+          (<code>Lockout.cs:166-180</code>, <code>LoginProtectionService.cs:165-167</code>), and a registration check fails open on a
+          counter-store fault (<code>LoginProtectionService.cs:90-94</code>). Refusing every sign-in for an outage&#39;s length is
+          the worse failure. ADR-029 records the decision (Revised 2026-12-06,
+          <code>029-authentication-brute-force-protection.md:44-48</code>).</li>
           <li><strong>Turning the shared counter on can silently do nothing.</strong> Setting <code>Distributed = true</code> in a host with
           no <code>IConnectionMultiplexer</code> registered degrades to the in-memory limiter rather than failing startup
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:293-295</code>, documented at <code>RateLimitingSettings.cs:60-67</code>),
-          and the Redis limiter itself fails open on a Redis fault, granting the lease and warning at most once per
-          window (<code>Website/docs-src/adr/019-rate-limiting.md:281-283</code>). Both are the right posture for a backstop
-          that must never become an outage, and both mean a misconfiguration here looks exactly like success.</li>
-          <li><strong>The counter increment is not atomic, by decision.</strong> <code>IncrementAsync</code> is a read-modify-write on the
-          cache, and the code says why in place (<code>LoginProtectionService.cs:129-137</code>): a Redis <code>INCR</code> writes a
-          plain string key, while <code>IDistributedCache</code> reads entries back as hashes, so an atomic increment issued
-          underneath the cache abstraction leaves a counter the cache itself cannot read. A readable counter is
-          worth more than an atomic one. The accepted cost is that genuinely parallel attempts can overwrite each
-          other&#39;s increments and undercount, so a concurrent burst can stay under <code>MaxFailedAttempts</code>; sequential
-          guessing, which is what a credential-stuffing run against one account looks like, still trips the
-          lockout. The same shape means each write refreshes the TTL, so both windows slide rather than staying
-          anchored to the first attempt (<code>:237-239</code>), which only ever tightens the limit. ADR-029 records the
-          whole trade, including the opt-in <code>HybridCacheService</code> that overrides the member with the same shape
-          (<code>029-authentication-brute-force-protection.md</code>, from <code>:101</code>).</li>
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:275-277</code>, documented at <code>RateLimitingSettings.cs:60-69</code>),
+          and the Redis limiter itself fails open on a Redis fault for every capacity window, granting the lease
+          and warning at most once per window, with an outage circuit so later requests take that answer at once
+          (<code>RedisFixedWindowRateLimiter.cs:41-46</code>). Both are the right posture for a backstop that must never
+          become an outage, and both mean a misconfiguration here looks exactly like success. <code>auth-ip</code> and <code>mcp</code>
+          are the exception: they keep counting per replica through the fault
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:234-239</code>).</li>
+          <li><strong>The shared counter can overshoot slightly, by decision.</strong> The Redis limiter increments and then
+          compares, so it is not transactional with the permit decision, and a burst arriving in the same instant
+          can pass a few requests over the limit; one round trip per request is the accepted price
+          (<code>RedisFixedWindowRateLimiter.cs:37-39</code>).</li>
           <li><strong>The per-IP registration throttle is coarse and fail-open.</strong> Shared NAT or proxy IPs throttle innocents
-          together, per-attacker IP rotation evades it, and a missing IP is a deliberate no-op
-          (<code>LoginProtectionService.cs:201-204</code>). It raises the cost of bulk signup; it does not stop a determined
-          distributed attacker.</li>
-          <li><strong>The defaults are deployment-agnostic.</strong> 300 requests per minute per user is a coarse backstop, not a
-          tuned SLO. A service with heavier legitimate per-user traffic must raise <code>GlobalPermitLimit</code>, a host
-          with real client IPs can tighten <code>AuthIpPermitLimit</code> (every ADC and Store service binds the whole
-          <code>RateLimiting</code> section to configuration), and a stricter endpoint must opt into a named policy. Those knobs have a
-          <code>&quot;RateLimiting&quot;</code> section to live in (<code>RateLimitingSettings.cs:21-95</code>), which makes tuning a deployment
+          together, per-attacker IP rotation across networks evades it, and a missing IP is a deliberate no-op
+          (<code>LoginProtectionService.cs:79-82</code>). Its <code>Retry-After</code> is the full window rather than the time left,
+          because the counter store exposes no remaining lifetime (<code>:96-98</code>). It raises the cost of bulk signup; it
+          does not stop a determined distributed attacker.</li>
+          <li><strong>The defaults are deployment-agnostic.</strong> 300 requests per minute per user, and per anonymous address,
+          is a coarse backstop, not a tuned SLO. A service with heavier legitimate per-user traffic must raise
+          <code>GlobalPermitLimit</code>, a service behind a gateway must set <code>AnonymousPermitLimit</code> to 0, a host with real
+          client IPs can tighten <code>AuthIpPermitLimit</code> (every ADC and Store service binds the whole <code>RateLimiting</code>
+          section to configuration), and a stricter endpoint must opt into a named policy. Those knobs have a
+          <code>&quot;RateLimiting&quot;</code> section to live in (<code>RateLimitingSettings.cs:21-147</code>), which makes tuning a deployment
           concern rather than a recompile, but reaching the section at all takes the <code>IConfiguration</code> overload
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:403-415</code>), which the composed service host calls
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:413-425</code>), which the composed service host calls
           for every ADC and Store service.</li>
           </ul>
-          <p>None of these argue against the layering. They are the edges of what each control is for: a per-principal
-          cap protects attributable throughput, a per-source window protects anonymous credential submission, a
+          <p>None of these argue against the layering. They are the edges of what each control is for: a request cap
+          protects throughput it can attribute, a per-source window protects anonymous credential submission, a
           pre-auth service protects the account being guessed, and together they cover what none of them covers
           alone.</p>
           <h2 id="apply-this-even-without-mmca">Apply this even without MMCA</h2>
           <p>The shape ports to any ASP.NET Core service, with or without this framework:</p>
           <ol>
           <li><strong>Pick the partition key before you pick the limit.</strong> &quot;300 a minute&quot; is meaningless until you answer
-          &quot;per what.&quot; Per authenticated principal caps attributable load without punishing shared-origin
-          anonymous browsing; per IP does the opposite. Choose deliberately, because the key determines who you
-          actually protect. And key the principal on a claim that is unique per account: a display name is not.</li>
+          &quot;per what.&quot; Key a signed-in caller on a claim that is unique per account (a display name is not), and
+          an anonymous one on the client address, masking IPv6 to its /64 so rotating the low bits buys nothing.
+          Then check the address is really the client&#39;s: behind a gateway or a server-rendered UI host it is
+          not, and the window must move to the edge or trust a forwarded visitor only from a caller that proves
+          who it is.</li>
           <li><strong>Exempt infrastructure traffic explicitly, on something the caller cannot set.</strong> Health and liveness
           probes, JWKS and OIDC discovery, and inter-service RPC are legitimately high-frequency, and a limiter
           that throttles a probe causes the outage it was meant to prevent. Key the exemption on the routed
           endpoint rather than on a request header: a header is caller-supplied, so an exemption keyed on one is
-          an exemption anybody can claim.</li>
-          <li><strong>Do not pretend one limiter covers the anonymous surface.</strong> A per-principal cap structurally cannot
-          key a pre-authentication request. Name that gap and cover it with controls shaped to the threats that
-          live there, rather than stretching the limiter to fit. Where an anonymous route is expensive and
-          nothing upstream counts it, a real-time hub negotiate being the usual case, meter that one per client
-          IP instead of exempting it with the rest.</li>
-          <li><strong>Key brute-force protection on the submitted identity, not the principal.</strong> At login there is no
-          principal. Lockout has to key on the email being tried and the client IP, which is exactly what lets it
-          run before authentication.</li>
+          an exemption anybody can claim. Exempt from the general cap does not mean unbounded: give a public
+          document its own generous per-IP window.</li>
+          <li><strong>Do not pretend one window fits the whole anonymous surface.</strong> A window sized for browsing is far
+          too loose for credentials, and one sized for credentials would throttle browsing. Name the gap and
+          cover the credential endpoints with controls shaped to the threats that live there. Where an anonymous
+          route is expensive and nothing upstream counts it, a real-time hub negotiate being the usual case,
+          meter it in a window of its own.</li>
+          <li><strong>Key brute-force protection on the submitted identity and the network, not the principal.</strong> At login
+          there is no principal. Lock the account on the network the failures came from, so knowing someone&#39;s
+          address is not enough to lock them out, and keep a much higher account-wide ceiling for guessing spread
+          across many networks.</li>
           <li><strong>Count the attempts a per-account counter cannot see.</strong> One password against a thousand addresses
-          reads as one failure per account and trips nothing. A per-source window over the credential endpoints
-          is the control for that, and it belongs on the shared base class so an endpoint
+          reads as one failure per account and trips nothing. A tight per-source window over the credential
+          endpoints is the control for that, and it belongs on the shared base class so an endpoint
           has to opt <em>out</em> rather than opt in. Then test that the attribute is still there: a dropped
           security attribute breaks no behaviour a human would notice.</li>
           <li><strong>Prefer backoff to a hard block, and TTL to a table.</strong> Exponential backoff frustrates automated
-          guessing while a legitimate user&#39;s brief lockout self-heals, and cache-with-TTL state means a lockout&#39;s
-          natural lifetime is its expiry, not a row you have to clean up.</li>
+          guessing while a legitimate user&#39;s brief lockout self-heals, and state with a lifetime means a lockout&#39;s
+          natural end is its expiry, not a row you have to clean up. Count atomically, and record the lockout
+          somewhere that survives the cache going away.</li>
           <li><strong>Bound concurrency separately from arrival rate.</strong> A rate limiter caps how fast requests come in; it
           says nothing about how much state stays resident. Where a request opens something that lives on (a
           server-rendered circuit, a long-lived connection, a session), cap the number held at once, in the host
           that holds them.</li>
           </ol>
           <p>The takeaway: <strong>a request cap, a per-source credential throttle and a brute-force guard are not three
-          flavors of the same control. The cap protects the authenticated surface it can attribute; the throttle
-          protects the anonymous surface the cap must exempt; the guard protects the individual account neither of
-          them counts. Draw the lines where each key runs out, put the right control on each side, and the whole
-          edge is covered with no single mechanism pretending to do a job it structurally cannot.</strong></p>
+          flavors of the same control. The cap protects throughput, per principal or per address, at limits sized
+          for ordinary use; the throttle protects the credential endpoints at a rate sized for credentials; the
+          guard protects the individual account neither of them counts. Draw the lines where each key and each
+          limit runs out, put the right control on each side, and the whole edge is covered with no single
+          mechanism pretending to do a job it structurally cannot.</strong></p>
           <hr>
           <p><strong>What we covered:</strong> why &quot;turn on rate limiting&quot; is not one decision but three (who, by what key, what is
-          exempt), how MMCA.Common&#39;s authenticated-only global limiter (<code>AddCommonRateLimiting</code>) caps attributable
-          per-principal traffic subject-first and exempts infrastructure and anonymous traffic outside the real-time
-          hub paths, why that exemption leaves the most-attacked endpoints uncovered, how <code>ILoginProtectionService</code>
-          closes part of that gap with email-keyed exponential-backoff lockout and a per-IP registration throttle
-          that key on the submitted identity rather than a principal, how the <code>&quot;auth-ip&quot;</code> per-source window closes
-          the rest by catching password spray that no per-account counter can see and is attached by default to
-          twelve anonymous credential actions on seven framework controller bases rather than
-          left to each app to remember, what the settings layer adds on top (a bound <code>&quot;RateLimiting&quot;</code> section, the
-          hub-path controls, a selectable sliding window, and an opt-in shared Redis counter for three of the
-          partitions, which ADC&#39;s services turn on in production), why the UI origin is its own edge with a framework
-          kit of its own (a per-IP window chained with a concurrency ceiling, plus a circuit ceiling), and the honest
-          boundaries in all three: principal-dependence, config order, silently-droppable attributes, shared-IP
-          coarseness, the DoS-on-the-user lever, cache state under scale-out, and fail-open login protection during a
-          cache outage.</p>
+          exempt), how MMCA.Common&#39;s global limiter (<code>AddCommonRateLimiting</code>) caps authenticated traffic per
+          principal subject-first and anonymous traffic per client address at a browsing-sized 300 a minute, with
+          infrastructure exempt, the hub paths on their own window, a trusted UI host counted per visitor and the
+          window switched off behind a gateway, why a browsing-sized window leaves the credential endpoints
+          under-protected, how <code>ILoginProtectionService</code> closes part of that gap with an exponential-backoff lockout
+          counted per account and network with an account-wide ceiling, plus a per-IP registration throttle, keyed
+          on the submitted identity rather than a principal, how the <code>&quot;auth-ip&quot;</code> per-source window closes the rest
+          by catching password spray that no per-account counter can see and is attached by default to thirteen
+          anonymous credential actions on seven framework controller bases rather than left to each app to
+          remember, what the settings layer adds on top (a bound <code>&quot;RateLimiting&quot;</code> section, the anonymous and
+          hub-path controls, a <code>wellknown</code> window for discovery documents, a selectable sliding window, and an
+          opt-in shared Redis counter for every partition, which ADC&#39;s services turn on in production), why the UI
+          origin is its own edge with a framework kit of its own (a per-IP window chained with a concurrency
+          ceiling, plus a circuit ceiling), and the honest boundaries in all three: address-dependence, config
+          order, silently-droppable attributes, shared-IP coarseness, the narrowed DoS-on-the-user lever, state
+          under scale-out, and how login protection degrades through a cache or Redis outage.</p>
           <p><strong>Next in the series:</strong> Aspire, the one command that brings up the whole distributed stack locally.</p>
           <p><em>MMCA.Common is Apache-2.0 licensed and open source. Star the repo, read the ADRs behind this pattern, or
           <code>dotnet add package MMCA.Common.API</code> and try it.</em></p>
@@ -827,7 +914,7 @@
             <p class="doc-toc-title">On this page</p>
             <ul>
             <li><a href="#why-it-matters">Why it matters</a></li>
-            <li><a href="#the-mmca-answer-an-authenticated-only-global-limiter-plus-two-controls-for-the-surface-it-exempts">The MMCA answer: an authenticated-only global limiter, plus two controls for the surface it exempts</a></li>
+            <li><a href="#the-mmca-answer-a-global-limiter-sized-for-ordinary-traffic-plus-two-controls-sized-for-credentials">The MMCA answer: a global limiter sized for ordinary traffic, plus two controls sized for credentials</a></li>
             <li><a href="#trade-offs-honestly">Trade-offs, honestly</a></li>
             <li><a href="#apply-this-even-without-mmca">Apply this even without MMCA</a></li>
             </ul>

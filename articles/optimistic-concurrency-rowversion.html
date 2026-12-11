@@ -298,8 +298,9 @@
           directly, so unlike the DI-resolved <code>[Idempotent]</code> filter it needs no host registration. It is also an
           action and controller model convention: it goes on an action or on a whole controller, and it documents
           its own two answers, a ProblemDetails <code>412</code> and <code>428</code>, in the action&#39;s response metadata. A fitness rule,
-          <code>ConditionalActionsDoNotRedeclarePreconditionResponses</code>, fails the build on a guarded action that declares
-          either status by hand. Before the action runs the filter decodes <code>If-Match</code> and places the token in
+          <code>ConditionalActionsDoNotRedeclarePreconditionResponses</code>, run over each consumer&#39;s module controllers, fails
+          the build on a guarded action there that declares either status by hand (the framework&#39;s own
+          <code>CrudEntityControllerBase.UpdateAsync</code> declares both itself and sits outside the rule&#39;s reach). Before the action runs the filter decodes <code>If-Match</code> and places the token in
           <code>HttpContext.Items</code> under <code>TokenItemKey</code>, where the action reads it back with
           <code>SupportsIfMatchAttribute.RequiredToken</code>. Most actions never make that call themselves: <code>ApiControllerBase</code>
           carries two conditional-write helpers that read the token, build the command from it and dispatch it,
@@ -331,53 +332,61 @@ PUT /orders/42/pay
 <span class="hljs-attribute">If-Match</span><span class="hljs-punctuation">: </span>W/&quot;AAAAAAAAB9E=&quot;
 412 Precondition Failed</code></pre>
           <p>The generic <code>UpdateAsync</code> on <code>CrudEntityControllerBase</code> carries the attribute, so every CRUD <code>PUT</code>
-          inherits the precondition without anyone remembering it. Beyond that it is applied by hand, on 45 actions
-          across 25 controllers in the three consumer apps today: 26 across twelve controllers in Store (in Sales,
-          two in <code>OrdersController</code>, one in <code>GuestOrdersController</code>, three in <code>OrderFulfillmentController</code> and two
+          inherits the precondition without anyone remembering it. Beyond that it is applied by hand, on 48 actions
+          across 27 controllers in the three consumer apps today: 27 across twelve controllers in Store (in Sales,
+          two in <code>OrdersController</code>, one in <code>GuestOrdersController</code>, three in <code>OrderFulfillmentController</code> and three
           in <code>InventoryItemsController</code>; in Catalog, four each in
           <code>ProductAttributesController</code> and <code>ProductVariantsController</code>, two each in <code>CategoriesController</code> and
           <code>ReviewModerationController</code>, and one each in <code>ProductsController</code>, <code>ProductImagesController</code> and
-          <code>ReviewsController</code>; in Identity, three in <code>CustomersController</code>) and 16 across twelve in ADC (three in
+          <code>ReviewsController</code>; in Identity, three in <code>CustomersController</code>) and 18 across fourteen in ADC (three in
           Engagement&#39;s <code>SessionQuestionsController</code>, two in its <code>LivePollsController</code>, two in Conference&#39;s
-          <code>EventLifecycleController</code>, and one each in nine more Conference controllers), and three in Helpdesk&#39;s
-          <code>TicketsController</code>. All but three of those 45 run through the <code>ApiControllerBase</code> helpers; Store&#39;s
+          <code>EventLifecycleController</code>, and one each in eleven more Conference controllers), and three in Helpdesk&#39;s
+          <code>TicketsController</code>. All but three of those 48 run through the <code>ApiControllerBase</code> helpers; Store&#39;s
           <code>GuestOrdersController.CancelAsync</code> and the ADC <code>EventsController</code> and <code>SessionsController</code> updates read
           the token with <code>RequiredToken</code> themselves, as the generic <code>UpdateAsync</code> does. Nothing here decides
           conditional GET. The tag exists to be stated back on the next write, and there is no <code>If-None-Match</code>
           handling and no 304 path.</p>
           <h2 id="the-invariant-one-source-for-the-precondition">The invariant: one source for the precondition</h2>
           <p>A convention that lives only in a code-review checklist rots. So the one-transport rule is enforced
-          mechanically. <code>ArchitectureRules.UpdateRequestsAreNotConcurrencyAware</code> scans each module&#39;s Application
-          assemblies for every type whose simple name ends in <code>UpdateRequest</code> and flags any that <em>does</em> implement
-          <code>IConcurrencyAware</code>, because a token in the body would give the same check a second, competing source.
-          <code>ConcurrencyConventionTestsBase</code> exposes it as a single <code>[Fact]</code>,
+          mechanically. <code>ArchitectureRules.UpdateRequestsAreNotConcurrencyAware</code> scans each module&#39;s Shared,
+          Application and API assemblies for every class or struct whose simple name ends in <code>UpdateRequest</code> and
+          flags any that <em>does</em> implement <code>IConcurrencyAware</code>, because a token in the body would give the same check
+          a second, competing source. <code>ConcurrencyConventionTestsBase</code> exposes it as a single <code>[Fact]</code>,
           <code>UpdateRequests_ShouldNotImplement_IConcurrencyAware</code>, and all three consumers subclass it: ADC, Store
           and Helpdesk each supply their own <code>IArchitectureMap</code>. The rule only has something to check where a
-          mapped module Application assembly declares an <code>*UpdateRequest</code> type. ADC&#39;s Conference Application layer
-          declares nine, so ADC&#39;s run is the one that exercises it. Store declares none, and Helpdesk&#39;s one,
-          <code>TicketUpdateRequest</code>, lives in the Tickets Shared assembly, which its map registers as a Shared layer,
-          so both runs pass vacuously. So does MMCA.Common&#39;s own subclass: the framework&#39;s map declares no module
-          Application assemblies. This is invariant-over-discipline (ADR-015), and it is the type-level half of the
+          mapped module layer declares an <code>*UpdateRequest</code> type. ADC&#39;s Conference Application layer declares nine,
+          and Helpdesk&#39;s one, <code>TicketUpdateRequest</code>, lives in the Tickets Shared assembly its map registers, so
+          both of those runs exercise it. Store declares none, so its run passes vacuously. MMCA.Common&#39;s own
+          inherited run is vacuous too, because the framework&#39;s map declares no module layers; the same test class
+          carries fixture facts that register a body-token request under each scanned module layer and assert that
+          the rule bites. This is invariant-over-discipline (ADR-015), and it is the type-level half of the
           rule, narrow by construction: it matches the name suffix plus the interface, so a request named
           otherwise, or one carrying a plain token property without implementing <code>IConcurrencyAware</code>, passes it.
           The 428 is the caller-level half, and that half holds on every guarded action: a client cannot skip the
-          precondition. Which actions are guarded is a separate question that no rule answers: the attribute is
-          opt-in per action, and an unguarded write is still last-write-wins.</p>
+          precondition. Which actions are guarded is a separate question the framework leaves to each consumer:
+          the attribute is opt-in per action, and an unguarded write is still last-write-wins. ADC answers it for
+          its Conference API with its own test, <code>ConditionalWriteConventionTests</code>, which fails any PUT that lacks
+          <code>[SupportsIfMatch]</code> unless an allow-list names it with a reason, and fails an allow-list entry that no
+          longer names an unconditional PUT.</p>
           <p>Both apps have adopted the pattern end to end. In ADC, <code>UpdateSessionHandler</code> overrides <code>RowVersion</code> to
           report the token that arrived on <code>UpdateSessionCommand</code>, <code>SessionDTO</code> implements <code>IConcurrencyAware</code>, and
           <code>SessionUpdateRequest</code> implements only its field contract. In Store, the same shape runs across all three
           modules: Catalog and Identity edits are appliers over the shared handler base (changing a customer&#39;s
           email, changing a product&#39;s brand), and the Sales order transitions (<code>PayOrderHandler</code>,
-          <code>DeliverOrderHandler</code>, <code>CancelOrderHandler</code>, <code>ShipOrderHandler</code>, <code>UpdateShipmentHandler</code>) each report the
-          command&#39;s token the same way. Two of them, <code>PayOrderHandler</code> and <code>CancelOrderHandler</code>, also compare the
-          token by hand (<code>OrderConcurrency.EnsureCurrent</code>) before they call the payment provider, because the
-          framework&#39;s check runs at the save, after the mutation, and a provider call cannot be taken back. That
+          <code>DeliverOrderHandler</code>, <code>CancelOrderHandler</code>, <code>GuestCancelOrderHandler</code>, <code>ShipOrderHandler</code>,
+          <code>UpdateShipmentHandler</code>) each report the command&#39;s token the same way. Three of them also compare the
+          token by hand (<code>OrderConcurrency.EnsureCurrent</code>) before they call the payment provider: <code>PayOrderHandler</code>
+          directly, and the two cancel handlers through the cancellation sequence they share,
+          <code>OrderCancellation.CancelAsync</code>. The framework&#39;s check runs at the save, after the mutation, and a
+          provider call cannot be taken back. That
           compare is an early refusal, not the guard: the <code>WHERE</code>-clause check still runs on the save. A stale
           token caught early is an <code>Error.Conflict</code> with code <code>Order.Concurrency.Stale</code>, which the filter relabels
           to 412, so the <code>/orders/42/pay</code> exchange above answers 412 under that code rather than
-          <code>Concurrency.PreconditionFailed</code>. The guest cancel route, <code>GuestOrdersController.CancelAsync</code>, runs the
-          same <code>CancelOrderHandler</code> but answers every handler failure as a 404, so there an early stale refusal is
-          a 404; only a thrown <code>DbUpdateConcurrencyException</code> still becomes a 412 through the filter. Both apps run
+          <code>Concurrency.PreconditionFailed</code>. The guest cancel route, <code>GuestOrdersController.CancelAsync</code>, dispatches
+          a <code>GuestCancelOrderCommand</code> to <code>GuestCancelOrderHandler</code>, which finds the order by its access token and
+          then runs that same shared cancellation, but the route answers every handler failure as a 404, so there an
+          early stale refusal is a 404; only a thrown <code>DbUpdateConcurrencyException</code> still becomes a 412 through the
+          filter. Both apps run
           one database per service (ADR-006), and every table mapped
           from an auditable entity carries the <code>RowVersion</code> column from the migration that creates it: Store&#39;s
           Catalog <code>InitialCreate</code> adds it to the aggregate tables (its inbox and outbox tables carry none), and the
@@ -389,11 +398,12 @@ PUT /orders/42/pay
           path: a write with no <code>If-Match</code> is a 428 and stops there. Scripts and generic REST tools have to do a
           GET first, and a client that drops the header sees an immediate error instead of a silent overwrite.
           That is the trade the framework makes, deliberately.</li>
-          <li><strong>Opt-in per action.</strong> <code>[SupportsIfMatch]</code> has to be applied, and no fitness rule requires it anywhere,
+          <li><strong>Opt-in per action.</strong> <code>[SupportsIfMatch]</code> has to be applied, and no framework fitness rule requires it,
           so a conditional write exists exactly where someone annotated one. The handler base&#39;s <code>RowVersion</code>
           override defaults to no token, and with no token it skips the stamp, so an endpoint nobody guarded is
-          last-write-wins with no error. The fitness rule covers what an update request must not carry, not which
-          actions are guarded.</li>
+          last-write-wins with no error. The framework&#39;s fitness rule covers what an update request must not
+          carry, not which actions are guarded; a consumer that wants a conditional default writes that check
+          itself, as ADC does for its Conference PUTs.</li>
           <li><strong>The 409 is coarse, and only the guarded concurrency path escapes it.</strong> Every <code>DbUpdateException</code>
           that reaches the global handler maps to one 409 with a generic message, so on an unguarded endpoint a
           client cannot tell a concurrency conflict from a unique-constraint or foreign-key violation. That is
@@ -410,18 +420,23 @@ PUT /orders/42/pay
           on every insert and update and by <code>EFRepository</code> on a set-based <code>ExecuteUpdateAsync</code>. Cosmos gets no framework concurrency token at all: its engine declares
           <code>RowVersionStrategy.None</code> and its context skips <code>ConfigureConcurrencyTokens</code>, so <code>[SupportsIfMatch]</code>
           over a Cosmos-mapped entity stamps an original value on a property EF does not compare.</li>
-          <li><strong>A child-level precondition costs a second field.</strong> <code>If-Match</code> names exactly one version, and that slot
-          belongs to the aggregate root, so a write that needs to condition on a child row states that second
-          precondition in the body: Store&#39;s <code>ProductVariantChangePriceRequest</code> carries a required
-          <code>VariantRowVersion</code> (and no product token at all), which the child-typed <code>SetOriginalRowVersion</code> overload
-          stamps on the tracked variant. A conflicting edit to the <em>same</em> variant then fails the precondition even
-          when the product row was untouched. Two preconditions on one write is the price of keeping the aggregate
-          boundary intact.</li>
-          <li><strong>Every conditional write that saves touches the root.</strong> <code>TouchConcurrencyToken</code> marks the aggregate
-          root modified so the precondition is actually evaluated, which means a conditional write emits a root
-          UPDATE and advances the root&#39;s token, even when only a child row changed. (An idempotent no-op that calls
-          <code>SkipSave</code> writes nothing, so it neither touches the root nor evaluates the token.) Correctness over a spared
-          statement: the cost is that every other editor holding that aggregate&#39;s tag now has a stale one.</li>
+          <li><strong>A child-level precondition costs a second field or the root&#39;s guard.</strong> <code>If-Match</code> names exactly one
+          version, so a write that conditions on a child row decides which version that slot carries. Store keeps
+          it for the aggregate root and states the child&#39;s precondition in the body: its
+          <code>ProductVariantChangePriceRequest</code> carries a required <code>VariantRowVersion</code> (and no product token at all),
+          which the child-typed <code>SetOriginalRowVersion</code> overload stamps on the tracked variant. A conflicting edit
+          to the <em>same</em> variant then fails the precondition even when the product row was untouched. Two
+          preconditions on one write is the price of conditioning both rows. ADC&#39;s room and category-item PUTs give
+          the slot to the child instead: the handler stamps the header&#39;s token on the tracked room or category
+          item through the same overload and reports no root token, so the child&#39;s UPDATE is guarded and the
+          aggregate root is not conditioned by that write at all.</li>
+          <li><strong>A write that conditions the root also touches it.</strong> When the handler reports a root token,
+          <code>TouchConcurrencyToken</code> marks an otherwise unchanged aggregate root modified so the precondition is
+          actually evaluated, which means the write emits a root UPDATE and advances the root&#39;s token, even when
+          only a child row changed. (An idempotent no-op that calls <code>SkipSave</code> writes nothing, so it neither
+          touches the root nor evaluates the token, and a child-token write such as ADC&#39;s room PUT reports no
+          root token, so it leaves the root alone.) Correctness over a spared statement: the cost is that every
+          other editor holding that aggregate&#39;s tag now has a stale one.</li>
           <li><strong>Adoption is a schema step per database.</strong> Every auditable table needs the <code>RowVersion</code> column for the
           token to exist there, so a new database, or a table added later, has no version to condition on until
           its migration carries the column.</li>

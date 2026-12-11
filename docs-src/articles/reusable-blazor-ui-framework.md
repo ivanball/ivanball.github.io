@@ -1,7 +1,7 @@
 # A list page in a few lines: a reusable Blazor UI framework with the same discipline as the backend
 
 > Series: MMCA.Common · Article #37 (deep-dive) · Pillar P2,P5 · Group G15 · Rubric §18,§19,§20,§22,§23 · ADR-056 · ADR-067 · ADR-136 · ADR-146 ·
-> Status: grounded in `MMCA.Common/Source/Presentation/MMCA.Common.UI` and `MMCA.Common.UI.Web/Pwa` (v1.319.0 source),
+> Status: grounded in `MMCA.Common/Source/Presentation/MMCA.Common.UI`, `MMCA.Common.UI.Web` (`Pwa`, `Hosting`, `SameOriginProxy`) and `MMCA.Common.API/SessionCookies` (v1.344.0 source),
 > `Website/docs-src/onboarding/group-15-common-ui-framework.md`, `group-25-adc-host-composition.md`. No em dashes.
 
 **Subtitle:** This series has been backend all the way down. But the front end is where DRY usually goes to die: every list screen re-implements paging, sort, filter, loading, and teardown. Here is the same ports-and-base-classes discipline, applied to Blazor, so a list page is a few lines instead of a few hundred.
@@ -154,9 +154,9 @@ The page keeps its model, its fields and its service call; the order of those se
 
 A page in this framework never injects a raw `HttpClient`. It injects `IEntityService<TEntityDTO, TIdentifierType>`, a generic CRUD contract: `GetAllAsync`, `GetPagedAsync`, `GetByIdAsync`, `AddAsync`, `UpdateAsync`, `DeleteAsync`, plus a `GetAllForLookupAsync` for dropdowns. Every member returns a `Result`, the same railway type the server produced. `GetPagedAsync` returns a `Result` wrapping an `(Items, TotalItems)` tuple shaped exactly for a server-side grid, and a missing entity from `GetByIdAsync` is a `NotFound` failure, never a success carrying null. A page branches on the outcome instead of catching an exception.
 
-The behavior behind that interface comes from an abstract base, `EntityServiceBase<TEntityDTO, TIdentifierType>`. A concrete module service is mostly an endpoint string. Every verb routes through one dispatch chokepoint, `SendRequestAsync`, so retry, auth, and error handling are applied identically to every call. The error handling is the subtle, valuable part: the call runs through an `HttpResultExecutor` that turns transport faults into failures, and every response is read through a `ProblemDetailsResultReader` that rebuilds the server's structured Problem Details payload (a domain failure, a validation failure) as a `Result` with its original `ErrorType` intact. The base states the rule in source: nothing in it throws for a server answer, and the only exception that escapes is the caller's own cancellation. A backend `Result.Failure` therefore surfaces to the page as the server's real message and error type, not a generic "server error."
+The behavior behind that interface comes from an abstract base, `EntityServiceBase<TEntityDTO, TIdentifierType>`. A concrete module service is mostly an endpoint string. Every verb routes through one dispatch chokepoint, `SendRequestAsync` (inherited from `AuthenticatedServiceBase`, below, so a non-CRUD service uses the same one), so retry, auth, and error handling are applied identically to every call. The error handling is the subtle, valuable part: the call runs through an `HttpResultExecutor` that turns transport faults into failures, and every response is read through a `ProblemDetailsResultReader` that rebuilds the server's structured Problem Details payload (a domain failure, a validation failure) as a `Result` with its original `ErrorType` intact. The base states the rule in source: nothing in it throws for a server answer, and the only exception that escapes is the caller's own cancellation. A backend `Result.Failure` therefore surfaces to the page as the server's real message and error type, not a generic "server error."
 
-`EntityServiceBase` derives in turn from `AuthenticatedServiceBase`, which owns the two cross-cutting concerns of any outbound API call. One is a Polly retry policy: three retries with exponential backoff (0.5, 1, and 2 seconds plus up to 250 milliseconds of jitter, so a fast-failing call waits at most about 4.25 seconds in total before the failure surfaces) on `HttpRequestException` or a retryable status, meaning any 5xx except the permanent 501 and 505, plus 408 and 429, with each retried response disposed so a sustained outage does not leak connections. A 429 that names a `Retry-After` delay is waited out for exactly that delay instead of the backoff, and is not retried at all when the delay exceeds `HttpResilienceDefaults.MaxRetryAfterWait` (8 seconds), because a rate-limit window that will not reset within any wait worth holding the user for should surface at once. A status is retried only when re-sending is safe: GET, PUT, DELETE and the other idempotent verbs always are, while a POST or PATCH is retried only when its request carried an `Idempotency-Key` the server deduplicates on, because without one a retried create is a second request. The same rule gates the `HttpRequestException` arm: a POST or PATCH with no key is retried after a transport fault only when the fault happened before the request left the client (name resolution, the TCP connect, or the TLS handshake), since any later failure may already have reached the server. The other is stamping the JWT bearer token onto a freshly created `"APIClient"` `HttpClient` from `IHttpClientFactory`. That base exists for a precise Blazor Server reason, documented in source: `IHttpClientFactory` builds its handler chain in a separate DI scope from the Blazor circuit, so the conventional delegating handler cannot reach the circuit-scoped storage that holds the in-memory access token. Reading the token directly and setting the header on a fresh client is the smallest correct fix for that scope mismatch.
+`EntityServiceBase` derives in turn from `AuthenticatedServiceBase`, which owns the cross-cutting concerns of any outbound API call: the retry policy, the bearer token, and the central dispatch itself, which carries an optional `Idempotency-Key` and an optional `If-Match` entity tag across every attempt and returns the outcome as a `Result`. The retry is a Polly policy: three retries with exponential backoff (0.5, 1, and 2 seconds plus up to 250 milliseconds of jitter, so a fast-failing call waits at most about 4.25 seconds in total before the failure surfaces) on `HttpRequestException` or a retryable status, meaning any 5xx except the permanent 501 and 505 and a 500 the server marks as a commit with an unknown outcome (the write may already be durable, so it is never resent, whatever the request), plus 408 and 429, with each retried response disposed so a sustained outage does not leak connections. A 429 that names a `Retry-After` delay is waited out for exactly that delay instead of the backoff, and is not retried at all when the delay exceeds `HttpResilienceDefaults.MaxRetryAfterWait` (8 seconds), because a rate-limit window that will not reset within any wait worth holding the user for should surface at once. A status is retried only when re-sending is safe: GET, PUT, DELETE and the other idempotent verbs always are, while a POST or PATCH is retried only when its request carried an `Idempotency-Key` the server deduplicates on, because without one a retried create is a second request. The same rule gates the `HttpRequestException` arm: a POST or PATCH with no key is retried after a transport fault only when the fault happened before the request left the client (name resolution, the TCP connect, or the TLS handshake), since any later failure may already have reached the server. The bearer half stamps the JWT onto a freshly created `"APIClient"` `HttpClient` from `IHttpClientFactory`. That exists for a precise Blazor Server reason, documented in source: `IHttpClientFactory` builds its handler chain, including the auth delegating handler, in a separate DI scope from the Blazor circuit, so the handler holds a different token storage instance than the component. The base therefore reads the token from the circuit-scoped storage it was given, sets the header on a fresh client, and tells the handler which storage that bearer came from, so a 401 the handler meets reaches the storage the component's auth state listens to.
 
 The shape is the same one the backend uses for everything: an interface the consumer programs against, a base class that carries the 80 percent, and a composition root that wires the transport. The UI is just another consumer of ports.
 
@@ -177,6 +177,8 @@ The typography half of the theme has a quieter version of the same duplication p
 Modern Blazor's `InteractiveAuto` renders a page up to three times: static SSR, then interactive Server, then WASM. Naively, each transition re-runs the data fetch, and the user sees a grid populate, blank, and re-populate. `DataGridListPageBase` solves this with Blazor's `PersistentComponentState`.
 
 During the SSR pre-render pass, the base serializes the grid's already-fetched rows into a tiny private record, `PersistedGridState`, a `(List<TDto> Items, int TotalItems)` payload embedded in the pre-rendered HTML. On the first interactive `ServerData` call, the base takes that payload back out and returns it directly, skipping the round-trip entirely. The fetch-cancel-refetch flicker of the render-mode handoff disappears.
+
+That payload is bounded. The browser sends the persisted state back inside the circuit-start message, so a wide grid of large DTOs at a large page size could outgrow it and leave the page reconnecting forever. The base therefore persists through `TryPersistAsJsonWithinBudget`, which serializes once and keeps the payload only when it fits `PrerenderStateBudget`: 14 KB of JSON per key and 16 KB across the whole page. Over budget nothing is persisted, and the first interactive load fetches as it would with no prerender at all, so the flicker returns for exactly the pages too big to carry it.
 
 Navigation state is handled with a complementary principle: the URL is the source of truth. Paging, sort, and filter live in the query string (terse keys like `p`, `ps`, `s`, `sd`, `f:<name>`), so deep links and browser back-and-forward replay a list view exactly. A companion service codes state into and out of the address bar, emitting a key only when it differs from the default so a pristine list page yields a clean query-less URL, and using replace-history rather than push so each filter keystroke does not pollute the back stack. The noisier scroll position lives in a per-circuit `ListPageStateService` backed by an in-memory dictionary that mirrors through `sessionStorage`, so state survives circuit teardown, force-load navigations, and the SSR-to-WASM transition. URL plus memory plus session plus the prerender cache cover the full matrix of how a user can leave a list and come back to it.
 
@@ -248,8 +250,8 @@ server-side `IModule` contract from earlier in this series: "add a module" becom
 on each side instead of a host edit per contribution point, and the same shell serves a web head, a
 WASM client, and a MAUI hybrid head with different module sets.
 
-Every module UI in both consumer apps implements it, as do the framework's own notification module
-and the backend-less component gallery. One honest caveat: the reference seed does not. MMCA.Helpdesk
+Every module UI in both consumer apps implements it, as do the framework's own notification and
+two-factor modules and the backend-less component gallery. One honest caveat: the reference seed does not. MMCA.Helpdesk
 deliberately keeps its own `Routes.razor` and `MainLayout`, so an adopter reading that seed gets the
 framework's components without this composition model.
 
@@ -262,14 +264,17 @@ Token refresh is the cleanest example, because the right answer genuinely differ
 ```csharp
 // Browser default: the refresh token lives in an HttpOnly cookie.
 // A same-origin JS helper POSTs to /auth/session/token; the cookie rides along;
-// the host refreshes server-side and returns ONLY the access token. JS never
-// sees the refresh token, so there is no XSS exfiltration surface for it.
+// the host validates or refreshes server-side and answers with an unsigned,
+// claims-only copy of the access token (alg none) that authorizes nothing. JS
+// sees neither the refresh token nor the signed credential.
 public sealed class SameOriginProxyTokenRefresher : ISessionAwareTokenRefresher { /* ... */ }
 
-// Blazor Server with the same-origin API proxy enabled (AddCommonSameOriginApiProxy
-// swaps this in): the circuit asks /auth/session/handoff for a protected handoff and
-// opens it on the server, so the access token only ever exists in circuit memory.
-internal sealed class HandoffTokenRefresher : ISessionAwareTokenRefresher { /* ... */ }
+// Blazor Server with the same-origin API proxy (AddCommonSameOriginApiProxy swaps
+// this in, and AddMmcaBlazorWebHost calls it for every composed web host): the
+// circuit asks /auth/session/handoff for a protected handoff and opens it on the
+// server, so the access token only ever exists in circuit memory.
+// IForcedRefreshTokenRefresher is internal and extends ISessionAwareTokenRefresher.
+internal sealed class HandoffTokenRefresher : IForcedRefreshTokenRefresher { /* ... */ }
 
 // MAUI: there is no browser DOM, hence no XSS surface. The refresh token sits in
 // OS SecureStorage (iOS Keychain / Android Keystore) and is exchanged directly
@@ -277,7 +282,7 @@ internal sealed class HandoffTokenRefresher : ISessionAwareTokenRefresher { /* .
 public sealed class DirectApiTokenRefresher : ISessionAwareTokenRefresher { /* ... */ }
 ```
 
-All three return `Task<string?>` from `ITokenRefresher`, and that `null` answers two different things: "there is no session" and "the attempt failed transiently." So each also implements `ISessionAwareTokenRefresher`, which extends `ITokenRefresher` with a `TryAcquireAccessTokenAsync` that reports which one happened. Token storage starts its signed-out grace period only on the definitive "no session," so one 429 or one dropped connection does not sign a signed-in user out. The higher-level `AuthUIService` calls the same code path regardless of host. Above it, a custom `JwtAuthenticationStateProvider` reads claims from the stored JWT client-side and pushes auth-state changes so Blazor's `AuthorizeView` and `CascadingAuthenticationState` react instantly after login or refresh, with the server still validating every request as the real authority. The whole client-side auth surface, login, register, OAuth code-exchange, logout, refresh, change-password, password reset, and the list of active sessions with single and all-session revoke, sits behind `IAuthUIService` and depends only on `Shared` auth DTOs, so it too honors the UI-to-Shared-only rule.
+All three return `Task<string?>` from `ITokenRefresher`, and that `null` answers two different things: "there is no session" and "the attempt failed transiently." So each also implements `ISessionAwareTokenRefresher` (the handoff refresher through the internal interface that extends it), which extends `ITokenRefresher` with a `TryAcquireAccessTokenAsync` that reports which one happened. Token storage starts its signed-out grace period only on the definitive "no session," so one 429 or one dropped connection does not sign a signed-in user out. Refresh is driven by those token storage services (the WebAssembly, MAUI secure-store and Blazor Server ones), each calling whatever refresher its host registered, so no caller above them branches on the host; the higher-level `AuthUIService` never touches a refresher at all. Above it, a custom `JwtAuthenticationStateProvider` reads claims from the stored JWT client-side and pushes auth-state changes so Blazor's `AuthorizeView` and `CascadingAuthenticationState` react instantly after login or refresh, with the server still validating every request as the real authority. The whole client-side auth surface, login, register, OAuth code-exchange, logout, change-password, password reset, the list of active sessions with single and all-session revoke, and the sign-in history, sits behind `IAuthUIService` and depends only on `Shared` auth DTOs, so it too honors the UI-to-Shared-only rule.
 
 The payoff is concrete. Adding a platform, or a stricter mode of an existing one, is "implement these interfaces," not "fork the UI." The threat model differs per host, so the implementations differ, but the components above them never know.
 
@@ -285,7 +290,7 @@ The payoff is concrete. Adding a platform, or a stricter mode of an existing one
 
 A web head can sit on a phone home screen or install as a desktop app once it ships a web app manifest and, for an offline page, a service worker. The usual service worker recipe caches pages so the app opens offline, and on these hosts that recipe is a data leak. Every first page load is prerendered on the server, and on ADC and Store it renders under the HttpOnly session cookie, so a cached navigation would hand one user's prerendered page to whoever opens the app next on that device, and would keep showing a signed-out user their old pages.
 
-So the dangerous rule lives in one reviewed place, the host-side package `MMCA.Common.UI.Web`, rather than in a per-app copy that could drift. A host calls `app.MapCommonServiceWorker()`, which maps `GET /service-worker.js` at the site root: anonymous, excluded from the OpenAPI description, and served with `Cache-Control: no-cache`. It is an endpoint rather than a static file for two reasons. A worker's scope is capped at its script's folder, and a Razor class library asset served from `/_content/<package>/` could control only that folder. And the script is an embedded resource into which the endpoint writes the package's informational version, so every framework release is a byte change the browser installs on its next update check. The worker itself is short, and its fetch handler is the whole policy:
+So the dangerous rule lives in one reviewed place, the host-side package `MMCA.Common.UI.Web`, rather than in a per-app copy that could drift. The framework's web pipeline, `UseMmcaBlazorWebPipeline`, calls `app.MapCommonServiceWorker()` right after it maps the static assets, and that maps `GET /service-worker.js` at the site root: anonymous, excluded from the OpenAPI description, and served with `Cache-Control: no-cache`. It is an endpoint rather than a static file for two reasons. A worker's scope is capped at its script's folder, and a Razor class library asset served from `/_content/<package>/` could control only that folder. And the script is an embedded resource into which the endpoint writes the package's informational version, so every framework release is a byte change the browser installs on its next update check. The worker itself is short, and its fetch handler is the whole policy:
 
 ```javascript
 self.addEventListener('fetch', (event) => {
@@ -308,14 +313,14 @@ self.addEventListener('fetch', (event) => {
 
 Only GET navigations are handled. API calls, the Blazor circuit, hubs and framework files return from the handler untouched and take the browser's default network path. A navigation always goes to the network, with navigation preload enabled so routing it through the worker adds no latency, and only when the network fails does the worker answer with `/_content/MMCA.Common.UI.Web/offline.html`, the one response it precaches at install. Activation deletes every earlier version's offline cache. The browser half is `_content/MMCA.Common.UI.Web/pwa-register.js`, a separate file because the production content-security policy blocks inline script, which registers the worker with scope `/` only in a secure context and only after the page `load` event, so registration never competes with first paint.
 
-A service worker is the one deployed artifact that outlives a rollback, because a bad one stays on a visitor's device until a newer one replaces it. Hence the kill switch: setting `Pwa:ServiceWorker:Enabled` to `false` makes the same endpoint serve a retired worker with no fetch handler that deletes the offline cache, and since the script is never cached, every installed client takes it on its next navigation. Retiring the worker is a configuration change, not a release. The host owns only its identity: ADC maps the worker next to its static assets in `Program.cs`, and its `App.razor` carries the manifest link, its teal `theme-color` and the register script tag. The honest limits: there is no offline content (an installed app shows the offline page for every navigation while offline, including pages just seen), the offline page is English-only, and the test gate on the never-cache rule is a text check for `cache.put(` and `cache.addAll(` calls, so a cache write of another shape would pass it and code review of the worker holds the rest.
+A service worker is the one deployed artifact that outlives a rollback, because a bad one stays on a visitor's device until a newer one replaces it. Hence the kill switch: setting `Pwa:ServiceWorker:Enabled` to `false` makes the same endpoint serve a retired worker with no fetch handler that deletes the offline cache, and since the script is never cached, every installed client takes it on its next navigation. Retiring the worker is a configuration change, not a release. The host owns only its identity: ADC gets the worker by composing its pipeline with `UseMmcaBlazorWebPipeline`, and its `App.razor` carries the manifest link, its teal `theme-color` and the register script tag. The honest limits: there is no offline content (an installed app shows the offline page for every navigation while offline, including pages just seen), the offline page is English-only, and the test gate on the never-cache rule is a text check for `cache.put(` and `cache.addAll(` calls, so a cache write of another shape would pass it and code review of the worker holds the rest.
 
 ## Trade-offs, honestly
 
 - **This is opinionated UI infrastructure coupled to MudBlazor.** `DataGridListPageBase` is built around `MudDataGrid<T>`, `GridState<T>`, and MudBlazor's viewport observer. The base is reusable across your screens, but it is not framework-agnostic: swapping out MudBlazor would mean rewriting it. The trade is the usual one for a design system, a smaller surface and consistency in exchange for a hard dependency.
-- **The test layer is thorough, and its residuals are narrow.** The shared primitives and the two mobile list components both carry a fast bUnit suite, a render-snapshot tier diffs their markup against committed baselines and fails the build on an unintended structural change, and Playwright axe (WCAG 2.1 AA) plus a render smoke run as a real-browser CI job against a self-hosted gallery, with all three engines (chromium, firefox, and webkit) blocking merge gates. The most logic-heavy component, the desktop `DataGridListPageBase`, carries its own direct bUnit suite (`DataGridListPageBaseTests`, 55 facts and two theories that drive the base through a concrete test page, covering initial load, grid filters translated into the fetch call, page and sort state mirrored to the URL, failed-`Result` and exception paths, error and cancel toast severities, superseded loads returning the newest rows, URL-driven restoration, density and scroll persistence, the mobile card path, the virtualized-window fetch path, and a regression guard for the disposed-token-source race), plus six sibling suites with 54 more test methods between them: a lifecycle suite that disposes the component mid-way through its first-render interop calls and restores session state late, a search-filter suite that keeps a free-text search and a column filter on the same column from overwriting each other, and filter-state, mobile-fetch, prerender-state and unknown-sort suites. What the layer does not cover is narrow: the visual check is markup-snapshot rather than pixel diffing, and there is no mutation testing on the core tier.
+- **The test layer is thorough, and its residuals are narrow.** The shared primitives and the two mobile list components both carry a fast bUnit suite, a render-snapshot tier diffs their markup against committed baselines and fails the build on an unintended structural change, and Playwright axe (WCAG 2.1 AA) plus a render smoke run as a real-browser CI job against a self-hosted gallery, with all three engines (chromium, firefox, and webkit) blocking merge gates. The most logic-heavy component, the desktop `DataGridListPageBase`, carries its own direct bUnit suite (`DataGridListPageBaseTests`, 55 facts and two theories that drive the base through a concrete test page, covering initial load, grid filters translated into the fetch call, page and sort state mirrored to the URL, failed-`Result` and exception paths, error and cancel toast severities, superseded loads returning the newest rows, URL-driven restoration, density and scroll persistence, the mobile card path, the virtualized-window fetch path, and a regression guard for the disposed-token-source race), plus six sibling suites with 55 more test methods between them: a lifecycle suite that disposes the component mid-way through its first-render interop calls and restores session state late, a search-filter suite that keeps a free-text search and a column filter on the same column from overwriting each other, and filter-state, mobile-fetch, prerender-state and unknown-sort suites. Beside them, a conformance folder runs a probe list page and a probe detail page through `DataGridListPageTestsBase` and `DetailPageLoadStateTestsBase`, the packaged bases a consumer subclasses for its own pages, so those bases are exercised in the framework's own CI. What the layer does not cover is narrow: the visual check is markup-snapshot rather than pixel diffing, and there is no mutation testing on the core tier.
 - **Render-mode handling is genuinely complex.** The three-channel persistence (URL, memory, session) plus the prerender cache, plus the `BL0005` suppressions to set the grid page from outside the component, plus catch-and-degrade around every JS interop call, is a lot of machinery. It is the right machinery for the InteractiveAuto lifecycle, but it is not simple, and it earns its keep only because it is written once.
-- **There is still design-system residue, and it sits in the shell's own CSS.** MudBlazor is the only component library: the package ships no Bootstrap, and the shared `NavMenu` brand row is a plain flex row with no CSS framework classes. The residue the design-system scorecard names is narrower: the shared layout's scoped stylesheets (`NavMenu.razor.css`, `MainLayout.razor.css`) fight MudBlazor with dozens of `!important` declarations and some raw nav colors instead of tokens (one nav highlight spells the lightened primary as an `rgba()` value), and the brand family is still defined twice, in C# and in `app.css`, mirrored by the drift gate rather than sourced from one token. A second test in the same suite scans every UI stylesheet, scoped ones included, and fails on a brand hex written anywhere but the `app.css` token definitions. Inline styles are not part of it: an inline-style fitness test (`InlineStyleTests`) keeps styling in `app.css` or a component's scoped stylesheet, and the framework's razor markup carries none. The mobile infinite-scroll list is DOM-bounded by a `MaxRenderedItems` cap, so it is not part of that residue either. The dark palette clears its own contrast scan: the filled-primary button label and error-alert text take dark on-color text (`rgba(0,0,0,0.87)`), locked by a blocking dark-mode axe gate, so both light and dark modes are AA-gated. Client-side Web Vitals are measured too: a `WebVitalsE2ETests` suite asserts LCP, FCP, TTFB, CLS, and INP budgets against the gallery inside the required `ui-e2e` gate on all three engines (INP is skipped only where an engine cannot sample it), so a front-end-performance regression fails the build.
+- **There is still design-system residue, and it sits in the shell's own CSS.** MudBlazor is the only component library: the package ships no Bootstrap, and the shared `NavMenu` brand row is a plain flex row with no CSS framework classes. The residue the design-system scorecard names is narrower: the shared layout's scoped stylesheets (`NavMenu.razor.css`, `MainLayout.razor.css`) fight MudBlazor with dozens of `!important` declarations and some raw `rgba()` nav colors instead of tokens (the hover and active nav highlights do read `--mmca-*` tokens from `app.css`, but the active one holds the lightened primary as a literal `rgba()`, since a custom property cannot take an alpha without `color-mix`), and the brand family is still defined twice, in C# and in `app.css`, mirrored by the drift gate rather than sourced from one token. A second test in the same suite scans every UI stylesheet, scoped ones included, and fails on a brand hex written anywhere but the `app.css` token definitions. Inline styles are not part of it: an inline-style fitness test (`InlineStyleTests`) keeps styling in `app.css` or a component's scoped stylesheet, and the framework's razor markup carries none. The mobile infinite-scroll list is DOM-bounded by a `MaxRenderedItems` cap, so it is not part of that residue either. The dark palette clears its own contrast scan: the filled-primary button label and error-alert text take dark on-color text (`rgba(0,0,0,0.87)`), locked by a blocking dark-mode axe gate, so both light and dark modes are AA-gated. Client-side Web Vitals are measured too: a `WebVitalsE2ETests` suite asserts LCP, FCP, TTFB, CLS, and INP budgets against the gallery inside the required `ui-e2e` gate on all three engines (INP is skipped only where an engine cannot sample it), so a front-end-performance regression fails the build.
 
 None of these argue for going back to per-page plumbing. They argue for closing the last gaps (moving the shell's `!important` overrides and raw nav colors onto tokens, adding pixel-level visual regression) and being clear-eyed that a UI framework is still a framework: a dependency you adopt, not a thing you get for free.
 
@@ -343,43 +348,59 @@ day/dark mode toggle, both persisted on one cookie-and-profile mechanism.
 
 *Tags: .NET, Blazor, C Sharp, Front End, Software Architecture*
 
-*Notes: 2026-11-25 refresh, re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`). Paths below are
-relative to `MMCA.Common/Source/Presentation/MMCA.Common.UI/` unless stated. Anchors marked "re-read 2026-11-25" were opened
-this run; anything marked "carried" keeps its 2026-10-29 (or earlier) anchor and was not re-read this run. (1) DataGridListPageBase
-(`Pages/Common/DataGridListPageBase.cs`, re-read 2026-11-25): errors go through `[Inject] protected IToastService Toast` (`:26`;
-`ISnackbar` appears only inside the internal adapter `Services/MudToastService.cs`, carried); `LoadFailed` `:55`;
-`protected abstract string Title` `:72`; `GridRef` is a get-only virtual property returning `null` (`:177`), so a page overrides
-it rather than binding `@ref` to it; `LoadServerDataAsync` `:918`, answering through `NewestPagedResultAsync` (`:928`, defined
-`:1054`); cancellation and exception toasts `Toast.Info` `:1348`, `Toast.Error` `:1364`; `MobilePageFetcher` `:968`; the fetch
-CTS is linked to `LifetimeToken()` at `:1430-1431`; the viewport switch is in `NotifyBrowserViewportChangeAsync` (`:410`,
-`IsMobileBreakpoint` call `:414`); `PersistedGridState` record `:1907`; rows-per-page restore
-`RestoreCurrentPageAfterRowsPerPageReset` `:711`, called `:802`; `BL0005` suppressions `:400`, `:710`. The superseded-load,
-persist-call and failed-`Result` anchors were not re-located this run (behavior carried). (2) Example page: an illustrative sketch
+*Notes: 2026-12-11 refresh, re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`). Paths below are
+relative to `MMCA.Common/Source/Presentation/MMCA.Common.UI/` unless stated. Anchors marked "re-read 2026-12-11" were opened
+this run; "re-read 2026-11-25" and "carried" anchors were not re-opened this run. (1) DataGridListPageBase (re-read 2026-12-11):
+a partial class across 11 files under `Pages/Common/` (`DataGridListPageBase.cs`, 344 lines, plus `.ColumnFilters`, `.Disposal`,
+`.Fetch`, `.FetchParameters`, `.FirstRender`, `.Layout`, `.Navigation`, `.PagedLoad`, `.Restore`, `.StatePersistence`). Main
+file: `[Inject] protected IToastService Toast` `:23` (`ISnackbar` appears only inside the internal adapter
+`Services/MudToastService.cs`, carried); `IBrowserViewportService` `:25`; `LoadFailed` `:52`; `protected abstract string Title`
+`:69`; `GridRef` is a get-only virtual property returning `null` (`:201`), so a page overrides it rather than binding `@ref` to
+it; prerender restore `TryTakeFromJson` `:256`; budgeted persist `TryPersistAsJsonWithinBudget` `:276` (over-budget rationale
+`:271-273`); `PersistedGridState` record `:343`. `PrerenderStateBudget` (`Common/PrerenderStateBudget.cs`): `MaxJsonBytes` 14 KB
+per key `:30`, `MaxTotalJsonBytes` 16 KB per page `:45` (doc `:38-43`). `.PagedLoad.cs`: `LoadServerDataAsync` `:32`, answering
+through `NewestPagedResultAsync` (`:42`, defined `:173`); `MobilePageFetcher` `:82`. `.Fetch.cs`: cancellation and exception
+toasts `Toast.Info` `:159`, `Toast.Error` `:175`; the fetch CTS is linked to `LifetimeToken()` at `:241-242`. `.Layout.cs`: the
+viewport switch `NotifyBrowserViewportChangeAsync` `:10`, `IsMobileBreakpoint` call `:14`. `.Restore.cs`: rows-per-page restore
+`RestoreCurrentPageAfterRowsPerPageReset` `:29`, called `:120`; `BL0005` suppressions `.Restore.cs:28` and `.Navigation.cs:105`.
+The superseded-load and failed-`Result` anchors were not re-located this run (behavior confirmed by the 2026-12-11 audit). (2) Example page: an illustrative sketch
 of a page that binds its own `MudDataGrid`. The adopting Store page
 `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.UI/Pages/Customers/CustomerList.razor.cs` (re-read 2026-11-25) overrides
 `Title` `:18`, reaches its grid through the list shell (`:23-24`), keeps one six-argument fetch method (`:27-29`) passed as a
-method group to `LoadServerDataAsync` (`:31-32`, matching the base doc comment `DataGridListPageBase.cs:910`), and builds its phone
+method group to `LoadServerDataAsync` (`:31-32`, matching the base doc comment above
+`DataGridListPageBase.PagedLoad.cs:32`), and builds its phone
 delegate with `MobilePageFetcher` (`:37-38`). The sketch's lambda calls the service directly because
 `IEntityService.GetPagedAsync` (`Common/Interfaces/IEntityService.cs:31`, carried) takes seven parameters. (3) Data access
-(EntityServiceBase anchors carried from 2026-10-22): `IEntityService.cs:20`, members `:25-66`, NotFound rule `:47-48`;
-`EntityServiceBase` class `Services/Api/EntityServiceBase.cs:43`, doc `:14-30` (Problem Details and executor `:20-21`,
-nothing-throws rule `:26-28`), `SendRequestAsync<T>` `:351`, `HttpResultExecutor` `:359`, `ProblemDetailsResultReader` `:366`,
-non-generic overload `:381`. Polly (`Services/Api/AuthenticatedServiceBase.cs`, re-read 2026-11-25): policy doc `:21-36` (3
-retries, 0.5 s / 1 s / 2 s plus up to 250 ms of jitter `:22-24`, about 4.25 s total wait `:25-27`, Retry-After cap `:30-33`,
-disposal and Idempotency-Key `:34-35`), `RetryPolicy` `:37`, `"APIClient"` const `:39`, DI-scope rationale `:63-68`,
-`IsRetryableResponse` `:157` (501/505 doc `:149`, check `:159`; Retry-After budget `:164`; replay check `:169`; 5xx/408/429
-`:174-175`; Retry-After rationale `:153-155`), `IsReplaySafe` `:188` (doc `:179-184`, Idempotency-Key check `:200-201`),
-`IsRetryableException` `:232-236` (doc `:225-230`), `DefaultBackoff` `:246-248` (doc `:241`), `RetryDelay` `:261-269` (doc
-`:251-254`), `Handle<HttpRequestException>(IsRetryableException)` plus `WaitAndRetryAsync(3, ...)` `:294-297`, retried responses
-disposed `:301`; `HttpResilienceDefaults.MaxRetryAfterWait` is 8 s
+(re-read 2026-12-11 unless marked): `IEntityService.cs:20`, members `:25-66`, NotFound rule `:47-48` (carried);
+`EntityServiceBase` class `Services/Api/EntityServiceBase.cs:35`, doc (Problem Details and executor `:18-19`, nothing-throws
+rule `:24-27`), verbs dispatching through the inherited `SendRequestAsync` (`:177`, `:201`, `:226`, `:252`). Central dispatch in
+`Services/Api/AuthenticatedServiceBase.cs` (re-read 2026-12-11): class doc `:12-20` (Idempotency-Key and If-Match across every
+attempt `:17-19`), class `:21`, `SendRequestAsync<T>` `:171` (`HttpResultExecutor` `:179`, `ProblemDetailsResultReader` `:186`),
+non-generic overload `:201` (`:209`, `:214`), If-Match header set `:253`. Polly: policy doc `:26-40` (3 retries, 0.5 s / 1 s / 2 s
+plus up to 250 ms of jitter `:27-28`, about 4.25 s total wait `:29-31`, Retry-After wait and cap `:34-37`, disposal and
+Idempotency-Key `:38-39`), `RetryPolicy` `:41`, `"APIClient"` const `:43`, DI-scope rationale `:67-72`, `TrackTokenOwner`
+`:85-88`, `IsRetryableResponse` `:278` (501/505 doc `:265-268`, check `:280`; CommitOutcomeUnknown doc `:273-275`, check
+`:285-288`; Retry-After budget `:290`, rationale `:269-271`; replay check `:295`; 5xx/408/429 `:300-301`), `IsReplaySafe` `:314`
+(doc `:305-310`), `IsRetryableException` `:358-362` (doc `:351-356`), `DefaultBackoff` `:372-374` (doc `:367`), `RetryDelay`
+`:387`, `Handle<HttpRequestException>(IsRetryableException)` plus `WaitAndRetryAsync(3, ...)` `:420-423`, retried responses
+disposed `:427`; `HttpResilienceDefaults.MaxRetryAfterWait` is 8 s
 (`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:40`, re-read 2026-11-25). (4) Token refresh
-(carried): `ITokenRefresher` `Services/Auth/Tokens/ITokenRefresher.cs:17`, its one `Task<string?>` method `:24`;
-`ISessionAwareTokenRefresher.cs:12` extends it, `TryAcquireAccessTokenAsync` `:17` (null-means-two-things rationale `:3-11`);
-implementations `SameOriginProxyTokenRefresher.cs:16`, `DirectApiTokenRefresher.cs:41`, `HandoffTokenRefresher`
-(`MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:14`, internal), swapped in by `AddCommonSameOriginApiProxy`,
-enabled by ADC (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:168`). `Services/Auth/IAuthUIService.cs`:
-`RequestPasswordResetAsync` `:60`, `ResetPasswordAsync` `:67`, `GetSessionsAsync` `:75`, `RevokeSessionAsync` `:84`,
-`RevokeAllSessionsAsync` `:94`. (5) Theme (carried): `BrandColors` 42 `public const string` values (`Theme/BrandColors.cs:13-154`),
+(re-read 2026-12-11 unless marked): `ITokenRefresher` `Services/Auth/Tokens/ITokenRefresher.cs:17`, its one `Task<string?>`
+method `:24` (carried); `ISessionAwareTokenRefresher.cs:12` extends it, `TryAcquireAccessTokenAsync` `:17` (null-means-two-things
+rationale `:3-11`, carried); implementations `SameOriginProxyTokenRefresher.cs:17`, `DirectApiTokenRefresher.cs:41`,
+`HandoffTokenRefresher` (`MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:16`, internal, doc `:7-12`) implementing
+`IForcedRefreshTokenRefresher` (`MMCA.Common.UI.Web/Services/IForcedRefreshTokenRefresher.cs:12`, internal, extends
+`ISessionAwareTokenRefresher`); swapped in by `AddCommonSameOriginApiProxy`, which `AddMmcaBlazorWebHost` calls for every composed
+web host (`MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:75`, call `:142`, after the `SameOriginProxyTokenRefresher`
+default `:141`). The browser endpoint answers with `SessionClaimsToken.Create(...)`
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:105-108`, doc `:14-18`;
+`SessionClaimsToken.cs:7-12`, unsigned `alg none`). The `SameOriginProxyTokenRefresher.cs:9-10` doc comment still says "returns
+only the access token"; the endpoint code is authoritative and the article follows it. Refresh callers: the storage services
+(`Services/Auth/Tokens/WasmTokenStorageService.cs:202`, `Services/Auth/Tokens/SecureStoreTokenStorageService.cs:259`,
+`MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:268`); `AuthUIService.cs` holds no `ITokenRefresher` reference.
+`Services/Auth/IAuthUIService.cs:17` (no refresh member): `LoginAsync` `:20`, `RegisterAsync` `:23`, `ExchangeOAuthCodeAsync`
+`:36`, `LogoutAsync` `:45`, `ChangePasswordAsync` `:48`, `RequestPasswordResetAsync` `:55`, `ResetPasswordAsync` `:62`,
+`GetSessionsAsync` `:70`, `GetSignInsAsync` `:79`, `RevokeSessionAsync` `:88`, `RevokeAllSessionsAsync` `:98`. (5) Theme (carried): `BrandColors` 42 `public const string` values (`Theme/BrandColors.cs:13-154`),
 doc `:4-8`, Teal 700 comment `:22-23`; `MMCATheme` carries no hex literal outside comments; `MMCATheme.Instance`
 `Theme/MMCATheme.cs:11`, dark `PrimaryContrastText` `:71`, `ErrorContrastText` `:98`, `FontFamily` `:148`, `DefaultBorderRadius`
 `:222`; `Theme/MmcaThemeProviders.razor:14` and `:36`; `BrandColorTokenTests`
@@ -388,17 +409,24 @@ doc `:4-8`, Teal 700 comment `:22-23`; `MMCATheme` carries no hex literal outsid
 `html, body` Inter `:133-134`. Bare `<MmcaThemeProviders />`: `Layout/MainLayout.razor:16`. Fonts: five
 `wwwroot/fonts/inter-latin-NNN-normal.woff2` files (400, 500, 600, 700, 800; 23,664 to 24,452 bytes) beside
 `fonts/LICENSE-Inter.txt` (SIL Open Font License 1.1, `:4`), declared by five `@font-face` blocks (`wwwroot/app.css:9`, `:17`,
-`:25`, `:33`, `:41`). (6) Design-system residue (carried): Bootstrap note `wwwroot/app.css:173`; 42 `!important` (28 in
-`Layout/NavMenu.razor.css`, 14 in `Layout/MainLayout.razor.css`, counted 2026-10-29); the prose says "dozens". The `rgba()` nav
-highlight is `Layout/NavMenu.razor.css:190` (`rgba(66, 165, 245, 0.16)`, the `PrimaryLight` channels, invisible to the hex scan).
+`:25`, `:33`, `:41`). (6) Design-system residue: Bootstrap note `wwwroot/app.css:173` (carried); 42 `!important` (28 in
+`Layout/NavMenu.razor.css`, 14 in `Layout/MainLayout.razor.css`, recounted 2026-12-11); the prose says "dozens". The nav highlight
+tokens are `--mmca-nav-hover-background` `wwwroot/app.css:59` (`rgba(255, 255, 255, 0.08)`) and `--mmca-nav-active-background`
+`:60` (`rgba(66, 165, 245, 0.16)`, the `PrimaryLight` channels, invisible to the hex scan; literal-rgba rationale `:58`), read
+through `var()` at `Layout/NavMenu.razor.css:175`, `:196`, `:224` (rationale comment `:190-191`). Raw `rgba()` nav colors remain at
+`Layout/NavMenu.razor.css:14`, `:20`, `:231`, `:236` (re-read 2026-12-11).
 Inline styles: `InlineStyleTests : InlineStyleTestsBase`
 (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/ComponentConventions/InlineStyleTests.cs:12`). Scorecard row 20
-(`Website/docs-src/governance/common-ArchitectureScorecard.md:84`, carried). (7) Tests and gates, counted by Grep 2026-11-25 under
+(`Website/docs-src/governance/common-ArchitectureScorecard.md:84`, carried). (7) Tests and gates, counted 2026-12-11 under
 `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Common/`: `DataGridListPageBaseTests.cs` 57 `[Fact]`/`[Theory]`
 attributes, 2 of them `[Theory]` (`:940`, `:1150`), so 55 facts; `DataGridListPageBaseLifecycleTests.cs` 4,
-`DataGridListPageBaseSearchFilterTests.cs` 4, `DataGridListPageBaseFilterStateTests.cs` 15,
+`DataGridListPageBaseSearchFilterTests.cs` 4, `DataGridListPageBaseFilterStateTests.cs` 16,
 `DataGridListPageBaseMobileFetchTests.cs` 25, `DataGridListPageBasePrerenderStateTests.cs` 4,
-`DataGridListPageBaseUnknownSortTests.cs` 2; 111 across seven files, 54 outside the main suite. The coverage list for the main
+`DataGridListPageBaseUnknownSortTests.cs` 2; 112 across seven files, 55 outside the main suite. `Conformance/` holds
+`DataGridListPageTests.cs:13` (subclasses `DataGridListPageTestsBase<ProbeListPage, ProbeRow>`) and `DetailPageLoadStateTests.cs`
+over `ProbeListPage.cs` and `ProbeDetailPage.cs`, plus `ProbeListPage*` and `*BaseFailureTests` files; the bases are
+`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/DataGridListPageTestsBase.cs:28` and
+`.../Pages/DetailPageLoadStateTestsBase.cs:27`. The coverage list for the main
 suite and the lifecycle and search-filter descriptions are carried from 2026-10-29; the four newer suites are named by file only.
 Web Vitals `MMCA.Common/Tests/Presentation/MMCA.Common.UI.E2E.Tests/WebVitals/WebVitalsE2ETests.cs:19-23`, `:47-48`, `:104`
 (carried). `MMCA.Common/.github/workflows/ci.yml` `ui-e2e` job (carried). (8) Shell: `Common/Interfaces/IUIModule.cs:11` (nine
@@ -411,7 +439,9 @@ key wins `:18-19`), `Assembly` `:25`, `AppBarComponentTypes` `:31` (signed-in on
 (`StoreSearchBox`), `:34` (`StoreFooterLinks`), `:37` (`StoreNotFound`); `Routes.razor:7`, `:13`; `Common/NavItem.cs:20`
 (`RequiredRole`, `RequiredClaim`, `RequiredPermission`); `Layout/NavMenu.razor:9`, `:257-264`. Mobile (carried):
 `Common/BreakpointConstants.cs:13`, `:16`; `Components/Lists/MobileInfiniteScrollList.razor.cs:52` (cap 500), `:183`, `:241-242`
-(`HasMoreAfter`); the sketch's two-line comment abridges the doc comment at `:235-240`. Adopter files (carried): ADC
+(`HasMoreAfter`); the sketch's two-line comment abridges the doc comment at `:235-240`. Framework and gallery implementers (re-read 2026-12-11): `Notifications/NotificationUIModule.cs:15`,
+`TwoFactor/TwoFactorUIModule.cs:16`, `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/Stubs/GalleryUIModule.cs:14`.
+Adopter files (carried): ADC
 `IdentityUIModule.cs`, `ConferenceUIModule.cs`, `EngagementUIModule.cs`, `DeviceUIModule.cs`; Store `IdentityUIModule.cs`,
 `CatalogUIModule.cs`, `SalesUIModule.cs`, `MauiUIModule.cs`; Helpdesk keeps its own `Routes.razor` and `MainLayout`
 (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Routes.razor`, `Components/Layout/MainLayout.razor`). (9) Component
@@ -439,14 +469,17 @@ as `Common/ResultUiExtensions.cs:47` and `:63` do (carried). (10) Installable we
 `Pwa/service-worker.js` (offline URL `:12`, install precache `:14-19`, old-cache delete `:24-26`, navigation preload `:30-31`, fetch
 handler quoted verbatim `:38-53`); `Pwa/service-worker-retired.js` (cache delete `:10-13`); `wwwroot/pwa-register.js`
 (secure-context check `:5`, scope `/` `:10`, after `load` `:13-17`, CSP rationale `:2-3`); gate
-`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Pwa/ServiceWorkerEndpointTests.cs:45-51`. ADC adoption:
-`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:321`, `Components/App.razor:36`, `:38` (`theme-color` `#0D7377`), `:55`.
+`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Pwa/ServiceWorkerEndpointTests.cs:45-51`. Mapping:
+`UseMmcaBlazorWebPipeline` (`Hosting/BlazorWebHostExtensions.cs:181`) maps static assets `:215` then `MapCommonServiceWorker`
+`:216` (re-read 2026-12-11). ADC adoption (re-read 2026-12-11): `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:120`, `:122`
+(`UseMmcaBlazorWebPipeline`; no direct `MapCommonServiceWorker` call), `Components/App.razor:38` (manifest), `:40`
+(`theme-color` `#0D7377`), `:63` (`pwa-register.js`).
 (11) List shell and create base (ADR-146, `Website/docs-src/adr/146-ui-page-bases-and-list-shell.md`, re-read 2026-11-25; source
 re-read 2026-11-25): `Components/Lists/ListPageShell.razor.cs:23`, state-free remarks `:17-22`, `ShowSearch` default `true` `:50`,
 `IsMobile` `:72`, `MobileFetch` `:77`, `CardTemplate` `:82`, `MobilePageSize` 10 `:95`, `ServerData` `:100`, `RowsPerPage` 10
 `:109`, `Dense` `true` `:112`, `Columns` `:117`, `ShowDeleteConfirmation` `true` `:135`, `Grid` null on a phone `:141`, `MobileList`
 `:144`, `DeleteDialog` `:147`; rendered regions and the restored-state guard per ADR-146 (`ListPageShell.razor:7-79`,
-`DataGridListPageBase.cs:713-715`, `:792-794`, `:824-832`, cited from the ADR, not re-read). `Components/Lists/RowLinkCell.razor:4`
+`DataGridListPageBase.cs:713-715`, `:792-794`, `:824-832`, cited from the ADR as pre-split anchors, not re-read). `Components/Lists/RowLinkCell.razor:4`
 (`MudLink`, `Color.Inherit`, `Underline.None`), rationale `:1-3`, `Href` required `:8`, `ChildContent` `:11`.
 `Pages/Common/CancellablePageBase.cs:16`, `_cts` `:18`, `PageToken` `:27` (no-throw doc `:22-26`), `Dispose(bool)` once `:41-55`,
 derivers named `:9-10`. `Pages/Common/CreatePageBase.cs:21`, `Toast` `:24`, `Form` `:27`, `IsSaving` `:30`, `IsDirty` `:33`,
@@ -469,6 +502,15 @@ nine members with the defaulted `NavGroups` (`IUIModule.cs:22`), so seven of nin
 `AuthenticatedServiceBase.cs:22-24`, `:246-248`); `DataGridListPageBaseTests` counts move from 47 facts and a theory to 55 facts
 and two theories, and the sibling suites from two to six (111 attributes across seven files); `PageToken` is attributed to
 `CancellablePageBase`; the list-shell and create-base section is added (ADR-146); every anchor in `DataGridListPageBase.cs`,
-`AuthenticatedServiceBase.cs` and `IUIModule.cs` re-anchored; framework stamp moved to v1.319.0.*
+`AuthenticatedServiceBase.cs` and `IUIModule.cs` re-anchored; framework stamp moved to v1.319.0. 2026-12-11 pass (run
+wf_8bed0277-173): stamp moved to v1.344.0; prerender persistence budget added (`TryPersistAsJsonWithinBudget`, 14 KB per key,
+16 KB per page); `SendRequestAsync` attributed to `AuthenticatedServiceBase` with its `If-Match` header, and the `TrackTokenOwner`
+401 routing added to the DI-scope paragraph; the CommitOutcomeUnknown 500 exclusion added to the retry rule; the browser refresher
+sketch corrected to the claims-only `SessionClaimsToken` answer; `HandoffTokenRefresher` shown on `IForcedRefreshTokenRefresher`
+and wired by `AddMmcaBlazorWebHost` (was attributed to ADC `Program.cs:168`); "refresh" dropped from the `IAuthUIService` surface
+and sign-in history added, with refresh attributed to the token storage services; the service worker attributed to
+`UseMmcaBlazorWebPipeline` (was ADC `Program.cs:321`); the nav highlight described as an `app.css` token; the two-factor
+`IUIModule` added; FilterState 15 to 16 (siblings 54 to 55, seven files 111 to 112) and the `Conformance/` folder named; every
+`DataGridListPageBase` anchor re-located across the 11-file partial split.*
 
 - Full series index: https://ivanball.github.io/writing.html

@@ -1,9 +1,10 @@
 # Cross-service auth without a shared secret: JWKS discovery
 
-> Series: MMCA.Common · Article #16 · Pillar P3 · Group G08 · Rubric §11 · ADR-004 · ADR-007 · ADR-122 ·
+> Series: MMCA.Common · Article #16 · Pillar P3 · Group G08 · Rubric §11 · ADR-004 · ADR-007 · ADR-122 · ADR-149 ·
 > Status: grounded in `Website/docs-src/adr/004-authentication-dual-fetch.md`,
 > `Website/docs-src/adr/007-grpc-extraction.md` (the typed-client and federated-auth bullets),
-> `Website/docs-src/adr/122-dev-only-relaxations-fail-closed.md`, `MMCA.Common/AGENTS.md` (the
+> `Website/docs-src/adr/122-dev-only-relaxations-fail-closed.md`,
+> `Website/docs-src/adr/149-crypto-agility-for-token-signing.md`, `MMCA.Common/AGENTS.md` (the
 > microservices extraction section), and `Website/docs-src/onboarding/group-08-auth.md`. No em dashes.
 
 **Subtitle:** When you split a monolith into services, the easy answer is to copy the JWT signing
@@ -44,25 +45,29 @@ That is what MMCA.Common's JWKS layer is built to handle.
 
 ## The MMCA answer: publish the public half as a JWKS document
 
-The framework's token service supports two signing algorithms, selected by the concrete
+The framework's token service signs with one of four algorithms, selected by the concrete
 `JwtSettings.SigningAlgorithm`, which defaults to `RS256`:
 
 - **Monolith mode: HS256** (symmetric HMAC-SHA256). One process signs and validates with a shared
   Base64 secret. A shared secret inside one process is not actually shared, so this is correct here.
-- **Microservice mode: RS256** (asymmetric RSA-SHA256). The issuer signs with its RSA private key;
-  other services validate with the matching public key and hold no secret at all.
+- **Microservice mode: RS256, PS256 or ES384** (asymmetric). RS256 (the default) and PS256 (RSA-PSS)
+  read an RSA key pair; ES384 reads an ECDSA key on P-384. The issuer signs with its private key;
+  other services validate with the matching public key and hold no secret at all. Every asymmetric
+  validator accepts all three, because the algorithm belongs to the key, not to the validator.
 
-The join point that makes RS256 work across services is **JWKS** (JSON Web Key Set). In MMCA.Common,
-`IJwksProvider` (in `MMCA.Common.Infrastructure`, implemented by `RsaJwksProvider`) materializes a
-`JsonWebKeySet` from a PEM-encoded RSA **public** key. Critically, it exports only the public
-parameters: the private key never leaves the issuer. The set is built lazily on the first request, and
+The join point that makes asymmetric signing work across services is **JWKS** (JSON Web Key Set). In
+MMCA.Common, `IJwksProvider` (in `MMCA.Common.Infrastructure`, implemented by `RsaJwksProvider`)
+materializes a `JsonWebKeySet` from PEM-encoded **public** keys: the current key first (RSA, or the
+P-384 EC key when the signing algorithm is ES384), then every `Jwks:AdditionalKeys` entry, each JWK
+carrying its own `alg`. Critically, it exports only the public parameters: the private key never
+leaves the issuer. The set is built lazily on the first request, and
 only a successful result is cached: the `Lazy<JsonWebKeySet>` is created with
 `LazyThreadSafetyMode.PublicationOnly`, so one transient failure reading the PEM is retried on the next
 call rather than cached for the life of the process.
 
 The API layer's `JwksEndpointExtensions` serves that key set at the standard discovery path,
 `/.well-known/jwks.json`. A downstream service points its `JwtBearer` handler at that URL and the
-ASP.NET Core JWKS machinery fetches the issuer's public keys, validates incoming RS256 tokens against
+ASP.NET Core JWKS machinery fetches the issuer's public keys, validates incoming tokens against
 them, and refreshes the key set on its own schedule. The Identity service holds the one private key;
 every validator holds nothing.
 
@@ -73,7 +78,7 @@ JsonWebKeySet GetJsonWebKeySet();   // public parameters only; private key never
 
 // Validator side (any extracted service): JwtBearer fetches the issuer's JWKS URL
 // (through the gateway under the local AppHost, Identity's internal ingress when deployed)
-// and validates RS256 tokens against the public keys.
+// and validates RS256, PS256 or ES384 tokens against the public keys.
 // The validator holds NO secret. A leaked public key cannot mint tokens.
 ```
 
@@ -110,10 +115,12 @@ pays EF Core change-tracking cost), then a **tracked** re-fetch only on success.
 their own session rows, so the re-fetch is not about persisting them: it loads the instance the app's
 `CreateAccessToken` hook mints from (apps reach linked aggregates and navigations through it), and the
 second lookup turns a race that deleted the account between the two steps into a clean 404. The base's
-own doc comment names it the "untracked-then-tracked dual-fetch"; the ADC and
-Store Identity modules are thin sealed subclasses that supply the app-specific hooks (the untracked
-lookup, the claim set) and re-label it "dual-fetch pattern" in their class doc comments
-(`AuthenticationService.cs:23` in ADC, `:20` in Store). It is shared framework login code, not a
+own doc comment names it the "untracked-then-tracked dual-fetch", and the sign-in lookup itself is
+the framework's (`UserEmailLookup`, over the app's `IEmailIdentifiedUser.Email`). The ADC and Store
+Identity modules are thin sealed subclasses that supply the app-specific hooks (the claim set in
+`CreateAccessToken`, the user factory, extra login gates, the post-registration side effect) and
+re-label it "dual-fetch pattern" in their class doc comments (`AuthenticationService.cs:23` in ADC,
+`:21` in Store). It is shared framework login code, not a
 per-app copy, but it is not part of ADR-004's cross-service validation design.
 
 ## JWT algorithm pinning: the attack you would otherwise ship
@@ -128,17 +135,55 @@ confusion / key-substitution attack.
 
 MMCA.Common's `TokenService` pins the algorithm. On the refresh path, `GetPrincipalFromExpiredToken`
 deliberately skips lifetime validation (its job is to read claims out of an already-expired token, with
-the relevant analyzer warning suppressed inline and justified) but it re-checks the token's `alg`
-header against the expected algorithm and restricts `ValidAlgorithms` to the single expected value. An
-attacker cannot substitute an HS256-signed token in place of a real RS256 one. The same pin guards
-the cross-service path: the JWKS-forwarded bearer handler (`AddForwardedJwtBearer`, used by extracted
-services validating against the issuer's published keys) also restricts `ValidAlgorithms` to
-`[RsaSha256]` (added in v1.82.0), so a token whose header claims `HS256` is rejected on the discovery
-path too, not only in-process. The token service is also `IDisposable` and owns its RSA handles,
-releasing the native key handles on disposal.
+the relevant analyzer warning suppressed inline and justified) but it restricts `ValidAlgorithms`,
+and re-checks the token's `alg` header, against the one list the issuer's key type accepts: RS256,
+PS256 and ES384 for an asymmetric issuer, HS256 alone for an HMAC issuer, never both. An attacker
+cannot substitute an HS256-signed token in place of a real asymmetric one. The same pin guards the
+cross-service path: the JWKS-forwarded bearer handler (`AddForwardedJwtBearer`, used by extracted
+services validating against the issuer's published keys) restricts `ValidAlgorithms` to the
+asymmetric list `[RsaSha256, RsaSsaPssSha256, EcdsaSha384]`, so a token whose header claims `HS256`
+is rejected on the discovery path too, not only in-process. The token service is also `IDisposable`
+and owns its key material (RSA or ECDSA), releasing the native key handles on disposal.
 
 The rule of thumb: never let the token tell you how to verify it. The validator decides the algorithm;
 the token only supplies the signature.
+
+## Key strength and rotation: a floor at start-up, two keys during a switch
+
+Publishing a public key solves distribution. It does not by itself stop a host from starting with a
+weak key, or let you change the key without signing everyone out. The framework handles both
+(ADR-149).
+
+**A key-size floor that fails start-up.** `JwtSettings.MinimumRsaKeySizeBits`
+(`Jwt:MinimumRsaKeySizeBits`) defaults to 3072 and cannot be configured below 2048.
+`JwtKeyStrengthValidator` measures the signing and validation keys against it, and an EC key must be
+on P-384; `JwksKeyStrengthValidator` holds every published JWKS key, the additional ones included, to
+the same floor. Outside Development a shortfall fails options validation and the host does not start;
+in Development it logs one warning. An absent environment counts as not Development, so the floor is
+enforced (an instance of the ADR-122 rule below).
+
+**Rotation by `kid`.** Identity signs with the current key under `Jwks:KeyId`. `Jwks:AdditionalKeys`
+publishes further public keys that are never used to sign, each with its own `KeyId`, an `Algorithm`
+(RS256 by default) and its key material; options validation refuses a missing or repeated kid. The
+provider publishes the current key first, so a validator that ignores `kid` still gets the signing
+key, and the in-process validators and the refresh path accept the additional keys too. A token
+signed by the outgoing key keeps validating until it expires, and a token signed after the switch
+carries the new kid.
+
+**Discovery follows the JWKS.** The OIDC discovery document's `id_token_signing_alg_values_supported`
+is the distinct `alg` values of the published keys, current key first, falling back to RS256 only
+when no provider or no key is configured. Because each JWK carries its own `alg`, a move to PS256 or
+ES384 is a configuration change: stage the new key, keep the old one as an additional key, and the
+new algorithm appears in discovery the moment it is published. Both well-known documents are served
+with `Cache-Control: public, max-age=300`.
+
+Both apps carry the wiring in their Bicep templates: a `jwksKeyId` parameter names the current kid
+(`mmca-adc-2026-12` in ADC, `mmca-store-2026-12` in Store), and when a previous public key is
+supplied the Identity app gets `Jwks__AdditionalKeys__0__*` under the previous kid together with
+`Jwt__MinimumRsaKeySizeBits = 2048`, in the same condition, so the lowered floor cannot outlive the
+older key it exists for. The cost is a window in which two keys are trusted (at most one
+refresh-token lifetime, 7 days by default) and a manual step to end it: the overlap closes only when
+an operator removes the previous key and redeploys.
 
 ## When there is no user: the opt-in service token
 
@@ -157,7 +202,7 @@ registration, which adds `ServiceTokenClientInterceptor` to that client alone. T
 `Authorization` entry already on the call, so the user's token always wins.
 
 The provider mints an HS256 token whose `sub` and `svc` claims name the calling service, with `iss`
-and `aud` from settings, a fresh `jti`, and a five-minute default lifetime (validated to 1 through 60).
+and `aud` from settings, a fresh `jti`, and a five-minute default lifetime (validated to 2 through 60).
 One token serves every outgoing call until its last 60 seconds:
 
 ```csharp
@@ -184,11 +229,13 @@ admits both kinds of caller tells them apart with `IsServiceCaller()`. `ServiceC
 service scheme alone, so an end-user token is refused there.
 
 Both apps adopt it. In Store, the Sales service sends the token on its Customers client, and Identity
-validates it on the Customers edge under `InternalCaller`. ADC runs three such edges: Engagement sends
+validates it on the Customers edge under `InternalCaller`. ADC runs four such edges: Engagement sends
 its token to Identity's VerifiedUserLookup edge (`InternalCaller`, reached by the roster import, which
 has no user) and to Notification's LiveChannelPush edge (`ServiceCaller`, reached only by the
-live-channel publish drain), and Identity sends its own to Engagement's TicketInvitation edge
-(`ServiceCaller`, for the anonymous sign-in link request).
+live-channel publish drain), Identity sends its own to Engagement's TicketInvitation edge
+(`ServiceCaller`, for the anonymous sign-in link request), and Notification sends its own to
+Identity's Attendees edge (`InternalCaller`, because push delivery looks up recipients from an
+internal command with no user).
 
 ## Trade-offs, honestly
 
@@ -218,8 +265,10 @@ The JWKS layer is the right model, but it is not free, and the rough edges are w
   directly-constructed test context, and a service collection assembled outside a host builder
   register no `IHostEnvironment` at all, so every gate has to decide what "unknown" means.
 
-  Three gates take a nullable environment and answer "not Development" for null.
-  `SensitiveDataLoggingGate.IsEnabled` lets EF Core render parameter values into logs only when the
+  Six gates take a nullable environment and answer "not Development" for null: EF sensitive-data
+  logging, SMTP transport security, AI prompt and completion telemetry, the AI endpoint scheme (https
+  only outside Development), webhook insecure targets, and the JWT and JWKS key-strength floor above.
+  Three of them show the shape. `SensitiveDataLoggingGate.IsEnabled` lets EF Core render parameter values into logs only when the
   setting asks for it AND the environment reports Development, so a configuration file copied into a
   deployed host cannot put tokens and password hashes into the log sink on its own. SMTP transport
   security reads the `Smtp:EnableSsl` key first and otherwise enables TLS unless the environment is
@@ -231,16 +280,19 @@ The JWKS layer is the right model, but it is not free, and the rough edges are w
   that misreports itself as Development gets every relaxation at once: the rule concentrates the risk
   on one value instead of removing it. The other Development-gated relaxations (the permissive dev
   CORS policy, the cookie `Secure` flag, HSTS and the CSP built from the same flag, the pseudo-locale,
-  the design-time database skip) are plain `IsDevelopment()` checks, not fail-closed gates: the
-  server-side ones read an environment the host always supplies, and the one UI-side check (the
-  culture switcher offering the pseudo-locale) reads a nullable environment and treats null as not
-  Development. One endpoint mapping sits outside the rule altogether: the OpenAPI document is gated on
-  `!IsProduction()` (`OpenApiEndpointExtensions.cs:61`) rather than on Development, so a Staging host
-  gets it (it exposes API description, not data). And the inventory is manual: nothing fails a
-  build when a new environment-conditional branch skips the rule.
+  the design-time database skip, gRPC reflection, the Blazor exception-handler branch, the
+  MiniProfiler results routes, the OpenAPI document) are plain `IsDevelopment()` checks, not
+  fail-closed gates: most read an environment the host always supplies, and three (the view-as
+  overlay cookie, the culture switcher offering the pseudo-locale, and the MiniProfiler results
+  routes) read a nullable environment and treat null as not Development. One mapping carries a
+  configuration escape: the OpenAPI document maps only in Development or when
+  `OpenApi:ExposeOutsideDevelopment` is true (default false, `OpenApiEndpointExtensions.cs:71-72`), so
+  Staging and Production answer 404 unless a host opts in, and that opt-in is a bare boolean that
+  logs no startup warning (it exposes API description, not data). And the inventory is manual:
+  nothing fails a build when a new environment-conditional branch skips the rule.
 - **The invariants in this article fail the build.** Executable tests run the real registration code
   and read the produced options back: the forwarded bearer handler's `ValidAlgorithms` must stay
-  `[RsaSha256]`, the `RequireHttpsMetadata` resolution above is asserted step by step (including the
+  the asymmetric list `[RsaSha256, RsaSsaPssSha256, EcdsaSha384]`, the `RequireHttpsMetadata` resolution above is asserted step by step (including the
   fail-fast on a cleartext authority with no opt-out), the permissive CORS policy must never support
   credentials while the credentialed one must never widen to any origin, and `RsaJwksProvider` must
   export only the public RSA parameters even when handed a private-key PEM. Beside them, a shared
@@ -249,9 +301,10 @@ The JWKS layer is the right model, but it is not free, and the rough edges are w
   on an empty scan, on an endpoint that declares neither `[Authorize]` nor `[AllowAnonymous]` (a
   stricter gate that is on by default, which a repo not yet ready opts out of explicitly; Common, ADC,
   Store and Helpdesk all keep it on), and on a stale entry in that second, undecorated allow-list. The
-  framework's own allow-list holds 29 entries: nineteen credential-exchange actions that cannot
+  framework's own allow-list holds 30 entries: twenty credential-exchange actions that cannot
   require a token because issuing one is what they do, or because the caller has no session yet
-  (login, register, refresh, the OAuth exchange, the four provider challenges for Google, GitHub,
+  (login, register, refresh, the token-only sign-out whose refresh token is the proof, the OAuth
+  exchange, the four provider challenges for Google, GitHub,
   Apple and OIDC and the provider callback, OIDC home-realm discovery, forgot-password and
   reset-password, sending and confirming an email-confirmation link, sending and redeeming a sign-in
   link, beginning and completing a passkey sign-in, and the machine-client token endpoint), seven
@@ -296,6 +349,10 @@ The pattern ports to any stack with a JWT story:
    method, or you have shipped the algorithm-confusion attack.
 5. **Fall back gracefully.** Serve an empty key set rather than erroring when JWKS is off, so the same
    code path works in monolith and extracted modes.
+6. **Rotate by `kid`, and enforce the key size at start-up.** Publish the outgoing public key beside
+   the new one under its own kid until the last token it signed expires, give each JWK its own `alg`,
+   derive the discovery algorithm list from the published keys, and refuse to start outside
+   development with a key below your floor.
 
 The takeaway: **the key that validates a token should never be the key that mints one.** Asymmetric
 signing plus JWKS discovery is how you keep that true across a fleet, and it is the extraction point that makes
@@ -304,14 +361,15 @@ pulling a module out into its own service a config change rather than an auth re
 ---
 
 **What we covered:** why a shared symmetric secret turns one leak into a system-wide forgery, how
-RS256 + a published JWKS document lets extracted services validate against the issuer's public keys
-with no secret of their own, how discovery (gateway-routed under the local AppHost, direct to
-Identity's internal ingress when deployed) and the empty-key-set fallback keep the boundary stable,
-why algorithm pinning closes the key-substitution attack that publishing a public key would otherwise
-open, how the opt-in service token covers calls with no user while keeping its one shared key narrow,
+asymmetric signing (RS256 by default, PS256 or ES384 by configuration) + a published JWKS document
+lets extracted services validate against the issuer's public keys with no secret of their own, how
+discovery (gateway-routed under the local AppHost, direct to Identity's internal ingress when
+deployed) and the empty-key-set fallback keep the boundary stable, why algorithm pinning closes the
+key-substitution attack that publishing a public key would otherwise open, how a start-up key-size
+floor and `kid` rotation let the key change without signing anyone out, how the opt-in service token covers calls with no user while keeping its one shared key narrow,
 and how ADR-122 makes every dev-only relaxation fail closed when the environment is unknown.
 
-**Next in the series:** password hashing done right: PBKDF2-SHA512, 600k iterations, and timing-safe
+**Next in the series:** password hashing done right: PBKDF2-SHA512, 210,000 iterations, and timing-safe
 comparison, the credential-at-rest half of the same security story.
 
 *MMCA.Common is Apache-2.0 licensed and open source. Star the repo, read the 2-minute ADR-004 behind this
@@ -321,57 +379,75 @@ pattern, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, Microservices, Authentication*
 
-*Notes (evidence audit, re-verified 2026-11-25 against MMCA.Common v1.319.0, `MMCA.Common/FACTS.md:14`):
-four body claims changed, header unchanged. (1) Service-token adoption: both apps adopt it, and the
-receiving registration adds a second, service-only policy. `ServiceTokenDefaults.cs` `InternalCaller`
-`:22`, `ServiceCaller` `:29` (user scheme not evaluated `:24-28`), `svc` `:35`;
-`ServiceTokenServiceCollectionExtensions.cs` `AddServiceTokenClient` `:35-43`, two-policy and
-never-default doc `:45-62`, `AddServiceTokenAuthentication` `:66`, default-scheme guard `:81-85`,
-policies `:87-94` (`ServiceCaller` requires the `svc` claim `:94`), `ValidAlgorithms = [HmacSha256]`
-`:151`, `svc` presence check `:162-171`; `ServiceCallerClaimsPrincipalExtensions.cs` `IsServiceCaller`
-`:21-29`. ADC: `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs` `AddServiceTokenAuthentication`
-`:140`, `AddServiceTokenClient` `:146` (TicketInvitation, anonymous sign-in link `:142-145`),
-VerifiedUserLookup under `InternalCaller` `:344`; `MMCA.ADC.Engagement.Service/Program.cs`
-`AddServiceTokenClient` `:232` (roster import and live-channel drain `:227-231`),
-`AddServiceTokenAuthentication` `:238`, TicketInvitation under `ServiceCaller` `:278`;
-`MMCA.ADC.Notification.Service/Program.cs` `AddServiceTokenAuthentication` `:137`, LiveChannel under
-`ServiceCaller` `:160`; `.WithServiceToken()` at `MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:110`,
-`MMCA.ADC.Identity.Contracts/DependencyInjection.cs:74`, `MMCA.ADC.Notification.Contracts/DependencyInjection.cs:51`.
-Store: `MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs` `AddServiceTokenAuthentication`
-`:85`, Customers under `InternalCaller` `:149`; `MMCA.Store.Sales.Service/Program.cs:147`
-(`AddServiceTokenClient`); `MMCA.Store.Identity.Contracts/DependencyInjection.cs:46` (`.WithServiceToken()`).
-(2) The service-token trade-off now names both policies and the opt-in edges (same anchors). (3) The
-allow-list is 29 entries
-(`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Api/AnonymousEndpointTests.cs:22-82`):
-nineteen actions `:26-64` (sign-in links `:46-47`, passkeys `:49`, `:51`, machine token `:53`, OIDC
-challenge `:60`, home-realm discovery `:64`), seven credential pages `:70-77`, three landing pages
-`:79-81`; strict gate on `:87`; the scan floor `MinimumScannedTypes => 21` `:91` counts scanned types,
-not list entries. (4) Subclass doc comments: ADC
+*Notes (evidence audit, re-verified 2026-12-11 against MMCA.Common v1.344.0, `MMCA.Common/FACTS.md:14`;
+run wf_8bed0277-173, user-approved): header gains ADR-149; one new section ("Key strength and rotation:
+a floor at start-up, two keys during a switch") and an "Apply this" item 6; body claims corrected as
+below. Common paths are under `MMCA.Common/Source/`.
+(1) Algorithms: four values HS256 = 0, RS256 = 1 (default), PS256 = 2, ES384 = 3
+`Core/MMCA.Common.Infrastructure/Auth/JwtSigningAlgorithm.cs:23-35` (every asymmetric validator accepts
+all three `:12-14`); default `JwtSettings.cs:37`; EC key fields `:65`, `:72`. Asymmetric list
+`Build/Auth/JwtAlgorithms.cs:25-30`, symmetric `:33`, clock skew `:22`.
+(2) JWKS: `RsaJwksProvider.cs` class `:24`, `PublicationOnly` `:32`, current key then additional keys
+`:59-66`, per-key `alg` `:88`, EC or RSA export `:71-89`. `JwksSettings.cs` `KeyId` `:47`,
+`AdditionalKeys` `:81`, kid validation `:93-110`.
+(3) Pins: `Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs`
+forwarded bearer `ValidAlgorithms = JwtAlgorithms.Asymmetric` `:110` (rationale `:104-109`), in-process
+asymmetric `:247` (additional keys `:246`), HMAC `:261`. `TokenService.cs` `IDisposable` `:29`, owned
+RSA or ECDsa keys `:40-43`, `Dispose` `:259-262`, per-key-type list `:90-93`,
+`GetPrincipalFromExpiredToken` `:210`, CA5404 `:217-219`, additional keys `:223`, pin `:224`, alg
+re-check `:233-234`, current kid `:98`. Test
+`MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Startup/Auth/ForwardedJwtBearerSecurityTests.cs:25`
+(asserted list `:30`).
+(4) New section (ADR-149): floor `JwtSettings.cs:74-81` (`[Range(2048, int.MaxValue)]` `:80`, 3072
+`:81`); `Startup/Auth/JwtKeyStrengthValidator.cs` keys measured `:43-49`, P-384 message `:79`,
+Development warning and failure `:102-108`; `JwksKeyStrengthValidator.cs` floor `:31`, current key
+`:34-42`, additional keys `:44`, absent environment enforced `:19`. Discovery
+`Startup/Endpoints/OidcDiscoveryEndpointExtensions.cs:132`, derivation `:142-150`; `max-age=300`
+`Startup/Endpoints/JwksEndpointExtensions.cs:28`. Refresh-token default 7 days `JwtSettings.cs:104`.
+Bicep: ADC `MMCA.ADC/infra/main.bicep` `jwksKeyId` `:70`, `hasPreviousRsaKey` `:207`,
+`previousJwksKeyId` `:210`, conditional env block with the 2048 override `:2872-2877`; Store
+`MMCA.Store/infra/main.bicep` `:78`, `:164`, `:167`, `:2530-2533`. Whether production currently
+supplies a previous key (ADR-149's removal step falls on or after 2026-12-11) is live state, not
+determinable from source, so the article states only what the templates carry.
+(5) Login hooks: `Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs` wording `:23`, lookup
+`:27-29`, `:50-51`, class `:70`. Subclass doc comments ADC
 `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:23`,
-Store `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:20`;
-base wording `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:31`, class
-`:74`. Re-read and confirmed unchanged: `ServiceTokenProvider.cs` singleton and 60-second remark
-`:17-21`, class `:23`, `RefreshWindow` `:26`, HS256 credentials `:46-48`, `GetToken` `:52-74` (the code
-block is abridged from `:54-73`), `IsFresh` `:76-77`, `Mint` `:79-102` with `sub`/`svc`/`jti` `:87-89`;
-`ServiceTokenSettings.cs` section `:21`, maximum 60 `:27`, `LifetimeMinutes = 5` `:51`, 1-to-60 check
-`:87`; `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs`
-config key `:25`, `AddForwardedJwtBearer` `:52`, `[RsaSha256]` pins `:110`, `:249`, `[HmacSha256]` `:265`;
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs` `IDisposable` `:27`,
-`GetPrincipalFromExpiredToken` `:204`, pin `:218`; `JwtSettings.cs:30` (RS256 default);
-`RsaJwksProvider.cs:14`, `PublicationOnly` `:22`; `OpenApiEndpointExtensions.cs:61`.
-Flag (2026-11-25): `ServiceTokenClientInterceptor` (user-token-first precedence, no overwrite) was not
-re-read this run; the file is not at `MMCA.Common.Grpc/Authentication/`, so its location and anchors
-are unconfirmed.
-Flag (2026-11-25): not re-read this run, text kept as is: the ADR-004, ADR-007 and ADR-122 line
-anchors, `JwksEndpointExtensions.cs`, `WithJwksDiscovery` in the AppHost extensions, the ADC and Store
-bicep Authority and `RequireHttpsMetadata` anchors, the three ADR-122 gates
-(`SensitiveDataLoggingGate`, `SmtpTransportSecurity`, the AI `DependencyInjection`), the
-`AnonymousEndpointTestsBase` five facts and reflection rationale, the invariant tests, the
-Minimal-API discovery endpoints' `.AllowAnonymous()` residual, and the governance backlog's
-service-token re-open condition (`Website/docs-src/governance/common-RemediationBacklog.md`).
-History: the 2026-10-22 entry added the service-token section (user-approved); the 2026-10-08 entry
-settled the undecorated-endpoint gate, the login re-fetch and the unpinned-`ValidIssuer` reason; the
-2026-10-02 entry replaced the "dual-fetch" framing with what ADR-004 says and folded in ADR-122
-(user-approved). Not changed by design: the CTA's "2-minute ADR-004" (CTA block out of scope).*
+Store `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:21`.
+(6) Service token: `Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenSettings.cs` minimum 2
+`:30`, maximum 60 `:33`, `LifetimeMinutes = 5` `:57`, check `:93`.
+`ServiceTokenServiceCollectionExtensions.cs` `AddServiceTokenClient` `:38`,
+`AddServiceTokenAuthentication` `:69`, policies `:91-94`, `[HmacSha256]` `:159`, `svc` check `:168`.
+ADC four edges: `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs`
+`AddServiceTokenAuthentication` `:137`, `AddServiceTokenClient` `:143`, Attendees `:314`,
+VerifiedUserLookup `:326`; `MMCA.ADC.Engagement.Service/Program.cs` `:239`, `:245`, TicketInvitation
+`:286`; `MMCA.ADC.Notification.Service/Program.cs` `:139`, `:144`, LiveChannel `:167`;
+`.WithServiceToken()` at `MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:103`,
+`MMCA.ADC.Identity.Contracts/DependencyInjection.cs:43`, `:72`,
+`MMCA.ADC.Notification.Contracts/DependencyInjection.cs:51`. Store
+`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs` `:86`, Customers `:150`;
+`MMCA.Store.Sales.Service/Program.cs:148`; `MMCA.Store.Identity.Contracts/DependencyInjection.cs:45`.
+(7) ADR-122: six gates `Website/docs-src/adr/122-dev-only-relaxations-fail-closed.md:22-73`; three
+nullable plain checks `:80-84`; inventory incl. gRPC reflection, OpenAPI, Blazor error handling,
+MiniProfiler `:126-150`. OpenAPI gate
+`Presentation/MMCA.Common.API/Startup/Endpoints/OpenApiEndpointExtensions.cs:71-72` (per ADR-122
+`:130-139`; the source file was not re-read this run).
+(8) Allow-list 30 entries
+`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Api/AnonymousEndpointTests.cs:22-89`:
+twenty actions `:28-71` (token-only sign-out `:31-35`), seven pages `:77-84`, three landing pages
+`:86-88`; strict gate `:94`; `MinimumScannedTypes => 41` `:98` counts scanned types, not entries.
+(9) Teaser: `Core/MMCA.Common.Infrastructure/Auth/PasswordHasher.cs` `Iterations = 210_000` `:34`,
+`LegacyIterations = 600_000` `:37`.
+Carried from 2026-11-25, not re-read this run: `ServiceTokenDefaults.cs` `:22`/`:29`/`:35`,
+`IsServiceCaller` `:21`, `ServiceTokenProvider.cs` anchors (the code block is abridged from
+`GetToken`), `ServiceTokenClientInterceptor` location, the ADR-004 and ADR-007 anchors,
+`WithJwksDiscovery`, the bicep Authority and `RequireHttpsMetadata` anchors,
+`AnonymousEndpointTestsBase` five facts, and the governance backlog's service-token re-open condition
+(`Website/docs-src/governance/common-RemediationBacklog.md`).
+History: 2026-12-11 added the ADR-149 section and moved the algorithm content from a fixed RS256 to
+four algorithms with rotation; the 2026-11-25 entry re-anchored against v1.319.0; the 2026-10-22 entry
+added the service-token section (user-approved); the 2026-10-08 entry settled the undecorated-endpoint
+gate, the login re-fetch and the unpinned-`ValidIssuer` reason; the 2026-10-02 entry replaced the
+"dual-fetch" framing with what ADR-004 says and folded in ADR-122 (user-approved). Not changed by
+design: the CTA's "2-minute ADR-004" (CTA block out of scope).*
 
 - Full series index: https://ivanball.github.io/writing.html

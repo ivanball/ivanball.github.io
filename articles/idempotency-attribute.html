@@ -201,21 +201,22 @@
           default, so most write endpoints get it for free. The opt-in is not silent either: every <code>POST</code> action has
           to declare its intent, <code>[Idempotent]</code> or <code>[NonIdempotent(&quot;why&quot;)]</code>, and an architecture fitness test fails
           any that declares neither. The attribute is a <code>ServiceFilterAttribute</code>, which means the real work
-          happens in a filter resolved from DI (so it can depend on scoped services like the cache). The attribute
-          itself is a one-line marker.</p>
+          happens in a filter resolved from DI (registered scoped, taking only a logger and reading the singleton
+          cache service from the request&#39;s services). The attribute itself is a one-line marker.</p>
           <p>The runtime contract is:</p>
           <ol>
           <li>The client supplies an <code>Idempotency-Key</code> header (a value it generates per logical request, the same
           value across its own retries).</li>
           <li>On the <strong>first</strong> request with a given key, the action runs, and its response (status code, JSON body,
           and the <code>Location</code> and <code>ETag</code> headers a client may act on) is serialized into an <code>IdempotencyRecord</code>,
-          together with a SHA-256 hash of the request body that produced it, and cached.</li>
-          <li>On a subsequent request with the same key <strong>and the same body</strong>, within the retention window, the
-          cached response is replayed verbatim, with an extra header <code>X-Idempotent-Replay: true</code>, and <strong>the
-          action does not run again</strong>.</li>
-          <li>On a request that reuses the key with a <strong>different</strong> body, nothing is replayed and nothing runs:
-          the caller gets a <code>422 Unprocessable Entity</code> <code>ProblemDetails</code> saying the key was already used with a
-          different request body.</li>
+          together with SHA-256 hashes of the request body and of the concrete request target (path plus query
+          string) that produced it, and cached.</li>
+          <li>On a subsequent request with the same key, <strong>the same body and the same target</strong>, within the
+          retention window, the cached response is replayed verbatim, with an extra header
+          <code>X-Idempotent-Replay: true</code>, and <strong>the action does not run again</strong>.</li>
+          <li>On a request that reuses the key with a <strong>different</strong> body, or against a <strong>different</strong> target,
+          nothing is replayed and nothing runs: the caller gets a <code>422 Unprocessable Entity</code> <code>ProblemDetails</code>
+          saying the key was already used with a different request body, or for a different request target.</li>
           <li>No <code>Idempotency-Key</code> header means the action just runs normally. Idempotency is opt-in per request.</li>
           </ol>
           <p>The cache window defaults to <strong>24 hours</strong> (bound from an <code>IdempotencySettings</code> section, range-guarded to a
@@ -240,7 +241,11 @@
           client picks a new key. Two details keep this honest: a body stream that cannot be rewound hashes as empty
           rather than throwing (such a request stays exactly as idempotent as it was before), and every stored record
           carries the hash of the body that produced it, so the compare on replay is ordinal and total: there is no
-          hash-less record and therefore no path that replays without checking the payload.</p>
+          hash-less record and therefore no path that replays without checking the payload. The target hash is
+          checked the same way, after the body, and for a reason of its own: the cache key holds only the route
+          template, so <code>PUT /orders/1</code> and <code>PUT /orders/2</code> share a key, and replaying the first one&#39;s response to the
+          second would report a write to a resource that was never touched. The target field is nullable, and a
+          record that carries none is matched on its body alone.</p>
           <p>One thing that contract does not say out loud: the client&#39;s key is not the cache key. The filter derives
           <code>idempotency:{SHA-256(subject | method | route template | client key)}</code>, where the subject is the caller&#39;s
           user id (the <code>sub</code> claim, falling back to the mapped name-identifier claim) or, for an unauthenticated call,
@@ -258,8 +263,8 @@
           cache check. That span is the part people get wrong: if you release after the cache miss, a duplicate slips
           in between the action finishing and its response reaching the cache, and you are back to two executions.
           The lock it takes is an <code>IDistributedLock</code> resolved from DI:</p>
-          <pre class="doc-pre" tabindex="0" data-lang="Text"><code class="language-text hljs">1. Hash the request body, then read the cache without a lock (fast path). A hit whose stored hash
-   matches replays; a hit whose stored hash differs answers 422. Either way, done.
+          <pre class="doc-pre" tabindex="0" data-lang="Text"><code class="language-text hljs">1. Hash the request body and target, then read the cache without a lock (fast path). A hit whose
+   stored hashes match replays; a hit whose body or target hash differs answers 422. Either way, done.
 2. Miss -&gt; try to acquire the distributed lock on the cache key (30s time-to-live, 5s wait).
 3. Acquired -&gt; re-check the cache (the previous holder may have finished while we waited).
 4. Still a miss -&gt; run the action, store the response plus the body hash, release on dispose.
@@ -313,7 +318,7 @@
           than as JSON with no content. Non-2xx results are deliberately not stored, because replaying a transient
           500 for the whole retention window is worse than letting the retry actually execute. Redirects and file
           results are skipped: the record carries a status code, a JSON body, the <code>Location</code> and <code>ETag</code> headers, and
-          the hash of the request that produced them, and nothing else.)</p>
+          the hashes of the request body and target that produced them, and nothing else.)</p>
           <h2 id="the-same-problem-shows-up-on-the-broker-and-the-inbox-is-the-matching-mechanism">The same problem shows up on the broker, and the inbox is the matching mechanism</h2>
           <p>HTTP retries are one source of duplicates. The other is the message broker.</p>
           <p>MMCA.Common&#39;s outbox gives <strong>at-least-once</strong> delivery: an event may be published twice (the publish
@@ -326,20 +331,21 @@
           genuinely idempotent inbox consumer (dedup by <code>MessageId</code> via <code>IInboxStore</code>):</p>
           <ul>
           <li><code>IInboxStore</code> (<code>EfInboxStore</code> for the real EF implementation, <code>NoOpInboxStore</code> when it is turned off)
-          records each handled message by its <code>MessageId</code> in an <code>InboxMessages</code> table with a unique index.</li>
-          <li><code>IntegrationEventConsumer</code> calls <code>TryBeginAsync(MessageId, eventType)</code> before invoking handlers: a
-          message the inbox already holds is skipped and acked, never reapplied. <code>TryBegin</code> also <em>stages</em> the
-          inbox row, unsaved, in the consume scope&#39;s unit of work, so a handler that calls <code>SaveChangesAsync</code>
-          through that same scope&#39;s context commits the row in the same transaction as its own mutations. The
-          framework&#39;s own handlers do not take that path: they derive from <code>ScopedIntegrationEventHandlerBase</code>,
-          which opens a DI scope of its own per delivery, so their saves never carry the staged row. For them the
-          row is written by <code>CompleteAsync(...)</code> once every handler has succeeded, which makes their mutations
-          and the inbox row two transactions: a crash between the two redelivers the event. A handler that throws
-          has the staged row abandoned before the rethrow, so the redelivery is not mistaken for a duplicate, as
-          long as the row is still unsaved. If an earlier same-scope handler&#39;s save already committed it, the
-          abandon cannot take it back: the store logs that case, the redelivery is skipped as a duplicate, and the
-          handlers that had not yet run never run. A consume that reaches the end calls <code>CompleteAsync(...)</code> to
-          persist whatever is still unsaved.</li>
+          records each handler that processed a message as one row in an <code>InboxMessages</code> table, keyed per
+          handler on the pair (<code>MessageId</code>, consumer) with a unique index on that pair, so an at-least-once
+          redelivery skips exactly the handlers that already succeeded.</li>
+          <li><code>IntegrationEventConsumer</code> hands the delivered event to one shared consume loop. The loop reads the
+          handlers already recorded for the message once, then takes each handler in registration order: a
+          recorded one is skipped, any other runs and is then recorded with <code>RecordAsync</code>. A handler that throws
+          rethrows at once with nothing recorded for it; the handlers before it stay recorded, so the retry or
+          redelivery runs only the failed handler and the ones after it. The framework&#39;s own handlers derive from
+          <code>ScopedIntegrationEventHandlerBase</code>, which opens a DI scope of its own per delivery and, before the
+          subclass runs, stages that handler&#39;s inbox row in that scope. A subclass that saves on the scope
+          commits the row in the same transaction as its own writes, as long as those writes go to the same
+          physical database as the inbox; a handler writing elsewhere is back to two transactions, and the
+          loop&#39;s record after it returns covers it. The row rides the scope&#39;s first successful save, so when a
+          subclass saves and then throws, the base revokes its row before the rethrow and the redelivery runs
+          that handler again.</li>
           <li>The posture is resolved from the transport. <code>MessageBusSettings.EnableInbox</code> is a nullable bool left
           unset by default, and <code>IsInboxEnabled</code> reads that as on for a broker and off for the in-process
           provider, which has no redelivery to dedup. The setting only acts on a broker host, because the
@@ -354,10 +360,11 @@
           failure so that pipeline sees it. So the honest framing is: the HTTP write path is idempotent-by-attribute (the
           scorecard credits the filter under §9 and §10, where the §10 row, scored Implementation 8, lists the
           filter taking a distributed lock with the stripe as fallback among its evidence, while §29 covers the Polly
-          handlers and the outbox&#39;s graceful degradation), and the broker consumer path dedups by <code>MessageId</code> by
-          default on any broker transport. That dedup is at-least-once-with-dedup, not exactly-once: the crash
-          window above still redelivers an event whose handlers already committed, so handlers must stay safe to
-          repeat with the inbox on. The remaining discipline is treating the explicit opt-out as a decision with a
+          handlers and the outbox&#39;s graceful degradation), and the broker consumer path dedups each handler by
+          <code>MessageId</code> by default on any broker transport. That dedup is at-least-once-with-dedup, not
+          exactly-once: a crash after a handler&#39;s own commit and before its row is recorded redelivers the message
+          to that handler (only a base-class handler saving on the inbox&#39;s database closes that window, because its
+          row commits with its writes), so handlers must stay safe to repeat with the inbox on. The remaining discipline is treating the explicit opt-out as a decision with a
           cost, and writing every handler to be safe to repeat.</p>
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
           <ul>
@@ -366,11 +373,12 @@
           because the cache key includes the caller, a retry that arrives under a different identity (a token
           exchange between the attempts, a rotated anonymous address) misses and re-executes. That is the correct
           trade against replaying one caller&#39;s response to another.</li>
-          <li><strong>A key reused with a different body is refused, not replayed.</strong> The record stores a hash of the request
-          that produced it, so the same key arriving with a changed payload gets a <code>422</code> instead of the earlier
-          response. That is the safe answer (replaying would report success for a write that never ran), but it
-          means a client that mutates its payload between attempts, adding a client-side timestamp to the body,
-          say, has to mint a new key too.</li>
+          <li><strong>A key reused with a different body or target is refused, not replayed.</strong> The record stores hashes of
+          the request body and target that produced it, so the same key arriving with a changed payload, or aimed
+          at another resource behind the same route, gets a <code>422</code> instead of the earlier response. That is the
+          safe answer (replaying would report success for a write that never ran), but it means a client that
+          mutates its payload between attempts, adding a client-side timestamp to the body, say, has to mint a
+          new key too, and so does a client that reuses one key across resources.</li>
           <li><strong>The window is bounded.</strong> Replay works for the retention window (default 24h, max one week). A retry
           after the window expires re-executes. Size the window to your realistic retry horizon.</li>
           <li><strong>Only successful, JSON-shaped responses replay.</strong> A 2xx <code>ObjectResult</code> or a body-less 2xx
@@ -392,14 +400,16 @@
           <li><strong>The inbox narrows the consumer-side duplicate problem; it does not remove it.</strong> The inbox above
           resolves on for a broker and off for the in-process provider, and a broker host can turn it off with
           <code>MessageBus:EnableInbox=false</code>. Wherever it resolves off, every duplicate reaches your handlers; wherever it
-          resolves on, a crash between a handler&#39;s commit and the inbox write still redelivers the event once
-          more. Either way, every consumer&#39;s idempotency is code you own and test.</li>
-          <li><strong>Partial failure across the handlers of one event cuts both ways.</strong> A handler that saves through the
-          consume scope&#39;s own context commits the inbox row with it, so a later handler that then fails is not
-          retried: the redelivery is skipped as a duplicate. Handlers built on <code>ScopedIntegrationEventHandlerBase</code>
-          save on their own scope and leave the row to <code>CompleteAsync</code>, so a failure among them redelivers the
-          event to every handler, including the ones that already committed. Ordering and partial failure across
-          handlers of one event are therefore yours to reason about.</li>
+          resolves on, a crash between a handler&#39;s commit and its inbox record still redelivers the message to
+          that handler, unless the row committed with the handler&#39;s own writes. Either way, every consumer&#39;s
+          idempotency is code you own and test.</li>
+          <li><strong>Partial failure across the handlers of one event re-runs only what failed, not what it wrote.</strong> The
+          inbox records each handler separately, so a redelivery skips the handlers that already succeeded and
+          runs the failed one and those after it. Revoking a failed base-class handler&#39;s inbox row does not undo
+          whatever that handler saved before it threw: that is its own idempotency concern. And if the revoke
+          itself fails, it is logged at Error and the redelivery skips that handler for that message. Registration
+          order decides which handlers a failure holds back, so ordering across the handlers of one event is still
+          yours to reason about.</li>
           </ul>
           <p>None of these are reasons to skip idempotent writes. They are the reasons to make the key contract
           explicit and to write your broker consumers defensively.</p>
@@ -413,7 +423,8 @@
           method plus route plus the client&#39;s key, never on the bare client value: otherwise two callers who pick
           the same string read each other&#39;s responses. <strong>Store a hash of the request body with the record</strong> and
           compare it before replaying, so a key reused with a different payload is refused rather than answered
-          with a success that never happened.</li>
+          with a success that never happened; if the key holds a route template rather than the concrete path,
+          store and compare a hash of the path plus query as well.</li>
           <li><strong>Hold a lock across execute-and-store</strong>, not just across the cache check, and re-check after
           acquiring. Use a lock every replica can see (<code>SET NX PX</code> with a compare-and-delete release is enough),
           because a per-process lock only serializes duplicates that land on the same instance. Answer a
@@ -433,8 +444,9 @@
           <hr>
           <p><strong>What we covered:</strong> why a retrying client turns a non-idempotent <code>POST</code> into a double-write, how
           the <code>[Idempotent]</code> attribute plus an <code>Idempotency-Key</code> header caches and replays the first response under a
-          distributed lock that spans execute-and-store, why the record is bound to a hash of the request body so a
-          reused key with a changed payload is refused instead of replayed, what the filter does when the cache or
+          distributed lock that spans execute-and-store, why the record is bound to hashes of the request body and
+          target so a reused key with a changed payload or a different resource is refused instead of replayed,
+          what the filter does when the cache or
           lock itself is down, how this ties to the outbox&#39;s at-least-once delivery, and the consumer-side inbox
           that handles the same duplicate problem on the broker, on by default for any broker transport.</p>
           <p><strong>Next in the series:</strong> the self-invalidating cache that lives in the same pipeline, where a write

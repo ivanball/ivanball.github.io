@@ -275,10 +275,11 @@
           capped at 3 have the right design but stop short of an automatic, always-on gate: SOLID enforces its
           single-responsibility and dependency-inversion rules and the throw half of Liskov substitution
           automatically, with no gate on open-closed or interface segregation, Compliance ships its audit-trail and
-          data-export surfaces opt-in, Cost Efficiency / FinOps enforces exactly one cost convention (a shipped
-          cost-tag attribution test that consumers subclass) while right-sizing stays with the consuming apps, and
+          data-export surfaces opt-in, Cost Efficiency / FinOps enforces two cost conventions automatically (a
+          shipped cost-tag attribution test that consumers subclass, and a check that keeps per-message pipeline
+          logs below Information) while right-sizing stays with the consuming apps, and
           DevOps and Deployment is the cleanest illustration: the repo ships a
-          reference Bicep deployment sample plus a CI job that compiles it, but that job is not one of the eight
+          reference Bicep deployment sample plus a CI job that compiles it, but that job is not one of the twelve
           required contexts on the branch, and the deployment machinery itself lives in consumer repos, so the
           rule is trusted rather than gated. Performance and
           Scalability sits on the other side of exactly that line: a BenchmarkDotNet harness fails CI on latency or

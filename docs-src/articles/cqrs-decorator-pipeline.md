@@ -6,9 +6,9 @@
 > (the "CQRS Decorator Pipeline" and "DI Registration Sequence" sections), and
 > `Website/docs-src/onboarding/group-05-cqrs-pipeline.md`. No em dashes.
 
-**Subtitle:** Cross-cutting concerns belong around a handler, not inside it. Here is a Scrutor-composed
-decorator pipeline where logging, caching, and transactions wrap every command and query, and a handler
-stays a single method of business logic.
+**Subtitle:** Cross-cutting concerns belong around a handler, not inside it. Here is a decorator
+pipeline where logging, validation, and transactions (and, on a host opt-in, caching) wrap every command
+and query, and a handler stays a single method of business logic.
 
 ---
 
@@ -59,8 +59,8 @@ public interface IQueryHandler<in TQuery, TResult>
 One method each. `TResult` is almost always a `Result` or `Result<T>` (the railway error type from
 ADR-013): a handler returns a failure value, it does not throw for expected error paths. Commands mutate
 state, queries are side-effect-free reads, and splitting them into two interfaces is what lets the
-container apply a *different* set of concerns to each. Writes get transactions and validation, reads get
-result caching.
+container apply a *different* set of concerns to each. Both get validation, only writes get
+transactions, and a host that opts into the query cache gets read-through result caching on reads.
 
 A decorator implements the *same* interface, takes the next handler in via its constructor, does its one
 cross-cutting job, and delegates. Because each decorator is itself an `ICommandHandler` or
@@ -69,25 +69,33 @@ That is the textbook Decorator pattern applied to the application boundary.
 
 ## How the pipeline is assembled, and why order is the whole game
 
-The wiring uses [Scrutor](https://github.com/khellang/Scrutor)'s `TryDecorate`, and there is one rule you
-have to internalize: **`TryDecorate` applies decorators in reverse registration order. The last one
-registered becomes the outermost wrapper.**
+The wiring is the framework's own decoration helper, an internal `TryDecorateWith` extension linked
+into the Application package (no third-party container extension). `AddApplicationDecorators()` writes
+each chain as a list, **outermost first, exactly as a request travels through it**, and a private helper
+applies that list innermost first: each decoration wraps the registration as it stands, so the last one
+applied is the outermost at runtime. Reading the registration site top to bottom reads the execution
+order.
 
-So reading the registrations top to bottom lists innermost first. The resulting execution order for
-commands, outermost to innermost, is eight decorators deep:
+For commands, outermost to innermost, the chain is seven decorators deep by default, and eight once the
+host opts into the query cache:
 
 ```
-ViewAs -> FeatureGate -> Authorization -> Logging -> Caching ->
+ViewAs -> FeatureGate -> Authorization -> Logging -> [Caching] ->
 Validating -> Timeout -> Transactional -> Concrete Handler
 ```
 
-And for queries, two decorators shorter: everything the command chain carries except the view-as guard
-and the transaction.
+And for queries, two decorators shorter (five, or six with the cache): everything the command chain
+carries except the view-as guard and the transaction.
 
 ```
-FeatureGate -> Authorization -> Logging -> Caching ->
+FeatureGate -> Authorization -> Logging -> [Caching] ->
 Validating -> Timeout -> Concrete Handler
 ```
+
+The bracketed Caching pair is the one conditional position. It is registered only when the host calls
+`AddQueryCaching()` before the pipeline closes; without that call the pair is left out of both lists,
+every other position is unchanged, and the `IQueryCacheable` and `ICacheInvalidating` markers are inert.
+Both production applications run the default chains, and the reference app opts in.
 
 (The framework also ships an optional pair of MiniProfiler decorators, `ProfilingCommandDecorator` and
 `ProfilingQueryDecorator`, registered only by a separate opt-in `AddApplicationProfiling()` call; called
@@ -112,25 +120,25 @@ Each position is a deliberate cost-and-correctness argument:
   guards it.
 - **Authorization sits directly inside the gate** and outside caching. Both decorators delegate to one
   shared `AuthorizationGate.Evaluate(...)` helper that answers with a denial `Error` or with `null`, and
-  it applies two checks in order. First the capability check: a request declaring `IRequiresPermission`
-  is granted when the permission registry grants one of the caller's roles, or when the principal
-  carries a matching permission claim, and is otherwise denied with
-  `Error.Forbidden("Authorization.PermissionDenied", ...)` without invoking the handler. Second the
-  step-up check: a request marked `IRequiresMfa` is denied with
-  `Error.Forbidden("Authorization.MultiFactorRequired", ...)` unless the principal presented a second
-  factor, and absence denies, because there is no "this account has no second factor, let it through"
-  branch. Capability first is deliberate, so a caller who does not hold the capability at all is
-  answered by the capability gate and never learns which use cases additionally demand a step-up. The
-  placement in the chain is the whole point: a cache lookup ahead of the permission check would serve
+  it applies one check, the capability check: a request declaring `IRequiresPermission` is granted when
+  the permission registry grants one of the caller's roles, or when the principal carries a matching
+  permission claim, and is otherwise denied with `Error.Forbidden("Authorization.PermissionDenied", ...)`
+  without invoking the handler. The placement in the chain is the whole point: a cache lookup ahead of the permission check would serve
   another caller's rows to a principal not allowed to run the query, and a denied command never starts
   a transaction or runs validation either.
 - **Logging sits inside the gate and the permission check** so it measures only *enabled, authorized*
   executions. It opens a structured log scope carrying the correlation id, times the whole inner pipeline
   with `Stopwatch.GetTimestamp()` (a timestamp rather than a `Stopwatch` instance, one fewer allocation
-  per command), distinguishes success from business-failure from exception, and records the duration to
-  an OpenTelemetry histogram on every path: `completed`, `failed`, and `exception`.
-- **Caching sits outside validation** so the cache is only touched after a valid, committed mutation. A
-  validation failure or a rollback leaves the cache intact.
+  per command), and records the duration to an OpenTelemetry histogram under one of four outcomes:
+  `completed`, `failed` (a business failure), `cancelled` (the caller's own token was cancelled, logged
+  at Debug rather than counted as a fault), and `exception`. The exception line carries the exception
+  type name, not the exception object: the exception is rethrown untouched, and the boundary that
+  finally handles it logs the single Error row with the stack.
+- **Caching, when the host opts in, sits outside validation**, so a validation failure never touches
+  the cache, and a failure `Result` (which persisted nothing) skips eviction. A handler that *throws*
+  still gets the eviction before the exception is rethrown, because a throw can come after the write
+  committed (a post-save hook on a command that is not `ITransactional`); when the throw rolled the
+  write back instead, the eviction costs one cache miss.
 - **Validation sits outside the transaction** so a malformed command never opens a database transaction.
   The validating decorator takes every registered `IValidator<TCommand>`, runs them one after another
   (sequentially on purpose, since a validator may reach the database through a scoped repository and a
@@ -165,9 +173,9 @@ command implements `ITransactional`**. Three outcomes, three behaviors:
   work treats that decision exactly like a thrown fault:
   `if (result is Result { IsFailure: true }) { RollbackTransaction(); return (result, null); }`. Atomicity wins
   over partial persistence, so any writes the handler made before returning the failure are discarded, and
-  the deferred domain events roll back with them. Cache invalidation is skipped as well, because nothing
-  committed and there is nothing stale to evict.
-- **A success commits and then invalidates the cache.** Only a success reaches `CommitTransaction()`,
+  the deferred domain events roll back with them. Cache invalidation (on a host running the caching
+  pair) is skipped as well, because nothing committed and there is nothing stale to evict.
+- **A success commits and then, with the cache opted in, invalidates it.** Only a success reaches `CommitTransaction()`,
   and only after one pre-commit check: internal-command rows the handler enrolled are saved inside the
   transaction, but any other tracked change it left unsaved throws an `InvalidOperationException`
   and the whole unit rolls back, because committing would silently discard that change while
@@ -223,10 +231,14 @@ IRequiresPermission`, and so on) and passes straight through when the interface 
 decorators carry no marker: logging always runs, validation passes straight through when no
 validator is registered for the request, and the view-as guard keys on the caller's token rather than
 on the request. A read-only command pays nothing for
-transactions. An un-cached query pays nothing for caching. A request that declares no permission is not
-silently public, it just stays behind the endpoint's `[Authorize]` policy: the decorator is a defense in
-depth layer that moves the capability check next to the use case, so a command reached through gRPC, a
-scheduled job, or another module is checked the same way it is over HTTP. A timeout of `TimeSpan.Zero` or
+transactions. An un-cached query pays nothing for caching. The authorization decorator is a defense in
+depth layer that moves the capability check next to the use case, so a request that declares a
+permission is checked the same way whether it arrives over HTTP, gRPC, an integration event handler, or
+an internal command. A request that declares none runs for any caller the hop admits: over HTTP it still
+sits behind the endpoint's `[Authorize]` policy, but on the other hops nothing else stands in front of
+it. That openness is meant to be chosen, not inherited, so `[AuthorizationNotRequired(reason)]` records
+the decision, and a repo that adopts `RequestAuthorizationDeclarationTestsBase` fails its build on any
+concrete request that neither implements `IRequiresPermission` nor carries the attribute. A timeout of `TimeSpan.Zero` or
 less means "no budget" and passes the caller's token through untouched, because a misconfigured value must
 not fail every request instantly. The *capability* is uniformly present for
 every handler, but the *cost* is opt-in per handler. Leaving a marker off is a genuine decision too, not
@@ -241,7 +253,7 @@ closed for modification and open for extension, and "extension" is one interface
 
 ## The DI sequence that makes it work
 
-Because `TryDecorate` can only wrap registrations that already exist, the decorators must be registered
+Because decoration can only wrap registrations that already exist, the decorators must be registered
 *after* every module's concrete handlers. One step of this sequence is load-bearing, and only one:
 
 ```csharp
@@ -250,7 +262,7 @@ services.AddApplication()                              // core services, event d
     .AddAPI(modulesSettings)
     .ScanModuleApplicationServices<ModuleAClassRef>()  // Module A handlers, validators, mappers
     .ScanModuleApplicationServices<ModuleBClassRef>()  // Module B handlers, validators, mappers
-    .AddApplicationDecorators();                       // MUST be last: TryDecorate wraps existing handlers
+    .AddApplicationDecorators();                       // MUST be last: decoration wraps existing handlers
 ```
 
 ADR-014 is precise about the scope of the constraint: only the decorators-last ordering is
@@ -258,8 +270,10 @@ load-bearing, and the relative position of `AddInfrastructure` and `AddAPI` is n
 arrange those two however they like.
 
 `AddApplicationDecorators()` **must be last** among the application registrations. Call it before a
-module's handler scan and `TryDecorate` finds nothing to wrap, so that module's handlers would run with
-no logging, no caching, and no transactions.
+module's handler scan and decoration finds nothing to wrap, so that module's handlers would run with
+no feature gate, no authorization, no logging, no validation, and no transactions. The cache opt-in
+follows the same rule: `AddQueryCaching()` is a flag that `AddApplicationDecorators()` reads, so it runs
+before that call, and after it the opt-in throws.
 
 Which is why the framework does not leave that to the host's memory. `AddApplicationDecorators()` seals
 the pipeline on the service collection as its final act, and the registration methods that add
@@ -280,7 +294,7 @@ by the host:
 services.AddMmcaApplicationPipeline(pipeline => pipeline
     .ScanModule<TicketsClassReference>()
     .Register(s => moduleLoader.DiscoverAndRegister(
-        s, configuration, appSettings, moduleSettings, environmentName, moduleAssemblies)));
+        s, configuration, appSettings, moduleSettings, moduleAssemblies)));
 ```
 
 
@@ -298,31 +312,29 @@ once, called by every host. `UseCommonMiddlewarePipeline()` is a single extensio
 `WebApplication` that registers the whole edge and finishes by mapping controllers:
 
 ```
-exception handler -> correlation id -> request localization -> pre-forwarded capture ->
-forwarded headers -> HTTPS redirect (skipped for cleartext HTTP/2) -> response compression ->
-routing -> CORS -> authentication -> tenant resolution -> rate limiter ->
+exception handler -> correlation id -> request localization -> forwarded headers ->
+HTTPS redirect (skipped for cleartext HTTP/2) -> response compression -> routing ->
+JSON body size limit -> CORS -> authentication -> tenant resolution -> rate limiter ->
 soft-deleted-user check -> view-as guard -> authorization -> output cache ->
 JWKS + OIDC discovery -> controllers
 ```
 
-The builder re-validates four of those orderings while it builds the step list, two of them strict
-adjacencies, each with its reason carried in the exception it would throw. Three are load-bearing; the
-fourth pins a step nothing reads:
+The builder re-validates six of those orderings when it builds the step list, one of them a strict
+adjacency, each with its reason carried in the exception it would throw. An invariant binds only while
+both of its steps are present, so a host that drops a whole capability stays legal:
 
-- **The pre-forwarded capture immediately before forwarded headers.** The capture step stashes the real
-  transport scheme and host before `UseForwardedHeaders` rewrites them from the `X-Forwarded-*` headers.
-  Those captured values are only faithful if nothing rewrites the request in between, so the two steps
-  have to be adjacent, not merely ordered. No reader of the captured values exists in the framework,
-  though: the OIDC discovery document derives its `jwks_uri` from the configured `Jwt:Issuer`, not from
-  the request. ADR-079 records the step as costing one delegate per request without being load-bearing,
-  and the adjacency guards the capture's fidelity rather than a live consumer.
-- **Forwarded headers before the HTTPS redirect.** The redirect decision has to see the proxy-reported
-  scheme from `X-Forwarded-Proto` rather than the internal transport scheme.
 - **Authentication immediately before tenant resolution.** The claim-first tenant strategy reads the
   request principal, which carries the token's claims only once authentication has run.
 - **Authentication before the rate limiter.** The global partition keys on the authenticated
   principal and routes anonymous traffic down a no-limiter branch, so an unpopulated user makes every
   request look anonymous and the per-user cap never engages.
+- **Forwarded headers before the HTTPS redirect.** The redirect decision has to see the proxy-reported
+  scheme from `X-Forwarded-Proto` rather than the internal transport scheme.
+- **Authentication before the soft-deleted-user check, and before the view-as guard.** Both read the
+  authenticated principal (the subject, and the view-as claim), so either one ahead of authentication
+  sees every request as anonymous and lets it through.
+- **Routing before the view-as guard.** The guard reads the selected endpoint's metadata to let the
+  end-view-as action through, and before routing no endpoint is selected.
 
 The gRPC exemption on the HTTPS redirect is a step predicate rather than an ordering rule, and it is keyed
 on the protocol Kestrel negotiated, not on the request's content type. The step runs ahead of routing,
@@ -359,11 +371,9 @@ the YARP gateways do; the escape hatch comes in two sizes, not one.
 
 ## Trade-offs, honestly
 
-The pipeline is not free, and ADR-014 names the rough edges:
+The pipeline is not free. ADR-014 names the first two rough edges, and the third follows from the
+design:
 
-- **Registration order is the reverse of execution order.** This is a genuine Scrutor foot-gun. The
-  framework mitigates it with inline ordering comments at the registration site, but you do have to keep
-  "last registered is outermost" in your head when reading the code.
 - **Decorators must come after handlers.** That one step of the DI sequence is a constraint, not a
   suggestion, and the guard that turns violating it into a startup exception is itself extra machinery:
   a seal on the service collection that each handler-registering method has to check.
@@ -372,19 +382,20 @@ The pipeline is not free, and ADR-014 names the rough edges:
   understanding the ordering argument, not just appending a class. Authorization and
   timeout show why: both sit *between* other decorators, and placing either one wrong is a
   correctness bug rather than a style choice.
-- **The chain is deep.** Every command walks eight decorators and every query six, even when it declares
-  none of the markers, because each one is registered unconditionally and decides at runtime whether it
-  has work to do. The pass-through cost of a dormant decorator is small, but it is not zero, and it grows every
+- **The chain is deep.** Every command walks seven decorators and every query five (eight and six on a
+  host that opts into the query cache), even when it declares none of the markers, because each one in
+  the chain wraps every handler and decides at runtime whether it has work to do. The pass-through cost of a dormant decorator is small, but it is not zero, and it grows every
   time a concern is added.
 
-The response to the third one is the interesting part, because the order is defended by more than
+The response to the second one is the interesting part, because the order is defended by more than
 comments and review. A reusable conformance test base resolves the
 handlers from a real service collection, unwraps the constructed object graph by reflection, and asserts
 both sequences outermost-first, including that the innermost element is not itself a decorator. Both
-expected sequences are `protected virtual`, so a consumer whose chain differs can override them.
-MMCA.Common subclasses it against its own registration sequence without overriding either list, so the
-default order is pinned in the framework's own test pass. Move a `TryDecorate` line and the test goes
-red before the semantics go quiet.
+expected sequences are `protected virtual`, so a consumer whose chain differs can override them, and a
+third virtual, `UsesQueryCaching` (false by default), decides whether the caching pair is expected, so a
+host states its opt-in instead of rewriting a list. MMCA.Common pins both shapes in its own test pass,
+one subclass per shape (without the cache, and with `AddQueryCaching()`), neither overriding a list.
+Reorder an entry in either registration list and the test goes red before the semantics go quiet.
 
 None of these are reasons to scatter the concerns back into the handlers. They are the reasons to keep
 the ordering documented in one place, pinned by a test, and to treat the DI sequence as load-bearing.
@@ -409,9 +420,10 @@ accident you rediscover per file.**
 
 **What we covered:** why cross-cutting concerns scattered into handlers drift and hide their ordering, how
 the MMCA.Common pipeline wraps every command with `ViewAs -> FeatureGate -> Authorization -> Logging ->
-Caching -> Validating -> Timeout -> Transactional` decorators in a deliberate order (and every query with
-the same chain minus the view-as guard and the transaction), how `ITransactional` / `ICacheInvalidating` / `IQueryCacheable` /
-`IRequiresPermission` / `IRequiresMfa` / `IHasTimeout` make each concern opt-in, why
+[Caching] -> Validating -> Timeout -> Transactional` decorators in a deliberate order, the Caching pair
+present only on a host that calls `AddQueryCaching()` (and every query with the same chain minus the
+view-as guard and the transaction), how `ITransactional` / `ICacheInvalidating` / `IQueryCacheable` /
+`IRequiresPermission` / `IHasTimeout` make each concern opt-in, why
 `AddApplicationDecorators()` must be registered last and how sealing the pipeline turns forgetting that
 into a startup exception, how a conformance test pins the order instead of leaving it to comments, and
 how the same fixed-order argument runs one layer out at the HTTP edge through a single shared
@@ -428,102 +440,104 @@ pattern, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, CQRS, Design Patterns*
 
-*Notes: 2026-11-25 refresh, re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`).
-Anchors below were opened this run unless marked "carried" (last re-read 2026-10-29, not reopened this
-run). `DependencyInjection.cs` is split into four partial files (main, `Crud`, `ModuleScanning`, `Extensibility`).
-**2026-11-25 entry (MMCA.Common v1.319.0).** One behavior change reaches the body: the view-as guard (ADR-137).
-(1) Command chain: `AddApplicationDecorators` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:132-172`)
-registers eight command decorators at `:152-159`, `ViewAsCommandDecorator` last at `:159` ("outermost: a view-as
-caller is read-only (ADR-137)"), so "seven decorators deep" is eight, and the chain diagram, the trade-off count and the
-closing summary gain `ViewAs`. Queries stay six (`:162-167`), so the query chain is "two decorators shorter". The doc
-comment's command diagram (`:79-87`) and its feature-gate rationale item (`:105-109`, "Feature gating is outermost on
-queries, and on commands sits directly inside the view-as guard") match; the feature-gate bullet is reworded to that.
-`DecoratorPipelineOrderTestsBase` pins ViewAs first (summary `:14`, `ExpectedCommandDecorators` `:49`,
-`"ViewAsCommandDecorator"` `:51`). (2) New bullet: `ViewAsCommandDecorator`
-(`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ViewAsCommandDecorator.cs:21`) passes through
-unless `currentUser.User.IsViewAs()` (`:38-39`) and otherwise returns `Error.Forbidden("Auth.ViewAsReadOnly", ...)`
-(`:42-44`); its summary (`:9-17`) states the second-layer role, the GET-handler and hub case and the one-claim-lookup
-cost. (3) Marker sentence: "Two decorators carry no marker" is three, since the view-as guard keys on the caller (`:38`).
-(4) HTTP edge: `MiddlewarePipelineBuilder.CreateDefault()`
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:31-159`, 19 named steps)
-carries `ViewAsGuard` at `:127` (comment `:128-132`) between `SoftDeletedUserFilter` `:123` and `Authorization` `:136`;
-the diagram gains the step, and the soft-deleted sentence places it after the limiter and ahead of the view-as guard
-and authorization. `ViewAsGuardMiddleware` (`MMCA.Common.API/Middleware/ViewAsGuardMiddleware.cs:42`, summary `:14-32`):
-a request without the view-as claim passes (`:58-62`), `ViewAs:Enabled` false answers 401 (`:66-71`), an unsafe method
-answers 403 unless it is the end-view-as action or a host-marked read-only endpoint (`:74-78`; safe methods GET, HEAD,
-OPTIONS at `:107`), and a dead grant answers 401 (`:81-84`). `MiddlewarePipelineOrderTestsBase.ExpectedStepNames`
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/MiddlewarePipelineOrderTestsBase.cs:40`) lists `ViewAsGuard`
-at `:55`, between `SoftDeletedUserFilter` `:54` and `Authorization` `:56`, so the "frozen by a test" paragraph holds.
-(5) The audit's UNVERIFIABLE marker claim is settled as accurate (see Markers); no body text changed for it.
-**Decorator chain (re-read 2026-11-25).** Query registrations run from `TimeoutQueryDecorator` innermost `:162` to
-`FeatureGateQueryDecorator` outermost `:167`; `SealPipeline(services)` `:169`. Rationale list `:103-128`: authorization
-`:110-112`, query-side validation inside caching `:114-118`, cache invalidation `:119-120`, timeout `:121-124`,
-business failure `:125-126`. Optional profiling: `AddApplicationProfiling()` `:179` registers `ProfilingCommandDecorator`
-and `ProfilingQueryDecorator` at `:181-182` with no toggle. Order pinned by `DecoratorPipelineOrderTestsBase`
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/DecoratorPipelineOrderTestsBase.cs:38`), `protected virtual`
-lists at `:49` (commands) and `:62` (queries). Carried: the framework subclass
-(`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/DecoratorPipelineOrderTests.cs:23`) overrides only
-`ConfigureServices` (`:26`); `AddMmcaServiceHost` calls `AddApplicationProfiling()` only when
-`ApplicationSettings:UseMiniProfiler` is true (also stated in `MMCA.Common/AGENTS.md`, CQRS section); ADR-014 states both
-chains in its Revision (2026-08-26) from `:234`, the shared authorization gate from `:380` (`Evaluate` `:389`) and the
-decorators-last scope at `:88-89`.
-**Per-decorator behavior (re-read 2026-11-25).** `FeatureGateCommandDecorator` passes non-`IFeatureGated` commands
-through (`:51`) and short-circuits with `Error.NotFoundError(...)` (`:61`); its summary places it inside
-`ViewAsCommandDecorator` (`:14`). Both authorization decorators call `AuthorizationGate.Evaluate`
-(`AuthorizationCommandDecorator.cs:63`, `AuthorizationQueryDecorator.cs:58`); the gate checks `IRequiresPermission` at
-`AuthorizationGate.cs:46` (`Error.Forbidden` `:52`) and the MFA step-up at `:60` (`Error.Forbidden` `:64`).
-`ValidatingCommandDecorator` passes through on `_validators.Length == 0` (`:65`; query twin `:69`).
-`TimeoutCommandDecorator` passes a non-`IHasTimeout` command or a budget `<= TimeSpan.Zero` through (`:65`) and maps its
-own expiry to `Error.Unavailable("Request.TimedOut", ...)` (`:81-82`, re-read 2026-11-30; query twin `TimeoutQueryDecorator.cs:81-82`). `CachingCommandDecorator` invalidates only when `command is
-ICacheInvalidating` (`:61`); `CachingQueryDecorator` passes non-`IQueryCacheable` queries through (`:64`).
-`TransactionalCommandDecorator` passes non-`ITransactional` commands through (`:30`) and otherwise calls
-`unitOfWork.ExecuteInTransactionAsync` (`:33`). Carried: `LoggingCommandDecorator` timestamp and histogram anchors
-(`:39`, `:43`, `:49`, `:54`, `:76`, `:97`), the sequential validator loop (`ValidatingCommandDecorator.cs:34`, `:70-94`),
-`ValidationFailureExtensions.cs:21` and `ErrorHttpMapping.cs:22`.
-**Transactional path (re-read 2026-11-25).** `DbContextFactory.ExecuteInTransactionAsync`
-(`MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:578`) runs each attempt through
-`RunTransactionalAttemptAsync` (called `:610`); the quoted business-failure test is `:642` (abridged in the body), then
-`FlushEnrolledCommandsBeforeCommitAsync` (called `:652`, declared `:716`), then `TryCommit()` (called `:654`, declared
-`:754`, `context.Database.CommitTransaction()` `:773`, `TransactionCommitAmbiguousException` built `:781`), and deferred
-domain events flush post-commit through `FlushDeferredAsync` (`:668`). Carried: the re-entrant join, the pre-commit
-throw that rolls the unit back, and the commit-ambiguity rationale (2026-10-29 lines, not reopened this run).
-**DI sequence (re-read 2026-11-25).** `ThrowIfPipelineSealed` is called by the module scan
-(`DependencyInjection.ModuleScanning.cs:49`), the CRUD helpers (`DependencyInjection.Crud.cs:80,142,193`),
-`AddApplicationDecorators` (`DependencyInjection.cs:134`) and `AddMmcaApplicationPipeline` (`:228`; method `:226`, XML
-example `:219-222`, sequence `:230-234`); the guard is declared `:329` with the quoted message at `:333-337`, and
-`SealPipeline` sets the seal at `:326-327`. `VerifyDecoratorPipeline()` is the opt-in fitness check (doc from `:237`).
-Carried: `AddNotificationApplicationServices()` does not check the seal
-(`MMCA.Common.Application/Notifications/DependencyInjection.cs:36`, `:56-69`); Helpdesk composes with
-`AddMmcaApplicationPipeline` (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:121`, `AddInfrastructure` `:77`
-and `AddAPI` `:99` outside, `DiscoverAndRegister` `:125` and `AddBrokerMessaging` `:139` inside), as do the production
-service hosts (for example `MMCA.ADC.Conference.Service/Program.cs:429`, `MMCA.Store.Catalog.Service/Program.cs:267`).
-**Markers (re-read 2026-11-25).** `UseCases/Markers/` holds eight interfaces plus the `EntityCachePrefix` helper
-(`EntityCachePrefix.cs:9`): `ITransactional.cs:6`, `ICacheInvalidating.cs:8` (`CachePrefix` `:22`, generic
-`ICacheInvalidating<TEntity>` `:39`), `IQueryCacheable.cs:8` (`CacheKey` `:23`, `CacheDuration` `:28`),
-`IRequiresPermission.cs:34` (`Permission` `:41`), `IHasTimeout.cs:14` (`Timeout` `:21`), `IRequiresMfa.cs:28`,
-`IFeatureGated.cs:10`, `ISharedQueryCache.cs:21`. Carried: handler contracts `UseCases/Contracts/ICommandHandler.cs:9`
-and `UseCases/Contracts/IQueryHandler.cs:9`.
-**HTTP edge (re-read 2026-11-25).** `CreateDefault()` step anchors: exception handler `:35`, correlation id `:39`, request
-localization `:43`, pre-forwarded capture `:50`, forwarded headers `:64`, HTTPS redirect `:71` (`IsCleartextHttp2`
-predicate used `:85`, declared `:358`), response compression `:89`, routing `:93`, CORS `:97`, authentication `:103`,
-tenant resolution `:107` (inert-unless comment `:108-111`), rate limiting `:115` (ADR-019 comment `:116-119`),
-soft-deleted-user filter `:123`, view-as guard `:127`, authorization `:136`, output cache `:140`, JWKS `:144`, OIDC
-discovery `:153`, controllers `:157`. `Build()` enforces four invariants (summary `:234-256`): capture immediately before
-forwarded headers `:262-264`, authentication immediately before tenant resolution `:267-269`, authentication precedes
-rate limiting `:272-274`, forwarded headers precede the HTTPS redirect `:277-279`. Carried: the capture's "nothing reads
-the captured Items" comment, `OidcDiscoveryEndpointExtensions.cs:62`, `CommonForwardedHeaders.cs:49-50`,
-`SoftDeletedUserMiddleware.cs:37`, `:72-78`, `:105-122`, `WebApplicationExtensions.cs` (`:38`, `:49`, `:61`, `:171`),
-ADR-079 (`Website/docs-src/adr/079-shared-http-middleware-pipeline.md:9-16`, `:229-241`), and the adopters'
-`UseCommonMiddlewarePipeline()` calls (ADC Conference `:461`, Identity `:373`, Engagement `:338`, Notification `:281`;
-Store Sales `:320`, Identity `:318`, Catalog `:331`; Helpdesk `:149`).
+*Notes: 2026-12-11 refresh, re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`; tag at
+Common HEAD). Anchors below were opened this run unless marked "carried" (last re-read 2026-11-25 or earlier, not
+reopened this run). `DependencyInjection.cs` is split into six partial files (main, `Crud`, `ModuleScanning`,
+`Extensibility`, `ProcessManagers`, `Webhooks`).
+**2026-12-11 entry (MMCA.Common v1.344.0).** Body changes, each against the source line opened:
+(1) Decoration engine: Scrutor left the package graph in v1.324.0 (audit anchor `MMCA.Common/CHANGELOG.md:586`, not
+reopened); decoration runs on the internal `TryDecorateWith`
+(`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:115`). The subtitle, the "How the pipeline
+is assembled" opening, the DI-sequence prose and code comment, the trade-offs and the conformance paragraph drop
+`TryDecorate`. `AddApplicationDecorators` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:149`,
+doc `:82-147`, "Listed in execution order" `:87-89`) writes both lists outermost first (commands `:171-182`, queries
+`:184-193`), and `DecorateInExecutionOrder` (`:407-413`) applies them innermost first.
+(2) Caching opt-in (v1.324.0): `var caching = IsQueryCachingEnabled(services)` (`:166-169`, helper `:380`) gates
+`CachingCommandDecorator` (`:178`) and `CachingQueryDecorator` (`:190`); `AddQueryCaching()` (`:227`, doc `:200-226`,
+seal check `:229`). Default depth is 7 commands and 5 queries, 8 and 6 with the opt-in; the chain diagrams, the trade-off
+count, the "Why order" paragraph and the closing summary bracket Caching. Adopters: Helpdesk opts in
+(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:131`, before `AddMmcaApplicationPipeline` `:141`); no
+`AddQueryCaching` match under `MMCA.ADC/Source` or `MMCA.Store/Source` (Grep, `*.cs`, this run). Queries are validated
+too (`ValidatingQueryDecorator` `:191`), so the "Writes get ... reads get" sentence is reworded.
+(3) Authorization gate: one check only, `IRequiresPermission`
+(`MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:41` `Evaluate`, check `:47-48`, `Error.Forbidden`
+`:52-55`, summary `:9-12`). `IRequiresMfa` and the step-up branch were removed in v1.324.0 (audit anchor
+`CHANGELOG.md:584`); `UseCases/Markers/` holds no `IRequiresMfa.cs` (Glob, this run). The MFA paragraph and the
+closing-summary marker are dropped.
+(4) Logging outcomes: four, `failed` `:50`, `completed` `:55`, `cancelled` `:68` (the caller's own token,
+`catch ... when (cancellationToken.IsCancellationRequested)` `:60-69`, logged at Debug per `:62-65`), `exception` `:88`;
+the exception line omits the exception object (`:75-81`); `Stopwatch.GetTimestamp()` `:40` (all
+`LoggingCommandDecorator.cs`).
+(5) Caching bullet: `CachingCommandDecorator.cs` evicts on a throw then rethrows (summary `:18-22`, code `:71-77`) and
+skips eviction only on a failure `Result` (`:80-85`). The `DependencyInjection.cs:134-135` rationale comment still says
+"a rollback ... leaves cache intact"; the article follows the code.
+(6) Open-by-default requests: `AuthorizationNotRequiredAttribute`
+(`MMCA.Common.Application/UseCases/Markers/AuthorizationNotRequiredAttribute.cs:19`, summary `:4-8` "runs for anyone,
+whatever hop reaches it", test reader `:11-13`) and `RequestAuthorizationDeclarationTestsBase`
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Security/RequestAuthorizationDeclarationTestsBase.cs:24`).
+The marker paragraph now says an undeclared request is open on non-HTTP hops.
+(7) Code sample: `ModuleLoader.DiscoverAndRegister`
+(`MMCA.Common.Application/Modules/ModuleLoader.cs:58-63`) takes five parameters; `environmentName` dropped, matching the
+XML example at `DependencyInjection.cs:281-284`.
+(8) HTTP edge: `CreateDefault()` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:32`,
+19 steps): exception handler `:35`, correlation id `:39`, request localization `:43`, forwarded headers `:50`, HTTPS
+redirect `:57` (`IsCleartextHttp2` used `:72`, declared `:365`), response compression `:75`, routing `:79`,
+`JsonBodySizeLimit` `:83-87`, CORS `:89`, authentication `:95`, tenant resolution `:99` (comment `:101-104`), rate
+limiting `:107` (comment `:109-112`), soft-deleted-user filter `:115`, view-as guard `:119` (comment `:121-125`),
+authorization `:128`, output cache `:132`, JWKS `:136`, OIDC discovery `:145`, controllers `:149`. `PreForwardedCapture`
+was removed in v1.331.0 (ADR-079 `Website/docs-src/adr/079-shared-http-middleware-pipeline.md:32`, `:483-484`,
+`JsonBodySizeLimit` `:503`). `Build()` (`:257`, summary `:227-256`) enforces six invariants, one strict adjacency:
+authentication immediately before tenant resolution `:259-262`, authentication before rate limiting `:264-267`,
+forwarded headers before HTTPS redirect `:269-272`, authentication before soft-deleted-user filter `:274-277`,
+authentication before view-as guard `:279-282`, routing before view-as guard `:284-287`. The capture bullet is removed.
+`MiddlewarePipelineOrderTestsBase.ExpectedStepNames`
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/MiddlewarePipelineOrderTestsBase.cs:38`) lists
+`JsonBodySizeLimit` `:47` and `ViewAsGuard` `:53`.
+(9) Trade-offs: ADR-014 marks "Registration order is the reverse of execution order" withdrawn
+(`Website/docs-src/adr/014-cqrs-decorator-pipeline.md:158-161`, Revision (2026-11-30, v1.324.0) `:763`) and names two
+remaining edges (`:162-165`); the bullet is removed, "the third one" becomes "the second one", and the intro says the
+depth edge is the article's own.
+(10) Conformance: `DecoratorPipelineOrderTestsBase`
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/DecoratorPipelineOrderTestsBase.cs:39`) adds
+`UsesQueryCaching` (`:56`, default false) beside the `protected virtual` lists (`:62`, `:78`, Caching spliced at `:68`,
+`:83`). Common's subclasses: `DecoratorPipelineOrderTests`
+(`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/DecoratorPipelineOrderTests.cs:25`, `queryCaching:
+false` `:28`) and `DecoratorPipelineOrderWithQueryCachingTests` (`:75`, `UsesQueryCaching => true` `:78`); neither
+overrides a list.
+**DI sequence (re-read 2026-12-11).** `ThrowIfPipelineSealed` is called by the module scan
+(`DependencyInjection.ModuleScanning.cs:52`), the CRUD helpers (`DependencyInjection.Crud.cs:80,142,193`),
+`AddApplicationDecorators` (`DependencyInjection.cs:151`), `AddQueryCaching` (`:229`) and `AddMmcaApplicationPipeline`
+(`:290`; method `:288`, sequence `:292-296`); the guard is declared `:418` with the quoted message at `:422-426`, and
+`SealPipeline` (`:415-416`) is called at `:195`. `VerifyDecoratorPipeline()` is the opt-in fitness check (`:325`).
+Optional profiling: `AddApplicationProfiling()` (`:241`) decorates both chains at `:243-244`. Carried:
+`AddNotificationApplicationServices()` does not check the seal (`MMCA.Common.Application/Notifications/DependencyInjection.cs`);
+`AddMmcaServiceHost` calls `AddApplicationProfiling()` only when `ApplicationSettings:UseMiniProfiler` is true (also
+stated in `MMCA.Common/AGENTS.md`, CQRS section); production service hosts compose with `AddMmcaApplicationPipeline`
+(for example `MMCA.ADC.Conference.Service/Program.cs`, `MMCA.Store.Catalog.Service/Program.cs`).
+**Markers (re-listed 2026-12-11).** `UseCases/Markers/` holds seven interfaces (`ITransactional`, `ICacheInvalidating`,
+`IQueryCacheable`, `IRequiresPermission`, `IHasTimeout`, `IFeatureGated`, `ISharedQueryCache`) plus the
+`EntityCachePrefix` helper and `AuthorizationNotRequiredAttribute` (Glob, this run). Carried: member anchors
+`ICacheInvalidating.CachePrefix`, `IQueryCacheable.CacheKey`/`CacheDuration`, `IRequiresPermission.Permission`,
+`IHasTimeout.Timeout`, and the handler contracts `UseCases/Contracts/ICommandHandler.cs:9`, `IQueryHandler.cs:9`.
+**Carried (last re-read 2026-11-25, not reopened).** The view-as guard bullet (`ViewAsCommandDecorator.cs:21`,
+`IsViewAs()` `:38-39`, `Error.Forbidden("Auth.ViewAsReadOnly", ...)` `:42-44`); the feature-gate pass-through and
+`NotFound` short-circuit (`FeatureGateCommandDecorator.cs`); validators run sequentially and pass through when none is
+registered (`ValidatingCommandDecorator.cs`, `ValidationFailureExtensions.cs:21`, `ErrorHttpMapping.cs:22`); timeout
+pass-through for a budget `<= TimeSpan.Zero` and `Error.Unavailable("Request.TimedOut", ...)` (`TimeoutCommandDecorator.cs`,
+re-read 2026-11-30); the transactional path (`DbContextFactory.ExecuteInTransactionAsync`, the business-failure
+rollback, `FlushEnrolledCommandsBeforeCommitAsync`, `TryCommit()`, `TransactionCommitAmbiguousException`, post-commit
+`FlushDeferredAsync`); `ViewAsGuardMiddleware` (401 when `ViewAs:Enabled` is false, 403 on an unsafe method except the
+end-view-as action and host-marked read-only endpoints); `SoftDeletedUserMiddleware`; `WebApplicationExtensions.cs`;
+ADR-079 `:9-16`; and the adopters' `UseCommonMiddlewarePipeline()` calls (Helpdesk re-confirmed this run at
+`Program.cs:163`).
 **Mapping.** Carried: rubric sections 1 (`Website/docs-src/governance/ArchitectureEvaluationCriteria.md:122`), 6 (`:229`)
 and 10 (`:329`); the header ADR cell lists 014 and 079 per the 2026-10-22 owner decision, matching the README row. The
 view-as guard rests on ADR-137, which neither the header ADR cell nor the README row names; left for the mapping owner,
 since the README row is outside this run's scope.
-**History.** The 2026-10-29, 2026-10-22, 2026-10-19, 2026-10-08 and 2026-10-02 refreshes added the commit pre-flush and
-re-entrant join, framed the pre-forwarded capture as not load-bearing, narrowed the seal scope to the module scan and
-CRUD helpers, scoped the marker `is`-check sentence, framed the takeaway as ADR-014's Context, narrowed the profiling
-parenthetical, added commit ambiguity, made the edge "four orderings, two strict adjacencies", made validators plural
-and corrected the edge conditionals. Their full evidence is in this file's Website repo history.*
+**History.** The 2026-11-25 refresh added the view-as guard (ADR-137) to the command chain, the edge diagram and the
+marker sentence. The 2026-10-29, 2026-10-22, 2026-10-19, 2026-10-08 and 2026-10-02 refreshes added the commit pre-flush
+and re-entrant join, narrowed the seal scope to the module scan and CRUD helpers, scoped the marker `is`-check sentence,
+framed the takeaway as ADR-014's Context, narrowed the profiling parenthetical, added commit ambiguity, made validators
+plural and corrected the edge conditionals. Their full evidence is in this file's Website repo history.*
 
 - Full series index: https://ivanball.github.io/writing.html

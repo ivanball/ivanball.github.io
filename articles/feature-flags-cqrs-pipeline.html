@@ -6,23 +6,23 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>Feature Flags in the CQRS Pipeline: Gate Commands, Not Code · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Gate commands and queries at the outermost decorator, so a handler never checks a flag and a disabled feature is rejected before any work runs.">
+  <meta name="description" content="Gate commands and queries at the front of the decorator pipeline, so a handler never checks a flag and a disabled feature is rejected before any work runs.">
   <link rel="canonical" href="https://ivanball.github.io/articles/feature-flags-cqrs-pipeline.html">
   <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="Feature Flags in the CQRS Pipeline: Gate Commands, Not Code">
-  <meta property="og:description" content="Gate commands and queries at the outermost decorator, so a handler never checks a flag and a disabled feature is rejected before any work runs.">
+  <meta property="og:description" content="Gate commands and queries at the front of the decorator pipeline, so a handler never checks a flag and a disabled feature is rejected before any work runs.">
   <meta property="og:url" content="https://ivanball.github.io/articles/feature-flags-cqrs-pipeline.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/articles/article-45.png">
   <meta property="og:image:alt" content="Feature Flags in the CQRS Pipeline: Gate Commands, Not Code">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Feature Flags in the CQRS Pipeline: Gate Commands, Not Code">
-  <meta name="twitter:description" content="Gate commands and queries at the outermost decorator, so a handler never checks a flag and a disabled feature is rejected before any work runs.">
+  <meta name="twitter:description" content="Gate commands and queries at the front of the decorator pipeline, so a handler never checks a flag and a disabled feature is rejected before any work runs.">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/articles/article-45.png">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Feature Flags in the CQRS Pipeline: Gate Commands, Not Code","description":"Gate commands and queries at the outermost decorator, so a handler never checks a flag and a disabled feature is rejected before any work runs.","url":"https://ivanball.github.io/articles/feature-flags-cqrs-pipeline.html","mainEntityOfPage":"https://ivanball.github.io/articles/feature-flags-cqrs-pipeline.html","image":"https://ivanball.github.io/assets/img/articles/article-45.png","datePublished":"2026-08-14T12:11:19Z","author":{"@type":"Person","name":"Ivan Ball-llovera","url":"https://ivanball.github.io"},"isPartOf":{"@type":"CreativeWorkSeries","name":"The MMCA.Common series","url":"https://ivanball.github.io/articles/index.html"},"position":45,"sameAs":"https://medium.com/@ivanball76/feature-flags-in-the-cqrs-pipeline-gate-commands-not-code-e58b9ea8d098"}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Feature Flags in the CQRS Pipeline: Gate Commands, Not Code","description":"Gate commands and queries at the front of the decorator pipeline, so a handler never checks a flag and a disabled feature is rejected before any work runs.","url":"https://ivanball.github.io/articles/feature-flags-cqrs-pipeline.html","mainEntityOfPage":"https://ivanball.github.io/articles/feature-flags-cqrs-pipeline.html","image":"https://ivanball.github.io/assets/img/articles/article-45.png","datePublished":"2026-08-14T12:11:19Z","author":{"@type":"Person","name":"Ivan Ball-llovera","url":"https://ivanball.github.io"},"isPartOf":{"@type":"CreativeWorkSeries","name":"The MMCA.Common series","url":"https://ivanball.github.io/articles/index.html"},"position":45,"sameAs":"https://medium.com/@ivanball76/feature-flags-in-the-cqrs-pipeline-gate-commands-not-code-e58b9ea8d098"}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Writing","item":"https://ivanball.github.io/writing.html"},{"@type":"ListItem","position":2,"name":"The MMCA.Common series","item":"https://ivanball.github.io/articles/index.html"},{"@type":"ListItem","position":3,"name":"45 · Feature flags in the CQRS pipeline","item":"https://ivanball.github.io/articles/feature-flags-cqrs-pipeline.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
   <link rel="preload" href="../assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -204,33 +204,40 @@
           configuration section.</p>
           <p>The enforcement is a pair of decorators, one per handler side. <code>FeatureGateCommandDecorator&lt;TCommand, TResult&gt;</code> (<code>FeatureGateCommandDecorator.cs:21</code>) wraps <code>ICommandHandler</code>, and its query twin
           <code>FeatureGateQueryDecorator&lt;TQuery, TResult&gt;</code> (<code>FeatureGateQueryDecorator.cs:20</code>) wraps <code>IQueryHandler</code>.
-          Both do the identical three-step thing in <code>HandleAsync</code>:</p>
+          Both hand the check to one shared internal helper, <code>FeatureFlagGate.EvaluateAsync</code> (<code>FeatureFlagGate.cs:12</code>,
+          method <code>:21</code>; called at <code>FeatureGateCommandDecorator.cs:28</code> and <code>FeatureGateQueryDecorator.cs:27</code>), so
+          the two sides cannot drift. The check is three steps:</p>
           <ol>
-          <li>If the command or query is <code>not IFeatureGated</code>, call the inner handler and return
-          (<code>FeatureGateCommandDecorator.cs:51-52</code>). A use case that does not opt in pays nothing.</li>
-          <li>If it is gated, check <code>featureManager.IsEnabledAsync(featureGated.FeatureName)</code>
-          (<code>FeatureGateCommandDecorator.cs:54</code>). Enabled means delegate to the inner handler as normal.</li>
-          <li>If the flag is off, short-circuit: build and return a failure result carrying
-          <code>Error.NotFoundError(&quot;Feature.Disabled&quot;, ...)</code> (<code>FeatureGateCommandDecorator.cs:60-63</code>), without ever
-          invoking the handler.</li>
+          <li>If the command or query is <code>not IFeatureGated</code>, the helper returns null and the decorator calls the
+          inner handler (<code>FeatureFlagGate.cs:23</code>, <code>FeatureGateCommandDecorator.cs:29-30</code>). A use case that does
+          not opt in pays nothing.</li>
+          <li>If it is gated, the helper checks <code>featureManager.IsEnabledAsync(featureGated.FeatureName)</code>
+          (<code>FeatureFlagGate.cs:24</code>). Enabled also returns null, and the decorator delegates to the inner handler
+          as normal.</li>
+          <li>If the flag is off, the helper returns <code>Error.NotFoundError(&quot;Feature.Disabled&quot;, ...)</code>
+          (<code>FeatureFlagGate.cs:33-35</code>), and the decorator short-circuits with a failure result carrying it
+          (<code>FeatureGateCommandDecorator.cs:31</code>), without ever invoking the handler.</li>
           </ol>
           <p>Manufacturing that typed failure is the one subtle piece. <code>TResult</code> is unconstrained (it is <code>Result</code> for
-          some handlers and <code>Result&lt;T&gt;</code> for others), so the decorator cannot just <code>new</code> up a failure. It holds a
-          static delegate field, <code>_createFailure</code> (<code>FeatureGateCommandDecorator.cs:39</code>), filled once per closed
-          generic type by the <code>CreateFailure()</code> accessor through <code>ResultFailureFactory.Build</code>
-          (<code>FeatureGateCommandDecorator.cs:45-46</code>), which turns an error list into the right <code>TResult</code> failure with no
-          per-call reflection. The field is built on the first short-circuit, not eagerly, so the happy path never
-          touches it (<code>FeatureGateCommandDecorator.cs:30-38</code>).</p>
-          <p>The last, load-bearing detail is where the decorator sits. In <code>AddApplicationDecorators</code> the feature gate
-          is the last standard decorator registered on the query side (<code>DependencyInjection.cs:167</code>), and on the
-          command side it is registered just before <code>ViewAsCommandDecorator</code> (<code>:158</code>, then <code>:159</code>). Because the
-          pipeline applies decorators in reverse registration order (ADR-014), last-registered is outermost: the
-          feature gate is the outermost query decorator, and on commands it sits directly inside the view-as guard,
-          which refuses every command from a read-only view-as caller before the flag is read (ADR-137;
-          <code>FeatureGateCommandDecorator.cs:14-16</code>). A command runs view-as, feature gate, authorization, logging,
-          caching, validation, timeout, transaction, handler (<code>DependencyInjection.cs:79-87</code>); a query runs feature
-          gate, authorization, logging, caching, validation, timeout, handler (<code>:93-99</code>). An opt-in MiniProfiler pair
-          (<code>AddApplicationProfiling</code>, <code>:179-182</code>) can wrap the whole chain for diagnostics when a host turns it on;
+          some handlers and <code>Result&lt;T&gt;</code> for others), so the decorator cannot just <code>new</code> up a failure. It calls the
+          shared internal <code>ResultFailure&lt;TResult&gt;</code> (<code>ResultFailure.cs:19</code>), whose static delegate field, <code>_create</code>
+          (<code>ResultFailure.cs:21</code>), is filled once per closed generic type by <code>From()</code> through
+          <code>ResultFailureFactory.Build&lt;TResult&gt;()</code> (<code>ResultFailure.cs:26-27</code>), which turns an error list into the
+          right <code>TResult</code> failure with no per-call reflection. The field is built on the first short-circuit, not
+          eagerly, so the happy path never touches it (<code>ResultFailure.cs:11-17</code>).</p>
+          <p>The last, load-bearing detail is where the decorator sits. <code>AddApplicationDecorators</code> writes each pipeline
+          as a list in execution order, outermost first (commands <code>DependencyInjection.cs:172-182</code>, queries
+          <code>:185-193</code>), and <code>DecorateInExecutionOrder</code> applies the list from the end, so the first entry wraps
+          everything after it (<code>:407-413</code>; the nesting is ADR-014). The query list opens with the feature gate
+          (<code>:187</code>), so it is the outermost query decorator. The command list opens with <code>ViewAsCommandDecorator</code>
+          (<code>:174</code>) and puts the feature gate second (<code>:175</code>), so on commands the gate sits directly inside the
+          view-as guard, which refuses every command from a read-only view-as caller before the flag is read
+          (ADR-137; <code>FeatureGateCommandDecorator.cs:14-16</code>). A command runs view-as, feature gate, authorization,
+          logging, caching, validation, timeout, transaction, handler (<code>DependencyInjection.cs:92-103</code>); a query
+          runs feature gate, authorization, logging, caching, validation, timeout, handler (<code>:106-116</code>). Caching is
+          a host opt-in (<code>AddQueryCaching</code>, ADR-026): without it the caching decorator is left out of both chains and
+          every other position holds (<code>:166-169</code>, <code>:178</code>, <code>:190</code>). An opt-in MiniProfiler pair
+          (<code>AddApplicationProfiling</code>, <code>:241-247</code>) can wrap the whole chain for diagnostics when a host turns it on;
           nothing else stands in front. A disabled feature is rejected with zero downstream work: no permission
           check, no log scope, no cache touch, no validator, no timeout budget, no <code>BEGIN TRANSACTION</code>.</p>
           <p>Here is the shape, drawn from the real decorator and two real gated use cases:</p>
@@ -241,36 +248,46 @@
 }
 
 <span class="hljs-comment">// A real gated command (VerifyPaymentCommand.cs, Store Sales)</span>
+[<span class="hljs-meta">AuthorizationNotRequired(<span class="hljs-string">&quot;the buyer re-checks their own order on return from Stripe; the endpoint checks ownership&quot;</span>)</span>]
 <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">sealed</span> <span class="hljs-keyword">record</span> <span class="hljs-title">VerifyPaymentCommand</span>(<span class="hljs-params">OrderIdentifierType OrderId</span>)
-    : ICacheInvalidating&lt;Order&gt;, IFeatureGated, IHasTimeout</span>
+    : IFeatureGated, IHasTimeout, ICommand&lt;Result&gt;</span>
 {
     <span class="hljs-keyword">public</span> TimeSpan Timeout =&gt; TimeSpan.FromSeconds(<span class="hljs-number">20</span>);
     <span class="hljs-keyword">public</span> <span class="hljs-built_in">string</span> FeatureName =&gt; SalesFeatures.PaymentVerification;  <span class="hljs-comment">// &quot;Sales.PaymentVerification&quot;</span>
 }
 
-<span class="hljs-comment">// The feature-gate decorator, the whole enforcement (FeatureGateCommandDecorator.cs)</span>
+<span class="hljs-comment">// The feature-gate decorator (FeatureGateCommandDecorator.cs)</span>
 <span class="hljs-function"><span class="hljs-keyword">public</span> <span class="hljs-keyword">async</span> Task&lt;TResult&gt; <span class="hljs-title">HandleAsync</span>(<span class="hljs-params">TCommand command, CancellationToken cancellationToken = <span class="hljs-literal">default</span></span>)</span>
 {
-    <span class="hljs-keyword">if</span> (command <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> IFeatureGated featureGated)
-        <span class="hljs-keyword">return</span> <span class="hljs-keyword">await</span> inner.HandleAsync(command, cancellationToken).ConfigureAwait(<span class="hljs-literal">false</span>);
+    <span class="hljs-keyword">var</span> disabled = <span class="hljs-keyword">await</span> FeatureFlagGate.EvaluateAsync(command, featureManager).ConfigureAwait(<span class="hljs-literal">false</span>);
+    <span class="hljs-keyword">return</span> disabled <span class="hljs-keyword">is</span> <span class="hljs-literal">null</span>
+        ? <span class="hljs-keyword">await</span> inner.HandleAsync(command, cancellationToken).ConfigureAwait(<span class="hljs-literal">false</span>)
+        : ResultFailure&lt;TResult&gt;.From([disabled]);
+}
 
-    <span class="hljs-keyword">if</span> (<span class="hljs-keyword">await</span> featureManager.IsEnabledAsync(featureGated.FeatureName).ConfigureAwait(<span class="hljs-literal">false</span>))
-        <span class="hljs-keyword">return</span> <span class="hljs-keyword">await</span> inner.HandleAsync(command, cancellationToken).ConfigureAwait(<span class="hljs-literal">false</span>);
+<span class="hljs-comment">// The check both decorators share, the whole enforcement (FeatureFlagGate.cs)</span>
+<span class="hljs-keyword">internal</span> <span class="hljs-keyword">static</span> <span class="hljs-keyword">async</span> Task&lt;Error?&gt; EvaluateAsync(<span class="hljs-built_in">object</span>? request, IFeatureManager featureManager)
+{
+    <span class="hljs-keyword">if</span> (request <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> IFeatureGated featureGated
+        || <span class="hljs-keyword">await</span> featureManager.IsEnabledAsync(featureGated.FeatureName).ConfigureAwait(<span class="hljs-literal">false</span>))
+    {
+        <span class="hljs-keyword">return</span> <span class="hljs-literal">null</span>;
+    }
 
     <span class="hljs-comment">// The message reaches the user verbatim, so it is the generic wording DisabledFeatureHandler</span>
-    <span class="hljs-comment">// uses for a [FeatureGate] endpoint; the flag name is internal and stays out of it. Clients</span>
-    <span class="hljs-comment">// branch on the Feature.Disabled code.</span>
-    <span class="hljs-keyword">var</span> createFailure = CreateFailure();
-    <span class="hljs-keyword">return</span> createFailure([Error.NotFoundError(
+    <span class="hljs-comment">// uses for a [FeatureGate] endpoint; the flag name is internal and stays out of it. API</span>
+    <span class="hljs-comment">// consumers can branch on the Feature.Disabled code (an attribute-gated endpoint answers a</span>
+    <span class="hljs-comment">// plain 404 instead).</span>
+    <span class="hljs-keyword">return</span> Error.NotFoundError(
         <span class="hljs-string">&quot;Feature.Disabled&quot;</span>,
-        <span class="hljs-string">&quot;The requested feature is not currently available.&quot;</span>)]);
+        <span class="hljs-string">&quot;The requested feature is not currently available.&quot;</span>);
 }</code></pre>
-          <p>(This block is a faithful composite: the interface and the <code>HandleAsync</code> body are verbatim from source,
-          and <code>VerifyPaymentCommand</code> is a real gated command, shown together so the opt-in and the enforcement read
-          in one place. See the Notes ledger for the exact files and lines.)</p>
+          <p>(This block is a faithful composite: the interface, the <code>HandleAsync</code> body and the <code>EvaluateAsync</code> body
+          are verbatim from source, and <code>VerifyPaymentCommand</code> is a real gated command, shown together so the opt-in
+          and the enforcement read in one place. See the Notes ledger for the exact files and lines.)</p>
           <p>Two things make this more than a toy. First, the provider is real: <code>AddAPI</code> registers
           <code>services.AddFeatureManagement().WithTargeting&lt;CurrentUserTargetingContextAccessor&gt;()</code> plus the
-          disabled-response handler (<code>MMCA.Common.API/DependencyInjection.cs:107-110</code>), which brings the built-in
+          disabled-response handler (<code>MMCA.Common.API/DependencyInjection.cs:110-113</code>), which brings the built-in
           Percentage, TimeWindow, and Targeting filters, with the Targeting filter&#39;s per-user audience already
           supplied, so &quot;roll this out to 10 percent of users&quot; is a config change (a Targeting rollout with a
           <code>DefaultRolloutPercentage</code>), not a code change. Second, flag
@@ -278,17 +295,17 @@
           = <code>&quot;Sales.PaymentVerification&quot;</code> (<code>SalesFeatures.cs:23</code>), <code>ConferenceFeatures.SessionizeIntegration</code> =
           <code>&quot;Conference.SessionizeIntegration&quot;</code> (<code>ConferenceFeatures.cs:23</code>), <code>NotificationFeatures.PushNotifications</code>
           = <code>&quot;Notification.PushNotifications&quot;</code> (<code>NotificationFeatures.cs:12</code>). ADC&#39;s <code>RefreshFromSessionizeCommand</code>
-          gates the Sessionize sync this way (<code>RefreshFromSessionizeCommand.cs:15,18</code>), ADC&#39;s
+          gates the Sessionize sync this way (<code>RefreshFromSessionizeCommand.cs:15,24</code>), ADC&#39;s
           <code>ScoreEventSessionsInternalCommand</code> gates the paid AI session-scoring pass
           (<code>ScoreEventSessionsInternalCommand.cs:37,47</code>), and Store&#39;s <code>VerifyPaymentCommand</code>
-          gates the direct Stripe verification path (<code>VerifyPaymentCommand.cs:20,32</code>).</p>
+          gates the direct Stripe verification path (<code>VerifyPaymentCommand.cs:22,34</code>).</p>
           <h2 id="the-second-surface-and-why-disabled-means-404">The second surface, and why disabled means 404</h2>
           <p>A feature can be reachable from the CQRS pipeline, but it can also be reachable straight from an MVC
           action that never dispatches a command. So the same flag name is enforced at a second, independent
           surface at the HTTP edge (ADR-031). There you put <code>[FeatureGate(&quot;X&quot;)]</code> (from <code>Microsoft.FeatureManagement.Mvc</code>)
           on the controller or action; the framework&#39;s own push-device controller carries
           <code>[FeatureGate(NotificationFeatures.PushNotifications)]</code> on the class
-          (<code>MMCA.Common.API/Controllers/Notifications/DevicesController.cs:24</code>), not app-specific code in ADC.
+          (<code>MMCA.Common.API/Controllers/Notifications/DevicesController.cs:25</code>), not app-specific code in ADC.
           When the flag is off, <code>DisabledFeatureHandler</code>
           (<code>DisabledFeatureHandler.cs:14</code>) writes an RFC 9457 ProblemDetails response with status
           <code>404 Not Found</code>, the title <code>&quot;Feature not available&quot;</code> and the detail
@@ -299,14 +316,14 @@
           anonymous either (ADR-031). The edge body is titled &quot;Feature not available&quot; (<code>DisabledFeatureHandler.cs:22</code>).
           The CQRS failure travels through the Result to ProblemDetails mapping, whose <code>errors</code> extension serializes
           each error&#39;s code and message (<code>ErrorHttpMapping.cs:65-74</code>), with the message localized by code
-          (<code>:69</code>) through the <code>IErrorLocalizer</code> that <code>AddAPI</code> always registers (<code>MMCA.Common.API/DependencyInjection.cs:113</code>,
-          <code>:128</code>). Under the default culture the caller sees the <code>Feature.Disabled</code> code and the same generic
+          (<code>:69</code>) through the <code>IErrorLocalizer</code> that <code>AddAPI</code> always registers (<code>MMCA.Common.API/DependencyInjection.cs:116</code>,
+          <code>:131</code>). Under the default culture the caller sees the <code>Feature.Disabled</code> code and the same generic
           &quot;The requested feature is not currently available.&quot; wording the edge uses as its detail
-          (<code>FeatureGateCommandDecorator.cs:61-63</code>). Under a Spanish request culture the CQRS message comes back
-          translated (<code>ErrorResources.es.resx:205-206</code>) while the edge detail stays in English
+          (<code>FeatureFlagGate.cs:33-35</code>). Under a Spanish request culture the CQRS message comes back
+          translated (<code>ErrorResources.es.resx:199-200</code>) while the edge detail stays in English
           (<code>DisabledFeatureHandler.cs:23</code>), so the two bodies agree on meaning rather than on exact words. The flag name stays out of the message on purpose, because the
           message reaches the user verbatim and the name is internal; clients branch on the code
-          (<code>FeatureGateCommandDecorator.cs:57-59</code>). Turning a flag off makes the feature answer not-found and say
+          (<code>FeatureFlagGate.cs:29-32</code>). Turning a flag off makes the feature answer not-found and say
           that a feature is unavailable, not report a locked door.</p>
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
           <ul>
@@ -318,13 +335,13 @@
           returns false for a name that is not in the <code>&quot;FeatureManagement&quot;</code> section. That is the right default for
           a kill switch (fail safe), but it also means forgetting to add the key in a given service silently hides
           a feature you meant to ship. Per service, the flag has to be present. The one exception is opt-in: a host
-          that calls <code>AddReloadableFeatureFlags</code> (<code>MMCA.Common.Infrastructure/DependencyInjection.FeatureFlags.cs:47</code>)
+          that calls <code>AddReloadableFeatureFlags</code> (<code>MMCA.Common.Infrastructure/DependencyInjection.FeatureFlags.cs:49</code>)
           layers <code>StoredOverrideFeatureDefinitionProvider</code> over the configured provider, which answers a flag from
           its stored override first (<code>StoredOverrideFeatureDefinitionProvider.cs:43-50</code>, override branch <code>:45-49</code>),
           also yields overrides that configuration never mentions (<code>:65-69</code>), and makes a flip take effect on the
           next evaluation with no restart (<code>:16-18</code>). There a missing key means off only while no override exists
-          (ADR-031). ADC&#39;s Conference and Engagement services opt in (<code>MMCA.ADC.Conference.Service/Program.cs:309</code>,
-          <code>MMCA.ADC.Engagement.Service/Program.cs:130</code>); Store does not.</li>
+          (ADR-031). ADC&#39;s Conference and Engagement services opt in (<code>MMCA.ADC.Conference.Service/Program.cs:288</code>,
+          <code>MMCA.ADC.Engagement.Service/Program.cs:137</code>); Store does not.</li>
           <li><strong>Flag debt is declared on the constant, and the expiry gate is opt-in per repo.</strong> Every flag is a
           branch that has to be removed once the feature is permanent, so a flag constant carries its own
           lifecycle: <code>[FeatureFlag]</code> (<code>FeatureFlagAttribute.cs:32</code>) takes a <code>FeatureFlagLifetime</code> (<code>:38</code>,
@@ -337,7 +354,7 @@
           temporary flag passes its date, naming the flag, the date and the owner. Both are exposed as facts on
           <code>FeatureFlagLifecycleTestsBase</code> (<code>:10</code>, the two facts at <code>:20-25</code>). The limits are real: like every
           fitness base, the gate exists only where a repo subclasses it (all four repos do: Common and ADC and
-          Store each in a <code>FeatureFlagLifecycleTests</code> class, Helpdesk in <code>ArchitectureTests.cs:210</code>, ADR-031), so
+          Store each in a <code>FeatureFlagLifecycleTests</code> class, Helpdesk in <code>ArchitectureTests.cs:227</code>, ADR-031), so
           adoption stays a per-repo choice, and a <code>Permanent</code> flag is deliberately outside the expiry check, so the
           judgement about whether a capability toggle has outlived its branch is still a human one.</li>
           <li><strong>Rollout bucketing is per user only through the Targeting filter, and only as stable as the claim
@@ -345,31 +362,31 @@
           context, and the framework supplies one: <code>CurrentUserTargetingContextAccessor</code>
           (<code>CurrentUserTargetingContextAccessor.cs:68-69</code>) implements <code>ITargetingContextAccessor</code> and is wired by
           <code>AddFeatureManagement().WithTargeting&lt;CurrentUserTargetingContextAccessor&gt;()</code>
-          (<code>MMCA.Common.API/DependencyInjection.cs:108-109</code>), so in every host that goes through <code>AddAPI</code> a
+          (<code>MMCA.Common.API/DependencyInjection.cs:111-112</code>), so in every host that goes through <code>AddAPI</code> a
           Targeting-filter rollout gives a given user the same answer on every replica. The built-in Percentage
           filter never reads that context: it activates on a random percentage at each evaluation, so a
           Percentage-filter flag can flip between requests for the same user, and a rollout that must be sticky
           uses Targeting with a <code>DefaultRolloutPercentage</code> (ADR-031). The residual caveat is that the stickiness
           is only as stable as the identifier behind it: the accessor sets <code>UserId</code> from <code>FindUserIdValue()</code>
-          (<code>CurrentUserTargetingContextAccessor.cs:121</code>), which reads the JWT <code>sub</code> claim
+          (<code>CurrentUserTargetingContextAccessor.cs:116</code>), which reads the JWT <code>sub</code> claim
           (<code>AuthClaimTypes.Subject</code>, <code>AuthClaimTypes.cs:34</code>) and falls back to the mapped
-          <code>ClaimTypes.NameIdentifier</code> (<code>ClaimsPrincipalExtensions.cs:26-28</code>) and then to <code>Identity.Name</code>. Groups
+          <code>ClaimTypes.NameIdentifier</code> (<code>ClaimsPrincipalExtensions.cs:27-29</code>) and then to <code>Identity.Name</code>. Groups
           are the caller&#39;s role claims plus, when the request has resolved a tenant, the group <code>tenant:&lt;tenantId&gt;</code>
-          (<code>:110-117</code>, <code>ResolveTenantGroups</code> at <code>:128-132</code>), so an audience group such as <code>tenant:acme</code> turns a
+          (<code>:110-112</code>, <code>ResolveTenantGroups</code> at <code>:123-127</code>, called at <code>:99</code>), so an audience group such as <code>tenant:acme</code> turns a
           flag on for one tenant. An anonymous caller gets no user id and only that tenant group, if any
           (<code>:101-108</code>), so it matches no named user or role, and a targeted feature is off for it unless the
           audience opts everyone in or names its tenant (<code>:37-39</code>).</li>
           <li><strong>It is opt-in, and the pipeline side is adopted narrowly.</strong> Three use cases implement
           <code>IFeatureGated</code> across both apps, all of them commands: ADC&#39;s <code>RefreshFromSessionizeCommand</code>
           (<code>RefreshFromSessionizeCommand.cs:15</code>) and <code>ScoreEventSessionsInternalCommand</code>
-          (<code>ScoreEventSessionsInternalCommand.cs:37</code>), and Store&#39;s <code>VerifyPaymentCommand</code> (<code>VerifyPaymentCommand.cs:20</code>).
+          (<code>ScoreEventSessionsInternalCommand.cs:37</code>), and Store&#39;s <code>VerifyPaymentCommand</code> (<code>VerifyPaymentCommand.cs:22</code>).
           The scoring command is a durable internal command that the framework&#39;s processor runs through the same
           decorator pipeline, because the dispatcher resolves the decorated <code>ICommandHandler</code> from the container
           (<code>InternalCommandDispatcher.cs:11-18</code>). The processor completes a queued row only on success
-          (<code>InternalCommandProcessor.cs:468-472</code>), so with the flag off the gate&#39;s failure is treated like any
+          (<code>InternalCommandProcessor.cs:450-456</code>), so with the flag off the gate&#39;s failure is treated like any
           other failed <code>Result</code>: the row spends an attempt and is rescheduled with backoff, then dead-lettered as
-          <code>attempts_exhausted</code> once the attempt budget is spent (<code>:477</code>, method <code>:489</code>, <code>:515</code>, <code>:521</code>). Its trigger endpoint also carries
-          <code>[FeatureGate(ConferenceFeatures.SessionScoring)]</code> (<code>SessionSelectionController.cs:135</code>), so that flag is
+          <code>attempts_exhausted</code> once the attempt budget is spent (<code>:459</code>, method <code>:476</code>, <code>:503</code>, <code>:509</code>). Its trigger endpoint also carries
+          <code>[FeatureGate(ConferenceFeatures.SessionScoring)]</code> (<code>SessionSelectionController.cs:84</code>), so that flag is
           enforced at both surfaces. No query is gated. The flag inventory is wider than the pipeline usage:
           fourteen flag-name constants
           across six <code>*Features</code> classes (Common&#39;s Notifications and Privacy, ADC&#39;s Conference and Engagement,

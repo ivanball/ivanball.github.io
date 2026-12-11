@@ -260,18 +260,35 @@ policy, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, Event-Driven Architecture, Microservices*
 
-*Notes: 2026-11-25 refresh, re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`)
-for the same-day `/update-medium` audit. Infrastructure paths in this entry are relative to
+*Notes: 2026-12-11 refresh, re-verified against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`) for the
+same-day `/update-medium` audit (run wf_8bed0277-173). The body and header blockquote are unchanged: every
+finding was a ledger anchor or a ledger claim, and each body claim behind them still holds. Corrected in
+place in the entries below: (a) the outbox `SerializerOptions` is `new()`, the System.Text.Json defaults
+(no naming policy, and no `ReferenceHandler.IgnoreCycles`, so a cycle throws at write time), and
+`BrokerWire.JsonOptions` is that same instance
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:28`,
+`Messaging/BrokerWire.cs:33`), so the body's "same options" on both paths holds; (b) `EventUpcasterRegistry`
+and `DomainEventDispatcher` live under `MMCA.Common.Application/Services/Events/`, the dispatcher upcasting
+at line 76; (c) `UpcastingIntegrationEventConsumer<TEvent>` (class at line 30) reads the original
+`MessageId` at line 69, upcasts at line 82, and only then runs the per-handler inbox through
+`InboxHandlerLoop.RunAsync` at line 92, keyed on that original id, so the dedup key survives the
+transform (the inbox does not run ahead of the upcast); (d) moved anchors in `OutboxMessage.cs`,
+`BrokerMessageBus.cs`, `BrokerReceivePipeline.cs`, `DependencyInjection.Messaging.cs`,
+`DependencyInjection.cs`, `EventConventionTestsBase.cs`, ADR-010 and four `EntityChangedEvent` derivations
+(the count of seventeen is unchanged). All three consumer trees pin `MMCA.Common.Testing.Architecture`
+`1.344.0` (`MMCA.ADC/Directory.Packages.props:195`, `MMCA.Store/Directory.Packages.props:49`,
+`MMCA.Helpdesk/Directory.Packages.props:96`). Earlier entry: 2026-11-25 refresh, verified against
+MMCA.Common v1.319.0 for the same-day `/update-medium` audit. Infrastructure paths in this entry are relative to
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/`. Changed this run, because MassTransit is out of the
 framework (ADR-118 Amendment (2026-11-23), `Website/docs-src/adr/118-message-transport-library-policy.md:494`)
 and the broker leg is framework code: (1) the broker key is the wire name, the kebab-cased `[EventName]`
 identity or the CLR full name (`Messaging/Broker/BrokerNaming.cs:25-29`), carried in the `mmca-event-name`
 header (`Messaging/Broker/BrokerHeaders.cs:11`) and published on topic `{namespace}-{eventName}`
 (`Messaging/Broker/BrokerTopology.cs:55`, `Messaging/Broker/BrokerNaming.cs:36-41`); (2) the broker body is
-System.Text.Json (`Messaging/BrokerMessageBus.cs:83`, read back at
-`Messaging/Consumers/BrokerReceivePipeline.cs:132`) with `BrokerWire.JsonOptions` setting only
-`ReferenceHandler.IgnoreCycles` (`Messaging/BrokerWire.cs:34-36`), the same as the outbox options
-(`Persistence/Outbox/OutboxMessage.cs:19`); (3) the "MassTransit-v8 pin" analogy becomes the ban fact
+System.Text.Json (`Messaging/BrokerMessageBus.cs:89`, read back at
+`Messaging/Consumers/BrokerReceivePipeline.cs:186`) with `BrokerWire.JsonOptions` being the outbox options
+instance itself (`Messaging/BrokerWire.cs:33`), which is `new()` with the System.Text.Json defaults
+(`Persistence/Outbox/OutboxMessage.cs:28`); (3) the "MassTransit-v8 pin" analogy becomes the ban fact
 `MassTransit_MustNotBeReferenced`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:13-18`);
 (4) "binds by type" becomes routing by the declared contract name, a new type taking a new `[EventName]`
@@ -280,16 +297,16 @@ becomes one queue per host, with `RegisterUpcastedIntegrationEventConsumer<TEven
 that binds the retired contract's topic to it (`Messaging/Broker/IBrokerConsumerBuilder.cs:6-10`, `:40`,
 implemented at `Messaging/Consumers/BrokerConsumerBuilder.cs:25`), and the `x.Register...` calls in the
 sample still match the `AddBrokerMessaging(IConfiguration, Action<IBrokerConsumerBuilder>?)` callback
-(`DependencyInjection.Messaging.cs:63-65`); (6) the trade-off phrase "which is what both transport bindings
+(`DependencyInjection.Messaging.cs:66`); (6) the trade-off phrase "which is what both transport bindings
 already key on" becomes "both transports resolve a message back to that type": the registry indexes by
-`SourceType` (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/EventUpcasterRegistry.cs:38`, `:71`,
+`SourceType` (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/EventUpcasterRegistry.cs:38`, `:71`,
 chain walk `:110`), the outbox stores `EventNameResolver.GetStorageName`
 (`Persistence/Outbox/Processing/EventNameResolver.cs:47-49`) and resolves it with `Type.GetType` then
-`FindTypeByDeclaredName` (`Persistence/Outbox/OutboxMessage.cs:229`), and the broker deserializes into the
-subscription's CLR type (`Messaging/Consumers/BrokerReceivePipeline.cs:132`); (7) the "Apply this" step 3
-states the same rule without the type-binding claim. All three consumer trees pin
-`MMCA.Common.Testing.Architecture` `1.319.0` (`MMCA.ADC/Directory.Packages.props:194`,
-`MMCA.Store/Directory.Packages.props:49`, `MMCA.Helpdesk/Directory.Packages.props:96`). The header blockquote
+`FindTypeByDeclaredName` (`Persistence/Outbox/OutboxMessage.cs:260`), and the broker deserializes into the
+subscription's CLR type (`Messaging/Consumers/BrokerReceivePipeline.cs:186`); (7) the "Apply this" step 3
+states the same rule without the type-binding claim. All three consumer trees pinned
+`MMCA.Common.Testing.Architecture` `1.319.0` at that run (the current `1.344.0` pins are in the 2026-12-11
+entry above). The header blockquote
 is unchanged. Moved anchors in the earlier entries below were re-read this run and corrected in place.
 Earlier entry: 2026-10-29 refresh, re-verified at MMCA.Common 1.265.1 against the
 same-day `/update-medium` audit; anchors this entry touches were re-read at their current location and
@@ -297,8 +314,8 @@ corrected in place. Changed this run: the `[EventName]` trade-off sentence says 
 consumer tree", because the MMCA.ECommerce sample is retired and all three consumer trees (ADC, Store,
 Helpdesk) resolve the current rule set (ADR-010 Status, Updated 2026-10-28,
 `Website/docs-src/adr/010-integration-event-schema-versioning.md:4`), each pinning
-`MMCA.Common.Testing.Architecture` `1.265.1` at that run (the current `1.319.0` pins are in the 2026-11-25 entry above). The body's "four
-points" enforcement count (Common plus three consumer trees) matches ADR-010's trade-off (`:66-67`); the
+`MMCA.Common.Testing.Architecture` `1.265.1` at that run (the current `1.344.0` pins are in the 2026-12-11 entry above). The body's "four
+points" enforcement count (Common plus three consumer trees) matches ADR-010's trade-off (`:84-85`); the
 2026-10-28 body edit that set it to four was not recorded in this ledger until now, and the 2026-10-22
 entry's "five points" wording below is superseded. The `AddEventUpcaster` code sample is illustrative: it
 pairs Store's real `ProductVariantChanged` with a hypothetical `ProductVariantChangedV2` and
@@ -312,7 +329,7 @@ upcaster type parameters read
 `IEventUpcaster<in TSource, out TTarget>`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventUpcaster.cs:67`); the aliasing
 gap names the `[EventName]` build gate, `IntegrationEvents_ShouldDeclare_EventName`
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/EventConventionTestsBase.cs:21`,
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/EventConventionTestsBase.cs:24`,
 rule body `IntegrationEventsDeclareEventName` at
 `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs:33`),
 recorded by ADR-010's Revision (2026-10-21)
@@ -329,11 +346,11 @@ copied from `EntityChangedEvent<TIdentifierType>` with its XML docs omitted
 Created/Changed/Deleted consolidation is its doc at `:6-8` and the handler-filter usage at `:10-13`). The
 seventeen derived records were counted this run by searching each repo's `Source/` for a primary-constructor
 base of `EntityChangedEvent<`: nine in ADC Conference (`SponsorChanged.cs:16`, `QuestionChanged.cs:16`,
-`ActivityChanged.cs:16`, `SpeakerChanged.cs:21`, `CategoryChanged.cs:16`, `PartnerChanged.cs:16`,
+`ActivityChanged.cs:16`, `SpeakerChanged.cs:16`, `CategoryChanged.cs:16`, `PartnerChanged.cs:16`,
 `EventChanged.cs:16`, `SessionChanged.cs:18`, `SessionAssetChanged.cs:18`, all under
 `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/`), seven in Store (`ProductReviewChanged.cs:20`,
-`ProductChanged.cs:23`, `CategoryChanged.cs:19` under `MMCA.Store.Catalog.Domain/`; `CustomerChanged.cs:25`
-under `MMCA.Store.Identity.Domain/`; `InventoryItemChanged.cs:17`, `ShoppingCartChanged.cs:16`,
+`ProductChanged.cs:23`, `CategoryChanged.cs:19` under `MMCA.Store.Catalog.Domain/`; `CustomerChanged.cs:24`
+under `MMCA.Store.Identity.Domain/`; `InventoryItemChanged.cs:16`, `ShoppingCartChanged.cs:15`,
 `OrderChanged.cs:19` under `MMCA.Store.Sales.Domain/`), one in Helpdesk
 (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/DomainEvents/TicketChanged.cs:15`),
 and none in `MMCA.Common/Source` beyond the base itself, matching ADR-083's count
@@ -353,9 +370,9 @@ additive-versus-breaking enum rule is ADR-083's own trade-off (`:214-216`); "no 
 verified at MMCA.Common v1.233.0 (Common `main` at v1.233.0-4-g55e427b3) against the same-day audit
 (`Docs/Planning/Quality/medium-apply-2026-10-08/15-event-schema-versioning.json`). Changed this run: the
 "solely by its type string" sentence is replaced by the stored identity, because `EventType` holds
-`EventNameResolver.GetStorageName(type)` (`OutboxMessage.cs:157`, documented at `:35-40`), the `[EventName]`
+`EventNameResolver.GetStorageName(type)` (`OutboxMessage.cs:188`, documented at `:43-47`), the `[EventName]`
 identity when declared (Commons own event declares one, `OutputCacheEvictionRequested.cs:28`) and the
-assembly-qualified name otherwise, resolved CLR name first then declared name (`ResolveEventType` at `:209`, the fallback at `:229`); ADR-010s Revision
+assembly-qualified name otherwise, resolved CLR name first then declared name (`ResolveEventType` at `:240`, through `ResolveStoredEventType` at `:250`, the fallback at `:260`); ADR-010s Revision
 (2026-10-06) keeps its own "type string" Context as decision-time framing
 (`Website/docs-src/adr/010-integration-event-schema-versioning.md:182`, in the Revision at `:174-186`). The first trade-off now names
 the frozen wire-contract snapshot gate
@@ -370,9 +387,9 @@ not cover them. Moved anchors corrected in place below. Earlier entry:
 the 2026-10-02 run re-verified the article against MMCA.Common `main` at v1.221.0
 (`git describe --tags` returns `v1.221.0-1-g36228518`); every anchor below was re-read at its current
 location. Body corrections this run: the outbox payload key is `"SchemaVersion":1`, not camelCase, because
-the outbox `SerializerOptions` set only `ReferenceHandler.IgnoreCycles` and no naming policy
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:17-20`, with the
-payload serialized at line 158), matching ADR-010's Rationale
+the outbox `SerializerOptions` is `new()`, the System.Text.Json defaults with no naming policy
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:28`, with the
+payload serialized at line 189), matching ADR-010's Rationale
 (`Website/docs-src/adr/010-integration-event-schema-versioning.md:45`) and its Revision (2026-10-01)
 (lines 162-172); and the "one substantive gap the scorecard names under section 6" sentence is replaced, because
 the current Common section 6 row (`Website/docs-src/governance/common-ArchitectureScorecard.md:70`) cites
@@ -386,7 +403,7 @@ non-generic members as default interface implementations (lines 72, 75 and 85). 
 `IEventUpcasterRegistry`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventUpcasterRegistry.cs:24`) is
 implemented by `EventUpcasterRegistry`
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Services/EventUpcasterRegistry.cs:30`), whose
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/EventUpcasterRegistry.cs:30`), whose
 constructor rejects a duplicate source, a self-map and a cycle by naming the offenders (lines 50-82, with
 the cycle walk in `BuildTerminalTypes`, lines 133-161), whose chain walk advances by the upcaster's
 DECLARED `TargetType` (lines 110-120), and which stamps `MessageId` and `DateOccurred` from the pre-hop
@@ -396,23 +413,23 @@ instance after every hop (`PreserveEnvelope`, lines 169-179). Registration is
 added through `TryAddEnumerable` (line 86), with the registry itself added by `TryAddSingleton` at
 `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:44`. Both delivery paths consult
 it: `DomainEventDispatcher` upcasts the integration branch to its terminal contract before selecting
-handlers (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/DomainEventDispatcher.cs:62`) while
-the `IDomainEventHandler<T>` branch is deliberately untouched (line 55), and a broker host subscribes its one queue to a
+handlers (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/DomainEventDispatcher.cs:76`) while
+the `IDomainEventHandler<T>` branch is deliberately untouched (line 69, documented at line 19), and a broker host subscribes its one queue to a
 retired contract with `RegisterUpcastedIntegrationEventConsumer<TEvent>`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/IBrokerConsumerBuilder.cs:40`, implemented at `Messaging/Consumers/BrokerConsumerBuilder.cs:25`)
 onto `UpcastingIntegrationEventConsumer<TEvent>`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/UpcastingIntegrationEventConsumer.cs:29`),
-which dedups on the original `MessageId` before any upcasting (lines 68-82: the id is read at line 68 and
-`IInboxStore.TryBeginAsync` runs at line 76, ahead of the upcaster check at line 82). Misconfiguration fails host start:
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/UpcastingIntegrationEventConsumer.cs:30`),
+which dedups on the original `MessageId` (the id is read at line 69, the upcast runs at line 82, and the
+per-handler `InboxHandlerLoop.RunAsync` at line 92 is keyed on that original id). Misconfiguration fails host start:
 `EventUpcasterStartupValidator`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/EventUpcasterStartupValidator.cs:20`)
 resolves the registry as an `IHostedService`, added through `TryAddEnumerable` at
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:230-231`. The two upcaster
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:268-269`. The two upcaster
 fitness functions are `EventUpcastersHaveUniqueSourceTypes` and `EventUpcastersIncreaseSchemaVersion`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Upcasters.cs:14`
 and `:36`), surfaced as two facts on `EventConventionTestsBase`
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/EventConventionTestsBase.cs:27`
-and `:30`), so every consumer tree inherits them with no edit. ADR-090 records the decision: its Status
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/EventConventionTestsBase.cs:47`
+and `:50`), so every consumer tree inherits them with no edit. ADR-090 records the decision: its Status
 line ties it to ADR-010's named follow-up
 (`Website/docs-src/adr/090-event-upcaster-registration.md:4`), its five decision points sit at lines
 33-78 and the migration recipe at lines 80-91, and the two residual gaps quoted in the trade-offs are its
@@ -444,13 +461,13 @@ gates a real event in Common's own build; the rule body
 `ArchitectureRules.IntegrationEventsDeclareSchemaVersion`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Events.cs:6`);
 outbox `EventType`-keyed JSON serialization (`OutboxMessage.FromDomainEvent`,
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:149`, with
-`EventType` set from `EventNameResolver.GetStorageName` at line 157); and enforcement at four points,
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:180`, with
+`EventType` set from `EventNameResolver.GetStorageName` at line 188 and the payload at line 189); and enforcement at four points,
 Common itself plus ADC
 (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/EventConventionTests.cs:3`), Store
 (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/EventConventionTests.cs:3`),
 Helpdesk (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:38`,
-gating `TicketOpenedIntegrationEvent`), all three trees on `1.319.0` and inheriting the `[EventName]` rule
-and the two upcaster facts (`Website/docs-src/adr/010-integration-event-schema-versioning.md:4`, `:66-67`).*
+gating `TicketOpenedIntegrationEvent`), all three trees on `1.344.0` and inheriting the `[EventName]` rule
+and the two upcaster facts (`Website/docs-src/adr/010-integration-event-schema-versioning.md:4`, `:84-85`).*
 
 - Full series index: https://ivanball.github.io/writing.html

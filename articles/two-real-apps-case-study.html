@@ -186,17 +186,18 @@
           <ul>
           <li><strong>Identity</strong> (the <code>User</code> aggregate, JWT auth, plus social login via Google, GitHub and Sign in with Apple),</li>
           <li><strong>Conference</strong> (events, sessions, speakers, rooms, categories, questions and answers, social
-          activities, partners and session assets, across twenty-three domain REST controllers),</li>
-          <li><strong>Engagement</strong> (session bookmarks, the event and session feedback screens, check-ins, attendee
+          activities, partners, sponsors and session assets, across twenty-three domain REST controllers),</li>
+          <li><strong>Engagement</strong> (session bookmarks, the event and session feedback screens, ticket rosters, check-ins, attendee
           badges and leaderboard points, and the conference-day live layer: the <code>LivePolls</code> and
           <code>SessionQuestions</code> aggregates behind Happening Now, the session Live view, and the presenter UI),</li>
           <li><strong>Notification</strong> (a thin SignalR module hosting the real-time notification hub).</li>
           </ul>
           <p>It is deployed to Azure Container Apps, one container image per deployable (the four services, the
-          Gateway, and the web UI), and a merge to <code>main</code> is the deploy: the required test checks (build,
-          integration and coverage) gate the pull request against the exact tree that merges, and the merge push runs the
+          Gateway, and the web UI), and a merge to <code>main</code> is the deploy: ten required checks (the build and test
+          suites on both framework lines, integration, coverage, supply chain, the security scans, and the
+          cross-service broker round-trip among them) gate the pull request against the exact tree that merges, and the merge push runs the
           chromium end-to-end tier when the diff touches the UI, refuses to deploy when a scheduled tier such as
-          the cross-service or load run has no recent success, then builds the images and rolls the release out. That is a harder claim than &quot;it builds&quot;: the framework is carrying a six-image
+          the load run or the nightly cross-service run has no recent success, then builds the images and rolls the release out. That is a harder claim than &quot;it builds&quot;: the framework is carrying a six-image
           production topology, not a sample project.</p>
           <p><strong>MMCA.Store</strong> is an e-commerce application. Its domain is selling things: a product catalog, orders and
           carts, and the payment plumbing around them. It carries three modules:</p>
@@ -219,7 +220,8 @@
           defined in <code>*.Contracts</code> projects) and asynchronously over a broker using the outbox pattern. User
           tokens are signed with RS256 and validated through JWKS discovery, with no shared secret. Each app
           makes one deliberate exception for service-to-service gRPC: a few internal edges (Identity&#39;s Customers
-          edge in Store; Identity&#39;s VerifiedUserLookup and Notification&#39;s LiveChannelPush edges in ADC) require
+          edge in Store; in ADC, Identity&#39;s VerifiedUserLookup and Attendees edges, Engagement&#39;s
+          TicketInvitation edge and Notification&#39;s LiveChannelPush edge) require
           an internal or service-only caller, so the calling service attaches an HS256 service token on the
           calls that have no user token to forward.</p>
           <p>None of that topology is hand-rolled per app. It comes from the framework:</p>
@@ -232,9 +234,10 @@
           <code>.Testing.Aspire</code>, <code>.Testing.Azure</code>, <code>.Testing.E2E</code>, <code>.Testing.UI</code>), Store pins twenty of those,
           taking none of the <code>.AI</code> packages and none of <code>.Passkeys</code>, <code>.Mcp</code> or <code>.Testing.Aspire</code>.</li>
           <li><strong>The same patterns.</strong> <code>Result&lt;T&gt;</code> for error flow, the CQRS command/query split with the same
-          decorator order (commands run ViewAs then FeatureGate then Authorization then Logging then Caching
-          then Validating then Timeout then Transactional then the handler; queries run FeatureGate then
-          Authorization then Logging then Caching then Validating then Timeout then the handler), the
+          decorator order (commands run ViewAs then FeatureGate then Authorization then Logging then
+          Validating then Timeout then Transactional then the handler; queries run FeatureGate then
+          Authorization then Logging then Validating then Timeout then the handler; the framework&#39;s Caching
+          layer after Logging is a host opt-in, ADR-026, that neither app takes), the
           <code>AuditableAggregateRootEntity</code> base with <code>AddDomainEvent()</code>, the transactional outbox captured in
           <code>SaveChangesAsync()</code>, and database-per-service routing by logical data source name. Both apps run one
           SQL database per service (<code>ADC_Identity</code>, <code>ADC_Conference</code>, and so on for ADC; <code>Store_Catalog</code>,
@@ -313,8 +316,8 @@
           <p><strong>Store proves a second, independent shape.</strong> Catalog publishing <code>ProductVariantChanged</code> so Sales
           auto-creates a zero-stock inventory record is a different integration than ADC&#39;s, with a different
           consistency story (publish-after-commit so the database-generated variant ID is known). Store also
-          exercises surfaces ADC does not: Stripe payments with a webhook, and compensating saga handlers that
-          restore inventory on order cancellation. Ownership authorization is not one of them: both apps
+          exercises surfaces ADC does not: Stripe payments with a webhook, and a compensating saga handler that
+          restores inventory on order cancellation. Ownership authorization is not one of them: both apps
           configure the framework&#39;s <code>OwnerOrAdminFilter</code>, Store over customer-owned rows and ADC over its
           bookmark list endpoints, which is a nice illustration of the same extension point landing in two
           different vocabularies. Notably,
@@ -335,8 +338,8 @@
           fifteen declare their handler contract over a generic parameter and are exempt by design, so the
           family deepens the pattern without widening the enforced surface.
           <strong>For both, the real surface lives in MMCA.Store and MMCA.ADC.</strong> For performance and
-          cost, the framework ships an in-repo BenchmarkDotNet hot-path harness plus a weekly load tier on SQLite
-          (§12) and a released cost guide (§31); what a library cannot carry is capacity-provisioning evidence,
+          cost, the framework ships an in-repo BenchmarkDotNet hot-path harness plus a weekly load tier on SQLite, SQL
+          Server and PostgreSQL (§12) and a released cost guide (§31); what a library cannot carry is capacity-provisioning evidence,
           which only a deployed app can supply.</p>
           <p>That is not a weakness to hide; it is the reason the two apps exist. The framework supplies the base
           classes, the enforced layering, and the extraction points. The apps supply the proof that those things

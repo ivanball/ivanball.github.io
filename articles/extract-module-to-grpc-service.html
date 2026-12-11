@@ -200,8 +200,9 @@
           (Conference) calls synchronously.</p>
           <h2 id="step-1-define-the-contracts-project">Step 1: define the .Contracts project</h2>
           <p>The wire surface lives in its own project whose name ends in <code>.Contracts</code>. That suffix is load-bearing.
-          <code>Directory.Build.props</code> gives any <code>*.Contracts</code> project special treatment: it auto-pulls <code>Grpc.Tools</code>
-          and <code>Google.Protobuf</code> and compiles every <code>Protos/**/*.proto</code> with <code>GrpcServices=&quot;Both&quot;</code>, generating
+          <code>Directory.Build.props</code> gives any <code>*.Contracts</code> project special treatment: it auto-pulls <code>Grpc.Tools</code>,
+          <code>Google.Protobuf</code> and <code>Grpc.Net.ClientFactory</code> and compiles every <code>Protos/**/*.proto</code> with
+          <code>GrpcServices=&quot;Both&quot;</code>, generating
           <strong>both</strong> the server base class and the client stub. One shared package serves the producer and the
           consumer.</p>
           <pre class="doc-pre" tabindex="0"><code class="">MMCA.App.Engagement.Contracts/
@@ -249,8 +250,8 @@ services.AddEngagementBookmarkCountClient();   <span class="hljs-comment">// shi
 <span class="hljs-comment">//   1. calls AddTypedGrpcClient&lt;BookmarkCountServiceClient&gt;(&quot;engagement&quot;)</span>
 <span class="hljs-comment">//   2. services.Replace(IBookmarkCountService -&gt; BookmarkCountServiceGrpcAdapter)</span></code></pre>
           <p><code>AddTypedGrpcClient&lt;TClient&gt;(serviceName)</code> wires the generated client to Aspire service discovery,
-          addressing <a href="http://{serviceName}" target="_blank" rel="noopener">http://{serviceName}</a> over <strong>HTTP/2 cleartext (h2c) with prior knowledge</strong>. Two interceptor
-          and resilience details ride along automatically:</p>
+          addressing <a href="http://{serviceName}" target="_blank" rel="noopener">http://{serviceName}</a> over <strong>HTTP/2 cleartext (h2c) with prior knowledge</strong>, with 4 MiB
+          send and receive message limits. Three interceptor and resilience details ride along automatically:</p>
           <ul>
           <li>A <code>JwtForwardingClientInterceptor</code> copies the inbound <code>Authorization</code> header off the current
           <code>HttpContext</code> onto the outgoing call&#39;s metadata, so the caller&#39;s JWT rides along downstream and
@@ -261,8 +262,12 @@ services.AddEngagementBookmarkCountClient();   <span class="hljs-comment">// shi
           background processor, and it forwards only the user&#39;s token: a call with no user goes out with no
           credential unless its client opts into the framework&#39;s service token with <code>WithServiceToken()</code>
           (covered in <a href="jwks-cross-service-auth.html">Cross-service auth without a shared secret: JWKS discovery</a>).</li>
-          <li><code>AddStandardResilienceHandler()</code> gives every gRPC client a Polly retry, timeout, and
-          circuit-breaker pipeline whose values come from the <code>Grpc</code>-prefixed members of
+          <li>A <code>GrpcDefaultDeadlineInterceptor</code> gives every unary call that sets no deadline of its own a
+          5 second one, so no typed client waits on a hung peer indefinitely.</li>
+          <li><code>AddStandardResilienceHandler()</code> gives every gRPC client a Polly retry, timeout, circuit-breaker
+          and concurrency-limiter pipeline, and it is the client&#39;s only one: the pipeline that
+          <code>AddServiceDefaults()</code> puts on every factory client is stripped from this one first, so two breakers
+          never stack. Its values come from the <code>Grpc</code>-prefixed members of
           <code>HttpResilienceDefaults</code>. The timeouts are the east-west path&#39;s own (8 seconds per attempt, 20 in
           total, against the HTTP clients&#39; 30 and 90), while the retry budget of one is shared with the HTTP
           clients. The retry fires only on a failure to reach the peer before the
@@ -270,7 +275,10 @@ services.AddEngagementBookmarkCountClient();   <span class="hljs-comment">// shi
           connect, or the TLS handshake), because every gRPC call is a POST and replaying one that reached the
           handler could run it twice; an <code>HttpRequestException</code> raised after the request frames were written is
           not retried. The circuit breaker&#39;s failure ratio, minimum throughput and break duration are
-          explicit gRPC values, while its sampling window is the HTTP clients&#39; own. A deliberate <code>SocketsHttpHandler</code> override forces
+          explicit gRPC values, while its sampling window is the HTTP clients&#39; own, and it counts the two
+          ways a gRPC peer fails that an HTTP predicate cannot see: an HTTP 200 carrying a failing
+          <code>grpc-status</code>, and a call cut off by its deadline. The concurrency limiter admits 1000 calls in
+          flight with no queue. A deliberate <code>SocketsHttpHandler</code> override forces
           explicit HTTP/2 so the resilience handler cannot defeat the h2c negotiation.</li>
           </ul>
           <p>The <code>services.Replace(...)</code> is deliberate and uses <code>Replace</code>, not <code>TryAdd</code>. By the time this runs (after
@@ -310,15 +318,18 @@ builder.Services.AddBrokerMessaging(builder.Configuration);
           in-cluster address (ADR-004, ADR-012). Validating a user&#39;s token never requires services to share a
           symmetric secret, which is what makes the fleet safe to grow. The framework&#39;s one shared key is opt-in
           and separate: an HS256 service token (configuration section <code>Grpc:ServiceToken</code>) for calls that carry
-          no user, which Store enables on its Sales-to-Identity edge and ADC on three edges (the verified-user
-          lookup, the live-channel push and the ticket-invitation call) (ADR-007).</p>
+          no user, which Store enables on its Sales-to-Identity edge and ADC on four edges (the verified-user
+          lookup, the live-channel push, the ticket-invitation call and Notification&#39;s attendee lookup against
+          Identity) (ADR-007).</p>
           <h2 id="step-6-wire-it-in-the-apphost-with-mmcacommonaspirehosting">Step 6: wire it in the AppHost with MMCA.Common.Aspire.Hosting</h2>
           <p>Local orchestration is where the topology becomes runnable. <code>MMCA.Common.Aspire.Hosting</code> provides
           AppHost extension methods for the cross-cutting infrastructure of an extracted deployment: the broker
           (RabbitMQ, or the Azure Service Bus emulator, with an <code>AddSelectedBroker</code>/<code>WithSelectedBroker</code> pair),
           JWKS service discovery, the per-service data sources, <code>WithMmcaServiceInfrastructure</code> for the chain
-          every service shares, and the signing key for the opt-in service token. The peer gRPC edge is not one
-          of them, as the snippet below shows: peers are wired with stock Aspire <code>WithReference</code>.</p>
+          every service shares, the signing key for the opt-in service token, and the gateway wiring step 7
+          uses (<code>WithMmcaGateway</code>, alongside <code>WithMmcaUi</code>, <code>WithH2cHealthCheck</code> and <code>WithMmcaReplicas</code>). The
+          peer gRPC edge is not one of them, as the snippet below shows: peers are wired with stock Aspire
+          <code>WithReference</code>.</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// AppHost Program.cs</span>
 <span class="hljs-keyword">var</span> broker = builder.AddRabbitMQ(<span class="hljs-string">&quot;broker&quot;</span>);
 
@@ -346,12 +357,13 @@ engagementService.WithReference(conferenceService).WaitFor(conferenceService);</
           gateway&#39;s table and reference it for discovery, and in the local AppHost you wire JWKS discovery so
           the new service resolves keys through that same gateway:</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-keyword">var</span> gateway = builder.AddProject&lt;Projects.MMCA_App_Gateway&gt;(<span class="hljs-string">&quot;gateway&quot;</span>)
-    .WithReference(engagementService)
-    .WithReference(conferenceService)
-    .WaitFor(engagementService)
-    .WaitFor(conferenceService);
+    .WithMmcaGateway(<span class="hljs-number">6001</span>, engagementService, conferenceService);
+<span class="hljs-comment">// a reference to and a wait on each service, external endpoints, an /alive startup probe,</span>
+<span class="hljs-comment">// and the https endpoint pinned to port 6001</span>
 
 engagementService.WithJwksDiscovery(identityService, gateway);  <span class="hljs-comment">// Profile A form (see below)</span></code></pre>
+          <p>The gateway&#39;s startup probe is <code>/alive</code>, not <code>/health/ready</code>, so a resource that waits on the gateway
+          (the UI, for one) waits for a gateway that is up and serving, never for cross-resource state behind it.</p>
           <p>Centralizing the entry point keeps client config trivial (one URL), centralizes CORS and
           auth-forwarding, and lets the internal services run cleartext h2c without exposing that to clients
           (ADR-008).</p>
@@ -363,7 +375,8 @@ engagementService.WithJwksDiscovery(identityService, gateway);  <span class="hlj
           alongside <code>AddMmcaGateway</code>, the shared YARP forwarder profile both gateways chain onto
           <code>AddReverseProxy</code>. The package placement is a constraint, not a preference: a YARP host has no
           controllers, so it references those two framework packages plus <code>MMCA.Common.Azure.Startup</code> (Key Vault
-          configuration and Azure Monitor export only, with no persistence or messaging code, see
+          configuration, Azure Monitor export and the DataProtection key ring, with no persistence or messaging
+          code, see
           <a href="cloud-neutral-vendor-adapters.html">the cloud adapters article</a>) and nothing else from the framework, and
           it cannot reach the service-tier <code>CorrelationIdMiddleware</code> or <code>AddCommonRateLimiting</code> that live in
           <code>MMCA.Common.API</code>.</p>
@@ -417,12 +430,14 @@ app.MapReverseProxy();</code></pre>
           validate on both construction paths, the options pipeline (<code>ValidateOnStart</code>) and a
           <code>Validator.ValidateObject</code> call at registration, because the limiter closes over an eagerly bound
           copy and a caller can hand it settings without passing through options at all.</li>
-          <li><strong>Readiness that reflects the downstreams, liveness that does not.</strong>
+          <li><strong>Downstream visibility that gates neither probe.</strong>
           <code>AddGatewayDownstreamHealthChecks(&quot;identity&quot;, &quot;conference&quot;, ...)</code> registers one check per named
           service, each GETting <code>/alive</code> through a service-discovery-resolved client under a 2 second budget,
-          and tags them <code>Ready</code>. The tag is the design: a <code>Ready</code> check reaches <code>/health/ready</code> and never
-          reaches <code>/alive</code>, so a downstream outage pulls the gateway out of the load balancer without
-          restarting a gateway process that is perfectly healthy.</li>
+          and tags them <code>Optional</code>. The tag is the design: an <code>Optional</code> check shows on <code>/health</code>, where a
+          failing downstream reports <code>Unhealthy</code> (so the endpoint answers 503 to a dashboard or availability
+          test), but it reaches neither <code>/health/ready</code> nor <code>/alive</code>. One unreachable downstream therefore
+          never pulls the gateway out of the load balancer, which would take every healthy route down with
+          it, and never restarts a gateway process that is perfectly healthy.</li>
           </ul>
           <p>There is a fourth thing the edge deliberately does <strong>not</strong> do, and the refusal is the decision:
           <strong>no JWT pre-validation at the gateway.</strong> ADR-004 puts validation authority in the services, and a
@@ -546,7 +561,7 @@ app.MapReverseProxy();</code></pre>
           <code>IMessageBus</code> to <code>BrokerMessageBus</code> via settings, JWKS so the new service validates tokens, AppHost
           wiring through <code>MMCA.Common.Aspire.Hosting</code>, routing through the YARP gateway, the edge
           responsibilities the gateway process owns (forwarded headers, ensured correlation, an
-          anonymous-counting rate limiter, downstream-aware readiness) plus the JWT pre-validation it declines
+          anonymous-counting rate limiter, downstream health checks that gate neither probe) plus the JWT pre-validation it declines
           and the route table it keeps in configuration, ADR-012&#39;s two Kestrel transport profiles, and why the
           whole thing stays reversible.</p>
           <p><strong>Next in the series:</strong> resilience handlers and recovery objectives, the retry pipeline behind these

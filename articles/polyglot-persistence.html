@@ -167,7 +167,8 @@
           <figure class="article-hero"><img src="../assets/img/articles/article-11.webp" srcset="../assets/img/articles/article-11.webp 800w, ../assets/img/articles/article-11-1600.webp 1600w" sizes="(max-width: 900px) 100vw, 900px" alt="" width="800" height="420" decoding="async"></figure>
           <p class="article-subtitle">A domain entity should not know which database engine stores it. Here is a design where
           the same entity moves between SQL Server, PostgreSQL, Cosmos DB, and SQLite by changing one attribute
-          (plus the host&#39;s connection string for the target engine), with no edit to the domain entity, plus the
+          (plus the host&#39;s connection string for the target engine), with no edit to the domain entity (the one
+          exception: an entity with a store-generated key must assign its own id before it moves to Cosmos), plus the
           honest note that the plumbing runs in production while every production entity lives on SQL Server.</p>
           <hr>
           <p>Pick an entity. A <code>Session</code>, say. Where does it live? In almost every codebase the answer is welded
@@ -184,8 +185,9 @@
           plain class. What decides whether it is stored in SQL Server, PostgreSQL, Cosmos DB, or SQLite is a
           single <code>[UseDataSource(&lt;engine&gt;)]</code> attribute on its EntityConfiguration, carried for you by one of four
           thin base classes. Moving an entity between engines is a one-token change in that configuration, plus
-          the target engine&#39;s connection string and its AppHost wiring, and the entity itself never has to know
-          it happened.</p>
+          the target engine&#39;s connection string and its AppHost wiring. Between the three relational engines the
+          entity itself never has to know it happened; Cosmos asks one thing of it, a key the entity assigns
+          itself, covered below.</p>
           <h2 id="two-axes-not-one">Two axes, not one</h2>
           <p>This is the companion to the database-per-service article (Article 10), and the two are deliberately
           orthogonal. It helps to name the axes.</p>
@@ -227,15 +229,19 @@
           <li><strong>SQLite</strong>: <code>ToTable(Name)</code> with no schema, <code>HasKey(Id)</code>, and an identity column
           (<code>ValueGeneratedOnAdd().UseIdentityColumn(1, 1)</code>).</li>
           <li><strong>Cosmos DB</strong>: <code>ToContainer(moduleName).HasPartitionKey(Id)</code>, one container per module so a module&#39;s
-          entities and their relationships co-locate, <code>HasKey(Id)</code>, and a client-side
-          <code>CosmosIntIdValueGenerator</code> for keys (Cosmos has no server-side <code>IDENTITY</code>).</li>
+          entities and their relationships co-locate, <code>HasKey(Id)</code>, and <code>ValueGeneratedNever()</code> for the key.
+          Cosmos has no server-side <code>IDENTITY</code>, and a client-side counter cannot be unique across instances,
+          so an entity marked <code>[IdValueGenerated]</code> is refused with <code>InvalidOperationException</code> at model build.
+          A Cosmos entity assigns its own id in its factory (a <code>Guid</code> is the usual choice).</li>
           <li><strong>Anything else</strong>: <code>DataSourceEngines.For</code> throws <code>InvalidOperationException</code> for a value with no
           registered strategy. An engine with no mapping fails loudly instead of falling through to a
           relational guess.</li>
           </ul>
-          <p>Key generation is conditional in every strategy: the engine&#39;s generator applies only when the
-          entity&#39;s identifier is store-generated (<code>typeof(TEntity).IsIdValueGenerated</code>), and otherwise the key
-          is <code>ValueGeneratedNever()</code>, so an entity that supplies its own ids keeps them on every engine.</p>
+          <p>Key generation is conditional in the three relational strategies: the engine&#39;s generator applies only
+          when the entity opts into a store-generated identifier (<code>typeof(TEntity).IsIdValueGenerated</code>, read off
+          the entity&#39;s <code>[IdValueGenerated]</code> attribute), and otherwise the key is <code>ValueGeneratedNever()</code>. Cosmos
+          never generates a key and refuses the opt-in. An entity that supplies its own ids therefore keeps them
+          on every engine, and only that entity can move to Cosmos.</p>
           <p>The registry is static on purpose: model-building code (this configuration base, the EF conventions,
           the soft-delete SQL builder) runs where no DI container is reachable, and the engine set is a closed
           enum only the framework extends. Adding a fifth engine is a bounded list rather than a one-liner: a
@@ -250,9 +256,9 @@
           What keeps the engine <em>value</em> from spreading is a source-scanning fitness test,
           <code>DataSourceBranchingFitnessTests</code>, which fails the test run on any <code>DataSource.&lt;engine&gt;</code> reference, or
           any <code>is</code> / <code>is not</code> test against an engine context type, outside an allow-list where every file entry
-          carries its reason, and also fails when an allow-list entry goes stale. That list is not short: 29
-          files, the strategies, contexts and shim bases plus settings defaults, the design-time helper and ten
-          call sites that ask for the framework-default engine. The scan is a text pattern with the four engine
+          carries its reason, and also fails when an allow-list entry goes stale. That list is not short: 22
+          files, the strategies, contexts and shim bases plus settings defaults, the design-time helper, the
+          index-builder extensions, the resolver and three call sites that ask for the framework-default engine. The scan is a text pattern with the four engine
           names written into it, so a fifth engine extends that pattern too. A new <code>switch</code> over the engine
           value cannot quietly reappear in a call site; a <code>typeof</code>, an <code>as</code> cast or a declaration naming an
           engine context, and a branch on a connection-string key name, are outside what it scans.</p>
@@ -300,7 +306,9 @@
         <span class="hljs-comment">// relationships, column lengths, indexes...</span>
     }
 }</code></pre>
-          <p>The <code>Session</code> entity class does not change, and neither do the DTOs and mappers. The command and query
+          <p>The <code>Session</code> entity class does not change (it carries no <code>[IdValueGenerated]</code>, so its key is
+          already self-assigned; an entity that does carry it drops the attribute and sets its id in its factory
+          before a Cosmos move), and neither do the DTOs and mappers. The command and query
           handlers keep their code as long as they stay inside what the target engine supports: Cosmos has no
           database transactions, no raw SQL, no <code>.Include()</code> between entities of the same source, and no
           <code>Any(predicate)</code> translation, so a handler that leans on one of those needs attention before a Cosmos
@@ -320,8 +328,8 @@
           <code>EffectiveEngine</code>, so any hand-written SQL in a configuration body, such as an index filter, targets
           the engine actually being built. The key and table mapping, by contrast, still follows the
           <em>declared</em> engine. Between SQL Server and PostgreSQL that is invisible, since they share one mapping;
-          a Cosmos-declared configuration served from a relational host keeps its container mapping and
-          client-side key generator, so substitution is a convenience for the relational pair rather than a
+          a Cosmos-declared configuration served from a relational host keeps its container mapping and its
+          never-generated key, so substitution is a convenience for the relational pair rather than a
           Cosmos fallback.</p>
           <h2 id="when-a-relationship-crosses-an-engine-boundary">When a relationship crosses an engine boundary</h2>
           <p>A document store cannot enforce a foreign key into a SQL table. So the moment <code>Session</code> moves to
@@ -397,7 +405,10 @@ s =&gt; s.Event.IsPublished</code></pre>
           green.</p>
           <p>So treat PostgreSQL, Cosmos, and SQLite as supported, exercised extension points rather than dormant
           ones, but do not read this as &quot;ADC is polyglot in production.&quot; It is not. The capability is real and
-          has been trialed end to end, but no production entity routes to a non-SQL-Server engine today. Saying
+          was trialed end to end, with one qualifier: the trial predates the rule that refuses a store-generated
+          key on Cosmos, and the trial aggregate&#39;s <code>[IdValueGenerated]</code> children (<code>SessionSpeaker</code>, for one)
+          would fail model build on Cosmos today, so Cosmos self-assigned ids are proven by tests alone. No
+          production entity routes to a non-SQL-Server engine today. Saying
           so is the point of the §8 evaluation:
           plumbing that is load-bearing on one engine is a different thing from an entity that a second engine
           serves in daily production, and conflating them is how architecture diagrams start lying.</p>
@@ -410,8 +421,9 @@ s =&gt; s.Event.IsPublished</code></pre>
           Cosmos has no database transactions at all (nor raw SQL, nor <code>Any(predicate)</code> translation), so a
           handler that relies on one of them is not portable to Cosmos.</li>
           <li><strong><code>CrossSourceSpecification</code> fits bounded principal sets.</strong> It materializes the matching principal
-          keys and embeds them in the predicate. That is ideal for &quot;published events&quot; or &quot;active tenants,&quot; but
-          an unbounded principal set would inline a very large <code>IN</code> list. The class documents this limit
+          keys and carries them in the predicate as a query parameter rather than inlined literals. That is
+          ideal for &quot;published events&quot; or &quot;active tenants,&quot; but an unbounded principal set would carry a very
+          large key list in that parameter. The class documents this limit
           explicitly; it is a tool for the common bounded shape, not a general join replacement.</li>
           <li><strong>Concurrency tokens differ by engine.</strong> Each strategy declares its row-version strategy. SQL Server
           maps <code>RowVersion</code> to a server-generated <code>rowversion</code>; SQLite has no server-generated equivalent, so

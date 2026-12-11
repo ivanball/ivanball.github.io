@@ -215,10 +215,11 @@
           <p>The Application layer does the actual <em>batch loading</em>, through the populator (<code>INavigationPopulator&lt;T&gt;</code>
           and <code>NavigationLoader</code> both live in <code>MMCA.Common.Application</code>; the EF execution they call is injected
           from Infrastructure, so the populator itself never touches <code>Microsoft.EntityFrameworkCore</code>). Each entity with
-          cross-source navigations implements <code>INavigationPopulator&lt;TEntity&gt;</code>. An entity read through the generic
-          <code>EntityQueryService</code> that has none gets <code>NullNavigationPopulator&lt;TEntity&gt;</code>, a textbook Null Object whose
-          <code>PopulateAsync</code> is one <code>Task.CompletedTask</code>, so the pipeline always has something to call and never
-          branches on null.</p>
+          cross-source navigations gets an <code>INavigationPopulator&lt;TEntity&gt;</code>. Every other entity needs no
+          registration at all: <code>AddApplication</code> registers <code>NullNavigationPopulator&lt;&gt;</code> as the open-generic default, a
+          textbook Null Object whose <code>PopulateAsync</code> is one <code>Task.CompletedTask</code>, so the pipeline always has
+          something to call and never branches on null, and a module&#39;s closed <code>INavigationPopulator&lt;TEntity&gt;</code>
+          registration always wins over that default.</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// The query pipeline runs a two-path strategy (EntityQueryPipeline):</span>
 <span class="hljs-comment">//</span>
 <span class="hljs-comment">// Path 1 - SupportedIncludes exist:</span>
@@ -239,7 +240,8 @@
           cached, so repeated calls skip <code>Expression.Compile()</code>.</p>
           <p>Every load is also bounded. The parents are already capped by the query pipeline, and one load reads at
           most <code>NavigationLoader.MaxChildRowsPerLoad</code> children: ten per parent at the pipeline&#39;s 1,000-parent
-          ceiling, so 10,000 rows. The read is ordered by the child key and asks for one row past the ceiling, so
+          ceiling, so 10,000 rows. The read is ordered by the child entity&#39;s primary key (<code>Id</code>), so the ceiling is
+          deterministic, and asks for one row past the ceiling, so
           an overflow is detected server-side without materializing the rest, and it throws an
           <code>InvalidOperationException</code> that names the relationship instead of handing back a collection that is
           silently cut short. The remedy is in the message: request fewer parents per page, or read the children
@@ -251,24 +253,30 @@
           them. A reference descriptor reads the parent&#39;s key through <code>ParentKeySelector</code>, a function that answers
           <code>null</code> when the parent has no reference, matches it against <code>ChildKeySelector</code> on the related entity
           (usually its primary key), and hands each parent its one match, or <code>null</code>, through <code>AssignAction</code>; the
-          key type only has to be non-null, so <code>int</code>, <code>Guid</code> and <code>string</code> keys all fit. A real consumer in ADC&#39;s Conference module, <code>EventNavigationPopulator</code>, is just a subclass
-          constructed with three <code>ChildNavigationDescriptor</code>s for <code>Rooms</code>, <code>EventSpeakers</code>, and
-          <code>EventQuestionAnswers</code>. No imperative loading code at all. Once an entity has a declarative populator,
-          adding a new cross-source navigation to it is &quot;add one descriptor,&quot; not &quot;write a new loader.&quot; The
-          descriptor list is a constructor argument that DI cannot supply on its own, so an entity still on
-          <code>NullNavigationPopulator</code> first gets its own small subclass plus the registration that replaces the
-          Null Object (ADC&#39;s Engagement module registers <code>LivePollNavigationPopulator</code> for <code>LivePoll</code> this way).</p>
+          key type only has to be non-null, so <code>int</code>, <code>Guid</code> and <code>string</code> keys all fit. For the <code>Event</code> in the
+          opening example, the whole populator would be a <code>DeclarativeNavigationPopulator&lt;Event&gt;</code> constructed with
+          three <code>ChildNavigationDescriptor</code>s for <code>Rooms</code>, <code>EventSpeakers</code>, and <code>EventQuestionAnswers</code>. No
+          imperative loading code at all. Once an entity has a declarative populator, adding a new cross-source
+          navigation to it is &quot;add one descriptor,&quot; not &quot;write a new loader.&quot; The descriptor list is a constructor
+          argument that DI cannot supply on its own, so an entity still on the <code>NullNavigationPopulator&lt;&gt;</code> default
+          first gets a closed registration that supplies it (a small subclass or a factory), and that registration
+          replaces the Null Object for that entity.</p>
+          <p>That mechanism is in place rather than in use. No consumer module (ADC, Store, Helpdesk) registers a
+          populator today: every entity in those applications resolves to the open-generic default. The first
+          cross-source navigation is what turns it on.</p>
           <h2 id="the-boundary-that-survives-extraction">The boundary that survives extraction</h2>
           <p>Here is why this is not over-engineering. When you split a module&#39;s data out and a relationship&#39;s two
           ends move to different physical sources, the EF model&#39;s <code>CrossDataSourceDegradeConvention</code> drops the FK constraint
           and the navigations from the model (the scalar FK columns and a compensating index survive; the foreign
           entity type is removed). Independently, <code>NavigationMetadataProvider</code> reads the same entity-to-source
           registry and starts reporting that navigation as <code>Unsupported</code>, so the query pipeline routes it to the
-          populator path. The populator loads it once it carries a descriptor for that navigation: a declarative
-          populator only loads the unsupported navigations it declares, and an entity still on
-          <code>NullNavigationPopulator</code> returns the navigation unloaded, so the split means adding that one
-          descriptor (and, for a Null Object entity, the declarative subclass that carries it), not rewriting the
-          query.</p>
+          populator path. The populator loads it once it carries a descriptor for that navigation, and a split
+          that leaves one uncovered does not ship quietly. <code>NavigationPopulatorStartupValidator</code>, a hosted service
+          that <code>AddInfrastructure</code> registers, classifies every <code>[Navigation]</code> the host maps exactly as the query
+          path does and fails host start with a message naming each unsupported navigation no registered
+          populator handles: the <code>NullNavigationPopulator&lt;&gt;</code> default handles none, and a declarative populator
+          handles only what its descriptors name. So the split means adding that one descriptor (and, for an
+          entity still on the default, the declarative registration that carries it), not rewriting the query.</p>
           <p>The application code that issued the query never changes. The read handler still asks for events with
           their rooms and speakers. With both ends in one database, EF JOINs them. With the ends split, the
           populator batch-loads them across the source boundary. Cross-source consistency is the outbox&#39;s job; cross-source eager
@@ -281,7 +289,8 @@
           <p>This is the same line that runs through the whole framework: the transport choice (one database or two)
           lives at the edge, and your business logic does not know which it got.</p>
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
-          <p>ADR-002 names the first two rough edges; the reflection cost is documented in
+          <p>ADR-002 names three of these rough edges (the extra abstraction, the open-generic default and its
+          startup check, and the load ceiling); the reflection cost is documented in
           <a href="../docs/onboarding/group-11-navigation-populators.html">11. Navigation Metadata &amp; Populators (EF-decoupled eager loading)</a>, and the last is the deliberate scope of
           the design.</p>
           <ul>
@@ -289,10 +298,12 @@
           always works, the populator is a layer you do not strictly need. It is mitigated by being free at
           runtime there: the populator is only invoked when the metadata actually reports an unsupported
           include, and otherwise no populator runs at all. You pay in concepts, not in cycles.</li>
-          <li><strong>Every entity read through the generic query service needs a populator, even a no-op one.</strong> Such
-          entities that need no manual loading still require <code>NullNavigationPopulator&lt;TEntity&gt;</code> (or an empty
-          declarative one) so the pipeline has something to call. That is a registration line per entity;
-          entities queried only through a repository can skip it.</li>
+          <li><strong>A forgotten populator is caught at host start, not at query time.</strong> Entities that need no manual loading
+          register nothing, because the open-generic <code>NullNavigationPopulator&lt;&gt;</code> default covers them. The price
+          of that default is that a missing populator would load nothing, so the startup check refuses to boot
+          a host with an unsupported navigation no populator covers. It judges coverage through
+          <code>INavigationPopulatorCoverage</code>, so a hand-written populator that does not declare its coverage is
+          trusted: the check is exactly as precise as the populator&#39;s own declaration.</li>
           <li><strong>The classification is runtime reflection (cached).</strong> The supported/unsupported split is computed by
           reflecting over properties, then cached per <code>(entity type, navigation kind)</code>. The first query for a
           shape pays the reflection cost once.</li>

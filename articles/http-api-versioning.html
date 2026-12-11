@@ -261,10 +261,10 @@
           token with no matching action parameter, and <code>Asp.Versioning.OpenApi</code>, the document pipeline in use when
           the guard shipped, dereferenced it without a null check, so a host that routed <code>api/v{version:apiVersion}/...</code>
           got a <code>500</code> from <code>GET /openapi/{documentName}.json</code>. The guard fills a placeholder only where one is
-          missing and never replaces a descriptor MVC supplied (<code>ApiParameterDescriptorBackfillProvider.cs:65</code>).
+          missing and never replaces a descriptor MVC supplied (<code>ApiParameterDescriptorBackfillProvider.cs:66</code>).
           Because this framework&#39;s reader is the header, no host was hit either way, which is exactly why that
           failure could ship unnoticed. MMCA.Common references only <code>Asp.Versioning.Mvc</code> and
-          <code>Asp.Versioning.Mvc.ApiExplorer</code> (<code>MMCA.Common/Directory.Packages.props:75</code>, <code>:83</code>), not
+          <code>Asp.Versioning.Mvc.ApiExplorer</code> (<code>MMCA.Common/Directory.Packages.props:77</code>, <code>:85</code>), not
           <code>Asp.Versioning.OpenApi</code>; the guard stays because it costs nothing and protects any other consumer of
           the API descriptions from the same null (ADR-046).</p>
           <p><strong>A shipped exemplar proves two versions coexist.</strong> This is the part most &quot;we support versioning&quot;
@@ -305,10 +305,10 @@
           <code>AddCommonApiVersioning</code> themselves: each composes its startup with <code>builder.AddMmcaServiceHost(...)</code>
           from <code>MMCA.Common.ServiceHost</code>, and that method makes the call
           (<code>Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:109</code>). That covers ADC&#39;s
-          Conference (<code>MMCA.ADC.Conference.Service/Program.cs:82</code>), Identity (<code>:79</code>), Engagement (<code>:58</code>), and
-          Notification (<code>:58</code>) hosts and Store&#39;s Catalog (<code>:32</code>), Sales (<code>:51</code>), and Identity (<code>:37</code>) hosts. The
+          Conference (<code>MMCA.ADC.Conference.Service/Program.cs:88</code>), Identity (<code>:76</code>), Engagement (<code>:59</code>), and
+          Notification (<code>:58</code>) hosts and Store&#39;s Catalog (<code>:33</code>), Sales (<code>:52</code>), and Identity (<code>:38</code>) hosts. The
           monolith reference host composes its startup by hand and makes the one direct call
-          (<code>MMCA.Helpdesk.Web/Program.cs:36</code>). Either way the policy lives in one method, and the reader, default,
+          (<code>MMCA.Helpdesk.Web/Program.cs:41</code>). Either way the policy lives in one method, and the reader, default,
           and reporting choices cannot drift apart between services. The discovery exemplar is narrower than the registration: only ADC&#39;s
           Conference and Store&#39;s Catalog hosts ship a <code>ServiceInfoController</code> subclass today.</p>
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
@@ -334,28 +334,31 @@
           bar, so the version in play is only visible to a caller that reads request and response headers. The
           generated contract does not follow the versioning axis either. Each extracted service host registers
           the plain <code>v1</code> document itself with <code>builder.Services.AddOpenApi()</code> (for example
-          <code>MMCA.ADC.Conference.Service/Program.cs:80</code>; Helpdesk&#39;s monolith host serves no OpenAPI document at
+          <code>MMCA.ADC.Conference.Service/Program.cs:86</code>; Helpdesk&#39;s monolith host serves no OpenAPI document at
           all). <code>AddMmcaServiceHost</code> pins that document to OpenAPI 3.1 (<code>ServiceHostBuilderExtensions.cs:127-129</code>)
           and calls <code>AddCommonOpenApi</code> (<code>:130</code>), which registers no document and only configures the ones
-          present (<code>WebApplicationBuilderExtensions.cs:108</code>). At startup <code>UseMmcaServiceHostAsync</code> refuses to
+          present (<code>WebApplicationBuilderExtensions.cs:109</code>). At startup <code>UseMmcaServiceHostAsync</code> refuses to
           run without the host&#39;s own document (<code>ServiceHostApplicationExtensions.cs:51</code>), then calls
-          <code>MapCommonOpenApi</code> (<code>:66</code>), which maps that single document with <code>app.MapOpenApi().AllowAnonymous()</code>
-          (<code>Startup/Endpoints/OpenApiEndpointExtensions.cs:73</code>, document name <code>v1</code> at <code>:27</code>), throws at startup
-          when no <code>v1</code> document was registered (<code>:64-71</code>), and is a no-op in Production (<code>:61</code>). So the <code>2.0</code>
+          <code>MapCommonOpenApi</code> (<code>:66</code>). That method maps nothing outside Development unless
+          <code>OpenApi:ExposeOutsideDevelopment</code> is true, which it is not by default
+          (<code>Startup/Endpoints/OpenApiEndpointExtensions.cs:71-72</code>, key at <code>:36</code>), so Staging, UAT and Production
+          answer 404. Where it does map, it throws at startup when no <code>v1</code> document was registered (<code>:74-81</code>)
+          and otherwise maps that single document with <code>app.MapOpenApi().AllowAnonymous()</code> (<code>:84</code>, document
+          name <code>v1</code> at <code>:29</code>). So the <code>2.0</code>
           <code>ServiceInfo</code> action is served and exercised by the fitness contract above but appears in no
           generated document, and the only document any host&#39;s contract test pins is <code>/openapi/v1.json</code>
           (<code>Conformance/OpenApiContractTestsBase.cs:51</code>). ADC and Store also write that document to disk at
           build time and commit it per service host (four in ADC, three in Store, for example
           <code>MMCA.ADC.Conference.Service/openapi/MMCA.ADC.Conference.Service.json</code>), and an &quot;OpenAPI documents are
-          current&quot; CI step fails a PR whose document changed without being committed (<code>MMCA.ADC/.github/workflows/deploy.yml:387</code>,
-          <code>MMCA.Store/.github/workflows/deploy.yml:316</code>). All seven consumer OpenAPI contract tests also opt into
+          current&quot; CI step fails a PR whose document changed without being committed (<code>MMCA.ADC/.github/workflows/deploy.yml:437</code>,
+          <code>MMCA.Store/.github/workflows/deploy.yml:360</code>). All seven consumer OpenAPI contract tests also opt into
           a committed-baseline diff: each overrides <code>BaselineDocumentPath</code> (<code>OpenApiContractTestsBase.cs:80</code>;
           ADC Conference&#39;s <code>Contract/OpenApiContractTests.cs:29</code>, for example) to point at an
           <code>openapi-baseline.json</code> beside the test, and <code>OpenApiBreakingChangeDetector</code>
-          (<code>Conformance/OpenApiBreakingChangeDetector.cs:38</code>) fails the test on a breaking change, never on an
+          (<code>Conformance/OpenApiBreakingChangeDetector.cs:47</code>) fails the test on a breaking change, never on an
           additive or documentation-only one (<code>OpenApiContractTestsBase.cs:21-28</code>). That makes the contract
           diffable in review and guarded against breaking drift, but it stays a development and CI artifact:
-          never served in production, and not a place the <code>2.0</code> shape is asserted (the committed Conference
+          not served outside Development unless a host sets that switch, and not a place the <code>2.0</code> shape is asserted (the committed Conference
           document and the Conference baseline each carry <code>/ServiceInfo</code> and no <code>ServiceInfoV2Response</code>).</li>
           </ul>
           <p>The trade the framework makes is clear: stable, version-free URLs and a non-breaking rollout, paid for

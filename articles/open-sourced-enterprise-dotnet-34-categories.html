@@ -246,7 +246,7 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           </ol>
           <p>Those fitness functions do not live as copy-pasted test code in each repo. They live once, in a
           shipped package, <code>MMCA.Common.Testing.Architecture</code>, which exposes a reusable rule library and abstract
-          test bases (<strong>186 test methods across 74 base classes</strong>). MMCA.Common&#39;s own build executes 767 fitness
+          test bases (<strong>218 test methods across 87 base classes</strong>). MMCA.Common&#39;s own build executes 1,020 fitness
           tests built on them. MMCA.ADC and MMCA.Store subclass the same bases and supply their own architecture
           map, and so does MMCA.Helpdesk, the reference app the templates are staged from, so the rules are
           literally identical in every codebase that runs them.</p>
@@ -290,13 +290,17 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           down.</strong> Clean Architecture, microservices readiness, CQRS, and testability all sit at Maturity 4 /
           Implementation 9, and all of them are enforced automatically. SOLID sits lower, at Maturity 3 /
           Implementation 8, for exactly that reason: the principles are applied throughout, and SRP, DIP and the
-          throw half of LSP are enforced automatically, but OCP and ISP have no automated gate. Its Implementation
-          8 is held by named code gaps (a base context that resolves about nineteen collaborators through
+          throw half of LSP are enforced automatically, but OCP, ISP and the type-sniffing half of LSP have no
+          automated gate. Its Implementation 8 is held by named code gaps (nineteen live sites that dispatch by
+          sniffing for an optional capability interface, a base context that resolves nine service types through
           <code>GetService</code>, one SQL Server-named unique-violation detector serving every engine, a few very large
           classes). Messaging holds at Implementation 8 the same way: the shared receive pipeline dead-letters a
-          poison message but never replays it, and no shipped alert watches its fault counter; the live-broker CI
-          tiers (PostgreSql, RabbitMQ, SQS/SNS against LocalStack, and Azure Service Bus against its emulator) are
-          not required checks; and a framework saga orchestrator stays a documented deferral (ADR-086).</p>
+          poison message but never replays it, and the library ships no alert on its fault counter (the reference
+          sample deployment does, and the replay runbooks live in the consumers); of the four live-broker CI tiers
+          only RabbitMQ is a required check, while PostgreSql, SQS/SNS against LocalStack, and Azure Service Bus
+          against its emulator run outside the required contexts; and while an opt-in process-manager primitive
+          covers a long-running flow whose state fits one aggregate (ADR-143), a framework saga orchestrator stays a
+          documented deferral (ADR-086).</p>
           <p>Implementation is the weaker axis on purpose. A framework ships mature, well-governed mechanisms whose
           full execution often completes in the apps that consume it. Deployment and resilience recovery both
           stop at Implementation 8 precisely because the substance they reward (a real deploy, production
@@ -315,8 +319,8 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
           is more than <strong>12,000 fast tests</strong> per target framework in a correct pyramid with no Docker or database
           dependency, held above an 11,250-test zero-discovery floor on each framework leg by CI, so the inner
           loop stays quick and a filter regression that silently drops tests fails the build.</p>
-          <h2 id="what-this-series-will-cover">What this series will cover</h2>
-          <p>Over the coming weeks I will take one pattern per article and go deep:</p>
+          <h2 id="what-this-series-covers">What this series covers</h2>
+          <p>The series takes one pattern per article and goes deep:</p>
           <ul>
           <li>The <code>Result&lt;T&gt;</code> railway that retired exceptions-as-control-flow.</li>
           <li>The transactional outbox, in full.</li>
@@ -358,7 +362,7 @@ dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal"
             <li><a href="#modular-monolith-now-microservices-later-no-rewrite">Modular monolith now, microservices later, no rewrite</a></li>
             <li><a href="#i-scored-it-on-two-axes-then-published-every-gap">I scored it on two axes, then published every gap</a></li>
             <li><a href="#it-runs-in-production-on-two-real-apps">It runs in production, on two real apps</a></li>
-            <li><a href="#what-this-series-will-cover">What this series will cover</a></li>
+            <li><a href="#what-this-series-covers">What this series covers</a></li>
             <li><a href="#try-it-or-come-argue-with-me">Try it, or come argue with me</a></li>
             </ul>
           </nav>

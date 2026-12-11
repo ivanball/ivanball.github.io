@@ -240,7 +240,8 @@
           invariant: every error an action returns or throws leaves the API as an RFC 9457
           Problem Details with a sensible status. The invariant covers the MVC pipeline, not the middleware in
           front of it: the rate limiter rejects with a 429 that carries a <code>Retry-After</code> header whenever the
-          limiter knows when its window resets, but writes no body, and on an API host an unmatched route is a
+          limiter knows when its window resets, but writes no body (the one exception is a refused external
+          sign-in the browser opened as a page, which is redirected to the login page), and on an API host an unmatched route is a
           bare 404, because the API pipeline does not call <code>UseStatusCodePages</code> (only the Blazor web host
           pipeline re-executes error statuses to its <code>/not-found</code> page).</p>
           <p>There is also a guard against the most insidious bug in this space: a controller that calls
@@ -265,16 +266,21 @@
           structured trailers for free, and <code>Metadata.ToErrors()</code> is the exact inverse: it walks the
           <code>error-{i}-*</code> entries back into an <code>Error</code> list, omitting an absent source or target exactly as the
           encoder omitted it, and falling back to <code>ErrorType.Unexpected</code> on a type name it does not recognize so a
-          newer peer cannot break an older client. <code>RpcException.ToResult()</code> and <code>ToResult&lt;T&gt;()</code> sit on top of it
-          and rebuild <code>Result.Failure(errors)</code>, degrading a transport fault that carries no trailers (a reset
-          connection, an exceeded deadline) to a single <code>Unexpected</code> error coded <code>Grpc.{StatusCode}</code> rather than
-          letting an exception escape. <code>Unexpected</code> is deliberate: a fault with no trailers never came from the
-          peer&#39;s own <code>Result</code>, so it says nothing about the request, and it reaches the HTTP edge as a 500 at the
-          top severity rank that callers treat as retryable, never as the definitive 400 an <code>Invariant</code> would be.
+          newer peer cannot break an older client. <code>RpcException.ToResult(cancellationToken)</code> and
+          <code>ToResult&lt;T&gt;(cancellationToken)</code> sit on top of it and rebuild <code>Result.Failure(errors)</code>. A transport
+          fault that carries no trailers never came from the peer&#39;s own <code>Result</code>, so it says nothing about the
+          request; rather than letting an exception escape, it degrades to a single error coded
+          <code>Grpc.{StatusCode}</code>, typed by what the status means. <code>Unauthenticated</code>, <code>PermissionDenied</code> and
+          <code>Unimplemented</code> are faults in this service&#39;s own credentials or contract that waiting does not cure, so
+          they decode as <code>Unexpected</code>: a 500 at the HTTP edge, where the failure alerts watch. Every other status
+          (a reset connection, an exceeded deadline, an open circuit breaker) is a dependency that failed or did
+          not answer in time, so it decodes as <code>Unavailable</code>: a 503, where retrying later can succeed. Neither is
+          ever the definitive 400 an <code>Invariant</code> would be. The caller&#39;s own cancellation is not a failure at all:
+          a <code>Cancelled</code> call whose token was cancelled rethrows as an <code>OperationCanceledException</code>.
           A consumer&#39;s client adapter is then a two-line <code>catch</code>: ADC&#39;s
           <code>SessionBookmarkValidationServiceGrpcAdapter</code> and <code>EventLiveValidationServiceGrpcAdapter</code> catch
-          <code>RpcException</code> and <code>return ex.ToResult()</code> or <code>ex.ToResult&lt;T&gt;()</code>, and the caller sees the same <code>Result</code>
-          it would have seen in-process.</p>
+          <code>RpcException</code> and <code>return ex.ToResult(cancellationToken)</code> or <code>ex.ToResult&lt;T&gt;(cancellationToken)</code>, and
+          the caller sees the same <code>Result</code> it would have seen in-process.</p>
           <p>That status-mapping symmetry is the point. The <code>ErrorType -&gt; status</code> decision is made once per transport in a frozen
           table, the translation is a pipeline concern written once in an interceptor, and a <code>NotFound</code> is a 404
           over HTTP and a <code>NotFound</code> <code>RpcException</code> over gRPC because both tables agree. They are two tables,
@@ -336,7 +342,7 @@
           registers a Contracts layer in its map today, so a layer-iterating rule would pass vacuously forever,
           while an attribute-driven one starts biting the moment a repo marks its first contract type. The
           honest part is that MMCA.Common marks no type with the attribute, so the framework&#39;s own run of the
-          rule asserts nothing and is a ratchet there. The consumers are where it bites: ADC marks nine Shared
+          rule asserts nothing and is a ratchet there. The consumers are where it bites: ADC marks ten Shared
           interfaces (<code>ISessionBookmarkValidationService</code> and <code>IEventLiveValidationService</code> among them) and
           Store marks four (<code>IProductVariantService</code>, <code>ICustomerService</code> and two export services), and both
           repos run the rule on every build.</li>

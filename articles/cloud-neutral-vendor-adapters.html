@@ -197,31 +197,31 @@
           published framework (<code>:861</code>). Every SDK a consumer restores and never calls is a transitive dependency
           somebody has to audit for nothing.</p>
           <p>MMCA.Common scores §7 at Maturity 4 / Implementation 9, §10 at Maturity 4 / Implementation 8 and §32 at
-          Maturity 4 / Implementation 9 (<code>common-ArchitectureScorecard.md:72</code>, <code>:75</code>, <code>:97</code>; evidence as of
-          2026-11-23 at v1.315.0, <code>:5</code>). The cloud boundary is one of the reasons those rows hold.</p>
+          Maturity 4 / Implementation 9 (<code>common-ArchitectureScorecard.md:71</code>, <code>:74</code>, <code>:96</code>; evidence as of
+          2026-12-08 at v1.341.0, <code>:5</code>). The cloud boundary is one of the reasons those rows hold.</p>
           <h2 id="the-mmca-answer-the-core-references-no-cloud-sdk">The MMCA answer: the core references no cloud SDK</h2>
           <p>The decision is one sentence: <strong>the core packages reference no cloud SDK; each vendor integration ships
           in an adapter package that references the core, and a host opts in with one registration call per
-          capability</strong> (<code>ADR-134:61-62</code>).</p>
+          capability</strong> (<code>ADR-134:81-82</code>).</p>
           <p>The core ships the abstractions and an inert or neutral default for each. Native push and file storage
           default to <code>Null*</code> implementations that an adapter call replaces: the null storage service fails each
-          upload with <code>FileStorage.NotConfigured</code> rather than pretending to succeed (<code>CloudAdapterTripwire.cs:24-28</code>).
-          The message bus defaults to in-process dispatch (<code>MessageBusSettings.cs:25</code>). Telemetry export is OTLP,
+          upload with <code>FileStorage.NotConfigured</code> rather than pretending to succeed (<code>CloudAdapterTripwire.cs:26-30</code>).
+          The message bus defaults to in-process dispatch (<code>MessageBusSettings.cs:26</code>). Telemetry export is OTLP,
           switched on by <code>AddServiceDefaults()</code> only when <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> is set
-          (<code>Extensions.Telemetry.cs:166-172</code>), which is the one exporter no cloud owns.</p>
-          <p>Then four cloud adapter packages and one test adapter (<code>ADR-134:65-68</code>). Azure ships as two:
+          (<code>Extensions.Telemetry.cs:217-226</code>), which is the one exporter no cloud owns.</p>
+          <p>Then four cloud adapter packages and one test adapter (<code>ADR-134:85-88</code>). Azure ships as two:
           <code>MMCA.Common.Azure.Startup</code> holds the start-up calls (the Key Vault source, the key ring and the Azure
           Monitor exporter), so a gateway that needs only start-up wiring takes them without EF Core
-          (<code>ADR-134:69-70</code>), and <code>MMCA.Common.Azure</code> holds the service-level calls and references the Startup
+          (<code>ADR-134:89-94</code>), and <code>MMCA.Common.Azure</code> holds the service-level calls and references the Startup
           package (<code>MMCA.Common.Azure.csproj:39</code>), so a host that references it gets both. AWS and Google Cloud
           ship one package each.</p>
           <p>Their calls stay inert until configuration or selection asks for them, though not all in the same way.
           A service call such as <code>AddAzureBlobFileStorage</code> is a no-op while its section is incomplete
           (<code>AzureServiceCollectionExtensions.cs:51-62</code>). A transport call always registers its transport, which
-          stays unused unless <code>MessageBus:Provider</code> selects it (<code>:150-155</code>). And an exporter checks its order
+          stays unused unless <code>MessageBus:Provider</code> selects it (<code>:152-157</code>). And an exporter checks its order
           first and its gate second: <code>AddAzureMonitorExporter()</code> throws when it runs before <code>AddServiceDefaults()</code>
           regardless of configuration, then returns without registering anything, its receipt included, while
-          <code>APPLICATIONINSIGHTS_CONNECTION_STRING</code> is absent (<code>AzureMonitorExporterExtensions.cs:44-59</code>):</p>
+          <code>APPLICATIONINSIGHTS_CONNECTION_STRING</code> is absent (<code>AzureMonitorExporterExtensions.cs:57-72</code>):</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -291,61 +291,64 @@
           example <code>AzureKeyVaultConfigurationExtensions.cs:80</code>, <code>AzureDataProtectionExtensions.cs:54</code>,
           <code>AwsDataProtectionExtensions.cs:70</code> and <code>GoogleCloudDataProtectionExtensions.cs:77</code>), and the
           service-level calls extend <code>IServiceCollection</code> (for example <code>AzureServiceCollectionExtensions.cs:44</code>).
-          Each adapter binds the framework&#39;s standard configuration sections and keys (<code>ADR-134:196-201</code>), so a
+          Each adapter binds the framework&#39;s standard configuration sections and keys (<code>ADR-134:217-222</code>), so a
           deployment&#39;s environment variables and vault names are the same whichever adapter call reads them.</p>
           <p><code>MMCA.Common.Testing.Azure</code> is the test adapter: the Service Bus emulator fixture lives there, so a test
-          project that never touches Service Bus never restores its emulator stack (<code>ADR-134:193-195</code>).</p>
+          project that never touches Service Bus never restores its emulator stack (<code>ADR-134:214-216</code>).</p>
           <h2 id="the-broker-is-a-string-and-the-core-owns-the-cloud-neutral-one">The broker is a string, and the core owns the cloud-neutral one</h2>
           <p>The transport selection is where a closed list hurts most, so it is the part that opened furthest.</p>
-          <p><code>MessageBusSettings.Provider</code> is a <code>string</code> defaulting to <code>InProcess</code> (<code>MessageBusSettings.cs:25</code>).
+          <p><code>MessageBusSettings.Provider</code> is a <code>string</code> defaulting to <code>InProcess</code> (<code>MessageBusSettings.cs:26</code>).
           The built-in values are three constants on <code>MessageBusProviders</code> (<code>MessageBusProviders.cs:10</code>):
-          <code>InProcess</code> (<code>:16</code>), <code>RabbitMq</code> (<code>:19</code>) and <code>PostgreSql</code> (<code>:27</code>), compared case-insensitively (<code>:4-8</code>).
+          <code>InProcess</code> (<code>:16</code>), <code>RabbitMq</code> (<code>:19</code>) and <code>PostgreSql</code> (<code>:28</code>), compared case-insensitively (<code>:4-8</code>).
           Any other value names a transport an adapter registered.</p>
-          <p>The extension point is <code>IBrokerTransport</code> (<code>IBrokerTransport.cs:22</code>), and it is deliberately small: a
-          <code>Name</code> the configuration selects it by (<code>:28</code>), a <code>MaxRedeliveryDelay</code> for a broker that caps how far
-          ahead it can schedule (<code>:35</code>), and one <code>Register(IServiceCollection, BrokerTransportContext)</code> that adds a
-          singleton <code>IBrokerPublisher</code> and a hosted receiver for the host&#39;s queue (<code>:37-51</code>). Everything that is
+          <p>The extension point is <code>IBrokerTransport</code> (<code>IBrokerTransport.cs:23</code>), and it is deliberately small: a
+          <code>Name</code> the configuration selects it by (<code>:29</code>), a <code>MaxRedeliveryDelay</code> for a broker that caps how far
+          ahead it can schedule (<code>:36</code>), and one <code>Register(IServiceCollection, BrokerTransportContext)</code> that adds a
+          singleton <code>IBrokerPublisher</code> and a hosted receiver for the host&#39;s queue (<code>:38-53</code>). Everything that is
           the same on every broker stays in the framework: the topology, the wire format, the receive pipeline
           (origin restore, inbox, retry, redelivery and dead-letter decisions), the outbox-only publish path and
-          the tracing. A transport only moves bytes (<code>:8-14</code>). An adapter registers one through
-          <code>AddBrokerTransport</code> (<code>DependencyInjection.Messaging.cs:174</code>), which adds it as an enumerable singleton,
-          idempotent per transport type (<code>:163-170</code>, <code>:183</code>). The whole Azure adapter call is that registration:</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:154-155 (verbatim)</span>
+          the tracing. A transport only moves bytes, with one stated exception: the PostgreSQL receiver&#39;s
+          delivery limit, for a row claimed too often without a decision (<code>:8-15</code>). An adapter registers one through
+          <code>AddBrokerTransport</code> (<code>DependencyInjection.Messaging.cs:208</code>), which adds it as an enumerable singleton,
+          idempotent per transport type (<code>:197-205</code>, <code>:217</code>). The whole Azure adapter call is that registration:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:156-157 (verbatim)</span>
 <span class="hljs-function"><span class="hljs-keyword">public</span> IServiceCollection <span class="hljs-title">AddAzureServiceBusTransport</span>()</span> =&gt;
     services.AddBrokerTransport(<span class="hljs-keyword">new</span> AzureServiceBusTransport());
 
 <span class="hljs-comment">// MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:86-87 (verbatim)</span>
 <span class="hljs-function"><span class="hljs-keyword">public</span> IServiceCollection <span class="hljs-title">AddAmazonSqsTransport</span>()</span> =&gt;
     services.AddBrokerTransport(<span class="hljs-keyword">new</span> AmazonSqsTransport());</code></pre>
-          <p><code>AddBrokerMessaging</code> (<code>DependencyInjection.Messaging.cs:63</code>) returns early for <code>InProcess</code> (<code>:72-75</code>),
+          <p><code>AddBrokerMessaging</code> (<code>DependencyInjection.Messaging.cs:66</code>) returns early for <code>InProcess</code> (<code>:75-78</code>),
           otherwise resolves the transport by name before it registers anything, so an unknown name leaves no
-          half-registered broker behind (<code>:82-84</code>), builds the receive pipeline with the transport&#39;s delay cap
-          (<code>:108-115</code>), and calls <code>transport.Register</code> last, so a missing namespace or connection string throws at
-          startup rather than at the first publish (<code>:150-158</code>, <code>IBrokerTransport.cs:45-46</code>). Resolution checks the
+          half-registered broker behind (<code>:85-87</code>), builds the receive pipeline with the transport&#39;s delay cap
+          (<code>:116-135</code>), and calls <code>transport.Register</code> last, so a missing namespace or connection string throws at
+          startup rather than at the first publish (<code>:184-192</code>, <code>IBrokerTransport.cs:47-48</code>). Resolution checks the
           two built-ins first and then the adapter registrations, the last one registered under the name winning
-          (<code>ResolveBrokerTransport</code>, <code>DependencyInjection.Messaging.cs:199-221</code>). A name that matches nothing
+          (<code>ResolveBrokerTransport</code>, <code>DependencyInjection.Messaging.cs:233-266</code>). A name that matches nothing
           throws, and the message is actionable: for <code>AzureServiceBus</code> and <code>AmazonSqs</code> it names the package to
-          reference and the call to make before <code>AddBrokerMessaging</code> (<code>MessageBusProviders.cs:34-39</code>,
-          <code>DependencyInjection.Messaging.cs:226-227</code>); for any other name it says to register an <code>IBrokerTransport</code>
-          under it or correct the spelling (<code>:228</code>).</p>
+          reference and the call to make before <code>AddBrokerMessaging</code> (<code>MessageBusProviders.cs:35-40</code>,
+          <code>DependencyInjection.Messaging.cs:261</code>); for any other name it says to register an <code>IBrokerTransport</code>
+          under it or correct the spelling (<code>:262</code>).</p>
           <p>Why is <code>PostgreSql</code> in the core rather than in the Google adapter? Because it needs a database, not a
-          cloud. <code>PostgreSqlBrokerTransport</code> (<code>Transports/PostgreSql/PostgreSqlBrokerTransport.cs:36</code>, <code>Name</code> at
-          <code>:55</code>) is written on Npgsql against the same <code>IBrokerTransport</code> contract an adapter implements, and keeps
-          topics, queues and delayed redeliveries in three tables of one PostgreSQL database, so Cloud SQL, Amazon
-          RDS, Azure Database for PostgreSQL or a container is the broker (<code>:10-15</code>). A publish inserts one row per
+          cloud. <code>PostgreSqlBrokerTransport</code> (<code>Transports/PostgreSql/PostgreSqlBrokerTransport.cs:40</code>, <code>Name</code> at
+          <code>:59</code>) is written on Npgsql against the same <code>IBrokerTransport</code> contract an adapter implements, and keeps
+          topic-to-queue subscriptions, queued messages (a delayed redelivery is a row hidden until its
+          <code>visible_after</code>) and dead letters in three tables of one PostgreSQL database, so Cloud SQL, Amazon RDS,
+          Azure Database for PostgreSQL or a container is the broker (<code>:11-17</code>). A publish inserts one row per
           subscribed queue and wakes the receivers with <code>pg_notify</code>; a receiver claims rows with
-          <code>FOR UPDATE SKIP LOCKED</code> under a renewed lease and falls back to polling (<code>:17-19</code>). Putting it in
+          <code>FOR UPDATE SKIP LOCKED</code> under a renewed lease and falls back to polling (<code>:19-21</code>). Putting it in
           <code>MMCA.Common.Gcp</code> would make an AWS or self-hosted consumer reference the Google adapter to use a broker
-          that has nothing to do with Google (<code>ADR-134:483-486</code>). It is also the broker a Google Cloud host
-          selects, since the Google adapter ships no transport (<code>ADR-134:191-192</code>).</p>
+          that has nothing to do with Google (<code>ADR-134:519-522</code>). It is also the broker a Google Cloud host
+          selects, since the Google adapter ships no transport (<code>ADR-134:212-213</code>).</p>
           <p>Whichever transport runs, retry, redelivery and dead-letter decisions come from the same receive
-          pipeline (<code>IBrokerTransport.cs:8-14</code>). A transport changes the inputs in one place, its delay cap: the
+          pipeline, with the one exception the contract names: the PostgreSQL receiver&#39;s own delivery limit, for
+          a row claimed too often without a decision (<code>IBrokerTransport.cs:8-15</code>). A transport changes the inputs in one place, its delay cap: the
           pipeline shortens every redelivery interval, default or configured, to <code>MaxRedeliveryDelay</code>
-          (<code>BrokerTransportPolicies.cs:65-75</code>, <code>MessageBusSettings.cs:199-201</code>). SQS declares 900 seconds
+          (<code>BrokerTransportPolicies.cs:76-86</code>, <code>MessageBusSettings.cs:206-208</code>). SQS declares 900 seconds
           (<code>AmazonSqsTransport.cs:46</code>, <code>:65</code>); PostgreSQL pushes a row&#39;s visibility out and declares no cap
-          (<code>PostgreSqlBrokerTransport.cs:19-21</code>, <code>:58</code>). Each transport schedules the delay its own way: RabbitMQ
+          (<code>PostgreSqlBrokerTransport.cs:21-23</code>, <code>:62</code>). Each transport schedules the delay its own way: RabbitMQ
           through per-interval delay queues with no plugin, PostgreSQL through the row&#39;s visibility time, Azure
-          Service Bus and Amazon SQS through their native scheduling (<code>MessageBusSettings.cs:208-210</code>).</p>
+          Service Bus and Amazon SQS through their native scheduling (<code>MessageBusSettings.cs:215-217</code>).</p>
           <h2 id="passwordless-connections-through-core-hooks">Passwordless connections through core hooks</h2>
           <p>The adapters that put a database or cache on token login go through core extension points rather than
           each inventing a connection path. For PostgreSQL that point is <code>INpgsqlDataSourceConfigurator</code>, with one
@@ -360,13 +363,13 @@
           <code>:24</code>) and <code>CloudSqlIamAuthenticationConfigurator</code> every minute
           (<code>CloudSqlIamAuthenticationConfigurator.cs:23</code>, <code>:26</code>). Because the token travels as the password, the
           Azure call fails registration for a configured PostgreSQL connection string that does not require TLS
-          (<code>AzureServiceCollectionExtensions.cs:167-170</code>, <code>:193-195</code>). And because the <code>PostgreSql</code> broker runs on
+          (<code>AzureServiceCollectionExtensions.cs:169-172</code>, <code>:195-197</code>). And because the <code>PostgreSql</code> broker runs on
           the same shared data source, a token configurator covers the broker&#39;s connections too, the startup
-          migration included (<code>PostgreSqlBrokerTransport.cs:31-33</code>, <code>:103-109</code>).</p>
+          migration included (<code>PostgreSqlBrokerTransport.cs:34-37</code>, <code>:118-120</code>).</p>
           <p>Redis gets the same treatment on Azure: <code>AddAzureRedisEntraAuthentication</code> puts every framework Redis
           connection (the client and distributed cache, the output-cache store, the SignalR backplane and the
           health check) on Entra token login through the core <code>IRedisConfigurationOptionsConfigurator</code> extension
-          point (<code>AzureServiceCollectionExtensions.cs:210-221</code>, <code>:230</code>). SQL Server takes Entra through the SqlClient
+          point (<code>AzureServiceCollectionExtensions.cs:213-223</code>, <code>:232</code>). SQL Server takes Entra through the SqlClient
           extension package <code>MMCA.Common.Azure</code> references, with no call at all (<code>MMCA.Common.Azure.csproj:31</code>).</p>
           <h2 id="silent-degradation-is-the-failure-the-tripwires-remove">Silent degradation is the failure the tripwires remove</h2>
           <p>An opt-in adapter call has one failure mode of its own. A host that has the configuration but not the
@@ -374,48 +377,48 @@
           export, and look healthy while doing it (<code>HostIntegrationTripwire.cs:6-11</code>). The framework turns that
           into a startup failure.</p>
           <p><code>HostIntegrationTripwire</code> (<code>HostIntegrationTripwire.cs:15</code>) is an <code>IValidateOptions</code> registered by
-          <code>AddServiceDefaults()</code> under <code>ValidateOnStart</code> (<code>Extensions.cs:50-52</code>), so it runs before any hosted
+          <code>AddServiceDefaults()</code> under <code>ValidateOnStart</code> (<code>Extensions.cs:64-67</code>), so it runs before any hosted
           service starts. It holds one presence gate per host-level adapter call:</p>
           <ul>
           <li>Azure: <code>APPLICATIONINSIGHTS_CONNECTION_STRING</code> (<code>:20</code>), <code>KeyVault:Uri</code> (<code>:23</code>) and
           <code>DataProtection:BlobStorageUri</code> (<code>:26</code>).</li>
           <li>AWS: <code>SecretsManager:NamePrefix</code> (<code>:29</code>), <code>DataProtection:S3ObjectUri</code> (<code>:32</code>) and
-          <code>AwsTelemetry:Region</code> (<code>:56</code>).</li>
-          <li>Google Cloud: <code>GoogleSecretManager:NamePrefix</code> (<code>:47</code>), <code>DataProtection:GcsObjectUri</code> (<code>:50</code>) and
-          <code>GoogleCloudTelemetry:ProjectId</code> (<code>:53</code>).</li>
+          <code>AwsTelemetry:Region</code> (<code>:49</code>).</li>
+          <li>Google Cloud: <code>GoogleSecretManager:NamePrefix</code> (<code>:40</code>), <code>DataProtection:GcsObjectUri</code> (<code>:43</code>) and
+          <code>GoogleCloudTelemetry:ProjectId</code> (<code>:46</code>).</li>
           </ul>
           <p>It also holds one boolean gate per token configurator: <code>AzurePostgreSql:EntraAuthentication:Enabled</code>,
           <code>Rds:IamAuthentication:Enabled</code>, <code>CloudSql:IamAuthentication:Enabled</code> and
-          <code>AzureRedis:EntraAuthentication:Enabled</code> (<code>:63</code>, <code>:69</code>, <code>:75</code>, <code>:81</code>). A boolean gate fails when it reads
+          <code>AzureRedis:EntraAuthentication:Enabled</code> (<code>:56</code>, <code>:62</code>, <code>:68</code>, <code>:74</code>). A boolean gate fails when it reads
           true with no configurator registered, and also when its value is neither blank nor a boolean, because
-          whoever wrote &quot;yes&quot; meant on (<code>:191-205</code>). A retired AWS key-ring key fails startup naming the key that
-          replaced it (<code>:34-39</code>, <code>:123-127</code>).</p>
+          whoever wrote &quot;yes&quot; meant on (<code>:179-193</code>, <code>:202-211</code>).</p>
           <p>Each adapter call leaves a receipt behind, a <code>HostIntegrationMarker</code> singleton
-          (<code>HostIntegrationMarker.cs:10</code>; for example <code>AzureMonitorExporterExtensions.cs:63</code>), and the tripwire
-          fails any presence gate that is set with no matching receipt (<code>HostIntegrationTripwire.cs:183-189</code>). A key
-          holding only whitespace counts as unset (<code>:207</code>). The message names the package and the call. A host
+          (<code>HostIntegrationMarker.cs:10</code>; for example <code>AzureMonitorExporterExtensions.cs:76</code>), and the tripwire
+          fails any presence gate that is set with no matching receipt (<code>HostIntegrationTripwire.cs:171-177</code>). A key
+          holding only whitespace counts as unset (<code>:195</code>). The message names the package and the call. A host
           with a vault URI and no vault call fails with:</p>
           <pre class="doc-pre" tabindex="0" data-lang="Text"><code class="language-text hljs">KeyVault:Uri is set, but no Key Vault configuration source was added, so every secret the vault holds
 is missing from configuration. Reference MMCA.Common.Azure.Startup (or MMCA.Common.Azure, which
 includes it) and call builder.AddAzureKeyVaultConfiguration() early in Program.cs.</code></pre>
-          <p>(The format is <code>&quot;{key} is set, but {consequence}.&quot;</code>, <code>:187</code>, with the consequence at <code>:106</code>.) The same
+          <p>(The format is <code>&quot;{key} is set, but {consequence}.&quot;</code>, <code>:175</code>, with the consequence at <code>:99</code>.) The same
           validator refuses a host that sets more than one of the three key-ring gates, because two configured
           rings are a split ring, not a stronger one: whichever registration runs last owns the repository, and
-          replicas that disagree mint cookies the others cannot decrypt (<code>:84-89</code>, <code>:170-178</code>).</p>
-          <p>The service-level twin is <code>CloudAdapterTripwire</code> (<code>CloudAdapterTripwire.cs:32</code>), registered by
-          <code>AddInfrastructure</code> (<code>DependencyInjection.cs:244-246</code>). It fails <code>NativePush:Enabled=true</code> when
-          <code>INativePushSender</code> is still the null default (<code>CloudAdapterTripwire.cs:35</code>, <code>:77-78</code>), naming the call
-          of each of the three push adapters (<code>:81</code>), and applies the same rule to two opt-in framework features,
-          <code>Passkeys:Enabled</code> and <code>MachineClients:Enabled</code> (<code>:37-49</code>, <code>:64-75</code>). File storage deliberately has no
-          check: a tripwire must fire on a key that declares intent, and a <code>FileStorage</code> section is routinely
-          shared across every service of a solution, including the ones that never store files (<code>:24-28</code>).</p>
+          replicas that disagree mint cookies the others cannot decrypt (<code>:76-82</code>, <code>:158-166</code>).</p>
+          <p>The service-level twin is <code>CloudAdapterTripwire</code> (<code>CloudAdapterTripwire.cs:34</code>), registered by
+          <code>AddInfrastructure</code> (<code>DependencyInjection.cs:289-291</code>). It fails <code>NativePush:Enabled=true</code> when
+          <code>INativePushSender</code> is still the null default (<code>CloudAdapterTripwire.cs:37</code>, <code>:89-90</code>), naming the call
+          of each of the three push adapters (<code>:93</code>), and applies the same rule to three opt-in framework features,
+          <code>Passkeys:Enabled</code>, <code>MachineClients:Enabled</code> and <code>AuditTrail:Enabled</code> (keys <code>:44</code>, <code>:51</code>, <code>:59</code>; checks
+          <code>:74-87</code>). File storage deliberately has no check: a tripwire must fire on a key that declares intent,
+          and a <code>FileStorage</code> section is routinely shared across every service of a solution, including the ones
+          that never store files (<code>:26-30</code>).</p>
           <p>Order matters in two places, and both fail loudly. <code>AddAzureMonitorExporter()</code> throws when it runs
           before <code>AddServiceDefaults()</code>, because the outbox-poll and probe filter processors must be registered
-          ahead of the exporter&#39;s batch processor (<code>AzureMonitorExporterExtensions.cs:44-52</code>), and
+          ahead of the exporter&#39;s batch processor (<code>AzureMonitorExporterExtensions.cs:57-65</code>), and
           <code>AddGoogleCloudTelemetryExporter()</code> and <code>AddAwsTelemetryExporter()</code> carry the same guard
           (<code>GoogleCloudTelemetryExporterExtensions.cs:103-111</code>, <code>AwsTelemetryExporterExtensions.cs:91-99</code>). An
           adapter transport must be registered before <code>AddBrokerMessaging</code> resolves it
-          (<code>DependencyInjection.Messaging.cs:163-170</code>).</p>
+          (<code>DependencyInjection.Messaging.cs:197-205</code>).</p>
           <h2 id="the-boundary-is-gated-twice">The boundary is gated twice</h2>
           <p>A rule that lives in a guideline erodes the first time an SDK is one <code>dotnet add package</code> away. This
           one is held by two gates that look at different evidence.</p>
@@ -446,8 +449,8 @@ includes it) and call builder.AddAzureKeyVaultConfiguration() early in Program.c
           Aspire.Hosting, the AppHost-side emulator resource that never reaches a service process
           (<code>MMCA.Common.LayerEnforcement.targets:142-149</code>, exemptions at <code>:159-160</code>). The test gate in
           MMCA.Common&#39;s own architecture tests carries one allowance, <code>Microsoft.Azure.Cosmos</code> in Infrastructure
-          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Layering/CloudVendorIsolationTests.cs:32</code>), and
-          Aspire.Hosting is not among the assemblies it holds (<code>:19-27</code>), so the AppHost-side exemption belongs to
+          (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Layering/CloudVendorIsolationTests.cs:34</code>), and
+          Aspire.Hosting is not among the assemblies it holds (<code>:21-29</code>), so the AppHost-side exemption belongs to
           the build gate alone.</p>
           <h2 id="how-adc-and-store-adopt-it">How ADC and Store adopt it</h2>
           <p>Both consumers run on Azure, so the adoption is a set of Azure calls in each host. The services build
@@ -460,51 +463,51 @@ includes it) and call builder.AddAzureKeyVaultConfiguration() early in Program.c
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs (condensed)</span>
 <span class="hljs-keyword">var</span> host = builder.AddMmcaServiceHost(<span class="hljs-keyword">new</span>()
 {
-    <span class="hljs-comment">// :91, runs first, so every eager bind can read vault values</span>
+    <span class="hljs-comment">// :88, runs first, so every eager bind can read vault values</span>
     ConfigureConfigurationSources = b =&gt; b.AddAzureKeyVaultConfiguration(),
 
     AfterServiceDefaults = b =&gt;
     {
-        b.AddAzureMonitorExporter();   <span class="hljs-comment">// :98, no-op without the connection string</span>
-        b.AddAzureDataProtection();    <span class="hljs-comment">// :106, shared key ring; no-op without DataProtection:BlobStorageUri</span>
+        b.AddAzureMonitorExporter();   <span class="hljs-comment">// :95, no-op without the connection string</span>
+        b.AddAzureDataProtection();    <span class="hljs-comment">// :103, shared key ring; no-op without DataProtection:BlobStorageUri</span>
     },
 
     ConfigureServices = b =&gt;
     {
         <span class="hljs-keyword">var</span> services = b.Services;
         <span class="hljs-keyword">var</span> configuration = b.Configuration;
-        services.AddAzureRedisEntraAuthentication(configuration);   <span class="hljs-comment">// :128, inert until its gate is set</span>
-        services.AddAzureBlobFileStorage(configuration);            <span class="hljs-comment">// :225, no-op unless FileStorage is complete</span>
-        services.AddAzureNotificationHubsPush(configuration);       <span class="hljs-comment">// :231, account erasure reaches the hub</span>
+        services.AddAzureRedisEntraAuthentication(configuration);   <span class="hljs-comment">// :125, inert until its gate is set</span>
+        services.AddAzureBlobFileStorage(configuration);            <span class="hljs-comment">// :208, no-op unless FileStorage is complete</span>
+        services.AddAzureNotificationHubsPush(configuration);       <span class="hljs-comment">// :214, account erasure reaches the hub</span>
     },
 
     <span class="hljs-comment">// Registration only: production sets MessageBus:Provider=AzureServiceBus.</span>
-    RegisterBrokerTransports = services =&gt; services.AddAzureServiceBusTransport(),   <span class="hljs-comment">// :260</span>
+    RegisterBrokerTransports = services =&gt; services.AddAzureServiceBusTransport(),   <span class="hljs-comment">// :243</span>
 
     ConfigurePipeline = (pipeline, moduleHost) =&gt; pipeline
         .Register(moduleHost.RegisterModules)
-        .Register(s =&gt; s.AddBrokerMessaging(builder.Configuration, IdentityBrokerConsumers.Register)),   <span class="hljs-comment">// :302-308</span>
+        .Register(s =&gt; s.AddBrokerMessaging(builder.Configuration, IdentityBrokerConsumers.Register)),   <span class="hljs-comment">// :286-292</span>
 });</code></pre>
           <p>The provider string itself comes from the deployment, not the code: ADC&#39;s container apps carry
-          <code>MessageBus__Provider</code> = <code>AzureServiceBus</code> (<code>MMCA.ADC/infra/main.bicep:2439</code>), and Store&#39;s do the same
-          (<code>MMCA.Store/infra/main.bicep:2076</code>). The comment at the transport callback says what that buys: a
-          RabbitMQ or in-process run is unaffected by the registration (<code>Program.cs:256-259</code>).</p>
-          <p>The other ADC services follow the same lines: Conference (<code>MMCA.ADC.Conference.Service/Program.cs:82</code>;
-          vault <code>:97</code>, exporter <code>:118</code>, Redis <code>:228</code>, Blob storage <code>:301</code>, transport <code>:325</code>), Engagement (<code>:70</code>,
-          <code>:75</code>, Redis <code>:85</code>, transport <code>:140</code>) and Notification (<code>:70</code>, <code>:85</code>, Redis <code>:91</code>, transport <code>:97</code>). The
+          <code>MessageBus__Provider</code> = <code>AzureServiceBus</code> (<code>MMCA.ADC/infra/main.bicep:2801</code>), and Store&#39;s do the same
+          (<code>MMCA.Store/infra/main.bicep:2459</code>). The comment at the transport callback says what that buys: a
+          RabbitMQ or in-process run is unaffected by the registration (<code>Program.cs:239-242</code>).</p>
+          <p>The other ADC services follow the same lines: Conference (<code>MMCA.ADC.Conference.Service/Program.cs:88</code>;
+          vault <code>:103</code>, exporter <code>:124</code>, Redis <code>:226</code>, Blob storage <code>:280</code>, transport <code>:316</code>), Engagement (<code>:71</code>,
+          <code>:76</code>, Redis <code>:86</code>, transport <code>:147</code>) and Notification (<code>:70</code>, <code>:85</code>, Redis <code>:91</code>, transport <code>:97</code>). The
           Gateway makes the host-level calls directly, in the same order (<code>MMCA.ADC.Gateway/Program.cs:75</code>, <code>:77</code>,
           <code>:82</code>), and the web UI host passes them through the same callback names, with its key ring
-          (<code>MMCA.ADC.UI.Web/Program.cs:39</code>, <code>:46</code>, <code>:47</code>). Native push is a module call plus one host call: the
+          (<code>MMCA.ADC.UI.Web/Program.cs:40</code>, <code>:47</code>, <code>:48</code>). Native push is a module call plus one host call: the
           Notification module&#39;s <code>AddNotificationModule</code> calls <code>AddAzureNotificationHubsPush(configuration)</code>, safe
           in every environment because it is a no-op until the <code>NativePush</code> section is enabled and complete
-          (<code>MMCA.ADC.Notification.API/DependencyInjection.cs:31</code>, <code>:37-40</code>), and the Identity host makes the same
+          (<code>MMCA.ADC.Notification.API/DependencyInjection.cs:30</code>, <code>:37</code>, <code>:39</code>), and the Identity host makes the same
           call so account erasure reaches the hub the devices are registered in
-          (<code>MMCA.ADC.Identity.Service/Program.cs:227-231</code>).</p>
+          (<code>MMCA.ADC.Identity.Service/Program.cs:210-214</code>).</p>
           <p>Store&#39;s shape is the same with fewer capabilities. Its three broker services build through
           <code>AddMmcaServiceHost</code> with the vault source, the exporter, Redis Entra sign-in and the Service Bus
-          transport ahead of <code>AddBrokerMessaging</code> (Sales <code>MMCA.Store.Sales.Service/Program.cs:63</code>, <code>:76</code>, <code>:93</code>,
-          <code>:124</code>, <code>:139</code>; Identity <code>:48</code>, <code>:56</code>, <code>:77</code>, <code>:119</code>, <code>:125</code>; Catalog <code>:42</code>, <code>:46</code>, <code>:80</code>, <code>:102</code>,
-          <code>:110</code>), and Sales and Identity add the key ring (Sales <code>:82</code>, Identity <code>:62</code>). The Gateway calls
+          transport ahead of <code>AddBrokerMessaging</code> (Sales <code>MMCA.Store.Sales.Service/Program.cs:64</code>, <code>:77</code>, <code>:94</code>,
+          <code>:125</code>, <code>:140</code>; Identity <code>:49</code>, <code>:57</code>, <code>:78</code>, <code>:120</code>, <code>:126</code>; Catalog <code>:43</code>, <code>:47</code>, <code>:81</code>, <code>:103</code>,
+          <code>:111</code>), and Sales and Identity add the key ring (Sales <code>:83</code>, Identity <code>:63</code>). The Gateway calls
           <code>AddAzureKeyVaultConfiguration()</code>, <code>AddServiceDefaults()</code> and <code>AddAzureMonitorExporter()</code> in that order
           (<code>MMCA.Store.Gateway/Program.cs:67</code>, <code>:69</code>, <code>:74</code>), and the web UI host adds the key ring through its
           callbacks (<code>MMCA.Store.UI.Web/Program.cs:39</code>, <code>:45</code>, <code>:50</code>).</p>
@@ -512,7 +515,7 @@ includes it) and call builder.AddAzureKeyVaultConfiguration() early in Program.c
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
           <ul>
           <li><strong>Every Azure host carries more calls.</strong> The exporter, the transport, the key ring and the vault
-          source are explicit calls in each host (<code>ADR-134:402-404</code>). The tripwire is what keeps a
+          source are explicit calls in each host (<code>ADR-134:441-443</code>). The tripwire is what keeps a
           forgotten line from being a silent regression.</li>
           <li><strong>Registration order matters, twice.</strong> Exporter after <code>AddServiceDefaults()</code>, transport before
           <code>AddBrokerMessaging</code>. <code>AddMmcaServiceHost</code> fixes both for a service, and both fail at startup with the
@@ -520,19 +523,21 @@ includes it) and call builder.AddAzureKeyVaultConfiguration() early in Program.c
           still an order dependency.</li>
           <li><strong>The core is cloud-neutral in its cloud services, not free of every Azure assembly.</strong> The Cosmos
           engine brings <code>Microsoft.Azure.Cosmos</code> transitively, and both gates name that exemption explicitly
-          (<code>MMCA.Common.LayerEnforcement.targets:144-147</code>, <code>CloudVendorIsolationTests.cs:32</code>). A third exemption is a deliberate edit to both gates.</li>
+          (<code>MMCA.Common.LayerEnforcement.targets:144-147</code>, <code>CloudVendorIsolationTests.cs:34</code>). A third exemption is a deliberate edit to both gates.</li>
           <li><strong>Clouds are not interchangeable at the edges.</strong> SQS caps a message delay at 900 seconds
           (<code>AmazonSqsTransport.cs:46</code>), and the pipeline shortens any longer redelivery interval to that cap
-          rather than failing it (<code>AmazonSqsTransport.cs:28-30</code>, <code>BrokerTransportPolicies.cs:65-75</code>), so the
-          framework default <code>[60, 600, 3600]</code> (<code>MessageBusSettings.cs:190</code>) runs as one minute, ten minutes and
+          rather than failing it (<code>AmazonSqsTransport.cs:28-30</code>, <code>BrokerTransportPolicies.cs:76-86</code>), so the
+          framework default <code>[60, 600, 3600]</code> (<code>MessageBusSettings.cs:197</code>) runs as one minute, ten minutes and
           fifteen minutes on SQS. Metrics need a collector on both non-Azure clouds: the Google Telemetry API
           takes at most 200 data points per metric request and the .NET SDK cannot split one metric
           (<code>GoogleCloudTelemetryExporterExtensions.cs:78-86</code>), and the AWS call exports traces and logs only,
           because one request is capped at 1,000 data points, so metrics go through an ADOT collector
           (<code>AwsTelemetryExporterExtensions.cs:66-69</code>).</li>
-          <li><strong>Emulators are not the clouds, and the live tiers are not merge gates.</strong> The live-broker CI tiers
+          <li><strong>Emulators are not the clouds, and most live tiers are not merge gates.</strong> The live-broker CI tiers
           cover all four transports (PostgreSQL, SQS/SNS against LocalStack, RabbitMQ and the Azure Service Bus
-          emulator), none of them a required check (<code>common-ArchitectureScorecard.md:75</code>), and the AWS telemetry
+          emulator); only the RabbitMQ tier is a required check, and the PostgreSQL, LocalStack and Service Bus
+          emulator tiers run outside the required contexts (<code>common-ArchitectureScorecard.md:74</code>,
+          <code>MMCA.Common/AGENTS.md:36</code>). The cloud brokers are emulated, not live, and the AWS telemetry
           exporter has not been exercised against live X-Ray or CloudWatch Logs endpoints
           (<code>AwsTelemetryExporterExtensions.cs:72-74</code>).</li>
           </ul>

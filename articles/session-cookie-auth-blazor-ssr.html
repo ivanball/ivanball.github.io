@@ -197,17 +197,18 @@
           <p>The mechanism ships in <code>MMCA.Common.API</code> (a <code>SessionCookies/</code> folder) with a <code>MMCA.Common.UI</code> companion
           and a same-origin API proxy in <code>MMCA.Common.UI.Web</code>, and both apps&#39; Web UI hosts wire all of it. It has
           five moving parts.</p>
-          <p><strong>Two HttpOnly cookies, written by the server.</strong> <code>mmca_auth_access</code> carries the JWT and
-          <code>mmca_auth_refresh</code> carries the refresh token (the names are constants on <code>SessionCookieEndpoints</code>).
-          <code>SessionCookieJar</code> is the one writer: both cookies are HttpOnly, <code>Secure</code> outside Development, and carry
-          the <code>SameSite</code> mode from <code>SessionCookieSettings</code> (framework default <code>Lax</code>). Because they are HttpOnly, no
-          script can read either one. On a host that runs the same-origin proxy (both apps do), the UI host writes
+          <p><strong>Two HttpOnly cookies, written only by the server.</strong> <code>mmca_auth_access</code> carries the JWT, protected
+          with ASP.NET Core DataProtection under its own purpose (<code>AccessTokenCookieProtectionPurpose</code>), and
+          <code>mmca_auth_refresh</code> carries the refresh token as issued (the names are constants on
+          <code>SessionCookieEndpoints</code>). <code>SessionCookieJar</code> is the one writer: both cookies are HttpOnly, <code>Secure</code>
+          outside Development, and carry the <code>SameSite</code> mode from <code>SessionCookieSettings</code> (framework default
+          <code>Lax</code>). Because they are HttpOnly, no script can read either one, and no endpoint takes a token from the
+          browser. On a host that runs the same-origin proxy (both apps do), the UI host writes
           the cookies itself: a sign-in from the WebAssembly client passes through the proxy, which moves the issued
           pair into the cookies, and the Blazor Server circuit hands its tokens over as short-lived, data-protected
-          handoffs. The proxy treats five gateway paths as token-issuing by default (<code>auth/login</code>, <code>auth/register</code>,
+          handoffs (<code>POST /auth/session-cookie/handoff</code>). The proxy treats five gateway paths as token-issuing by default (<code>auth/login</code>, <code>auth/register</code>,
           <code>auth/oauth/exchange</code>, <code>auth/sign-in-link/redeem</code> and <code>auth/passkeys/signin</code>, the passkey sign-in of
-          ADR-139), so a passkey sign-in opens the cookie session the same way a password sign-in does. The script-facing <code>POST /auth/session-cookie</code> therefore answers 204 without writing anything on
-          those hosts, and logout DELETEs the cookies.</p>
+          ADR-139), so a passkey sign-in opens the cookie session the same way a password sign-in does. Logout clears them with <code>DELETE /auth/session-cookie</code>.</p>
           <p><strong>An SSR-time scheme reads the access cookie, and deliberately does not validate its signature.</strong>
           <code>SessionCookieAuthenticationHandler</code> (scheme <code>&quot;SessionCookie&quot;</code>) reads <code>mmca_auth_access</code> during prerender,
           parses its claims, checks expiry, and populates <code>HttpContext.User</code> so <code>[Authorize]</code> passes.</p>
@@ -234,9 +235,12 @@
 <span class="hljs-keyword">var</span> principal = <span class="hljs-keyword">new</span> ClaimsPrincipal(identity);
 <span class="hljs-keyword">return</span> Task.FromResult(AuthenticateResult.Success(<span class="hljs-keyword">new</span> AuthenticationTicket(principal, Scheme.Name)));</code></pre>
           <p>That missing signature check is the part that looks alarming and is actually the crux of the design. The
-          handler calls <code>ReadJwtToken</code> (parse) rather than <code>ValidateToken</code> (verify). It is safe for exactly one
-          reason: the cookie was minted by the UI host from a token the API already issued, and <strong>every API call
-          still fully validates the JWT</strong> (the cross-service JWKS story from the auth article). The SSR handler only
+          handler calls <code>ReadJwtToken</code> (parse) rather than <code>ValidateToken</code> (verify), because the UI host holds no
+          signing keys. Two things keep that safe. Integrity comes from the cookie itself: only the server writes
+          it, DataProtection-protected, and <code>CookieTokenReader</code> unprotects it on every read, so a value the browser
+          planted or tampered with does not unprotect, reads as no cookie at all, and the handler answers
+          <code>NoResult</code>. And <strong>every API call still fully validates the JWT</strong> (the cross-service JWKS story from the
+          auth article). The SSR handler only
           needs the user&#39;s claims to render the first paint; it is explicitly not the security boundary.</p>
           <p><strong>The browser holds a claims copy, never a credential.</strong> When the WebAssembly client starts, it calls
           <code>POST /auth/session/token</code>, a same-origin &quot;validate-or-refresh&quot; endpoint, to learn who is signed in (on
@@ -244,20 +248,19 @@
           the handoffs described below).
           <code>CookieSessionRefresher.GetOrRefreshAsync</code> reads the HttpOnly refresh cookie server-side, refreshes the
           access token if it has expired, writes fresh cookies back, and returns the access token and its expiry.
-          On a host where <code>SessionCookieSettings.ClaimsOnlyBrowserTokens</code> is set (the proxy sets it, so both apps
-          run this way), the endpoint does not hand that token over either: it returns <code>SessionClaimsToken.Create</code>,
+          The endpoint does not hand that token over either, on any host: it returns <code>SessionClaimsToken.Create</code>,
           the token&#39;s own payload under an <code>alg: none</code> header with an empty signature. The client can read the
           user&#39;s claims and the expiry to render its auth state, and no API accepts it, because every API checks
           signatures.</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// POST /auth/session/token: the refresh token never leaves the server, and a claims-only host</span>
-<span class="hljs-comment">// never hands out the access token either.</span>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// POST /auth/session/token: neither the refresh token nor the access token leaves the server.</span>
 endpoints.MapPost(<span class="hljs-string">&quot;/auth/session/token&quot;</span>, <span class="hljs-keyword">async</span> (
     HttpContext httpContext, ICookieSessionRefresher refresher,
-    IOptions&lt;SessionCookieSettings&gt; settings, CancellationToken cancellationToken) =&gt;
+    IDataProtectionProvider dataProtectionProvider, [FromServices] TimeProvider timeProvider,
+    CancellationToken cancellationToken) =&gt;
 {
     <span class="hljs-keyword">if</span> (IsCrossSite(httpContext.Request))                       <span class="hljs-comment">// Sec-Fetch-Site CSRF guard</span>
     {
-        <span class="hljs-keyword">return</span> Results.StatusCode(StatusCodes.Status403Forbidden);
+        <span class="hljs-keyword">return</span> Forbidden(httpContext);                          <span class="hljs-comment">// 403, with status-code pages switched off</span>
     }
 
     <span class="hljs-comment">// (elided: a live view-as overlay cookie, ADR-137, is answered here before the session is read)</span>
@@ -268,20 +271,20 @@ endpoints.MapPost(<span class="hljs-string">&quot;/auth/session/token&quot;</spa
         <span class="hljs-keyword">return</span> Results.Json(<span class="hljs-keyword">new</span> { error = <span class="hljs-string">&quot;no_session&quot;</span> }, statusCode: StatusCodes.Status401Unauthorized);
     }
 
-    <span class="hljs-keyword">var</span> browserToken = settings.Value.ClaimsOnlyBrowserTokens
-        ? SessionClaimsToken.Create(result.Value.AccessToken) ?? <span class="hljs-built_in">string</span>.Empty   <span class="hljs-comment">// unsigned claims copy</span>
-        : result.Value.AccessToken;
-    <span class="hljs-keyword">return</span> Results.Json(<span class="hljs-keyword">new</span> SessionTokenResponse(browserToken, result.Value.AccessTokenExpiry));
+    <span class="hljs-comment">// The browser gets an unsigned copy of the claims, never the credential.</span>
+    <span class="hljs-keyword">return</span> Results.Json(<span class="hljs-keyword">new</span> SessionTokenResponse(
+        SessionClaimsToken.Create(result.Value.AccessToken) ?? <span class="hljs-built_in">string</span>.Empty,
+        result.Value.AccessTokenExpiry));
 });</code></pre>
           <p>The response is a <code>SessionTokenResponse(AccessToken, AccessTokenExpiry)</code>, and the refresh token is never
           serialized to the browser. On the UI side, <code>ITokenStorageService</code> keeps what the client holds in memory,
-          never in <code>localStorage</code>; on these hosts that is the claims copy.</p>
+          never in <code>localStorage</code>, and what it holds is the claims copy.</p>
           <p><strong>A same-origin proxy carries every browser API call (ADR-131).</strong> A claims copy cannot call the API, so
           the browser never calls the API directly. The WebAssembly client&#39;s API client and notification hub point
           at <code>/api/**</code> on the UI host&#39;s own origin, and the UI host forwards each call to the gateway server-side
           with the bearer it reads from the HttpOnly cookie. <code>AddCommonSameOriginApiProxy(IConfiguration)</code>
-          registers it: it sets the session cookies&#39; <code>SameSite</code> mode from the proxy settings and turns on
-          claims-only browser tokens, registers YARP&#39;s forwarder, and replaces the Blazor Server circuit&#39;s
+          registers it: it sets the session cookies&#39; <code>SameSite</code> mode from the proxy settings, registers YARP&#39;s
+          forwarder, and replaces the Blazor Server circuit&#39;s
           <code>ITokenRefresher</code> and <code>ISessionCookieSync</code> with handoff implementations, so the circuit keeps calling the
           gateway server-to-server and trades tokens with the cookies only as protected handoffs. Before anything
           is forwarded, the proxy endpoint refuses a cross-origin caller (403 <code>cross_origin_rejected</code>), requires an
@@ -290,8 +293,9 @@ endpoints.MapPost(<span class="hljs-string">&quot;/auth/session/token&quot;</spa
           gate carries it instead), and validates or refreshes the
           session through <code>ICookieSessionRefresher.ValidateOrRefreshAsync</code>. When the identity endpoint is
           unreachable it answers 503 <code>session_refresh_unavailable</code> and keeps the cookies, rather than signing the
-          user out over a blip. Both Web UI hosts register the proxy after their session-cookie wiring and map it
-          next to <code>MapSessionCookieEndpoints</code>.</p>
+          user out over a blip. Neither app wires the proxy itself: the shared <code>AddMmcaBlazorWebHost</code> registers
+          it after the session-cookie wiring (<code>AddServerAuthSessionCookie</code>), <code>UseMmcaBlazorWebPipeline</code> maps it
+          next to <code>MapSessionCookieEndpoints</code>, and both Web UI hosts call that pair.</p>
           <p><strong>A refresh middleware closes the expiry race.</strong> <code>CookieSessionRefreshMiddleware</code> runs <em>before</em>
           <code>UseAuthentication</code> and, only on GET requests that accept HTML, refreshes the access token server-side if it
           has expired but the refresh cookie is still good. So a fresh GET after the access token lapsed still renders
@@ -307,8 +311,9 @@ endpoints.MapPost(<span class="hljs-string">&quot;/auth/session/token&quot;</spa
           single control, at two layers. On the session endpoints, the cookies carry a <code>SameSite</code> mode (framework
           default <code>Lax</code>, so they are not sent on cross-site subrequests), the <code>/auth/session/token</code> refresh endpoint
           additionally rejects cross-site POSTs by checking the <code>Sec-Fetch-Site</code> header (<code>IsCrossSite</code>), and the
-          cookie seed and clear endpoints (<code>POST</code> and <code>DELETE /auth/session-cookie</code>) disable antiforgery deliberately
-          (they carry no antiforgery token and rest on the cookies&#39; <code>SameSite</code> mode alone). On the proxied data path, the same-origin check and the <code>X-CSRF</code> header carry CSRF: a custom
+          logout endpoint (<code>DELETE /auth/session-cookie</code>) disables antiforgery deliberately (it carries no
+          antiforgery token) and refuses a cross-site request through the same <code>IsCrossSite</code> check, so another site
+          cannot sign the user out. On the proxied data path, the same-origin check and the <code>X-CSRF</code> header carry CSRF: a custom
           header cannot be sent cross-origin without a preflight, and the proxy answers <code>OPTIONS</code> itself with no
           CORS grant. That makes <code>SameSite</code> a usability choice there rather than the CSRF control. The proxy
           defaults it to <code>Strict</code>; both apps choose <code>Lax</code>, so a signed-in user following a mailed deep link keeps
@@ -342,17 +347,18 @@ endpoints.MapPost(<span class="hljs-string">&quot;/auth/session/token&quot;</spa
           hosts that mint those payloads, its Identity service and its Web UI host. MMCA.Store calls it on three:
           its Web UI host, its Identity service and its Sales service, each persisting to its own blob in a storage
           account provisioned for this and nothing else, with one extra catch on the infrastructure side: the blob
-          URI is injected only when a <code>dataProtectionStorageReady</code> parameter is true (it defaults to false), because
-          <code>AddAzureDataProtection</code> gates on the <em>presence</em> of the URI and never on its reachability, so wiring the
-          URI before the blob role assignment exists would fail the first protect call rather than degrade. That flag
-          is true in production today, and each of those three container apps scales to two replicas (minimum one,
-          maximum two).</p>
+          URI is wired unconditionally on all three, and the blob role assignment is granted out of band by a
+          bootstrap script, so that grant is a prerequisite rather than an option. <code>AddAzureDataProtection</code> gates on
+          the <em>presence</em> of the URI and never on its reachability, so a deploy that runs before the grant exists
+          fails the first protect call rather than degrading. Each of those three container apps scales to two
+          replicas (minimum one, maximum two).</p>
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
           <p>The pattern fixes a real gap, and the §26 review names what it costs.</p>
           <ul>
-          <li><strong>A non-validating auth scheme exists in your codebase.</strong> <code>SessionCookieAuthenticationHandler</code> trusts a
-          cookie it does not cryptographically verify. That is sound only because the cookie is HttpOnly and
-          host-minted and the API independently validates every call. Authorize a sensitive action on the SSR
+          <li><strong>A non-validating auth scheme exists in your codebase.</strong> <code>SessionCookieAuthenticationHandler</code> never
+          verifies the JWT signature; it relies on the cookie&#39;s DataProtection envelope instead. That is sound
+          only because the cookie is HttpOnly, server-minted and protected, and the API independently validates
+          every call. Authorize a sensitive action on the SSR
           principal <em>without</em> an API round-trip and you have broken the safety argument. The rule &quot;the API is the
           boundary&quot; is not a nicety here, it is the whole proof.</li>
           <li><strong>The UI host becomes part of the API path.</strong> Every browser API call and hub frame passes through the UI
@@ -363,12 +369,13 @@ endpoints.MapPost(<span class="hljs-string">&quot;/auth/session/token&quot;</spa
           so it can still act as the user while the page is open; it just cannot carry a token away. Content
           Security Policy stays the control for that.</li>
           <li><strong>CSRF surface a header-only design would not have.</strong> <code>SameSite</code> on the session endpoints plus a
-          <code>Sec-Fetch-Site</code> check on the token endpoint, and an origin gate plus <code>X-CSRF</code> on the proxy, is solid,
+          <code>Sec-Fetch-Site</code> check on the token and logout endpoints, and an origin gate plus <code>X-CSRF</code> on the proxy, is solid,
           but it is a surface, and
           a reviewer has to understand both layers to trust it.</li>
-          <li><strong>Expiry is checked, not cryptographically enforced, at the SSR edge.</strong> A tampered cookie produces claims
-          that fail at the API on the next call, but the one prerendered HTML pass is produced from unverified
-          claims. For rendering, that is acceptable; for a decision, it is not, which loops back to the first point.</li>
+          <li><strong>Expiry is checked, not cryptographically enforced, at the SSR edge.</strong> A tampered or browser-planted
+          access cookie does not unprotect, so it yields no claims at all and the refresh cookie re-issues a
+          token; what reaches prerender is a server-minted token whose claims are read without a signature check.
+          For rendering, that is acceptable; for a decision, it is not, which loops back to the first point.</li>
           <li><strong>Scaling out adds a shared-state dependency.</strong> A cookie session is only as portable as the key ring
           behind it, so a multi-replica host has to persist that ring where every replica can read it (ADR-069):
           one more piece of infrastructure and one more credential that has to resolve at startup. It is also
@@ -410,9 +417,10 @@ endpoints.MapPost(<span class="hljs-string">&quot;/auth/session/token&quot;</spa
           HttpOnly cookies, a <code>SessionCookieAuthenticationHandler</code> that reads claims for prerender without validating
           the signature, a server-side <code>/auth/session/token</code> refresher that hands the browser only an unsigned
           claims copy, a same-origin API proxy (ADR-131) that attaches the real bearer server-side, and a pre-auth
-          refresh middleware, why the design is safe only because the API stays the validation
-          boundary, why a scaled-out cookie host also needs a shared DataProtection key ring (ADR-069, adopted by
-          both apps, with Store&#39;s blob URI gated behind a readiness flag), and the CSRF and dual-path costs that buys.</p>
+          refresh middleware, why the design is safe because the access cookie is DataProtection-protected and the
+          API stays the validation boundary, why a scaled-out cookie host also needs a shared DataProtection key
+          ring (ADR-069, adopted by both apps, with Store&#39;s blob URI wired unconditionally behind an out-of-band
+          role grant), and the CSRF and dual-path costs that buys.</p>
           <p><strong>Next in the series:</strong> external OAuth login, adding Google, GitHub and Apple sign-in behind your own local
           JWTs (ADR-036), where an <code>OAuthControllerBase</code> swaps a single-use, short-lived cached code for the JWT
           pair so the tokens never ride the redirect URL.</p>

@@ -301,34 +301,44 @@ onboarding guide, or `dotnet add package MMCA.Common.Infrastructure` and try it.
 
 *Tags: .NET, C Sharp, Encryption, Data Security, EF Core*
 
-*Notes: re-verified 2026-11-25 against MMCA.Common v1.319.0 (see the 2026-11-25 entry); first verified
+*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (see the 2026-12-11 entry); first verified
 against source read on 2026-08-15, after MMCA.Common PR #247 (versioned ciphertext envelope plus key ring)
 merged to `main`.
-2026-11-25 entry (MMCA.Common v1.319.0): every body claim was re-read against current source and holds; one
-footer number and a set of ledger anchors changed. (1) The footer names the series index as Article 57, the
-number this run's renumbering gives it (three articles, #54 to #56, are inserted before it);
-`Website/docs-src/articles/series-index.md:3` read Article #54 when checked, before that renumber lands.
-(2) Zero adoption re-confirmed: a Grep of `*.cs` for `EncryptedStringConverter` in MMCA.ADC, MMCA.Store and
-MMCA.Helpdesk finds no file, and inside MMCA.Common the type appears only in its own file, the audit-trail
-interceptor and `AuditTrailEntry.cs`, the `IAnonymizable.cs` doc comment (`:18`), `PublicAPI.Shipped.txt`,
-and the three test files below. (3) Re-anchors: the audit-trail class remark moved to `:58-60` (paragraph
-`:57-61`), the decrypted-value rationale XML summary to `:652-658`, and `IsRedacted` to `:659-662` with the
-converter clause at `:662`; the `MarkForReEncryption` shipped API moved to `PublicAPI.Shipped.txt:1219`
-(`GenerateKey` `:1218`, the two constructors `:693-694`); the Azure Key Vault step now sits in the
-`MMCA.Common.Azure.Startup` package, `ProtectKeysWithAzureKeyVault` at
-`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureDataProtectionExtensions.cs:93`, and the GCP
-adapter's Cloud KMS call is `ProtectKeysWithGoogleCloudKms` at
-`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GoogleCloudDataProtectionExtensions.cs:114`; a Grep of
-`MMCA.Common/Source/Hosting/**/*.cs` finds no reference to `EncryptedStringConverter`, so no cloud adapter
-supplies this converter's keys, and the body's "Key Vault step protects the Data Protection key ring"
-claim holds. ADR-037 gained an anchor-only revision dated 2026-11-23 (Status `:12-13`, section `:427-443`),
-so every ADR-037 anchor from `:12` onward moved down two lines; the ADR paragraph below is re-anchored. That
-revision cites `PublicAPI.Shipped.txt:1085` for `MarkForReEncryption`, which current source does not bear
-out (`:1219`); this ledger cites source, not the ADR's anchor. The onboarding chapter grew to 9,402 lines
-and its anchors are re-derived below. The converter anchors (`:7` through `:268`, `GenerateKey` `:129`) and
-every test-file `[Fact]` anchor were re-read this run and hold, as do the rubric anchors and
-`SECURITY.md:40`.
-Earlier entries, condensed (their anchors are point-in-time and superseded by the block below): 2026-08-19
+2026-12-11 entry (MMCA.Common v1.344.0): no body claim changed; the ledger anchors below were re-derived.
+(1) Zero adoption re-confirmed: a Grep of `*.cs` for `EncryptedStringConverter` in MMCA.ADC, MMCA.Store
+and MMCA.Helpdesk finds no file, and inside MMCA.Common (`*.cs` and `*.txt`) the type appears in nine
+files: its own file, the audit-trail interceptor, `AuditTrailEntry.cs` (`:65`, `:76`), the
+`IAnonymizable.cs` doc comment (`:18`), `PublicAPI.Shipped.txt`, and four test files. Three are the suites
+below; the fourth is the architecture fitness test
+`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs:35`,
+which lists the converter's full name as a string in its allowlist of key-holding types and constructs
+nothing. The body's "All three are tests" (the three suites that wire the converter into a model) and "no
+`*Configuration.cs` in any repo calls `.HasConversion(new EncryptedStringConverter(...))`" therefore hold.
+(2) Re-anchors in source: `PublicAPI.Shipped.txt` lists the type at `:735`, the ring and single-key
+constructors at `:736-737`, `GenerateKey` at `:1270` and `MarkForReEncryption` at `:1271`; the audit-trail
+class remark sits at `:60-62` (paragraph `:59-63`), the XML summary at `:769-775`, `IsRedacted` at
+`:776-779` with the converter clause at `:779`; the audit harness maps the encrypted property at
+`AuditTrailTestHarness.cs:291` inside the `EncryptedThing` block at `:286`; the redaction test sits at
+`AuditTrailSaveChangesInterceptorTests.cs:416`; the re-encryption suite's `[Fact]` is at `:25` with the
+method at `:26`; ADR-005's "that must remain retrievable" is at `:33`. (3) ADR-037 gained two revisions:
+2026-12-06 (Status `:14-15`, section `:457-476`), anchor-only, and 2026-12-08 (Status `:16-18`, section
+`:478-498`), which changes no decision but extends Decision item 10's inventory of in-repo references that
+construct nothing to include the cryptography-usage fitness test. Every ADR-037 anchor below is re-derived.
+Decision item 10 (`:172`) and the 2026-12-08 revision (`:491`) cite `CryptographyUsageTests.cs:32` for the
+converter entry, which source does not bear out (`:32` is `OriginSigner`, the converter is `:35`); this
+ledger cites source, not the ADR's anchor. (4) The onboarding chapter grew to 10,393 lines; its anchors are
+re-derived below. The converter anchors (`:7` through `:268`, `GenerateKey` `:129`), the
+`EncryptedStringConverterTests` `[Fact]` anchors, the rubric anchors, `SECURITY.md:40`, the cloud-adapter
+anchors and `IJwksProvider.cs:11` were confirmed by this run's audit and are unchanged.
+Earlier entries, condensed (their anchors are point-in-time and superseded by the block below): 2026-11-25
+(v1.319.0) set the footer's series index to Article 57, re-anchored the Key Vault step to the
+`MMCA.Common.Azure.Startup` package (`ProtectKeysWithAzureKeyVault` at
+`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureDataProtectionExtensions.cs:93`) and the GCP
+adapter's `ProtectKeysWithGoogleCloudKms` at
+`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GoogleCloudDataProtectionExtensions.cs:114`, confirmed that a
+Grep of `MMCA.Common/Source/Hosting/**/*.cs` finds no reference to `EncryptedStringConverter` (so the
+body's "Key Vault step protects the Data Protection key ring" claim holds), and folded in ADR-037's
+anchor-only 2026-11-23 revision; 2026-08-19
 re-verified the ADR-037 status citation against its 2026-08-18 revision; 2026-09-19 (v1.205.0) corrected
 the test-file folder, the `SECURITY.md` pointer and the rubric anchors; 2026-10-08 (v1.233.0) corrected the
 `GenerateKey()` quote to `GetBytes(KeySize)` and the coverage paragraph (four of the five ring guards are
@@ -354,7 +364,7 @@ the ring (`:204-209`), then `ToFrozenDictionary()` as the defensive copy (`:211`
 captures the frozen ring in the two compiled expressions handed to the base converter (`:118-123`, encrypt
 at `:120`, decrypt at `:121`). `GenerateKey() => RandomNumberGenerator.GetBytes(KeySize)` (`:129`).
 `public static int MarkForReEncryption(EntityEntry entry)` (`:143-155`; shipped API at
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:1219`): null guard (`:145`),
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:1271`): null guard (`:145`),
 every property whose metadata converter is an `EncryptedStringConverter` (`:148`) set `IsModified = true`
 (`:150`), the count of marked properties returned (`:154`), and the owned-type remark that an owned entry
 has to be passed on its own (`:137-140`). `Encrypt` short-circuits null-or-empty (`:216-217`), resolves the
@@ -394,42 +404,49 @@ the ring guards: null ring (`:244`), empty ring (`:250`), current version missin
 in an entry (`:268`), plus the defensive copy against caller mutation (`:281`); no test covers the
 null-entry guard.
 `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Encryption/EncryptedStringConverterReEncryptionTests.cs`:
-one `[Fact]` (`:26`) over an SQLite table, asserting `MarkForReEncryption` marks one property (`:43`), with
-a version-1 converter (`:90`) and a two-key ring writing version 2 (`:96`). The audit-trail test harness
-maps an encrypted property
-(`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailTestHarness.cs:264`)
-that `SaveChanges_EncryptedProperty_RecordsTheRedactionToken` exercises
-(`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailSaveChangesInterceptorTests.cs:383`).
+one `[Fact]` (`:25`, test method `:26`) over an SQLite table, asserting `MarkForReEncryption` marks one
+property (`:43`), with a version-1 converter (`:90`) and a two-key ring writing version 2 (`:96`). The
+audit-trail test harness maps an encrypted property
+(`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailTestHarness.cs:291`,
+inside the `EncryptedThing` block at `:286`) that `SaveChanges_EncryptedProperty_RecordsTheRedactionToken`
+exercises
+(`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailSaveChangesInterceptorTests.cs:416`).
 The redaction itself: `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs`,
-class remarks "Encrypted columns are redacted too" (`:58-60`, paragraph `:57-61`), the decrypted-value
-rationale in the XML summary (`:652-658`), and `IsRedacted` (`:659-662`) with the
-`GetValueConverter() is EncryptedStringConverter` clause (`:662`).
-`Website/docs-src/adr/037-field-level-encryption-at-rest.md` (re-anchored 2026-11-25): status "Accepted
-(2026-07-06; revised 2026-07-24, 2026-07-25, 2026-08-15, 2026-08-18)" (`:4`), with the 2026-10-07 anchor
-line (`:6`), the 2026-10-21 line recording `MarkForReEncryption`, the audit-trail redaction and the
-extra test suites in v1.247.0 with production adoption still zero (`:7-9`), and the anchor-only 2026-10-26
-(`:10`), 2026-10-28 (`:11`) and 2026-11-23 (`:12-13`) lines; TDE-vs-column framing (`:16-21`); distinction
-from ADR-032 password hashing and ADR-005 erasure (`:23-27`); sealed converter applied per property via
-`HasConversion` (`:43-50`); AES-256-GCM and the fixed envelope sizes (`:52-61`); the versioned
-self-describing envelope (`:63-76`); the key ring with one version current, its validation and its
-defensive freeze (`:78-91`); the version byte as authenticated associated data (`:93-99`); non-deterministic
-ciphertext, not queryable (`:101-105`, `:212-215`); empty and null passthrough (`:107-109`); key management
-as the consumer's, no DI, options type, or key provider for this converter (the JWKS provider and the Data
-Protection key ring do not supply its keys), plus the audit-trail interceptor as the one other
-Infrastructure type that recognizes the converter (`:111-123`, audit trail at `:117-123`); stateless and
-context-free, per-tenant selection out of scope (`:125-133`); unit-tested, two further suites, but zero
-adopted columns (`:32-37`, `:135-163`, `:204-211`); rotation as four steps with step 3 as load,
-`MarkForReEncryption`, save (`:177-187`); rotation enabled but not automated, the per-entry primitive and no
-row-count reporting (`:223-232`), and the 256-version cap of a one-byte prefix (`:233-237`); 29-byte
-overhead = 1-byte version plus 12-byte nonce plus 16-byte tag (`:241-243`); malformed-input coverage
-stopping short of a ciphertext bit-flip (`:244-249`); the format break being free only while adoption is
-zero (`:188-191`); the 2026-08-15 revision itself, including "There is no legacy decode path" (`:282-326`,
-no-legacy-path paragraph `:297-303`, test count 11 to 21 at `:317-320`, PR #247 and v1.153.0 with adoption
-unchanged at zero at `:322-326`). The anchor-only revisions dated 2026-10-01 (`:328-334`), 2026-10-06
-(`:336-349`, which also corrects the `GetBytes(KeySize)` quote), 2026-10-07 (`:351-357`), 2026-10-26
-(`:398-409`), 2026-10-28 (`:411-425`) and 2026-11-23 (`:427-443`, which keeps production adoption at zero)
-change no decision; the 2026-10-21 revision (`:359-396`) records the rotation-step change, the audit-trail
-redaction and the extra suites, and keeps production adoption at zero.
+class remarks "Encrypted columns are redacted too" (`:60-62`, paragraph `:59-63`), the decrypted-value
+rationale in the XML summary (`:769-775`), and `IsRedacted` (`:776-779`) with the
+`GetValueConverter() is EncryptedStringConverter` clause (`:779`). The cryptography-usage fitness test
+names the converter only as an allowlist string (`CryptographyUsageTests.cs:35`).
+`Website/docs-src/adr/037-field-level-encryption-at-rest.md` (re-anchored 2026-12-11): status "Accepted
+(2026-07-06; revised 2026-07-24, 2026-07-25, 2026-08-15, 2026-08-18)" (`:4`, the 2026-08-18 note at
+`:4-5`), with the 2026-10-07 anchor line (`:6`), the 2026-10-21 line recording `MarkForReEncryption`, the
+audit-trail redaction and the extra test suites in v1.247.0 with production adoption still zero (`:7-9`),
+the anchor-only 2026-10-26 (`:10`), 2026-10-28 (`:11`), 2026-11-23 (`:12-13`) and 2026-12-06 (`:14-15`)
+lines, and the 2026-12-08 line extending Decision item 10's inventory of references that construct nothing
+(`:16-18`); TDE-vs-column framing (Context `:20-26`, TDE at `:21-26`); distinction from ADR-032 password
+hashing and ADR-005 erasure (`:28-32`); sealed converter applied per property via `HasConversion`
+(Decision 1, `:48-55`); AES-256-GCM and the fixed envelope sizes (`:57-66`); the versioned
+self-describing envelope (`:68-81`); the key ring with one version current, its validation and its
+defensive freeze (`:83-96`); the version byte as authenticated associated data (`:98-104`);
+non-deterministic ciphertext, not queryable (`:106-110`, `:224-227`); empty and null passthrough
+(`:112-114`); key management as the consumer's, no DI, options type, or key provider for this converter
+(the JWKS provider and the Data Protection key ring do not supply its keys), plus the audit-trail
+interceptor as the one other Infrastructure type that recognizes the converter (item 8, `:116-128`, audit
+trail at `:123-128`); stateless and context-free, per-tenant selection out of scope (item 9, `:130-138`);
+unit-tested, two further suites, but zero adopted columns, with the in-repo references that construct
+nothing (`:37-42`, item 10 at `:140-175`, `:216-223`); rotation as four steps with step 3 as load,
+`MarkForReEncryption`, save (Rationale, `:189-199`); the format break being free only while adoption is
+zero (`:200-203`); rotation enabled but not automated, the per-entry primitive and no row-count reporting
+(`:235-244`), and the 256-version cap of a one-byte prefix (`:245-249`); 29-byte overhead = 1-byte version
+plus 12-byte nonce plus 16-byte tag (`:253-255`); malformed-input coverage stopping short of a ciphertext
+bit-flip (`:256-261`); the 2026-08-15 revision itself, including "There is no legacy decode path"
+(`:294-338`, no-legacy-path paragraph `:309-315`, test count 11 to 21 at `:329-332`, PR #247 and v1.153.0
+with adoption unchanged at zero at `:334-338`). The anchor-only revisions dated 2026-10-01 (`:340-346`),
+2026-10-06 (`:348-361`, which also corrects the `GetBytes(KeySize)` quote), 2026-10-07 (`:363-369`),
+2026-10-26 (`:410-421`), 2026-10-28 (`:423-437`), 2026-11-23 (`:439-455`) and 2026-12-06 (`:457-476`)
+change no decision; the 2026-10-21 revision (`:371-408`) records the rotation-step change, the audit-trail
+redaction and the extra suites; the 2026-12-08 revision (`:478-498`) adds the cryptography-usage fitness
+test to Decision item 10's list of references that construct nothing. Each keeps production adoption at
+zero.
 Rubric `Website/docs-src/governance/ArchitectureEvaluationCriteria.md`: section 11, Security, heading at
 `:353`, with "Secrets in a vault/managed identity, never in source or plain config" at `:360` and
 "Transport security (TLS), data-at-rest protection, PII handling, and least-privilege access" at `:362`,
@@ -439,34 +456,35 @@ regulators", `:801`) and whose first criterion is the "PII/sensitive-data invent
 where it's stored, who can access it" at `:804`. `MMCA.Common/SECURITY.md:40` lists "Field encryption:
 AES-256-GCM via `EncryptedStringConverter` for sensitive columns" as the reader-facing pointer this ADR
 backs. ADR-005 names the converter for erasure fields "that must remain retrievable" at
-`Website/docs-src/adr/005-soft-delete-vs-erasure.md:31`.
-Corroborating chapter, re-derived 2026-11-25 against
-`Website/docs-src/onboarding/group-07-persistence-ef-core.md` (9,402 lines), which describes the same
+`Website/docs-src/adr/005-soft-delete-vs-erasure.md:33`.
+Corroborating chapter, re-derived 2026-12-11 against
+`Website/docs-src/onboarding/group-07-persistence-ef-core.md` (10,393 lines), which describes the same
 versioned envelope as this article. Its "Encryption, seeding, design time, and the shared helpers" section
-(`:1212`) carries a prose pointer to the converter (`:1214-1215`), naming the versioned Base64 envelope of
-one-byte key version, random 12-byte nonce, ciphertext and 16-byte tag (`:1216-1220`); the full walkthrough
-lives in the `### EncryptedStringConverter` catalog entry, which starts at `:7233`. The entry gives the
+(`:1320`) carries a prose pointer to the converter (`:1322-1323`), naming the versioned Base64 envelope of
+one-byte key version, random 12-byte nonce, ciphertext and 16-byte tag (`:1324-1328`); the full walkthrough
+lives in the `### EncryptedStringConverter` catalog entry, which starts at `:7518`. The entry gives the
 self-describing envelope, the 29 bytes of overhead before Base64 inflation, the key ring with one version
 current, the four-step rotation naming `MarkForReEncryption`, and the version byte as authenticated
-associated data (`:7260-7274`); the fixed sizes and `DefaultKeyVersion` (`:7276-7279`); both public
-constructors over the one private one (`:7280-7287`) and `ValidateAndFreeze` with its guards and its
-defensive freeze (`:7288-7293`); the `MarkForReEncryption` walkthrough (from `:7296`); the 21 unit tests
-together with the zero-adoption statement that no entity configuration calls
-`HasConversion(new EncryptedStringConverter(...))` in any of the repos and no DI registration supplies a
-key or a ring (`:7328-7343`); and the "no legacy decode path" caveat naming v1.153.0 (`:7347-7350`),
-followed by the ciphertext bit-flip coverage gap (`:7353-7356`). It corroborates the versioned-envelope
-behavior and the unchanged parts (AES-256-GCM, the 12-byte nonce and 16-byte tag, the non-determinism
-constraint, the unadopted posture), with three chapter defects this article does not inherit: it quotes
-`GenerateKey()` as `GetBytes(32)` (`:7294`) where source reads `GetBytes(KeySize)`
-(`EncryptedStringConverter.cs:129`); its "where it's used" search (`:7328-7343`) omits the audit-trail
-check (`AuditTrailSaveChangesInterceptor.cs:662`), the audit harness (`AuditTrailTestHarness.cs:264`) and
-the re-encryption suite (`EncryptedStringConverterReEncryptionTests.cs:90`, `:96`); and its section pointer
-cites stale converter anchors (`:204-210` for the envelope and `:94-97` for the single-key constructor, at
-`:1220-1221`, where source has `:233-238` and `:98`).
-Not determinable from source: any live production adoption (there is none as of ADR-037's 2026-11-23
+associated data (`:7545-7559`); the fixed sizes and `DefaultKeyVersion` (`:7561-7564`); both public
+constructors over the one private one (`:7565-7572`) and `ValidateAndFreeze` with its guards and its
+defensive freeze (`:7573-7578`); the `MarkForReEncryption` walkthrough (`:7581-7587`, which names the
+re-encryption suite at `:7587`); the 21 unit tests together with the zero-adoption statement that no
+entity configuration calls `HasConversion(new EncryptedStringConverter(...))` in any of the repos and no
+DI registration supplies a key or a ring (`:7613-7628`); and the "no legacy decode path" caveat naming
+v1.153.0 (`:7632-7635`), followed by the ciphertext bit-flip coverage gap (`:7638-7641`). It corroborates
+the versioned-envelope behavior and the unchanged parts (AES-256-GCM, the 12-byte nonce and 16-byte tag,
+the non-determinism constraint, the unadopted posture), with three chapter defects this article does not
+inherit: it quotes `GenerateKey()` as `GetBytes(32)` (`:7579`) where source reads `GetBytes(KeySize)`
+(`EncryptedStringConverter.cs:129`); its "where it's used" search (`:7613-7628`) omits the audit-trail
+check (`AuditTrailSaveChangesInterceptor.cs:779`), the audit harness (`AuditTrailTestHarness.cs:291`), the
+re-encryption suite's converters (`EncryptedStringConverterReEncryptionTests.cs:90`, `:96`) and the
+cryptography-usage allowlist entry (`CryptographyUsageTests.cs:35`); and its section pointer cites stale
+converter anchors (`:204-210` for the envelope and `:94-97` for the single-key constructor, at
+`:1328-1329`, where source has `:233-238` and `:98`).
+Not determinable from source: any live production adoption (there is none as of ADR-037's 2026-12-08
 revision, and no `*.cs` file in MMCA.ADC, MMCA.Store or MMCA.Helpdesk names `EncryptedStringConverter`),
 any envelope encryption over a key-encryption key, any key-provider or Key Vault integration for this
 converter, and any framework-side re-encryption loop or version-inventory tooling (out of scope per ADR-037
-`:223-228`; the framework ships only the per-entry `MarkForReEncryption` primitive).*
+`:235-240`; the framework ships only the per-entry `MarkForReEncryption` primitive).*
 
 - Full series index: https://ivanball.github.io/writing.html

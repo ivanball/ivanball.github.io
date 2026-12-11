@@ -105,16 +105,19 @@ Each delivery page then handles one slice of the audience:
 7. **Deliver in real time, best-effort.** The handler calls `IPushNotificationSender.SendToUsersAsync`
    for the page. That call is wrapped in a try/catch that swallows any exception by design: a SignalR
    or broker hiccup must not lose the inbox rows. A failure calls `notification.MarkAsFailed()`, and the
-   walk carries on with the next page. This SignalR leg alone owns the audit status.
+   walk carries on with the next page. Of the two delivery legs, only this one touches the audit status.
 8. **Deliver OS-level native push, best-effort (ADR-044).** The handler then calls
    `INativePushSender.SendToUsersAsync` for the page inside its own non-fatal try/catch, reaching
-   devices the hub cannot (app backgrounded or killed). The sender answers with a `NativePushOutcome`,
-   and the handler adds it to the audit row through `notification.AddNativePushOutcome(...)`: sent and
-   failed counts per platform (Android and Apple), summed across pages, plus the unit the provider
-   counts in, where a null pair means that platform was not attempted. A failure, whether reported in
-   the outcome or thrown, is logged as a Warning via `LogNativePushFailed`. None of this touches the
-   audit status. The default `NullNativePushSender` keeps the leg a no-op until a delivery adapter is
-   registered and configured.
+   devices the hub cannot (app backgrounded or killed). The sender answers with a `NativePushOutcome`:
+   sent and failed counts per platform (Android and Apple) where the provider can attribute a send to
+   a platform, the unit the provider counts in, and the first failure. The FCM adapter cannot attribute
+   one (an installation registers the same way on Android and iOS), so it reports only the unit and the
+   first failure. When the outcome carries a platform count or a failure, the handler adds it to the
+   audit row through `notification.AddNativePushOutcome(...)`, summed across pages, where a null pair
+   means that platform was not attempted; an outcome with neither (nothing attempted, or an FCM send
+   that fully succeeded) leaves the row as it is. A failure, whether reported in the outcome or thrown,
+   is logged as a Warning via `LogNativePushFailed`. None of this touches the audit status. The default
+   `NullNativePushSender` keeps the leg a no-op until a delivery adapter is registered and configured.
 9. **Continue or complete.** A full page schedules the next page, with its last id as the cursor; a
    short page ends the walk and moves a still-`Pending` notification to `Sent`, while one a page marked
    `Failed` stays `Failed`. A page that exhausts its retries is dead-lettered, and a dead-letter
@@ -164,13 +167,14 @@ await _unitOfWork.SaveChangesAsync(ct);                            // inbox rows
 
 // LiveMetadata: { "scopeKey": scopeKey } for a scoped send, null for an unscoped one
 try { await _push.SendToUsersAsync(page, title, body, LiveMetadata(scopeKey), ct); }
-catch { notification.MarkAsFailed(); }                            // CA1031: SignalR leg owns the status
+catch { notification.MarkAsFailed(); }                            // CA1031: the only leg that sets status
 
 try                                                               // ADR-044: OS-level leg
 {
     var outcome = await _nativePush.SendToUsersAsync(page, title, body, ct);
-    notification.AddNativePushOutcome(                            // per-platform counts, summed per page
-        unit, androidSent, androidFailed, appleSent, appleFailed);
+    if (outcome.Android is not null || outcome.Apple is not null || outcome.HasFailures)
+        notification.AddNativePushOutcome(                        // per-platform counts, summed per page
+            unit, androidSent, androidFailed, appleSent, appleFailed);
     if (outcome.FirstFailure is { } failure) { /* LogNativePushFailed */ }
 }
 catch { /* LogNativePushFailed; native delivery is best-effort, audit status untouched */ } // CA1031
@@ -181,7 +185,9 @@ await _unitOfWork.SaveChangesAsync(ct);         // status, native counts and the
 ```
 
 Notice what this ordering buys you. `PushNotificationStatus` is an observed-delivery audit field, not a
-gate, and it is decided by the SignalR leg alone. The answer to "what if the user is offline?" is built
+gate. Three things set it, and the native leg is not one of them: a failed SignalR call marks it
+`Failed`, the end of the walk moves a still-`Pending` row to `Sent`, and a dead-lettered page marks it
+`Failed`. The answer to "what if the user is offline?" is built
 in: they read it later from the inbox, the native leg tries their pocket, and the organizer sees a
 Pending, Sent or Failed history. Durability lives in the database, not in any transport: the inbox row
 is what a missed delivery falls back to, and it commits with its page rather than on a transport
@@ -277,8 +283,8 @@ inbox rows are written) with no real-time transport at all.
 
 This is dependency inversion done properly. The handler depends on `IPushNotificationSender`. There is
 no `if (signalRConfigured)` anywhere in the handler. The choice between real and no-op lives at the
-composition root. Recipients are the one port with no null object: a no-op audience would fail every
-send, so a host that registers notifications without an `INotificationRecipientProvider` fails at
+composition root. Recipients are the one port with no default registration at all (email has no null
+object either, but it defaults to the real SMTP sender): a no-op audience would fail every send, so a host that registers notifications without an `INotificationRecipientProvider` fails at
 startup instead. The handler is genuinely transport-agnostic.
 
 ## The native push channel: reaching devices the hub cannot
@@ -310,8 +316,10 @@ The registration surface is `DevicesController`, the third REST controller. Any 
 manages their own device installations: `PUT /Notifications/Devices` upserts (called after sign-in and
 on token rotation), `DELETE /Notifications/Devices/{installationId}` removes one (called before
 sign-out) and is idempotent. Ownership is stamped server-side from the current user, and installation
-ids are client-generated GUIDs, so they are not enumerable. Because the id comes from the client, both
-verbs check it against the owner. Installation ids are per device, so a second user signing in on the
+ids are client-generated GUIDs, so they are not enumerable. The server checks only their shape: both
+verbs refuse an id that is not 1 to 128 letters, digits, `-` or `_` with a 400 before any registrar
+call, because every vendor adapter builds an address from it. Because the id comes from the client,
+both verbs also check it against the owner. Installation ids are per device, so a second user signing in on the
 same phone presents an id the previous user owns: when the PUT also carries that installation's current
 push channel, the caller holds the device and the installation is handed over and re-tagged, so the
 previous owner's pushes stop. A PUT naming another user's installation without its push channel answers
@@ -371,8 +379,10 @@ broadcast."
 ## Identifier aliases keep the IDs honest
 
 A small but consistent detail: the notification entities do not type their keys as bare `int`. The slice
-uses solution-wide identifier aliases declared once in
-`MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs` and linked into every project. A
+uses solution-wide identifier aliases, each declared once and linked into every project:
+`PushNotificationIdentifierType` and `UserNotificationIdentifierType` in
+`MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs`, and `UserIdentifierType` in
+`MMCA.Common.Domain/GlobalUsings.IdentifierType.cs`. A
 `UserNotification` has an `Id` of `UserNotificationIdentifierType` and a foreign key
 `PushNotificationId` of `PushNotificationIdentifierType`; a `MarkNotificationReadCommand` carries a
 `UserNotificationIdentifierType NotificationId` and a `UserIdentifierType UserId`. They are `global using
@@ -419,8 +429,10 @@ at the call site and gives you a single place to change the underlying type late
   stays a no-op until the host calls a delivery adapter, the provider behind it holds the platform
   credentials (on Azure, a notification hub carrying a Firebase service account and an APNs key), and
   the `NativePush` section is enabled. Once live the audit row carries per-platform sent and failed
-  counts, in whatever unit the provider reports, but nothing per device: which phone missed a push is
-  the provider's telemetry, and the inbox remains the recovery path.
+  counts only where the provider can attribute a send to a platform, in whatever unit it reports. The
+  FCM adapter cannot, so an FCM send records a failure and its unit, and a fully successful one leaves
+  the counts empty. Nothing is per device: which phone missed a push is the provider's telemetry, and
+  the inbox remains the recovery path.
 - **It is one example, not a notification platform.** This is a reference vertical slice, not a
   full-featured notification product. There is no retry queue for failed real-time delivery, no template
   engine, no per-channel user preferences. The slice is shaped to teach the pattern and to be extended,
@@ -473,7 +485,34 @@ example, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, SignalR, Vertical Slice*
 
-*Notes: **2026-12-03 run (v1.331.0 carrier 981ecf18; paths under `MMCA.Common/`):** the send flow is
+*Notes: **2026-12-11 run (v1.344.0; paths under `MMCA.Common/`):** five claims restated. (1) Native
+counts are per platform only where the provider can attribute them: the FCM adapter returns no Android
+or Apple counts, only `Unit = Message` and `FirstFailure`
+(`Source/Hosting/MMCA.Common.Gcp/Notifications/FcmNativePushSender.cs:86`-`:88`; contract
+`INativePushSender.cs:14`-`:17`, `:26`; `NativePushOutcome.cs` doc `:4`-`:7`, `Android` `:18`-`:21`,
+`Apple` `:24`-`:27`, `HasFailures` `:40`), and the handler adds an outcome only when `Android`, `Apple`
+or `HasFailures` is set (`DeliverPushNotificationPageInternalCommandHandler.cs:195`-`:207`, so a fully
+successful FCM send leaves the counts null); step 8, the code block and the native trade-off follow.
+(2) The status has three writers, not one: live-leg `MarkAsFailed` (`...InternalCommandHandler.cs:175`),
+`Complete()` moving a `Pending` row to `Sent` (`:223`-`:228`) and the dead-letter callback
+(`DeliverPushNotificationPageDeadLetterHandler.cs:51`); step 7, the code comment and the paragraph after
+the code block follow (the aggregate's own doc still calls the status "the SignalR leg's",
+`PushNotification.cs:173`-`:174`, true in that the native leg never sets it). (3) Recipients are the one
+port with no default registration; `IEmailSender` has no null object either but defaults to SMTP
+(`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:427`). (4) The Shared alias file declares
+only `PushNotificationIdentifierType` and `UserNotificationIdentifierType`
+(`Source/Core/MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs:1`-`:2`);
+`UserIdentifierType = int` is `Source/Core/MMCA.Common.Domain/GlobalUsings.IdentifierType.cs:1`. (5) The
+device paragraph gains the shape check: both verbs return 400 for an id failing
+`DeviceInstallationId.IsValid` before any registrar call
+(`Source/Presentation/MMCA.Common.API/Controllers/Notifications/DevicesController.cs:19`-`:20`, `:50`-`:53`,
+`:80`-`:83`, message `:89`-`:93`; rule `Source/Core/MMCA.Common.Shared/Notifications/PushNotifications/DeviceInstallationId.cs:16`,
+`:24`-`:25`). Stale anchors in the blocks below are re-pointed in place this run (DI, hub, devices
+controller, Azure, Gcp, tripwire, native port and outcome, aggregate constants,
+`DbUpdateExceptionHandler`, ADC recipients, ADR-044); the deleted `NullNotificationRecipientProvider`
+anchor is dropped. The section sign in the header blockquote and the two CTA emoji are template
+punctuation, left as they stand.
+**2026-12-03 run (v1.331.0 carrier 981ecf18; paths under `MMCA.Common/`):** the send flow is
 rewritten as two stages, and the anchors below this entry that name the single-request send
 (`GetRecipientUserIdsAsync`, `RecordNativePushOutcome`, `NullNotificationRecipientProvider`, the
 `SendPushNotificationHandler` SignalR and native legs) are superseded by it. Request stage:
@@ -490,7 +529,8 @@ next page scheduled `:93`, page save `:102`, keyset read `GetRecipientPageAsync`
 contract: `Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/INotificationRecipientProvider.cs`
 page contract remarks `:16`-`:22`, `GetRecipientPageAsync` `:35`, `CountRecipientsAsync` `:46`; no default
 provider, startup failure `Source/Core/MMCA.Common.Application/Notifications/NotificationRecipientProviderValidator.cs`
-and `Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:37-40`. Domain: no event
+and `Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs` (remarks `:40`-`:43`,
+registration `:96`-`:99`). Domain: no event
 raised (`Source/Core/MMCA.Common.Domain/Notifications/PushNotifications/PushNotification.cs:106`),
 `MarkAsSent` `:162`, `MarkAsFailed` `:167`, `AddNativePushOutcome` sums per page `:185`, `:192`-`:198`.
 Scope key: `Pattern` anchored with `\z` (`Source/Core/MMCA.Common.Shared/Notifications/NotificationScopeKey.cs:36`,
@@ -503,25 +543,25 @@ stated). Changes this run: the native leg is restated as recording its outcome o
 `SendPushNotificationHandler` runs the native leg in a private `SendNativeAsync`
 (`Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationHandler.cs:142`,
 body `:153`-`:190`); `INativePushSender.SendToUsersAsync` returns a `NativePushOutcome` (`:161`; contract
-`Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/INativePushSender.cs:26`, record
-`NativePushOutcome.cs:9`, `Unit` `:21`, `NativePushDeliveryUnit.cs:4`); the handler calls
+`Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/INativePushSender.cs:27`, record
+`NativePushOutcome.cs:9`, `Unit` `:30`, `NativePushDeliveryUnit.cs:4`); the handler calls
 `notification.RecordNativePushOutcome(unit, androidSent, androidFailed, appleSent, appleFailed)` (`:172`-`:177`)
 and logs `outcome.FirstFailure` through `LogNativePushFailed` (`:179`-`:181`), the thrown case still caught
 (CA1031 pragma `:184`, log `:188`). `PushNotification.RecordNativePushOutcome`
 (`Source/Core/MMCA.Common.Domain/Notifications/PushNotifications/PushNotification.cs:185`, doc "the overall
-Status is the SignalR leg's and is left as it is" `:173`-`:175`) sets `AndroidSent`, `AndroidFailed`,
+Status is the SignalR leg's and is left as it is" `:173`-`:174`) sets `AndroidSent`, `AndroidFailed`,
 `AppleSent`, `AppleFailed` (`:63`-`:72`) and `NativeDeliveryUnit` (`:79`); the DTO carries them
 (`Source/Core/MMCA.Common.Shared/Notifications/PushNotifications/PushNotificationDTO.cs:32`-`:47`). Step 6,
 step 7, the code block (its native leg inlines `SendNativeAsync`) and the native trade-off ("counted rather
 than tracked") follow from that. Re-anchored this run: `AddAzureNotificationHubsPush`
-`Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:95` (enabled-and-complete guard
-`:103`-`:108` on `ConnectionString` and `HubName`, `AzureNotificationHubNativePushSender` `:133`,
-`AzureNotificationHubDeviceRegistrar` `:134`; ADC calls it at
-`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/DependencyInjection.cs:40`), siblings
+`Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:97` (enabled-and-complete guard
+`:105`-`:107` on `ConnectionString` and `HubName`, `AzureNotificationHubNativePushSender` `:135`,
+`AzureNotificationHubDeviceRegistrar` `:136`; ADC calls it at
+`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/DependencyInjection.cs:39`), siblings
 `AddAmazonSnsPush` (`Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:174`) and
-`AddFirebaseCloudMessagingPush` (`Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:149`);
-startup tripwire `Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:35` (key),
-`:77`-`:81` (check and message).
+`AddFirebaseCloudMessagingPush` (`Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:157`);
+startup tripwire `Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:37` (key),
+`:89`-`:93` (check and message).
 Flag (2026-11-25): not re-read this run (budget), article text kept as it stood: the
 `SendPushNotificationCommand` and `TransactionalCommandDecorator` anchors, `PushNotificationConfiguration`
 (index, column lengths), `SendPushNotificationRequest` and its validator, `NotificationScopeKey`,
@@ -536,24 +576,24 @@ trade-off were restated; the 409 was restated with its push-channel condition an
 header grounding moved to AGENTS.md "Native push and file storage" (under Other Framework Pieces).
 Previous refresh 2026-10-22 (v1.250.0): the channel paragraph no longer puts email under the feature flag (the flag
 sits on the three controllers only, `NotificationsController.cs:28`, `NotificationInboxController.cs:27`,
-`DevicesController.cs:24`, while `IEmailSender` is registered unconditionally,
-`DependencyInjection.cs:345`) and counts native push as the third leg of a send, as ADR-044 and the
-handler do ("Third channel (ADR-044)" `SendPushNotificationHandler.cs:136`; ADR-044 title `:1`, "gains
-the third leg" `:91`); the decorator sentence is restated as commit-on-success (a failure result rolls
+`DevicesController.cs:25`, while `IEmailSender` is registered unconditionally,
+`DependencyInjection.cs:427`) and counts native push as the third leg of a send, as ADR-044 and the
+handler do ("Third channel (ADR-044)" `SendPushNotificationHandler.cs:136`; ADR-044 title `:1`, "The
+paged delivery command carries the third leg" `:127`, "The third leg is best-effort" `:200`); the decorator sentence is restated as commit-on-success (a failure result rolls
 back, `Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:641`-`:647`;
 an exception rolls back best-effort, catch `:673`, `RollbackBestEffort` call `:679`, declared `:689`); the no-op's namespace
 is corrected to `MMCA.Common.Infrastructure.Notifications.Push`
 (`Source/Core/MMCA.Common.Infrastructure/Notifications/Push/NullPushNotificationSender.cs:3`); the
-device paragraph gains the owner checks (PUT 409 doc `DevicesController.cs:31`-`:33`, `409` response
-type `:38`; DELETE owner-tag doc `:54`-`:58`; registrar conflict
+device paragraph gains the owner checks (PUT 409 doc `DevicesController.cs:32`-`:34`, `409` response
+type `:39`; DELETE owner-tag doc `:59`-`:64`; registrar conflict
 `Source/Hosting/MMCA.Common.Azure/Notifications/AzureNotificationHubDeviceRegistrar.cs:56`-`:59`,
 owner-tag read-then-delete `:80`-`:93`, push-channel handover condition `:130`); every anchor below is re-read and re-pointed.
 Previous refresh 2026-10-08 (v1.233.0): the handler was rewritten in Common #498 (2026-10-04) and #516
 (2026-10-06), so the audit-save catch and requery are gone; step 3, the code block, the retry-safety
 section (both paragraphs), the dedup trade-off and Apply #5 are re-grounded on propagate-and-roll-back
 (the lost race fails the bare audit save, surfaces as a 409 through
-`Source/Presentation/MMCA.Common.API/Middleware/DbUpdateExceptionHandler.cs` (class `:18`, 409
-`:41`), the `ITransactional` decorator rolls back, and the retry hits the dedup lookup; class doc
+`Source/Presentation/MMCA.Common.API/Middleware/DbUpdateExceptionHandler.cs` (class `:29`, 409
+`:59`), the `ITransactional` decorator rolls back, and the retry hits the dedup lookup; class doc
 "Deduplication race" `SendPushNotificationHandler.cs:33`-`:41`, recover-in-place rationale
 `:37`-`:40`); the send gate is restated as a capability, not an organizer role
 (`NotificationsController.cs:29`; `Source/Core/MMCA.Common.Shared/Notifications/NotificationPermissions.cs`
@@ -596,34 +636,35 @@ first failure `:179`-`:181`, CA1031 pragma `:184`); final save `:144`; DTO retur
 `:209`-`:212`; `[LoggerMessage]` block `:230`-`:240` (`LogNativePushFailed` at Warning `:236`-`:237`). The
 only CA1031 suppressions are the two delivery legs (`:128`, `:184`).
 Aggregate: `Source/Core/MMCA.Common.Domain/Notifications/PushNotifications/PushNotification.cs`,
-`DedupKeyMaxLength = 128` `:19`, `ScopeKeyMaxLength = 128` `:22`, `NativeDeliveryUnitMaxLength = 20` `:25`,
-`ScopeKey` `:56`, whitespace normalization in the private constructor `:101`-`:102`,
+`DedupKeyMaxLength = 128` `:18`, `ScopeKeyMaxLength = 128` `:21`, `NativeDeliveryUnitMaxLength = 20` `:24`,
+`ScopeKey` `:55`, whitespace normalization in the private constructor `:100`-`:101`,
 `Create(string title, string body, UserIdentifierType sentByUserId, int recipientCount, string? dedupKey = null, string? scopeKey = null)`
-`:122`-`:128` (doc from `:105`), title and body via `PushNotificationInvariants` `:131`-`:132`
+`:121`-`:127`, title and body via `PushNotificationInvariants` `:130`-`:131`
 (`.../PushNotifications/Invariants/PushNotificationInvariants.cs` `EnsureTitleIsValid` `:18`,
-`EnsureBodyIsValid` `:23`), both length checks `:133`-`:146`, `MarkAsSent` `:165`, `MarkAsFailed` `:170`.
+`EnsureBodyIsValid` `:23`), both length checks `:132`-`:145`, `MarkAsSent` `:162`, `MarkAsFailed` `:167`.
 Controllers (`Source/Presentation/MMCA.Common.API/Controllers/Notifications/`), re-read this run:
 `NotificationsController.cs` `[FeatureGate]` `:28`, `[HasPermission(NotificationPermissions.Manage)]`
 `:29`, class `:30`, `[Idempotent]` `:44`; `NotificationInboxController.cs` `[FeatureGate]` `:27`,
-`InboxController` `:29`; `DevicesController.cs` `[FeatureGate]` `:24`, class `:26`.
+`InboxController` `:29`; `DevicesController.cs` `[FeatureGate]` `:25`, class `:27`.
 Inbox: `Source/Core/MMCA.Common.Application/Notifications/UserNotifications/UseCases/GetInbox/GetMyNotificationsHandler.cs`
 `MaxPageSize = 500` `:21`.
-DI: `Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs` `AddInfrastructure` `:58` calls
-`AddServices()` `:277` (declared `:338`), which does `TryAddTransient` for `IEmailSender` ->
-`SmtpEmailSender` `:369`, `IPushNotificationSender` -> `NullPushNotificationSender` `:370`,
-`ILiveChannelPublisher` -> `NullLiveChannelPublisher` `:371`, `INativePushSender` ->
-`NullNativePushSender` `:377`, `IPushDeviceRegistrar` -> `NullPushDeviceRegistrar` `:378`.
+DI: `Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs` `AddInfrastructure` `:60` calls
+`AddServices()` `:322` (declared `:395`), which does `TryAddTransient` for `IEmailSender` ->
+`SmtpEmailSender` `:427`, `IPushNotificationSender` -> `NullPushNotificationSender` `:428`,
+`ILiveChannelPublisher` -> `NullLiveChannelPublisher` `:429`, `INativePushSender` ->
+`NullNativePushSender` `:435`, `IPushDeviceRegistrar` -> `NullPushDeviceRegistrar` `:436`.
 `Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs`: `AddPushNotifications`
-`:41`, `AddSignalR()` `:48`, `redis` connection string `:50`, `AddStackExchangeRedis` with the
-per-application `ChannelPrefix` `:60`-`:61`, `SignalRPushNotificationSender` `:76`,
-`SignalRLiveChannelPublisher` `:77`, `ClaimBasedUserIdProvider` `:81`. `NullNotificationRecipientProvider`
-is `Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/NullNotificationRecipientProvider.cs:8`.
-Hub and sender: `Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs` class `:25`,
-`ReceiveNotificationMethod = "ReceiveNotification"` `:30`;
+`:62`, `AddSignalR()` `:69`, `redis` connection string `:71`, `AddStackExchangeRedis` with the
+per-application `ChannelPrefix` `:81`-`:82`, `SignalRPushNotificationSender` `:97`,
+`SignalRLiveChannelPublisher` `:98`, `ClaimBasedUserIdProvider` `:102`. No recipient-provider default
+exists (see the 2026-12-03 block).
+Hub and sender: `Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs` class `:35`,
+`ReceiveNotificationMethod = "ReceiveNotification"` `:42`;
 `Source/Core/MMCA.Common.Infrastructure/Notifications/Push/SignalRPushNotificationSender.cs` `BatchSize = 100` `:14`.
-ADC recipients: `MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Application/AttendeeNotificationRecipientProvider.cs:10`
-bridges the Identity module's `IAttendeeQueryService` (`:11`, `:16`), registered with `TryAddScoped` at
-`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Application/DependencyInjection.cs:25`.
+ADC recipients: `MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Application/AttendeeNotificationRecipientProvider.cs:15`
+bridges the Identity module's `IAttendeeQueryService` (doc cref `:8`, constructor `:16`), registered with
+`TryAddScoped` at
+`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Application/DependencyInjection.cs:22`.
 ADC scope: `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Notifications/CurrentEventNotificationScopeProvider.cs`
 resolves `NotificationScopeKey.ForEvent(currentEvent.EventId)` `:67`, caches a resolved key five
 minutes `:41`, and on no event or a failure (`catch` `:75`) answers from `LastResolvedOrSentinel`

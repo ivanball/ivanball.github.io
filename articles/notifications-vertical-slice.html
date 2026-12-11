@@ -253,16 +253,19 @@
           <li><strong>Deliver in real time, best-effort.</strong> The handler calls <code>IPushNotificationSender.SendToUsersAsync</code>
           for the page. That call is wrapped in a try/catch that swallows any exception by design: a SignalR
           or broker hiccup must not lose the inbox rows. A failure calls <code>notification.MarkAsFailed()</code>, and the
-          walk carries on with the next page. This SignalR leg alone owns the audit status.</li>
+          walk carries on with the next page. Of the two delivery legs, only this one touches the audit status.</li>
           <li><strong>Deliver OS-level native push, best-effort (ADR-044).</strong> The handler then calls
           <code>INativePushSender.SendToUsersAsync</code> for the page inside its own non-fatal try/catch, reaching
-          devices the hub cannot (app backgrounded or killed). The sender answers with a <code>NativePushOutcome</code>,
-          and the handler adds it to the audit row through <code>notification.AddNativePushOutcome(...)</code>: sent and
-          failed counts per platform (Android and Apple), summed across pages, plus the unit the provider
-          counts in, where a null pair means that platform was not attempted. A failure, whether reported in
-          the outcome or thrown, is logged as a Warning via <code>LogNativePushFailed</code>. None of this touches the
-          audit status. The default <code>NullNativePushSender</code> keeps the leg a no-op until a delivery adapter is
-          registered and configured.</li>
+          devices the hub cannot (app backgrounded or killed). The sender answers with a <code>NativePushOutcome</code>:
+          sent and failed counts per platform (Android and Apple) where the provider can attribute a send to
+          a platform, the unit the provider counts in, and the first failure. The FCM adapter cannot attribute
+          one (an installation registers the same way on Android and iOS), so it reports only the unit and the
+          first failure. When the outcome carries a platform count or a failure, the handler adds it to the
+          audit row through <code>notification.AddNativePushOutcome(...)</code>, summed across pages, where a null pair
+          means that platform was not attempted; an outcome with neither (nothing attempted, or an FCM send
+          that fully succeeded) leaves the row as it is. A failure, whether reported in the outcome or thrown,
+          is logged as a Warning via <code>LogNativePushFailed</code>. None of this touches the audit status. The default
+          <code>NullNativePushSender</code> keeps the leg a no-op until a delivery adapter is registered and configured.</li>
           <li><strong>Continue or complete.</strong> A full page schedules the next page, with its last id as the cursor; a
           short page ends the walk and moves a still-<code>Pending</code> notification to <code>Sent</code>, while one a page marked
           <code>Failed</code> stays <code>Failed</code>. A page that exhausts its retries is dead-lettered, and a dead-letter
@@ -310,13 +313,14 @@
 
 <span class="hljs-comment">// LiveMetadata: { &quot;scopeKey&quot;: scopeKey } for a scoped send, null for an unscoped one</span>
 <span class="hljs-keyword">try</span> { <span class="hljs-keyword">await</span> _push.SendToUsersAsync(page, title, body, LiveMetadata(scopeKey), ct); }
-<span class="hljs-keyword">catch</span> { notification.MarkAsFailed(); }                            <span class="hljs-comment">// CA1031: SignalR leg owns the status</span>
+<span class="hljs-keyword">catch</span> { notification.MarkAsFailed(); }                            <span class="hljs-comment">// CA1031: the only leg that sets status</span>
 
 <span class="hljs-keyword">try</span>                                                               <span class="hljs-comment">// ADR-044: OS-level leg</span>
 {
     <span class="hljs-keyword">var</span> outcome = <span class="hljs-keyword">await</span> _nativePush.SendToUsersAsync(page, title, body, ct);
-    notification.AddNativePushOutcome(                            <span class="hljs-comment">// per-platform counts, summed per page</span>
-        unit, androidSent, androidFailed, appleSent, appleFailed);
+    <span class="hljs-keyword">if</span> (outcome.Android <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">null</span> || outcome.Apple <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">null</span> || outcome.HasFailures)
+        notification.AddNativePushOutcome(                        <span class="hljs-comment">// per-platform counts, summed per page</span>
+            unit, androidSent, androidFailed, appleSent, appleFailed);
     <span class="hljs-keyword">if</span> (outcome.FirstFailure <span class="hljs-keyword">is</span> { } failure) { <span class="hljs-comment">/* LogNativePushFailed */</span> }
 }
 <span class="hljs-keyword">catch</span> { <span class="hljs-comment">/* LogNativePushFailed; native delivery is best-effort, audit status untouched */</span> } <span class="hljs-comment">// CA1031</span>
@@ -325,7 +329,9 @@
 <span class="hljs-keyword">else</span> { <span class="hljs-keyword">await</span> _scheduler.ScheduleAsync(<span class="hljs-keyword">new</span> DeliverPushNotificationPageInternalCommand(notification.Id, page[^<span class="hljs-number">1</span>]), ct); }
 <span class="hljs-keyword">await</span> _unitOfWork.SaveChangesAsync(ct);         <span class="hljs-comment">// status, native counts and the next page commit together</span></code></pre>
           <p>Notice what this ordering buys you. <code>PushNotificationStatus</code> is an observed-delivery audit field, not a
-          gate, and it is decided by the SignalR leg alone. The answer to &quot;what if the user is offline?&quot; is built
+          gate. Three things set it, and the native leg is not one of them: a failed SignalR call marks it
+          <code>Failed</code>, the end of the walk moves a still-<code>Pending</code> row to <code>Sent</code>, and a dead-lettered page marks it
+          <code>Failed</code>. The answer to &quot;what if the user is offline?&quot; is built
           in: they read it later from the inbox, the native leg tries their pocket, and the organizer sees a
           Pending, Sent or Failed history. Durability lives in the database, not in any transport: the inbox row
           is what a missed delivery falls back to, and it commits with its page rather than on a transport
@@ -407,8 +413,8 @@
 <span class="hljs-comment">//                                       (+ AddSignalR, + Redis backplane if &quot;redis&quot; is configured)</span></code></pre>
           <p>This is dependency inversion done properly. The handler depends on <code>IPushNotificationSender</code>. There is
           no <code>if (signalRConfigured)</code> anywhere in the handler. The choice between real and no-op lives at the
-          composition root. Recipients are the one port with no null object: a no-op audience would fail every
-          send, so a host that registers notifications without an <code>INotificationRecipientProvider</code> fails at
+          composition root. Recipients are the one port with no default registration at all (email has no null
+          object either, but it defaults to the real SMTP sender): a no-op audience would fail every send, so a host that registers notifications without an <code>INotificationRecipientProvider</code> fails at
           startup instead. The handler is genuinely transport-agnostic.</p>
           <h2 id="the-native-push-channel-reaching-devices-the-hub-cannot">The native push channel: reaching devices the hub cannot</h2>
           <p>The SignalR leg stops at the edge of a connected client. A phone with the app backgrounded, killed, or
@@ -436,8 +442,10 @@
           manages their own device installations: <code>PUT /Notifications/Devices</code> upserts (called after sign-in and
           on token rotation), <code>DELETE /Notifications/Devices/{installationId}</code> removes one (called before
           sign-out) and is idempotent. Ownership is stamped server-side from the current user, and installation
-          ids are client-generated GUIDs, so they are not enumerable. Because the id comes from the client, both
-          verbs check it against the owner. Installation ids are per device, so a second user signing in on the
+          ids are client-generated GUIDs, so they are not enumerable. The server checks only their shape: both
+          verbs refuse an id that is not 1 to 128 letters, digits, <code>-</code> or <code>_</code> with a 400 before any registrar
+          call, because every vendor adapter builds an address from it. Because the id comes from the client,
+          both verbs also check it against the owner. Installation ids are per device, so a second user signing in on the
           same phone presents an id the previous user owns: when the PUT also carries that installation&#39;s current
           push channel, the caller holds the device and the installation is handed over and re-tagged, so the
           previous owner&#39;s pushes stop. A PUT naming another user&#39;s installation without its push channel answers
@@ -489,8 +497,10 @@
           broadcast.&quot;</p>
           <h2 id="identifier-aliases-keep-the-ids-honest">Identifier aliases keep the IDs honest</h2>
           <p>A small but consistent detail: the notification entities do not type their keys as bare <code>int</code>. The slice
-          uses solution-wide identifier aliases declared once in
-          <code>MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs</code> and linked into every project. A
+          uses solution-wide identifier aliases, each declared once and linked into every project:
+          <code>PushNotificationIdentifierType</code> and <code>UserNotificationIdentifierType</code> in
+          <code>MMCA.Common.Shared/GlobalUsings.NotificationIdentifierType.cs</code>, and <code>UserIdentifierType</code> in
+          <code>MMCA.Common.Domain/GlobalUsings.IdentifierType.cs</code>. A
           <code>UserNotification</code> has an <code>Id</code> of <code>UserNotificationIdentifierType</code> and a foreign key
           <code>PushNotificationId</code> of <code>PushNotificationIdentifierType</code>; a <code>MarkNotificationReadCommand</code> carries a
           <code>UserNotificationIdentifierType NotificationId</code> and a <code>UserIdentifierType UserId</code>. They are <code>global using ... = int;</code> aliases today, but typing the keys distinctly makes a &quot;passed the wrong id&quot; mistake visible
@@ -535,8 +545,10 @@
           stays a no-op until the host calls a delivery adapter, the provider behind it holds the platform
           credentials (on Azure, a notification hub carrying a Firebase service account and an APNs key), and
           the <code>NativePush</code> section is enabled. Once live the audit row carries per-platform sent and failed
-          counts, in whatever unit the provider reports, but nothing per device: which phone missed a push is
-          the provider&#39;s telemetry, and the inbox remains the recovery path.</li>
+          counts only where the provider can attribute a send to a platform, in whatever unit it reports. The
+          FCM adapter cannot, so an FCM send records a failure and its unit, and a fully successful one leaves
+          the counts empty. Nothing is per device: which phone missed a push is the provider&#39;s telemetry, and
+          the inbox remains the recovery path.</li>
           <li><strong>It is one example, not a notification platform.</strong> This is a reference vertical slice, not a
           full-featured notification product. There is no retry queue for failed real-time delivery, no template
           engine, no per-channel user preferences. The slice is shaped to teach the pattern and to be extended,
