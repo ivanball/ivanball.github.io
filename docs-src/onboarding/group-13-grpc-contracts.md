@@ -121,7 +121,7 @@ the [`Error`](group-01-result-error-handling.md#error) list
 [`GrpcResultExceptionInterceptor`](#grpcresultexceptioninterceptor) registered by
 `AddGrpcServiceDefaults()` catches it for all four server call shapes (unary, server-, client-, and
 duplex-streaming, at `GrpcResultExceptionInterceptor.cs:22`, `:42`, `:63`, `:83`), logs it through a
-source-generated `LoggerMessage` (`GrpcResultExceptionInterceptor.cs:140`), and rethrows
+source-generated `LoggerMessage` (`GrpcResultExceptionInterceptor.cs:148`), and rethrows
 `errors.ToRpcException()`. That encoder (`ResultGrpcExtensions.cs:105`) picks the status from the
 **most severe** error rather than the first, via
 [`ErrorTypeSeverity`](group-01-result-error-handling.md#errortypeseverity)`.MostSevere`
@@ -163,12 +163,14 @@ is fixed text rather than the RPC status detail, which can name internal hosts a
 That symmetry, one error model over two transports, is the `[Rubric §9, API & Contract Design]` and
 `[Rubric §29, Resilience, Reliability & Business Continuity]` story: error translation is a pipeline concern, written once in
 the interceptor and its extension pair, not repeated in every method. One sharp edge is documented in
-the interceptor itself (`GrpcResultExceptionInterceptor.cs:103-138`): a `ResultFailureException` built
+the interceptor itself (`GrpcResultExceptionInterceptor.cs:103-146`): a `ResultFailureException` built
 from a message-only constructor carries *no* errors, so the shared encoder would answer the
 placeholder detail "Unspecified failure"; the interceptor keeps `StatusCode.Internal` for that case
-and substitutes the real message (plus any inner exception's message,
-`GrpcResultExceptionInterceptor.cs:133-137`) rather than synthesizing a caller-blaming error, which
-would map to `InvalidArgument`.
+and substitutes the exception's own message (`GrpcResultExceptionInterceptor.cs:145`) rather than
+synthesizing a caller-blaming error, which would map to `InvalidArgument`. An inner exception's
+message is never sent, because a lower layer may have written hosts, paths or connection details
+into it: the interceptor logs the inner exception at Warning on the server instead
+(`GrpcResultExceptionInterceptor.cs:140-143`, `GrpcResultExceptionInterceptor.cs:151-152`).
 
 **Values protobuf has no lossless scalar for.** Errors are not the only thing both ends must agree on
 byte for byte. [`GrpcWireFormat`](#grpcwireformat) is a static class that writes the two encodings
@@ -285,7 +287,7 @@ merged from several schemes because the bearer stamps the scheme name as the ide
 `AuthenticationType` (`ServiceTokenServiceCollectionExtensions.cs:161-163`). A user token never
 qualifies, so an `InternalCaller` edge can let a service through and still hold a user caller to a
 permission: Identity's verified-user lookup admits a service caller or a user holding `TicketsManage`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Grpc/VerifiedUserLookupGrpcService.cs:45-47`).
+(`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Grpc/VerifiedUserLookupGrpcService.cs:44-49`).
 The shared symmetric key is a deliberate choice for east-west traffic inside one deployment, with no
 issuer service to call and a key rotation that is one configuration change on every service
 (`ServiceTokenSettings.cs:12-17`), in contrast to the JWKS validation of forwarded user tokens. Both
@@ -297,7 +299,7 @@ and maps `VerifiedUserLookupGrpcService` under `InternalCaller`
 registers the receiving half and maps `LiveChannelGrpcService` under `ServiceCaller`
 (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:139`, `:160`); the matching clients
 opt in with `.WithServiceToken()`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:102`,
+(`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:103`,
 `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:72`,
 `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs:51`). In Store, Sales
 registers the calling half (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:147`) and
@@ -380,7 +382,7 @@ for the best-effort live-channel push (`Program.cs:229`, replacing the framework
 [`ILiveChannelPublisher`](group-10-notifications.md#ilivechannelpublisher)), Engagement to Identity
 for verified-user lookup (`Program.cs:230`), Conference to Engagement
 for `IBookmarkCountService` on the speaker dashboard
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:361`), Notification to Identity for
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:362`), Notification to Identity for
 attendee user ids and Notification to Conference for event-live validation
 (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:119-120`), Identity to Engagement,
 Notification and Conference for the cross-service data-subject export aggregation
@@ -390,7 +392,7 @@ Server sides get `AddGrpcServiceDefaults()` from the shared host
 (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:167`) and are
 mapped with `MapGrpcService<...>()`, mostly behind `.RequireAuthorization()`; Conference keeps its three
 mappings in `ConferenceGrpcEndpoints`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:388`,
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:389`,
 `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:20`, `:28`). The
 exceptions are the two anonymous edges serving public or internal-ingress reads
 (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:270`,
@@ -403,10 +405,10 @@ service-token policies from [`ServiceTokenDefaults`](#servicetokendefaults)
 **The startup-ordering edge worth knowing.** Conference and Engagement call *each other*, so the
 AppHost gives Engagement a `WithReference(conference).WaitFor(conference)` but the reverse Conference
 to Engagement edge only a `WithReference` with **no `WaitFor`**
-(`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:268`, `:273`), because a reciprocal wait would
+(`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:270`, `:273`), because a reciprocal wait would
 deadlock startup with each service waiting for the other to be healthy. The same reasoning drops the
-`WaitFor` on Engagement to Notification (`Program.cs:285`) and on both Identity edges
-(`Program.cs:295-296`); only Notification to Identity keeps one (`Program.cs:266`). The transient
+`WaitFor` on Engagement to Notification (`Program.cs:287`) and on both Identity edges
+(`Program.cs:297-298`); only Notification to Identity keeps one (`Program.cs:268`). The transient
 "peer not ready" errors that result self-heal through the resilience pipeline. This is the practical
 cost [ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html) calls out: mutual
 synchronous dependencies need care, and the retry plus circuit breaker is what makes them tolerable.
@@ -761,7 +763,7 @@ virtue of their `.proto`.
   a service through and still hold a user caller to a permission check. That is the shape the Identity
   edges use: `!caller.IsServiceCaller()` combined with the permission checks, so only a user caller
   lacking the permission is refused
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Grpc/AttendeesGrpcService.cs:81-86`).
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Grpc/AttendeesGrpcService.cs:81-85`).
 - **Where it's used**: ADC gRPC services in the Engagement and Identity hosts:
   `MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Grpc/TicketInvitationGrpcService.cs:40`,
   `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Grpc/AttendeesGrpcService.cs:81` and
@@ -909,7 +911,7 @@ virtue of their `.proto`.
   server-handler shapes (unary, server-streaming, client-streaming, duplex).
 - **Depends on**: [`ResultFailureException`](#resultfailureexception) (Level 2); `ToRpcException` from
   [`ResultGrpcExtensions`](#resultgrpcextensions) (Level 3, called as `exception.Errors.ToRpcException()`
-  at `GrpcResultExceptionInterceptor.cs:130`); `Grpc.Core.Interceptors.Interceptor` and `Grpc.Core`
+  at `GrpcResultExceptionInterceptor.cs:137`); `Grpc.Core.Interceptors.Interceptor` and `Grpc.Core`
   (NuGet); `Microsoft.Extensions.Logging.ILogger<T>` (injected as a primary-constructor parameter,
   line 19).
 - **Concept reinforced, error translation as a cross-cutting concern, symmetric with the HTTP layer.**
@@ -925,27 +927,40 @@ virtue of their `.proto`.
     `ClientStreamingServerHandler` (line 63), and `DuplexStreamingServerHandler` (line 83) all have an
     identical body: null-check `continuation` and `context`, `await continuation(...)` with
     `ConfigureAwait(false)` (library code that must not capture a synchronization context), and
-    `catch (ResultFailureException ex) { LogResultFailure(logger, context.Method, ex); throw ToTransportException(ex); }`.
-  - `ToTransportException(ResultFailureException)` (lines 126-138) is the shared decision. When the
-    exception carries errors, it delegates to `exception.Errors.ToRpcException()` (line 130) and the
-    structured trailers come with it. When it carries none, which is what the CA1032 message-only
-    constructors produce, that mapping would answer the placeholder detail `"Unspecified failure"` and
-    the real `Message` would be lost, so this method instead builds
-    `new RpcException(new Status(StatusCode.Internal, detail))` (line 137), where `detail` is the
-    exception message with the inner exception's message appended after `": "` when there is one
-    (lines 133-135). The remarks (lines 107-123) explain why the empty case is **not** solved by
-    synthesizing a 400-family error (such as `Error.Validation`): that family maps to
+    `catch (ResultFailureException ex) { LogResultFailure(logger, context.Method, ex); throw ToTransportException(ex, context.Method); }`
+    (the throw sits at line 37 in the unary handler).
+  - `ToTransportException(ResultFailureException, string method)` (lines 133-146) is the shared
+    decision. It is a private instance method, not a static one, because it needs the injected `logger`;
+    `method` is passed in only for the server log. When the exception carries errors, it delegates to
+    `exception.Errors.ToRpcException()` (line 137) and the structured trailers come with it. When it
+    carries none, which is what the CA1032 message-only constructors produce, that mapping would answer
+    the placeholder detail `"Unspecified failure"` and the real `Message` would be lost, so this method
+    instead builds `new RpcException(new Status(StatusCode.Internal, exception.Message))` (line 145). The
+    detail is the application's own message only. If there is an inner exception, it is handed to
+    `LogWithheldInnerException(logger, method, inner)` (lines 140-143) and never sent: the remarks
+    (lines 122-128) explain that an inner message is whatever a lower layer wrote (a database driver, an
+    HTTP client, a file system call) and routinely names hosts, paths, connection details or data that a
+    remote caller should not see. The remarks (lines 107-129) also explain why the empty case is **not**
+    solved by synthesizing a 400-family error (such as `Error.Validation`): that family maps to
     `StatusCode.InvalidArgument`, which would blame the caller for a server-side fault, so the empty case
     keeps `StatusCode.Internal` and replaces only the detail.
-  - `LogResultFailure` (lines 140-141) is a source-generated `[LoggerMessage]` partial method at
-    `LogLevel.Information` with the template `"gRPC method {Method} returned a result failure"`. That is
-    why the class is `partial`: the generator emits the body. It is the allocation-free, high-performance
-    logging idiom (no boxing, no format-string parsing at the call site).
+  - `LogResultFailure` (lines 148-149) is a source-generated `[LoggerMessage]` partial method at
+    `LogLevel.Information` with the template `"gRPC method {Method} returned a result failure"`.
+    `LogWithheldInnerException` (lines 151-152) is its sibling at `LogLevel.Warning` with the template
+    `"gRPC method {Method} failed on an inner exception; its message was withheld from the caller"`; it
+    takes the inner `Exception` as the logged exception, so the operator gets its message and stack on
+    the server side. Both are why the class is `partial`: the generator emits the bodies. It is the
+    allocation-free, high-performance logging idiom (no boxing, no format-string parsing at the call
+    site).
 - **Why it's built this way**: covering all four handler shapes means every gRPC operation, including the
   streaming ones, gets uniform `Result`-failure surfacing. Keeping it in an interceptor is the §9 point:
   the translation lives in one place, so a change to the error wire shape (see
   [`ResultGrpcExtensions`](#resultgrpcextensions)) is made once. Logging at `Information` rather than
   `Error` is deliberate for a *domain* failure: a rejected command is an expected outcome, not a fault.
+  The withheld inner exception is the exception to that rule and is logged at `Warning`: it is a
+  lower-layer cause the caller is deliberately not told about, so the server log is the only place it
+  surfaces, and splitting the detail (caller) from the cause (operator) keeps infrastructure details off
+  the wire without losing them.
 - **Where it's used**: registered by `AddGrpcServiceDefaults()` in this group's
   [`DependencyInjection`](#dependencyinjection)
   (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:41,45`), which adds it to the
@@ -1075,7 +1090,7 @@ virtue of their `.proto`.
   [`SessionBookmarksGrpcService`](group-20-conference-api-grpc.md#sessionbookmarksgrpcservice)
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/SessionBookmarksGrpcService.cs:40`);
   `ToRpcException` is called by [`GrpcResultExceptionInterceptor`](#grpcresultexceptioninterceptor)
-  (`GrpcResultExceptionInterceptor.cs:130`); `ToResult` and `ToResult<T>` are called by the client-side
+  (`GrpcResultExceptionInterceptor.cs:137`); `ToResult` and `ToResult<T>` are called by the client-side
   adapters in the `*.Contracts` projects, passing the call's `cancellationToken`, for example
   [`SessionBookmarkValidationServiceGrpcAdapter`](group-20-conference-api-grpc.md#sessionbookmarkvalidationservicegrpcadapter)
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/SessionBookmarkValidationServiceGrpcAdapter.cs:51,77`).
@@ -1375,7 +1390,7 @@ virtue of their `.proto`.
   [`IPendingTicketInvitationService`](group-22-engagement-module.md#ipendingticketinvitationservice)
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Tickets/Invitations/IPendingTicketInvitationService.cs:13`),
   [`IUserEngagementExportService`](group-22-engagement-module.md#iuserengagementexportservice)
-  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Exports/IUserEngagementExportService.cs:13`),
+  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Exports/IUserEngagementExportService.cs:14`),
   [`ISessionBookmarkValidationService`](group-17-conference-domain.md#isessionbookmarkvalidationservice)
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Sessions/ISessionBookmarkValidationService.cs:10`),
   [`IEventLiveValidationService`](group-17-conference-domain.md#ieventlivevalidationservice)
@@ -1490,7 +1505,7 @@ virtue of their `.proto`.
   [`GrpcResultExceptionInterceptor`](#grpcresultexceptioninterceptor) in all four server-handler shapes.
 - **Caveats / not-in-source**: the three CA1032 constructors produce an instance with **no** errors, and
   that case is not free downstream. The interceptor treats it specially (see
-  `GrpcResultExceptionInterceptor.cs:126-138`) because the normal encoder would otherwise flatten the
+  `MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Interceptors/GrpcResultExceptionInterceptor.cs:133-146`) because the normal encoder would otherwise flatten the
   message away; prefer the `IReadOnlyList<Error>` constructor, which is what `ThrowIfFailure` uses.
 
 

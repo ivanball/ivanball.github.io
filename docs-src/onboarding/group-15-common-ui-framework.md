@@ -116,12 +116,12 @@ of the old exception-throwing UI deviation in
 **The list page: `DataGridListPageBase<TDto>`.** This is the most concept-dense type in the group and
 the centerpiece of the compose-do-not-repeat thesis. Every list screen in every consumer app derives
 from [`DataGridListPageBase<TDto>`](#datagridlistpagebasetdto)
-(`MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:24`), a `ComponentBase` that encapsulates what
+(`MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:21`), a `ComponentBase` that encapsulates what
 would otherwise be copy-pasted onto each page: server-side paging against `MudDataGrid<T>`,
 `CancellationTokenSource` lifecycle, loading state, filter and sort extraction from MudBlazor's
 `GridState<T>`, error surfacing through the toast facade, a `LoadFailed` flag so a failed fetch
 renders an inline retry instead of a misleading "no records" empty state
-(`DataGridListPageBase.cs:54`, set at `:922` and `:943`), **viewport-driven mobile versus desktop
+(`DataGridListPageBase.cs:52`, set at `DataGridListPageBase.Fetch.cs:176` and `:197`), **viewport-driven mobile versus desktop
 rendering** (it implements `IBrowserViewportObserver` and flips `IsMobile` through
 [`BreakpointConstants`](#breakpointconstants) at the 960 px sidebar-collapse boundary,
 `DataGridListPageBase.cs:24`, `:339`, and
@@ -136,18 +136,18 @@ layouts until it knows which to render, without a markup change,
 (`DataGridListPageBase.cs:106`), and a careful `IAsyncDisposable`/`IDisposable` teardown. The fetch
 path is Result-shaped end to end: a failed page toasts through
 `NotifyOnFailure(Toast, Localizer)` and returns an empty grid rather than throwing
-(`DataGridListPageBase.cs:942-943`). It also solves a Blazor render-mode problem: grid data captured
+(`DataGridListPageBase.Fetch.cs:196-198`). It also solves a Blazor render-mode problem: grid data captured
 during SSR prerender is persisted through `PersistentComponentState` as a private
-[`PersistedGridState`](#persistedgridstate) record (`DataGridListPageBase.cs:1372`), restored in
-`OnInitialized` (`:203`) and re-registered for persisting with an **explicit**
+[`PersistedGridState`](#persistedgridstate) record (`DataGridListPageBase.cs:343`), restored in
+`OnInitialized` (`:249`) and re-registered for persisting with an **explicit**
 `RenderMode.InteractiveAuto`, because a page that inherits its render mode from `<Routes>` gives the
 framework nothing to associate the callback with (`DataGridListPageBase.cs:215-225`,
 [ADR-056](https://ivanball.github.io/docs/adr/056-blazor-render-mode-strategy.html)). A
 `PrerenderFetchTimeoutMs` of 5000 caps how long prerender may block on a cold backend before falling
-back to an empty grid the first interactive fetch refills (`DataGridListPageBase.cs:112`, applied at
-`:991`). That fetch links the timeout to the page's own lifetime token, read through
+back to an empty grid the first interactive fetch refills (`DataGridListPageBase.cs:125`, applied at
+`DataGridListPageBase.Fetch.cs:245`). That fetch links the timeout to the page's own lifetime token, read through
 [`ComponentLifetimeExtensions`](#componentlifetimeextensions)`.LifetimeToken`
-(`DataGridListPageBase.cs:987-988`, `MMCA.Common.UI/Common/ComponentLifetimeExtensions.cs:18`, `:26`):
+(`DataGridListPageBase.Fetch.cs:241-242`, `MMCA.Common.UI/Common/ComponentLifetimeExtensions.cs:18`, `:26`):
 reading `Token` off a disposed `CancellationTokenSource` throws `ObjectDisposedException`, so a load
 that resumed after the user navigated away would crash the circuit, whereas the extension returns an
 already-cancelled token and the work stops through its ordinary cancellation path
@@ -164,7 +164,7 @@ a generation and a token and cancels the previous one, which is what keeps a rou
 (reused by Blazor across route-parameter changes) from rendering entity 100's late answer after the
 user has navigated to 101 (`LatestLoadGuard.cs:50-59`, `:67`); and
 [`OfflineFirstPageSnapshot<TItem>`](#offlinefirstpagesnapshottitem)
-(`MMCA.Common.UI/Pages/Common/OfflineFirstPageSnapshot.cs:30`) records the first page of a list into
+(`MMCA.Common.UI/Pages/Common/OfflineFirstPageSnapshot.cs:35`) records the first page of a list into
 [`ILocalCacheStore`](group-26-device-capability-layer.md#ilocalcachestore) as a private
 [`CachedPage`](#cachedpage) record (`:39`) and serves it back **only** when the device reports itself
 offline, the store is available and the request is page 1, so the live path is untouched
@@ -215,7 +215,7 @@ page, scroll, sort, density and a page-specific filter dictionary, and is update
 expressions. `[Rubric §19, State Management &
 Data Flow]` assesses a deliberate, scoped state model rather than ambient globals: these are
 registered `Scoped`, so each circuit gets its own instance
-(`MMCA.Common.UI/DependencyInjection.cs:225-226`). `[Rubric §25, Navigation & Information
+(`MMCA.Common.UI/DependencyInjection.cs:242-243`). `[Rubric §25, Navigation & Information
 Architecture]` covers the route catalogue ([`RoutePaths`](#routepaths)
 (`MMCA.Common.UI/Common/RoutePaths.cs:7`), [`NavItem`](#navitem) with its role, claim, permission,
 section and group facets plus resource-key titles resolved per circuit
@@ -230,7 +230,7 @@ anything that does not parse as a relative URI, replacing each with a fallback
 contracted by [`IAuthUIService`](#iauthuiservice)
 (`MMCA.Common.UI/Services/Auth/IAuthUIService.cs:17`), whose members are Result-returning like the
 entity services, and implemented by [`AuthUIService`](#authuiservice)
-(`MMCA.Common.UI/Services/Auth/AuthUIService.cs:49`), which calls the WebAPI `auth/*` endpoints,
+(`MMCA.Common.UI/Services/Auth/AuthUIService.cs:42`), which calls the WebAPI `auth/*` endpoints,
 persists tokens through [`ITokenStorageService`](#itokenstorageservice), pushes auth-state changes
 through [`JwtAuthenticationStateProvider`](#jwtauthenticationstateprovider) so `AuthorizeView` reacts
 immediately, and coordinates push-registration through the device-capability contract
@@ -271,7 +271,7 @@ token expired (`Sessions.razor.cs:15-27`, the guard at `:125`). The page-level p
 `RevokeAllSessionsAsync`, which signs out locally only once the server confirmed the revoke
 (`IAuthUIService.cs:94`), run through [`SignOutNavigator`](#signoutnavigator)
 (`MMCA.Common.UI/Services/Navigation/SignOutNavigator.cs:30`, call at `Sessions.razor.cs:246`). That
-scoped service (`MMCA.Common.UI/DependencyInjection.cs:199`) exists because a sign-out followed by a
+scoped service (`MMCA.Common.UI/DependencyInjection.cs:216`) exists because a sign-out followed by a
 forced navigation races: the auth flip re-renders an `[Authorize]` page into `RedirectToLogin`, whose
 own forced navigation to the login page reaches the browser first and the caller's destination is
 lost (`SignOutNavigator.cs:7-14`). It sets `IsSigningOut` for the round trip, which `RedirectToLogin`
@@ -312,7 +312,7 @@ Email confirmation
 way, as a framework page over a framework client. [`IEmailConfirmationUIService`](#iemailconfirmationuiservice)
 (`MMCA.Common.UI/Services/Auth/IEmailConfirmationUIService.cs:22`) is a separate interface rather than
 two new `IAuthUIService` members, so a consumer's own `IAuthUIService` implementation keeps compiling
-(`MMCA.Common.UI/DependencyInjection.cs:201-203`). Its two anonymous, Result-returning calls redeem a
+(`MMCA.Common.UI/DependencyInjection.cs:218-220`). Its two anonymous, Result-returning calls redeem a
 link's single-use token and ask for a fresh link, the latter answering success on any well-formed
 request because the endpoint returns 202 whether or not the address holds an account
 (`IEmailConfirmationUIService.cs:28`, `:30-38`). The in-box
@@ -322,7 +322,7 @@ entity-service bases: the token is single-use and the resend spends a per-addres
 a retried POST could only spend either one twice. It takes the `"APIClient"` straight from the factory,
 posts exactly once and reads the answer through `ProblemDetailsResultReader` inside
 `HttpResultExecutor` (`EmailConfirmationUIService.cs:13-21`, `:35-48`). The anonymous
-[`ConfirmEmail`](#confirmemail) page (`MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor.cs:46`, routed at
+[`ConfirmEmail`](#confirmemail) page (`MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor.cs:47`, routed at
 `/confirm-email`, `ConfirmEmail.razor:1`) reads the email and token from the URI **fragment**, which
 a browser never sends to a server, so the live token stays out of ingress logs, request telemetry
 and `Referer` headers; the `locationHashTake` interop call also scrubs it from the address bar and
@@ -347,11 +347,31 @@ start a hydrate and the later one overwrite the other's token
 [`ServerTokenStorageService`](#servertokenstorageservice) reads the HttpOnly cookie through
 [`CookieTokenReader`](group-08-auth.md#cookietokenreader) during a real page request (SSR
 prerender) and switches to the in-memory token on the interactive circuit, whose `HttpContext` is not null but is the stale request that opened the hub connection: once the scoped instance has set, cleared or hydrated a token memory is the source of truth, and before that a hub connection request answers from its cookie only while that token is fresh
-(`MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:48`, `:10-17`, `:28-40`,
-[ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html)). The same `AddCommonServerTokenStorage()` also puts
+(`MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:53`, `:10-17`, `:28-40`,
+[ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html)). Hosts never resolve it directly: `AddCommonServerTokenStorage()` registers it as itself and puts
+[`CircuitRoutedTokenStorage`](#circuitroutedtokenstorage) behind `ITokenStorageService`
+(`MMCA.Common.UI.Web/DependencyInjection.cs:56-58`). `IHttpClientFactory` builds the `"APIClient"`
+handlers in one handler scope shared by every circuit, so the storage `AuthDelegatingHandler` resolves
+there would otherwise be one instance answering for every user, never refreshed and unable to hydrate
+(`MMCA.Common.UI.Web/Services/CircuitRoutedTokenStorage.cs:6-16`, `:19`). The internal
+[`CircuitServicesAccessorHandler`](#circuitservicesaccessorhandler), a scoped `CircuitHandler`
+(`MMCA.Common.UI.Web/Services/CircuitServicesAccessorHandler.cs:11`), publishes the circuit's scoped
+provider through the `AsyncLocal` in [`CircuitServicesAccessor`](#circuitservicesaccessor) for the
+length of each inbound activity, so the awaits and timers a component starts keep it and two circuits
+never see each other's (`MMCA.Common.UI.Web/Services/CircuitServicesAccessor.cs:3-8`, `:15-24`,
+`CircuitServicesAccessorHandler.cs:14-26`). The routed storage forwards every member to that
+circuit's own `ServerTokenStorageService` whenever the published provider is not its own scope's, and
+outside a circuit (the SSR prerender) its own instance answers from the request's cookie
+(`CircuitRoutedTokenStorage.cs:53-56`). When the API refuses a token, `RenewRejectedAccessTokenAsync`
+re-acquires it through the same single-flight, and a refresher that implements the internal
+[`IForcedRefreshTokenRefresher`](#iforcedrefreshtokenrefresher)
+(`MMCA.Common.UI.Web/Services/IForcedRefreshTokenRefresher.cs:12`) is asked for a real refresh even
+though the cookie's token is still unexpired, because only the identity endpoint can tell a locked or
+revoked account from a transient refusal (`IForcedRefreshTokenRefresher.cs:5-11`, `:17`;
+`ServerTokenStorageService.cs:140-149`, `:266-267`). The same `AddCommonServerTokenStorage()` also puts
 [`BrowserOriginHandler`](#browseroriginhandler)
-(`MMCA.Common.UI.Web/Services/BrowserOriginHandler.cs:32`) on the server-side `"APIClient"`
-(`MMCA.Common.UI.Web/DependencyInjection.cs:40`, `:47-48`): a Blazor Server host calls the API on the
+(`MMCA.Common.UI.Web/Services/BrowserOriginHandler.cs:33`) on the server-side `"APIClient"`
+(`MMCA.Common.UI.Web/DependencyInjection.cs:45`, `:51`): a Blazor Server host calls the API on the
 visitor's behalf, and without it every visitor would share the host's own address and send no
 user-agent, so the registration rate limit and the session's recorded IP and device would key on the
 host. It forwards `X-Forwarded-For` from the request's `RemoteIpAddress`, which has already been
@@ -372,7 +392,7 @@ the optional [`ISessionAwareTokenRefresher`](#isessionawaretokenrefresher)
 `:21`, `:35`). Storage that remembers a "no session" answer for an anonymous grace period starts the
 grace only on the definitive kind, so one 429 cannot sign a signed-in user out for the whole window,
 and a refresher that does not implement the interface keeps the old reading of null as "no session"
-(`ISessionAwareTokenRefresher.cs:3-11`). The two browser storages also act on that definitive answer. A session can end on the server without this client signing out (revoked from another device with "Sign out everywhere", or the account deleted), so [`ISessionAwareTokenStorage`](#isessionawaretokenstorage) (`MMCA.Common.UI/Services/Auth/Tokens/ISessionAwareTokenStorage.cs:12`) adds a `SessionEnded` event, raised once with the stored token already cleared when a refresh answers "no session" for a session the storage held, and never for a transient failure (`ISessionAwareTokenStorage.cs:3-11`, `:14-18`). `WasmTokenStorageService` and `ServerTokenStorageService` both implement it (`WasmTokenStorageService.cs:29`, `:58`, `:191-196`; `ServerTokenStorageService.cs:87`, `:249`), and [`JwtAuthenticationStateProvider`](#jwtauthenticationstateprovider) subscribes in its constructor, then forgets the list pages' persisted search and filters and signs the shell out, so the app no longer stays signed in behind a run of 401s (`MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:24`, `:50-53`, `:145-151`). Every sign-out, and every sign-in, passes through that provider, which makes it the one place the `sessionStorage`-mirrored list state is dropped, so the next account on the same tab never inherits the previous one's search (`JwtAuthenticationStateProvider.cs:18-22`, `:36-40`, `:121-143`). A storage that does not implement it behaves as before. On
+(`ISessionAwareTokenRefresher.cs:3-11`). The two browser storages also act on that definitive answer. A session can end on the server without this client signing out (revoked from another device with "Sign out everywhere", or the account deleted), so [`ISessionAwareTokenStorage`](#isessionawaretokenstorage) (`MMCA.Common.UI/Services/Auth/Tokens/ISessionAwareTokenStorage.cs:12`) adds a `SessionEnded` event, raised once with the stored token already cleared when a refresh answers "no session" for a session the storage held, and never for a transient failure (`ISessionAwareTokenStorage.cs:3-11`, `:14-18`). `WasmTokenStorageService` and `ServerTokenStorageService` both implement it (`WasmTokenStorageService.cs:30`, `:57`, `:228-233`; `ServerTokenStorageService.cs:58`, `:91`, `:314`), and [`JwtAuthenticationStateProvider`](#jwtauthenticationstateprovider) subscribes in its constructor, then forgets the list pages' persisted search and filters and signs the shell out, so the app no longer stays signed in behind a run of 401s (`MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:33`, `:71-74`, `:175-184`). Every sign-out, and every sign-in, passes through that provider, which makes it the one place the `sessionStorage`-mirrored list state is dropped, so the next account on the same tab never inherits the previous one's search (`JwtAuthenticationStateProvider.cs:21-23`, `:39`, `:148-173`). For the same reason it runs every registered [`IIdentityTransitionParticipant`](#iidentitytransitionparticipant) (`MMCA.Common.UI/Services/Auth/Transitions/IIdentityTransitionParticipant.cs:24`, `:30`) on the three definitive [`IdentityTransition`](#identitytransition) values only, `SignedIn`, `SignedOut` and `SessionEnded` (`MMCA.Common.UI/Services/Auth/Transitions/IdentityTransition.cs:9-25`), never on an observed anonymous state, because an access token that expires while the device is offline also reads as anonymous and a wipe there would delete offline data exactly when it is needed (`IdentityTransition.cs:3-8`, `JwtAuthenticationStateProvider.cs:26-30`). The internal [`IdentityTransitionRunner`](#identitytransitionrunner) (`MMCA.Common.UI/Services/Auth/Transitions/IdentityTransitionRunner.cs:10`) runs them in order, each bounded by the provider's 5-second `ParticipantTimeout` through both a cancellation token and `WaitAsync`, and logs and skips one that throws, cancels or overruns, so a participant can neither stop the ones after it nor fail or hold up the sign-in or sign-out (`IdentityTransitionRunner.cs:5-9`, `:18-30`, `:32-55`; `JwtAuthenticationStateProvider.cs:140`). Sign-in and sign-out await them before reporting the new state; a session ended on the server runs them in the background, possibly off the renderer's thread, which is why the contract asks a participant to touch only thread-safe state (`IIdentityTransitionParticipant.cs:11-23`, `JwtAuthenticationStateProvider.cs:175-184`). The framework registers one participant of its own, the internal [`LocalCacheIdentityTransitionParticipant`](#localcacheidentitytransitionparticipant) (`MMCA.Common.UI/Services/Auth/Transitions/LocalCacheIdentityTransitionParticipant.cs:14`, registered at `MMCA.Common.UI/DependencyInjection.cs:213`), which wipes the device-local document cache because offline snapshots are written in plaintext, survive process restarts and are keyed by surface rather than by user, and which treats an unavailable JS interop as nothing to clear (`LocalCacheIdentityTransitionParticipant.cs:5-12`, `:17-28`); an app adds one per store of its own with `TryAddEnumerable` (`IIdentityTransitionParticipant.cs:3-10`). A storage that does not implement it behaves as before. On
 WebAssembly the first hydration (a JS interop hop for the session cookies plus a same-origin token
 exchange) would otherwise run inline on whichever API call the user makes first, so a client host
 may start [`TokenHydrationWarmup`](#tokenhydrationwarmup)
@@ -391,7 +411,7 @@ whether the jar was actually updated, `false` on a non-2xx answer or when JS int
 (`MMCA.Common.UI/Services/Auth/ISessionCookieSync.cs:8-19`, `JsFetchSessionCookieSync.cs:6-15`, `:24`, `:27-38`). All three storage services agree
 on one 30-second expiry skew, `DefaultExpirySkew`, read through [`JwtTokenInfo`](#jwttokeninfo)`.IsFresh`
 (`MMCA.Common.UI/Services/Auth/Tokens/JwtTokenInfo.cs:17`, `:24`, `:44-47`, used at `WasmTokenStorageService.cs:61`,
-`ServerTokenStorageService.cs:96`, `:333` and `SecureStoreTokenStorageService.cs:114`), which reads only the
+`ServerTokenStorageService.cs:101`, `:352` and `SecureStoreTokenStorageService.cs:114`), which reads only the
 `exp` claim straight from the payload segment, with no token handler allocated, and **without validating its
 signature**, because the API validates every request (`JwtTokenInfo.cs:8-16`). Every outbound call also passes
 [`AuthDelegatingHandler`](#authdelegatinghandler), which attaches the stored bearer token to requests
@@ -480,16 +500,17 @@ meet the browser's cookie jar, which it can reach only through a script `fetch`.
 replaces the circuit's `ITokenRefresher` and `ISessionCookieSync` with
 [`HandoffTokenRefresher`](#handofftokenrefresher) and
 [`HandoffSessionCookieSync`](#handoffsessioncookiesync)
-(`SameOriginApiProxyServiceExtensions.cs:83-84`,
-`MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:15`, `:39`), which trade only
-ciphertext with the page. [`SessionHandoffProtector`](#sessionhandoffprotector)
+(`SameOriginApiProxyServiceExtensions.cs:79-80`,
+`MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:16`, `:60`), which trade only
+ciphertext with the page; the handoff refresher is also the `IForcedRefreshTokenRefresher` the
+circuit's storage asks for a real refresh when the API refuses a token. [`SessionHandoffProtector`](#sessionhandoffprotector)
 (`MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffProtector.cs:16`) encrypts and signs with the
 host's data-protection key ring under one purpose each way, so an access-token handoff can never be
 replayed as a cookie write, and expires a handoff after one minute (`:7-15`, `:19`, `:23-27`); a
 tampered, expired or wrong-purpose value unprotects to null (`:57-72`), and the cookie direction
 serializes the pair as the private [`TokenPair`](#tokenpair) record (`:33-34`, `:75`).
 [`SessionHandoffEndpoints`](#sessionhandoffendpoints)
-(`MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:17`) maps the two halves,
+(`MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:18`) maps the two halves,
 `POST /auth/session/handoff` (validate-or-refresh from the cookies, answered with a protected access
 token) and `POST /auth/session-cookie/handoff` (seed the cookies from a protected pair), both
 requiring the CSRF header and both exchanging the [`HandoffBody`](#handoffbody) `{ "handoff": "..." }`
@@ -499,7 +520,7 @@ naming the culprit when either is not the handoff implementation, and it also fa
 `AddCommonSameOriginApiProxy` was never called, which it detects through the internal
 [`SameOriginApiProxyMarker`](#sameoriginapiproxymarker)
 (`SameOriginApiProxyEndpointExtensions.cs:38-44`, `:59-92`,
-`SameOriginApiProxyServiceExtensions.cs:77`, `:87-88`). `[Rubric §26, Front-End Security]` is the home
+`SameOriginApiProxyServiceExtensions.cs:77`, `:88`). `[Rubric §26, Front-End Security]` is the home
 category: with the proxy on, no token is readable by script on the page.
 
 **Front-end security beyond tokens.** `[Rubric §26, Front-End Security]` assesses token handling, XSS
@@ -550,7 +571,7 @@ keyword or a whole new directive into the policy, and a wildcard or bare scheme 
 `frame-src` to arbitrary sites (`BlazorCspSettingsValidator.cs:6-12`). The options registration and
 the validator are added by the same `AddCommonBlazorCsp()` that registers the provider, the validator
 through `TryAddEnumerable` so calling the method twice does not run the validation twice
-(`MMCA.Common.UI.Web/DependencyInjection.cs:66-76`).
+(`MMCA.Common.UI.Web/DependencyInjection.cs:75-85`).
 
 **The UI host's own edge: a request limiter.** The Blazor Web host is an externally reachable origin
 separate from the Gateway, so the edge limiter of
@@ -678,7 +699,7 @@ transport fault, so a caller treats any failure as "do not block" (`:6-15`, `:21
 by [`LegalAcceptanceUIService`](#legalacceptanceuiservice)
 (`MMCA.Common.UI/Services/Legal/LegalAcceptanceUIService.cs:22`) on the authenticated-service shape:
 the read is retried, the accept POST is sent once (`:14-20`, `:29-40`; registered for every host at
-`MMCA.Common.UI/DependencyInjection.cs:218-220`). On the profile page,
+`MMCA.Common.UI/DependencyInjection.cs:235-237`). On the profile page,
 [`ChangePasswordCard`](#changepasswordcard)
 (`MMCA.Common.UI/Components/Auth/ChangePasswordCard.razor.cs:23`) validates all three fields
 client-side first (each required, the new password at least `MinLength`, 8 by default, and passing the
@@ -704,8 +725,8 @@ the screen, `IToastService.cs:64-72`) and a `ShowAction` that renders a button f
 case, with the explicit warning that the callback runs outside any render callback so a caller whose
 work can fail must guard it (`IToastService.cs:74-101`); severity itself is the framework's own
 [`ToastSeverity`](#toastseverity) enum (`IToastService.cs:8`).
-[`MudToastService`](#mudtoastservice) (`MMCA.Common.UI/Services/MudToastService.cs:33`) and
-[`MudAppDialogService`](#mudappdialogservice) (`MMCA.Common.UI/Services/MudAppDialogService.cs:13`)
+[`MudToastService`](#mudtoastservice) (`MMCA.Common.UI/Services/MudToastService.cs:35`) and
+[`MudAppDialogService`](#mudappdialogservice) (`MMCA.Common.UI/Services/MudAppDialogService.cs:15`)
 are the **only two types in the framework that name MudBlazor's `ISnackbar` and `IDialogService`**,
 and even the severity projection is written out as a switch rather than cast, because the two enums
 agreeing numerically today is not a dependency worth taking silently
@@ -717,13 +738,13 @@ behaviour rather than app styling, because the toast service evicts the oldest p
 MudBlazor's `MaxDisplayedSnackbars`, so every head has to agree on it: the internal
 [`SnackbarDefaults`](#snackbardefaults) (`MMCA.Common.UI/Services/SnackbarDefaults.cs:21`) sets top
 centre and a cap of three (`:24`, `:27`, `:30-35`), and `AddUIShared` inserts it once as the **first**
-`SnackbarConfiguration` configure step (`MMCA.Common.UI/DependencyInjection.cs:135`,
+`SnackbarConfiguration` configure step (`MMCA.Common.UI/DependencyInjection.cs:147`,
 `SnackbarDefaults.cs:42-50`), so it is a default rather than a decision: anything the host configures,
 before or after `AddUIShared`, runs after it and wins (`SnackbarDefaults.cs:13-19`). A toast about the page being left can also be kept from following the user: with `Layout:ClearToastsOnNavigation` on (`MMCA.Common.UI/Common/Settings/LayoutSettings.cs:58`, off by default), `MainLayout` renders [`StaleToastSweeper`](#staletoastsweeper) (`MMCA.Common.UI/Components/Notifications/StaleToastSweeper.cs:24`), which renders nothing itself, records when each toast was first seen from `ISnackbar.OnSnackbarsUpdated` under a lock (expiry arrives on timer threads), and on `LocationChanged` removes only the toasts that had been on screen longer than its 750 ms `Grace`, so a toast raised as part of the navigation ("Order created, taking you to it") survives it (`StaleToastSweeper.cs:7-17`, `:21`, `:47-65`, `:67-85`). The dialog facade sends both overloads through `ConfirmationDialog.ShowAsync`, which collapses a
 dismissal (Cancel, escape, backdrop click) onto `false`, so a caller only ever branches on `true`
 (`MudAppDialogService.cs:16-21`, `MMCA.Common.UI/Components/Forms/ConfirmationDialog.razor:65`,
 `MMCA.Common.UI/Components/Forms/ConfirmationDialog.razor:92`). Both are
-registered by their own `AddCommonUiFacades()` (`MMCA.Common.UI/DependencyInjection.cs:285-291`),
+registered by their own `AddCommonUiFacades()` (`MMCA.Common.UI/DependencyInjection.cs:302-308`),
 separate from `AddUIShared` so a bUnit harness can resolve exactly these two without the rest of the
 shared-UI surface. `[Rubric §1, SOLID]` (dependency inversion) and `[Rubric §14, Testability]`: a
 component test records toasts instead of driving a rendered snackbar host.
@@ -754,7 +775,7 @@ into the chrome, down to the skip-to-content link the shared layout renders firs
 (`MMCA.Common.UI/Layout/MainLayout.razor:17`).
 
 **Dark mode is a service, not a flag.** [`ThemeService`](#themeservice)
-(`MMCA.Common.UI/Theme/ThemeService.cs:17`, registered `Scoped` at `DependencyInjection.cs:229`)
+(`MMCA.Common.UI/Theme/ThemeService.cs:17`, registered `Scoped` at `DependencyInjection.cs:246`)
 owns the preference: `InitializeAsync` reads the stored value through a `theme.js` module and falls
 back to the OS `prefers-color-scheme` only when nothing is stored (`ThemeService.cs:35`),
 `SetDarkModeAsync` persists through the same module and raises `OnChange` (`ThemeService.cs:29`,
@@ -804,23 +825,23 @@ single non-HttpOnly culture cookie is the source of truth. The WASM client reads
 culture as an `Accept-Language` header through
 [`CultureDelegatingHandler`](#culturedelegatinghandler)
 (`MMCA.Common.UI/Services/Culture/CultureDelegatingHandler.cs:13`, `:20-25`), wired into the `"APIClient"`
-pipeline at `DependencyInjection.cs:180-181`, because the cross-origin Gateway does not carry the
+pipeline at `DependencyInjection.cs:192-193`, because the cross-origin Gateway does not carry the
 cookie through to the services and that header is what makes a backend failure come back localized.
 View strings are externalized to co-located `.resx` resolved by `IStringLocalizer<T>`
-(`AddLocalization()` at `DependencyInjection.cs:117`), anchored by two marker types:
+(`AddLocalization()` at `DependencyInjection.cs:124`), anchored by two marker types:
 [`SharedResource`](#sharedresource) for cross-cutting chrome
 (`MMCA.Common.UI/Resources/SharedResource.cs:9`) and [`MudTranslations`](#mudtranslations) for
 MudBlazor's own component text (pager, filter menus, pickers,
 `MMCA.Common.UI/Resources/MudTranslations.cs:10`), served through
 [`ResxMudLocalizer`](#resxmudlocalizer), which `AddUIShared` `TryAdd`s because `AddMudServices`
-registers no `MudLocalizer` of its own (`DependencyInjection.cs:126-130`) and whose values degrade to
+registers no `MudLocalizer` of its own (`DependencyInjection.cs:138-142`) and whose values degrade to
 MudBlazor's built-in English when a key reports `ResourceNotFound`
 (`MMCA.Common.UI/Globalization/ResxMudLocalizer.cs:7-20`). How MudBlazor *reaches* that fallback is
 replaced too: `AddUIShared` installs
 [`InvariantMudLocalizationInterceptor`](#invariantmudlocalizationinterceptor)
 (`MMCA.Common.UI/Globalization/InvariantMudLocalizationInterceptor.cs:37`) through MudBlazor's
 `AddLocalizationInterceptor`, which replaces the default regardless of whether `AddMudServices` ran
-first (`MMCA.Common.UI/DependencyInjection.cs:144`). The resolution order is unchanged (an English UI
+first (`MMCA.Common.UI/DependencyInjection.cs:156`). The resolution order is unchanged (an English UI
 culture, or no `MudLocalizer`, reads the built-in strings; any other culture asks the `MudLocalizer`
 and falls back on `ResourceNotFound`, `InvariantMudLocalizationInterceptor.cs:49-60`), and the
 English test is the *parent* language, so `en-US` counts as English while the neutral `en` goes
@@ -854,21 +875,34 @@ ASP.NET pipeline, replaces it after `AddUIShared` with an in-process applier
 ([`MauiCultureApplier`](group-26-device-capability-layer.md#mauicultureapplier), chapter 26). The
 development-only pseudo locale is the group's own i18n test harness:
 [`PseudoStringLocalizerFactory`](#pseudostringlocalizerfactory) decorates `IStringLocalizerFactory`
-unconditionally (`MMCA.Common.UI/DependencyInjection.cs:124`,
+unconditionally (`MMCA.Common.UI/DependencyInjection.cs:136`,
 `MMCA.Common.UI/Globalization/PseudoStringLocalizerFactory.cs:11`) so every `IStringLocalizer` in the
 host is wrapped in a [`PseudoStringLocalizer`](#pseudostringlocalizer) at once, and
 [`PseudoLocalizer`](#pseudolocalizer) accents every letter, pads the text and wraps the result in a
 bracket sentinel while leaving `{ }` placeholders verbatim
 (`MMCA.Common.UI/Globalization/PseudoLocalizer.cs:20-30`), which makes hard-coded strings,
 fixed-width layouts and concatenated fragments all visible in one pass (`PseudoLocalizer.cs:12-19`).
+A host that adds a culture the framework does not ship translates the framework's own UI resources
+(`SharedResource`, `MudTranslations`) with `AddUiResourceTranslations<TFrameworkResource, TTranslations>()`,
+which registers one [`UiResourceTranslation`](#uiresourcetranslation) record
+(`MMCA.Common.UI/Globalization/UiResourceTranslation.cs:11`, `MMCA.Common.UI/DependencyInjection.cs:386-390`).
+[`TranslationOverlayStringLocalizerFactory`](#translationoverlaystringlocalizerfactory)
+(`MMCA.Common.UI/Globalization/TranslationOverlayStringLocalizerFactory.cs:20`), decorated under the
+pseudo factory so the pseudo locale still transforms every string (`DependencyInjection.cs:131-136`),
+returns a private [`TranslationOverlayStringLocalizer`](#translationoverlaystringlocalizer) (`:59`) for a
+resource with a registration, consulting the host's translations first and the framework's resource as
+the fallback, and the inner localizer unchanged for every other type (`:7-11`). The overlay applies
+only while the UI culture's language is outside `SupportedCultures.FrameworkCultures`, so an English or
+Spanish string always comes from the framework (`:13-16`,
+[ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)).
 Even the snackbar text is localized: [`ErrorMessages`](#errormessages) keeps its static call sites but
 resolves each message from `SharedResource` once the root layout hands it a localizer, falling back to
 the English format string until then (`MMCA.Common.UI/Pages/Common/ErrorMessages.cs:24`, `:33`), and
 it never renders an exception's own `Message`, because raw exception text is neither localizable nor
 safe to surface (`ErrorMessages.cs:14-22`). Time is shown on the viewer's clock rather than the
 server's: [`ViewerTimeZone`](#viewertimezone)
-(`MMCA.Common.UI/Services/Culture/ViewerTimeZone.cs:22`, registered scoped at
-`MMCA.Common.UI/DependencyInjection.cs:239`) reads the browser's IANA zone once per scope through
+(`MMCA.Common.UI/Services/Culture/ViewerTimeZone.cs:23`, registered scoped at
+`MMCA.Common.UI/DependencyInjection.cs:256`) reads the browser's IANA zone once per scope through
 `time-zone.js`, resolves it with `TimeZoneInfo`, and converts to UTC until then or whenever the zone
 cannot be read, never to the server's own zone, which on Blazor Server and during prerender is the
 wrong answer for every viewer elsewhere (`ViewerTimeZone.cs:6-20`, `:36`). Its `Format` renders nothing until the browser has been asked, so a prerendered UTC time never paints only to jump to the viewer's clock after hydration (`:11-12`). A page calls
@@ -905,7 +939,7 @@ so the host can add it to `AdditionalAssemblies` for route discovery, and five d
 component types to render: in the app bar for a signed-in user, in the app bar for every visitor (a site search box, or a cart a signed-out shopper also uses), at the root layout, at the top of the main content region, and in the layout footer (`IUIModule.cs:5-40`, the footer collection documented from `:41`). The
 registration prologue is shared too: `AddUIModule<TModule>()` runs one Scrutor scan that picks up
 every `IEntityService<,>` implementation in the module's assembly as scoped, then registers the
-descriptor as a singleton (`MMCA.Common.UI/DependencyInjection.cs:486-495`), so a module's own
+descriptor as a singleton (`MMCA.Common.UI/DependencyInjection.cs:521-530`), so a module's own
 `Add{Module}UI()` no longer carries its own copy of that scan and can still register services that
 must win afterwards. [`UIModuleConfiguration`](#uimoduleconfiguration) lets a host switch a module off
 through `Modules:{name}:Enabled`, defaulting to enabled when the section is absent
@@ -996,7 +1030,7 @@ router's gate ever ran, for a page that does not exist on this host
 (`MMCA.Common.UI/Notifications/NotificationPageAuthorizationHandler.cs:16`) passes an authenticated
 caller, and every caller while the host hides the pages, reusing the gate's own predicate so the two
 cannot disagree (`:26-30`); `AddUIShared` registers the policy and the handler for every host
-(`MMCA.Common.UI/DependencyInjection.cs:79-86`).
+(`MMCA.Common.UI/DependencyInjection.cs:86-93`).
 
 **Administration screens ship as components, not pages.** Identity administration is the second
 finished feature in the package
@@ -1086,11 +1120,11 @@ and `[Rubric §18, UI Architecture]`.
 
 **Writes made offline, and a log the app can show.** [`IOfflineWriteQueue`](#iofflinewritequeue)
 (`MMCA.Common.UI/Services/Offline/IOfflineWriteQueue.cs:11`), registered scoped by
-`AddOfflineWriteQueue` (`MMCA.Common.UI/DependencyInjection.cs:416`), is a durable queue in the
+`AddOfflineWriteQueue` (`MMCA.Common.UI/DependencyInjection.cs:451`), is a durable queue in the
 device's local store: each entry belongs to the user signed in when it was queued and is replayed
 through the [`IOfflineWriteHandler`](#iofflinewritehandler) registered for its kind, matched ordinally
 (`IOfflineWriteQueue.cs:5-10`, `MMCA.Common.UI/Services/Offline/IOfflineWriteHandler.cs:5-9`).
-[`OfflineWriteQueue`](#offlinewritequeue) (`MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:58`)
+[`OfflineWriteQueue`](#offlinewritequeue) (`MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:60`)
 keeps the whole queue as one list under one semaphore, so concurrent callers of one instance never
 lose a write, while two tabs or two circuits over one store are not coordinated (`:15-20`). A replay
 walks the user's entries oldest first: an entry older than `MaxAge` is discarded as `Expired` without
@@ -1109,9 +1143,11 @@ back online, on the notifier component's first interactive render, and from a si
 the injected `TimeProvider`, first set 5 seconds after a replayable write is queued online, whose delay
 doubles after each pass that settled nothing and returns to the initial delay after one that settled a
 write; the timer is removed when nothing is left to retry, when the device goes offline and on dispose
-(`:41-53`, `:61`). Signing out clears the local store and the queue with it (`:54-56`; the clear is the
-optional `ILocalCacheStore` in [`AuthUIService`](#authuiservice), `MMCA.Common.UI/Services/Auth/AuthUIService.cs:54`,
-`:629`). Separately, `AddInAppDiagnostics` registers [`InAppLogBuffer`](#inapplogbuffer)
+(`:41-53`, `:61`). Every identity transition (sign-in, sign-out, a session ended on the server)
+clears the local store and the queue with it, so a write queued under one account never replays under
+the next (`:54-57`; the clear is
+[`LocalCacheIdentityTransitionParticipant`](#localcacheidentitytransitionparticipant),
+`MMCA.Common.UI/Services/Auth/Transitions/LocalCacheIdentityTransitionParticipant.cs:14`, `:21`). Separately, `AddInAppDiagnostics` registers [`InAppLogBuffer`](#inapplogbuffer)
 (`MMCA.Common.UI/Services/Diagnostics/InAppLogBuffer.cs:11`), a bounded, thread-safe in-memory ring
 buffer filled by [`InAppLoggerProvider`](#inapploggerprovider) and read by the `InAppDiagnosticsLog`
 component, held only in process memory so nothing is written to disk or sent anywhere and the entries
@@ -1142,9 +1178,9 @@ and fails the boot when displaced (`:62-67`).
 **How it wires up at startup.** A host's `Program.cs` calls `AddUIShared(configuration)` once, a C#
 `extension(IServiceCollection)` member (see
 [primer §4](00-primer.md#4-c-build-and-code-style-conventions)) on
-[`DependencyInjection`](#dependencyinjection) (`MMCA.Common.UI/DependencyInjection.cs:36`, `:44`).
+[`DependencyInjection`](#dependencyinjection) (`MMCA.Common.UI/DependencyInjection.cs:38`, `:46`).
 In order it binds and **validates on start** [`ApiSettings`](#apisettings), so a missing endpoint
-fails the host rather than the first request (`:49-52`; its `WasmApiEndpoint` lets the server call an
+fails the host rather than the first request (`:56-59`; its `WasmApiEndpoint` lets the server call an
 internal URL while the browser is handed an external one,
 `MMCA.Common.UI/Common/Settings/ApiSettings.cs:10`, `:19-25`); binds
 [`LayoutSettings`](#layoutsettings), `LegalSettings`, `RegistrationSettings`, [`SignInSettings`](#signinsettings) and
@@ -1152,20 +1188,21 @@ internal URL while the browser is handed an external one,
 of them keeps the compiled-in defaults; `TryAdd`s `TimeProvider.System` as the clock those
 staleness policies are measured against; registers the
 notification pages' and two-factor page's authorization policies with their handlers, and the
-page-permission policy configurator and handler (`:82-114`); sets up localization, the
-pseudo/Mud localizer decorators, the snackbar defaults and the MudBlazor localization interceptor
-(`:116-144`); registers the auth and culture delegating handlers and the named
+page-permission policy configurator and handler (`:93-121`); sets up localization, the
+translation-overlay and pseudo localizer decorators, the Mud localizer, the snackbar defaults and the
+MudBlazor localization interceptor (`:124-156`); registers the auth and culture delegating handlers and the named
 `"APIClient"` whose base address comes from `ApiSettings` and whose timeout is pinned to
 [`HttpResilienceDefaults`](group-16-aspire-orchestration.md#httpresiliencedefaults)`.TotalRequestTimeout`
 rather than the BCL's arbitrary 100s, so the transport never pre-empts the resilience budget
-(`:146-181`; when `Api:SameOriginApiEndpoint` is configured the base address is that proxy endpoint
+(`:160-193`; when `Api:SameOriginApiEndpoint` is configured the base address is that proxy endpoint
 and [`SameOriginProxyRequestHandler`](#sameoriginproxyrequesthandler) joins as the innermost handler,
-`:154-155`, `:170`, `:183-189`); calls `AddCommonUiFacades()` for the toast, dialog and pending-toast
-facades (`:193`); then `TryAdd`s [`AuthUIService`](#authuiservice) (`:196`),
-[`SignOutNavigator`](#signoutnavigator) (`:199`), the email-confirmation client (`:203`), the
-terms-acceptance client (`:220`), the [`OAuthFlowStateStore`](#oauthflowstatestore) (`:224`),
-the two list-page state services (`:225-226`), [`ThemeService`](#themeservice) (`:229`),
-[`EndpointCultureApplier`](#endpointcultureapplier) (`:235`), `ViewerTimeZone` (`:239`),
+`:166-167`, `:182`, `:195-201`); calls `AddCommonUiFacades()` for the toast, dialog and pending-toast
+facades (`:205`); then `TryAdd`s [`AuthUIService`](#authuiservice) (`:208`), the
+[`LocalCacheIdentityTransitionParticipant`](#localcacheidentitytransitionparticipant) (`:213`),
+[`SignOutNavigator`](#signoutnavigator) (`:216`), the email-confirmation client (`:220`), the
+terms-acceptance client (`:237`), the [`OAuthFlowStateStore`](#oauthflowstatestore) (`:241`),
+the two list-page state services (`:242-243`), [`ThemeService`](#themeservice) (`:246`),
+[`EndpointCultureApplier`](#endpointcultureapplier) (`:252`), `ViewerTimeZone` (`:256`),
 [`NavigationPublicLinkBuilder`](#navigationpubliclinkbuilder) behind
 [`IPublicLinkBuilder`](#ipubliclinkbuilder) (share-sheet and QR links resolved against the browser
 origin, which a MAUI head replaces because its WebView origin is a virtual host nobody else can open,
@@ -1176,27 +1213,27 @@ default [`IOAuthUISettings`](#ioauthuisettings), registered with `TryAdd` as
 from the `OAuth` section for a server host and from pre-computed `Enabled` flags for a WASM client, so a
 head that configures no provider registers nothing and a head with its own rule registers it before
 or after the call
-(`:251-257`, `MMCA.Common.UI/Services/Auth/OAuth/ConfigurationOAuthUISettings.cs:20`, `:5-11`); and finally
-calls `AddDeviceCapabilityDefaults()` so every capability contract resolves on every head (`:266`,
+(`:268-274`, `MMCA.Common.UI/Services/Auth/OAuth/ConfigurationOAuthUISettings.cs:20`, `:5-11`); and finally
+calls `AddDeviceCapabilityDefaults()` so every capability contract resolves on every head (`:283`,
 [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html), chapter 26).
 The `TryAdd*` discipline is what lets a consumer pre-register its own implementation and win. Browser
-hosts add `AddClientAuthSessionCookieSync()` (`:303`) and `AddWasmFormFactor()` (`:315`); a
-Blazor Server head adds `AddCommonServerTokenStorage()`, `AddCommonBlazorCsp()` (before
-`AddCommonSecurityHeaders`, so it beats the `TryAdd`ed static provider) and
-`AddCommonWebFormFactor()` from `MMCA.Common.UI.Web`
-(`MMCA.Common.UI.Web/DependencyInjection.cs:40`, `:67`, `:85`; the first also registers `BrowserOriginHandler`, `:47-48`) plus the
+hosts add `AddClientAuthSessionCookieSync()` (`:320`); a
+Blazor Server head adds `AddCommonServerTokenStorage()` and `AddCommonBlazorCsp()` (before
+`AddCommonSecurityHeaders`, so it beats the `TryAdd`ed static provider) from `MMCA.Common.UI.Web`
+(`MMCA.Common.UI.Web/DependencyInjection.cs:45`, `:75`; the first also registers `BrowserOriginHandler`
+and the circuit-routed storage, `:51`, `:56-58`) plus the
 `UseAuthenticatedNoStore()` middleware. A Blazor Web host that should install as a web app with an offline page also maps `MapCommonServiceWorker()` from [`ServiceWorkerEndpointExtensions`](#serviceworkerendpointextensions) (`MMCA.Common.UI.Web/Pwa/ServiceWorkerEndpointExtensions.cs:15`, `:60-70`): an anonymous `GET /service-worker.js` at the root so the worker's scope covers the whole site, excluded from the OpenAPI description and served `no-cache` (`:17-18`, `:34-37`), while the host supplies the app identity (manifest, icons, `theme-color`, `:10-14`). The worker never caches pages or data, because a server-rendered page carries the signed-in user's data: it sends every GET navigation to the network and falls back to the offline page only when the network fails, leaving every other request to the browser (`:40-46`). The package version is written into the embedded script, so each framework release is a byte change the browser installs on its next update check (`:48-51`, `:73-84`), and setting `Pwa:ServiceWorker:Enabled` to `false` serves a retired worker with no fetch handler that deletes the offline cache, so retiring a bad worker is a configuration change rather than a release (`:24`, `:52-57`, `:64-66`). The administration screens are opt-in on the same pattern:
 `AddUserAdministrationUI<TUserDto>()` registers the generic service and **forwards** the non-generic
 actions contract to that same instance, so the roster and the actions it performs go through one
-object and one substitute in a test (`MMCA.Common.UI/DependencyInjection.cs:324-331`), and
-`AddRoleAdministrationUI()` registers the role client (`:359-361`); nothing in the framework calls
+object and one substitute in a test (`MMCA.Common.UI/DependencyInjection.cs:341-348`), and
+`AddRoleAdministrationUI()` registers the role client (`:367-369`); nothing in the framework calls
 either, so an app serving no administration endpoints registers nothing and the components are
 simply never rendered. An
 SSR host behind the gateway also calls `AddTrustedCallerHeader(configuration)`, which composes
 [`TrustedCallerHandler`](#trustedcallerhandler)
 (`MMCA.Common.UI.Web/Security/TrustedCallerHandler.cs:35`) onto **every** `HttpClient` the host creates,
 inserted at index 0 so the origin gate judges the authority the caller wrote rather than one Aspire's
-service-discovery handler has already rewritten (`MMCA.Common.UI.Web/DependencyInjection.cs:112`,
+service-discovery handler has already rewritten (`MMCA.Common.UI.Web/DependencyInjection.cs:121`,
 `:143-156`), and registers nothing at all when no secret, header name or parseable gateway origin is
 configured (the early return at `:137`). The breadth is the point: the call that suffers most from the gateway's per-IP
 limiter partition, the cookie-session token refresh, is created by the framework under a name a host
@@ -1204,7 +1241,7 @@ cannot reach, while the handler itself stays narrow, stamping the secret only on
 scheme, host and port match the gateway origin and replacing rather than appending the header, because
 the gateway compares one single-valued header in constant time (`TrustedCallerHandler.cs:9-27`,
 `:67-79`). [`UISharedAssemblyReference`](#uisharedassemblyreference)
-(`MMCA.Common.UI/DependencyInjection.cs:501`) is the marker other assemblies scan against.
+(`MMCA.Common.UI/DependencyInjection.cs:536`) is the marker other assemblies scan against.
 
 **How a WebAssembly client learns its API address.** The WASM bundle is static, so the API base
 address is fetched at runtime rather than baked in. On the server side,
@@ -1273,10 +1310,18 @@ half star shows at .5 and above, `:6-11`, `:16`, `:31-33`, `:46-54`), which the 
 speaker dashboards render
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Feedback/OrganizerSessionFeedback.razor:67`);
 [`ApiFileDownloadButton`](#apifiledownloadbutton)
-(`MMCA.Common.UI/Components/Forms/ApiFileDownloadButton.razor.cs:20`), which gives browsers a plain download
-link and native heads a fetch-then-save flow through the head's `ISensitiveFileSaver`, stripping
-directory segments from the supplied file name so a value built from entity data cannot steer the write
-out of the staging folder (`:11-19`, `:30-39`);
+(`MMCA.Common.UI/Components/Forms/ApiFileDownloadButton.razor.cs:19`), which gives browsers a plain download
+link and native heads a fetch-stage-share flow, stripping directory segments and rooted paths from the
+supplied file name so a value built from entity data cannot steer the write out of the staging folder
+(`:10-18`, `:29-38`); the native fetch goes through the static
+[`ApiFileFetcher`](#apifilefetcher) (`MMCA.Common.UI/Services/Api/ApiFileFetcher.cs:33`, called at
+`ApiFileDownloadButton.razor.cs:223`), shared with any UI service that has a file-returning endpoint,
+which reads the body into an [`ApiFile`](#apifile) record of bytes, `Content-Disposition` file name and
+content type (`MMCA.Common.UI/Services/Api/ApiFile.cs:17`), never throws for a server answer or a
+transport fault, retries a transient failure like `AuthenticatedServiceBase`, and refuses a body over
+the 25 MiB `DefaultMaxBytes` with the `Http.FileTooLarge` error code, up front from `Content-Length` or
+as soon as a chunked body passes the cap (`ApiFileFetcher.cs:10-31`, `:36`, `:39`; the code's English
+message is replaced on display at `MMCA.Common.UI/Common/ResultUiExtensions.cs:418`);
 and [`MauiBackNavigationBridge`](#mauibacknavigationbridge) with its
 [`BackNavigationResult`](#backnavigationresult) for MAUI hardware-back handling, which reports both
 whether `history.back()` fired and whether the WebView is at the root of its stack so a host can decide
@@ -1325,15 +1370,15 @@ lives.
 
 ### UISharedAssemblyReference
 
-> MMCA.Common.UI · `MMCA.Common.UI` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:505` · Level 0 · class
+> MMCA.Common.UI · `MMCA.Common.UI` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:540` · Level 0 · class
 
 - **What it is**: an empty marker class whose only job is to give code a compile-checked `typeof(...).Assembly` handle on the shared UI assembly.
 - **Depends on**: nothing.
 - **Concept introduced, the assembly-marker type.** Reflection over an assembly needs an `Assembly` instance, and there are two ways to get one: a string (`Assembly.Load("MMCA.Common.UI")`, which fails at run time when someone renames the project) or a type reference (`typeof(UISharedAssemblyReference).Assembly`, which fails at compile time and is carried along by a rename refactoring). Every layer of the framework ships an equivalent marker; this is the UI layer's. `[Rubric §15, Best Practices & Code Quality]` assesses exactly this kind of refactor-safety over stringly-typed lookups.
-- **Walkthrough**: a single declaration using the semicolon type body, `public class UISharedAssemblyReference;` (`DependencyInjection.cs:505`), with its doc comment on line 513. It shares a file with [DependencyInjection](#dependencyinjection) but is declared at namespace scope **beneath** it, outside that static class, because a type nested inside a static class could not serve as a public marker the same way. It carries no members, so nothing can accidentally depend on state it does not have.
+- **Walkthrough**: a single declaration using the semicolon type body, `public class UISharedAssemblyReference;` (`DependencyInjection.cs:540`), with its doc comment on line 513. It shares a file with [DependencyInjection](#dependencyinjection) but is declared at namespace scope **beneath** it, outside that static class, because a type nested inside a static class could not serve as a public marker the same way. It carries no members, so nothing can accidentally depend on state it does not have.
 - **Why it's built this way**: type-only, public and empty is the whole point. It is the assembly's identity expressed as a symbol the compiler tracks.
 - **Where it's used**: the architecture fitness suite is the real consumer. `CommonArchitectureMap` registers the assembly as the framework's UI layer with `Framework(Layer.Ui, typeof(Common.UI.UISharedAssemblyReference).Assembly)` (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/CommonArchitectureMap.cs:27`), which is what lets the shared layer-dependency rules know which assembly *is* the UI layer; `AnonymousEndpointTests` includes it in the assemblies it scans (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Api/AnonymousEndpointTests.cs:19`); and `NavigationContractTests` enumerates its types with `typeof(UI.UISharedAssemblyReference).Assembly.GetTypes()` (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/NavigationContractTests.cs:105`). `[Rubric §34, Architecture Governance & Documentation]` applies: this one-line type is what makes a layer boundary machine-checkable.
-- **Caveats / not-in-source**: the doc comment (`DependencyInjection.cs:504`) offers "e.g., for assembly scanning" as the motivating case, but no assembly-scanning registration in this file takes its scan root from this marker. `AddUIModule<TModule>()` passes `typeof(TModule).Assembly` to `AddAssignableTypes` (`DependencyInjection.cs:493-497`), taking the root from the module descriptor's own assembly instead. Trust the call sites: the current consumers are the architecture tests.
+- **Caveats / not-in-source**: the doc comment (`DependencyInjection.cs:539`) offers "e.g., for assembly scanning" as the motivating case, but no assembly-scanning registration in this file takes its scan root from this marker. `AddUIModule<TModule>()` passes `typeof(TModule).Assembly` to `AddAssignableTypes` (`DependencyInjection.cs:528-532`), taking the root from the module descriptor's own assembly instead. Trust the call sites: the current consumers are the architecture tests.
 
 ---
 
@@ -1343,7 +1388,7 @@ lives.
 
 - **What it is**: the attribute a Blazor page puts on itself to require a signed-in caller whose token carries a given permission claim, in every UI head (web, WebAssembly and MAUI), for example `@attribute [HasPagePermission(ConferencePermissions.ActivitiesManage)]` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Activities/ActivityList.razor:2`).
 - **Depends on**: [PagePermissionPolicy](#pagepermissionpolicy); `Microsoft.AspNetCore.Authorization.AuthorizeAttribute` (`HasPagePermissionAttribute.cs:1`, `:19`).
-- **Concept introduced, the page-side twin of a menu permission.** The doc comment (`HasPagePermissionAttribute.cs:5-10`) states the design goal: the attribute and [NavItem](#navitem)'s `RequiredPermission` check the claim with the same `HasPermissionClaim` ([ClaimsPrincipalExtensions](group-08-auth.md#claimsprincipalextensions), `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:128`), so a menu entry gated on a permission and the page it opens cannot disagree; the menu runs that check at `MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor.cs:125`. `[Rubric §25, Navigation & IA]` assesses whether navigation and route access are consistent; here the two derive from one predicate. `[Rubric §26, Front-End Security]` assesses route guards: the attribute derives from `AuthorizeAttribute`, so the Blazor router's standard `[Authorize]` handling applies it, rather than each page checking in code. The server-side counterpart is [ADR-020](https://ivanball.github.io/docs/adr/020-permission-based-authorization.html)'s API permission policy; this attribute is a UI guard only, and the API still authorizes every call itself.
+- **Concept introduced, the page-side twin of a menu permission.** The doc comment (`HasPagePermissionAttribute.cs:5-10`) states the design goal: the attribute and [NavItem](#navitem)'s `RequiredPermission` check the claim with the same `HasPermissionClaim` ([ClaimsPrincipalExtensions](group-08-auth.md#claimsprincipalextensions), `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:129`), so a menu entry gated on a permission and the page it opens cannot disagree; the menu runs that check at `MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor.cs:125`. `[Rubric §25, Navigation & IA]` assesses whether navigation and route access are consistent; here the two derive from one predicate. `[Rubric §26, Front-End Security]` assesses route guards: the attribute derives from `AuthorizeAttribute`, so the Blazor router's standard `[Authorize]` handling applies it, rather than each page checking in code. The server-side counterpart is [ADR-020](https://ivanball.github.io/docs/adr/020-permission-based-authorization.html)'s API permission policy; this attribute is a UI guard only, and the API still authorizes every call itself.
 - **Walkthrough**: `[AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = true)]` (`HasPagePermissionAttribute.cs:18`). The constructor passes `PagePermissionPolicy.NameFor(permission)` to the base as the policy name and keeps the raw permission (`HasPagePermissionAttribute.cs:23-24`), exposed as `Permission` (`HasPagePermissionAttribute.cs:27`) so the configurator can read it back by reflection.
 - **Why it's built this way**: the second paragraph of the doc comment (`HasPagePermissionAttribute.cs:11-16`) gives the two decisions. No registration is needed, because `AddUIShared` registers one policy per permission declared on a component in `MMCA.Common.UI` or in any registered UI module's assembly (see [PagePermissionPolicyConfigurator](#pagepermissionpolicyconfigurator)). And the check reads the claim only, because a UI head has no permission registry, so it suits a host whose token issuer stamps permission claims; a role-only token never passes.
 - **Where it's used**: ADC's Conference management pages (for example the activity, category and event list, create and detail pages, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/EventList.razor:2`); the module descriptor notes that its nav items require the same permissions so an editor sees exactly the entries its grant opens (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/ConferenceUIModule.cs:27`). The permission-coverage fitness rule reads the attribute by full name and its `Permission` value (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Api/ArchitectureRules.PermissionCoverage.cs:9`, `:120`).
@@ -1359,7 +1404,7 @@ lives.
 - **Concept**: cross-reference [NotificationPageAuthorizationHandler](#notificationpageauthorizationhandler), which uses the same `HasPermissionClaim` for its optional permission (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Notifications/NotificationPageAuthorizationHandler.cs:39`).
 - **Walkthrough**: `HandleRequirementAsync` (`PagePermissionAuthorizationHandler.cs:15-28`) guards both arguments (`:19-20`), calls `context.Succeed(requirement)` only when `context.User.HasPermissionClaim(requirement.Permission)` (`:22-25`), and returns `Task.CompletedTask` (`:27`). It never calls `Fail`, so a missing claim simply leaves the requirement unmet.
 - **Why it's built this way**: the doc comment (`PagePermissionAuthorizationHandler.cs:6-11`) calls `HasPermissionClaim` the framework's single definition of a token-granted permission and the same check the nav menu runs, so page and menu entry cannot disagree. The handler does not test authentication itself: the policy adds `RequireAuthenticatedUser()` (`PagePermissionPolicyConfigurator.cs:39`), so an unauthenticated principal never passes.
-- **Where it's used**: registered by `AddUIShared` through `TryAddEnumerable` as a transient `IAuthorizationHandler` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:113-114`).
+- **Where it's used**: registered by `AddUIShared` through `TryAddEnumerable` as a transient `IAuthorizationHandler` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:120-121`).
 
 ---
 
@@ -1372,43 +1417,45 @@ lives.
 - **Concept introduced, options configuration as late discovery.** An `IConfigureOptions<T>` runs when the options instance is first built, not when it is registered. The doc comment (`PagePermissionPolicyConfigurator.cs:8-14`) relies on exactly that: it runs after the host has registered its modules, so the module list it scans is complete regardless of whether `AddUIShared` was called before or after the `Add{Module}UI()` calls. `[Rubric §33, Developer Experience]` assesses how many steps a common change takes; adding a guarded page here is one attribute.
 - **Walkthrough**: `Configure` (`PagePermissionPolicyConfigurator.cs:20-43`) builds the permission set as one LINQ pipeline (`:24-31`): every module's `Assembly` (`:25`), plus the framework's own UI assembly (`:26`), deduplicated (`:27`), flattened to their types through `LoadableTypes` (`:28`), each type's `HasPagePermissionAttribute`s read with `inherit: true` (`:29`), projected to `Permission` (`:30`) and deduplicated ordinally (`:31`). For each permission it computes the policy name (`:35`) and, only when `options.GetPolicy(name)` is null (`:36`), adds a policy that requires an authenticated user and a [PagePermissionRequirement](#pagepermissionrequirement) (`:38-40`). `LoadableTypes` (`:47-57`) returns `assembly.GetTypes()` and, on a `ReflectionTypeLoadException`, the types that did load (`:53-55`); its comment (`:45-46`) explains that a module assembly referencing something the head does not load would otherwise fail the whole scan.
 - **Why it's built this way**: keeping an existing policy of the same name (`:36`) leaves the host the last word, consistent with the `TryAdd` convention of [DependencyInjection](#dependencyinjection). Scanning the registered modules, rather than every loaded assembly, bounds the reflection to the assemblies that can contribute routable pages.
-- **Where it's used**: registered by `AddUIShared` through `TryAddEnumerable` as a transient `IConfigureOptions<AuthorizationOptions>` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:111-112`); its module list comes from the `AddSingleton<IUIModule, TModule>()` that `AddUIModule<TModule>()` performs (`DependencyInjection.cs:499`).
+- **Where it's used**: registered by `AddUIShared` through `TryAddEnumerable` as a transient `IConfigureOptions<AuthorizationOptions>` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:118-119`); its module list comes from the `AddSingleton<IUIModule, TModule>()` that `AddUIModule<TModule>()` performs (`DependencyInjection.cs:534`).
 - **Caveats / not-in-source**: the framework assembly is scanned too (`:26`), but no `.razor` or `.cs` file under `MMCA.Common/Source/Presentation` applies the attribute today, so in practice the policies come from module assemblies.
 
 ---
 
 ### DependencyInjection
 
-> MMCA.Common.UI · `MMCA.Common.UI` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:36` · Level 10 · class (static, with one `extension(IServiceCollection)` block)
+> MMCA.Common.UI · `MMCA.Common.UI` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:38` · Level 10 · class (static, with one `extension(IServiceCollection)` block)
 
-- **What it is**: the composition root of the UI layer. One `AddUIShared(configuration)` call wires the shared UI infrastructure every head needs (Blazor Server, WebAssembly, MAUI), and eleven smaller methods cover the per-head, per-module and per-opt-in registrations.
-- **Depends on**: nearly the whole group. Settings: [ApiSettings](#apisettings) / [ApiSettingsValidator](#apisettingsvalidator), [LayoutSettings](#layoutsettings), [LegalSettings](#legalsettings), [RegistrationSettings](#registrationsettings), [SignInSettings](#signinsettings), [NotificationBellOptions](#notificationbelloptions). Authorization: [NotificationPageRequirement](#notificationpagerequirement) / [NotificationPageAuthorizationHandler](#notificationpageauthorizationhandler), [TwoFactorPageRequirement](#twofactorpagerequirement) / [TwoFactorPageAuthorizationHandler](#twofactorpageauthorizationhandler), [PagePermissionPolicyConfigurator](#pagepermissionpolicyconfigurator) / [PagePermissionAuthorizationHandler](#pagepermissionauthorizationhandler). Localization: [PseudoStringLocalizerFactory](#pseudostringlocalizerfactory), [ResxMudLocalizer](#resxmudlocalizer), [InvariantMudLocalizationInterceptor](#invariantmudlocalizationinterceptor). Snackbar: [SnackbarDefaults](#snackbardefaults). HTTP: [AuthDelegatingHandler](#authdelegatinghandler), [CultureDelegatingHandler](#culturedelegatinghandler), [SameOriginProxyRequestHandler](#sameoriginproxyrequesthandler), [HttpResilienceDefaults](group-16-aspire-orchestration.md#httpresiliencedefaults). Facades: [IToastService](#itoastservice) / [MudToastService](#mudtoastservice), [IAppDialogService](#iappdialogservice) / [MudAppDialogService](#mudappdialogservice), [IPendingToastService](#ipendingtoastservice) / [PendingToastService](#pendingtoastservice). Services: [IAuthUIService](#iauthuiservice) / [AuthUIService](#authuiservice) (which also backs [ISignInLinkUIService](#isigninlinkuiservice) and [IPasskeyUIService](#ipasskeyuiservice)), [SignOutNavigator](#signoutnavigator), [IEmailConfirmationUIService](#iemailconfirmationuiservice) / [EmailConfirmationUIService](#emailconfirmationuiservice), [IOidcDiscoveryUIService](#ioidcdiscoveryuiservice) / [OidcDiscoveryUIService](#oidcdiscoveryuiservice), [ILegalAcceptanceUIService](#ilegalacceptanceuiservice) / [LegalAcceptanceUIService](#legalacceptanceuiservice), [OAuthFlowStateStore](#oauthflowstatestore), [ListPageStateService](#listpagestateservice), [ListPageQueryStateService](#listpagequerystateservice), [ThemeService](#themeservice), [ICultureApplier](#icultureapplier) / [EndpointCultureApplier](#endpointcultureapplier), [ViewerTimeZone](#viewertimezone), [IPublicLinkBuilder](#ipubliclinkbuilder) / [NavigationPublicLinkBuilder](#navigationpubliclinkbuilder), [IUserPreferenceWriter](#iuserpreferencewriter) / [ApiUserPreferenceWriter](#apiuserpreferencewriter), [IUserPreferenceReader](#iuserpreferencereader) / [ApiUserPreferenceReader](#apiuserpreferencereader), [IOAuthUISettings](#ioauthuisettings) / [ConfigurationOAuthUISettings](#configurationoauthuisettings), [IForbiddenReExecutionDetector](#iforbiddenreexecutiondetector) / [NoForbiddenReExecutionDetector](#noforbiddenreexecutiondetector), [ISessionCookieSync](#isessioncookiesync) / [JsFetchSessionCookieSync](#jsfetchsessioncookiesync). Opt-ins: [IUserAdminUIService<TUserDto>](#iuseradminuiservicetuserdto) / [UserAdminService<TUserDto>](#useradminservicetuserdto), [IUserAdminActionsUIService](#iuseradminactionsuiservice), [IRoleAdminUIService](#iroleadminuiservice) / [RoleAdminService](#roleadminservice), [IMachineClientAdminUIService](#imachineclientadminuiservice) / [MachineClientAdminService](#machineclientadminservice), [IViewAsGrantsUIService](#iviewasgrantsuiservice) / [ViewAsGrantsService](#viewasgrantsservice), [IAuditHistoryUIService](#iaudithistoryuiservice) / [AuditHistoryService](#audithistoryservice), [IOfflineWriteQueue](#iofflinewritequeue) / [OfflineWriteQueue](#offlinewritequeue) / [OfflineWriteQueueOptions](#offlinewritequeueoptions) / [IOfflineWriteHandler](#iofflinewritehandler), [IFeatureFlagAdminUIService](#ifeatureflagadminuiservice) / [FeatureFlagAdminService](#featureflagadminservice) / [FeatureFlagAdminUIOptions](#featureflagadminuioptions). Composition: [IUIModule](#iuimodule), [IEntityService<TEntityDTO, TIdentifierType>](#ientityservicetentitydto-tidentifiertype), and the framework's own internal registration helpers [ServiceCollectionDecoration](group-14-module-system-composition.md#servicecollectiondecoration) (`DecorateWith`, `AddAssignableTypes`) and [ScanRegistration](group-14-module-system-composition.md#scanregistration), reached through `using MMCA.Common.DependencyInjection` (`DependencyInjection.cs:7`). Externals: MudBlazor, and `Microsoft.AspNetCore.Authorization` plus `Microsoft.Extensions.{Configuration, DependencyInjection, Localization, Options}` (`DependencyInjection.cs:1-28`).
-- **Concept introduced, the composition root written as an `extension(T)` block.** The whole registration surface lives inside `extension(IServiceCollection services)` (`DependencyInjection.cs:38`) rather than as classic `this`-parameter extension methods; the class doc comment calls them C# extension members (`DependencyInjection.cs:32-35`). See [primer, C# extension(T) types](00-primer.md#c-extensiont-types--read-this-once) for the language mechanics, taught once. `[Rubric §15, Best Practices & Code Quality]` assesses one consistent idiom across layers, and this file matches the other `DependencyInjection` classes in every layer of the workspace. `[Rubric §33, Developer Experience]` assesses fail-fast startup and a small number of calls per host. `[Rubric §12, Performance & Scalability]` assesses whether concerns are wired once, centrally: localization, snackbar defaults, culture forwarding, authentication, page authorization and the HTTP time limit are all configured here rather than per page.
-- **Walkthrough**: twelve methods in the extension block.
-  - **`AddUIShared(IConfiguration configuration)`** (`:44-269`), in order:
-    - **Options.** [ApiSettings](#apisettings) binds with `.ValidateOnStart()` (`:49-51`) and `TryAddEnumerable` registers the source-generated [ApiSettingsValidator](#apisettingsvalidator) as its `IValidateOptions<ApiSettings>` (`:52`); the comment (`:46-48`) records why: the validator checks the data annotations with no reflection and no `Options.DataAnnotations` package on a WebAssembly client. A missing `ApiEndpoint` therefore fails the host at startup rather than at the first HTTP call. [LayoutSettings](#layoutsettings) binds without validation because empty defaults are acceptable (`:55-56`), and so do [LegalSettings](#legalsettings) (`:60-61`, the footer, registration-checkbox and terms-dialog links; an absent section leaves every URL empty, which renders none of them, per `:58-59`), [RegistrationSettings](#registrationsettings) (`:65-66`, the optional blocks of the shared register page; an absent section keeps every block), [SignInSettings](#signinsettings) (`:70-71`, the optional actions of the shared sign-in pages such as sign-in links under [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html); an absent section offers nothing new, per `:68-69`) and [NotificationBellOptions](#notificationbelloptions) (`:74-75`, an absent section leaving the compiled-in defaults, per `:73`).
-    - **Clock.** `TryAddSingleton(TimeProvider.System)` (`:80`), the clock the notification bell and the stale-toast sweep measure against, with a comment explaining both directions of the `TryAdd` (`:77-79`): a host that already registered one, as `AddInfrastructure` does, keeps it, and a test substitutes a `FakeTimeProvider`.
-    - **Page policies.** One `AddAuthorizationCore` call (`:86-102`) registers three policies: `NotificationPageRequirement.PolicyName` carrying a plain [NotificationPageRequirement](#notificationpagerequirement) (`:88-90`), `NotificationPageRequirement.ManagePolicyName` carrying one built with `NotificationPermissions.Manage` (`:91-93`), the policy for the history and compose pages, and `TwoFactorPageRequirement.PolicyName` carrying a [TwoFactorPageRequirement](#twofactorpagerequirement) (`:99-101`). `TryAddEnumerable` adds the transient [NotificationPageAuthorizationHandler](#notificationpageauthorizationhandler) and [TwoFactorPageAuthorizationHandler](#twofactorpageauthorizationhandler) (`:103-106`). The comments state the shared rule: `[Authorize]` semantics (plus `notifications:manage` for the history and compose pages), except that a host without the notification UI (no `AddNotificationUI`) lets the request reach the router, which answers 404 instead of the sign-in challenge or Access Denied (`:82-85`); the two-factor account page follows the same rule for a host without `AddTwoFactorUI`, and its policy is registered unconditionally so the page's attribute resolves in every host (`:95-98`). Then the page permission guards: `TryAddEnumerable` registers [PagePermissionPolicyConfigurator](#pagepermissionpolicyconfigurator) as a transient `IConfigureOptions<AuthorizationOptions>` (`:111-112`) and [PagePermissionAuthorizationHandler](#pagepermissionauthorizationhandler) as a transient `IAuthorizationHandler` (`:113-114`). The comment (`:108-110`, [ADR-020](https://ivanball.github.io/docs/adr/020-permission-based-authorization.html)) explains that there is one policy per permission a page declares through [HasPagePermissionAttribute](#haspagepermissionattribute), discovered from the registered UI modules when the options are first built, so a host adds a guarded page without a registration call of its own `[Rubric §26, Front-End Security]`.
-    - **Localization** ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)). `AddLocalization()` (`:117`) for `IStringLocalizer<T>`, then `DecorateWith<IStringLocalizerFactory, PseudoStringLocalizerFactory>()` (`:124`), the framework's own decoration helper on [ServiceCollectionDecoration](group-14-module-system-composition.md#servicecollectiondecoration), which throws when no `IStringLocalizerFactory` is registered (`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:166`). It is registered unconditionally because the pseudo-locale transform is inert under every other culture and the pseudo locale is only ever activatable in Development (`:119-123`). `TryAddTransient<MudBlazor.MudLocalizer, ResxMudLocalizer>()` (`:130`) localizes MudBlazor's own component text; the comment (`:126-129`) records why `TryAdd` is authoritative regardless of host registration order, namely that `AddMudServices` registers no `MudLocalizer` of its own and a DI resolution test guards that assumption.
-    - **Snackbar defaults.** `SnackbarDefaults.Register(services)` (`:135`) applies, through [SnackbarDefaults](#snackbardefaults), the snackbar position and on-screen cap every head shares; the comment (`:132-134`) notes that [MudToastService](#mudtoastservice)'s pinned-toast eviction is measured against that cap, and that it is registered as the first configure step, so a host that configures the snackbar itself still wins whichever order it calls `AddMudServices` in.
-    - **Interceptor.** `AddLocalizationInterceptor<InvariantMudLocalizationInterceptor>()` (`:144`) follows: MudBlazor's own default interceptor reads its built-in English strings by assigning `CultureInfo.CurrentUICulture` (invariant, then the previous value back), which writes an `AsyncLocal` culture into the calling context; on a MAUI hybrid head, where that is the main thread, nothing resets it and the app pins to its launch language even after a culture switch reloads the thread defaults. [InvariantMudLocalizationInterceptor](#invariantmudlocalizationinterceptor) reads the same resource under an explicit invariant culture instead, and registers with replace semantics so it wins whether `AddMudServices` ran before or after this call ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html) Decision 10) (`:137-143`).
-    - **The one HTTP client.** Both delegating handlers register transient (`:148-149`). Before the client itself, `usesSameOriginProxy` is computed from the raw configuration (`:154-155`): it is true only when `Api:SameOriginApiEndpoint` carries a value, which per the comment (`:151-153`) happens only on a WebAssembly client whose Server host opted into the same-origin API proxy ([ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html)) and handed that value down through `/client-config`; every other host (Server, MAUI, a WASM client of a host that did not opt in) keeps the pipeline unchanged. Then the named `"APIClient"` (`:158-181`), whose builder is kept in `apiClient` (`:158`) so a handler can be appended afterwards. Its factory resolves `IOptions<ApiSettings>` (`:165`) and sets `client.BaseAddress = new Uri(apiSettings.SameOriginApiEndpoint ?? apiSettings.ApiEndpoint!, UriKind.Absolute)` (`:170`): the same-origin proxy base, when present, replaces the gateway URL for data calls, and the comment (`:167-169`) notes the bootstrap has already resolved it to an absolute address. There is deliberately **no** hand-written endpoint guard, and the comment says why (`:160-164`): resolving `.Value` runs the `ApiSettingsValidator` registered above, so a missing `[Required]` endpoint already fails as an `OptionsValidationException`, and a second check would only give the same failure a different, less informative exception. `client.Timeout` is pinned to [HttpResilienceDefaults](group-16-aspire-orchestration.md#httpresiliencedefaults)`.TotalRequestTimeout` (`:176`), and the comment (`:172-175`) says why it matters: this is the one time limit on the client in every render mode, because WebAssembly and MAUI add no resilience handler and the Blazor web host (`AddMmcaBlazorWebHost`) removes the one `AddServiceDefaults()` puts on every factory client; it is the shared 90-second total-request timeout rather than the BCL's 100-second default `[Rubric §29, Resilience & Business Continuity]`. Default headers are cleared and `Accept: application/json` added (`:177-178`), and the two handlers chain in order (`:180-181`) so every outgoing call carries both the bearer token and the active UI culture as `Accept-Language` (`:146-147`). When `usesSameOriginProxy` is true, [SameOriginProxyRequestHandler](#sameoriginproxyrequesthandler) is registered transient and appended as the **innermost** handler (`:183-189`); the comment (`:185-186`) gives the reason for that position: it must see, and strip, every `Authorization` header the outer handlers or a service's `DefaultRequestHeaders` attached, and it stamps the proxy's CSRF header `[Rubric §26, Front-End Security]`.
-    - **Facades.** `services.AddCommonUiFacades()` (`:193`), factored out so a bUnit harness can register exactly these three without pulling in the whole shared-UI surface (`:191-192`).
-    - **Scoped services**, all via `TryAdd` so several composing hosts cannot double-register: [IAuthUIService](#iauthuiservice) to [AuthUIService](#authuiservice) (`:196`); [SignOutNavigator](#signoutnavigator) (`:199`, signing out and landing on a chosen page in one navigation without `RedirectToLogin` racing it, per `:198`); [IEmailConfirmationUIService](#iemailconfirmationuiservice) to [EmailConfirmationUIService](#emailconfirmationuiservice) (`:203`, the `/confirm-email` page's client per [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html); a separate interface rather than new `IAuthUIService` members, so a consumer's own `IAuthUIService` implementation keeps compiling, per the comment at `:201-202`); [ISignInLinkUIService](#isigninlinkuiservice) (`:207`) and [IPasskeyUIService](#ipasskeyuiservice) (`:212`, [ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html)), both mapped onto the framework's `AuthUIService` so a redeemed link or a passkey sign-in stores its tokens through the same path a password sign-in does (`:205-206`, `:209-211`; the passkey client is inert until a host offers passkeys through `SignIn:OfferPasskeys` or renders the passkeys panel); [IOidcDiscoveryUIService](#ioidcdiscoveryuiservice) to [OidcDiscoveryUIService](#oidcdiscoveryuiservice) (`:216`, home-realm discovery for the sign-in page's "Sign in with your organization" step, inert until the host configures an OIDC provider that declares email domains, per `:214-215`); [ILegalAcceptanceUIService](#ilegalacceptanceuiservice) to [LegalAcceptanceUIService](#legalacceptanceuiservice) (`:220`, the terms-acceptance client behind `TermsAcceptanceGate`, registered for every host and inert until a host renders the gate, per `:218-219`); [OAuthFlowStateStore](#oauthflowstatestore) (`:224`, binding an OAuth completion to the flow this client started so a deep-linked completion code from someone else's provider round trip is dropped instead of exchanged, per `:222-223`); [ListPageStateService](#listpagestateservice) (`:225`) and [ListPageQueryStateService](#listpagequerystateservice) (`:226`); [ThemeService](#themeservice) (`:229`, [ADR-028](https://ivanball.github.io/docs/adr/028-dark-theme-mode.html)); [ICultureApplier](#icultureapplier) defaulting to [EndpointCultureApplier](#endpointcultureapplier) (`:235`); [ViewerTimeZone](#viewertimezone) (`:239`, the viewer's browser time zone, so UTC instants such as notification and session times render on the clock the person reads, per `:237-238`); [IPublicLinkBuilder](#ipubliclinkbuilder) defaulting to [NavigationPublicLinkBuilder](#navigationpubliclinkbuilder) (`:245`); and the per-user preference writer and reader, [ApiUserPreferenceWriter](#apiuserpreferencewriter) and [ApiUserPreferenceReader](#apiuserpreferencereader) (`:248-249`), documented as best-effort and a no-op for an anonymous user (`:247`). Two singletons close the list: `TryAddSingleton<IOAuthUISettings>(_ => new ConfigurationOAuthUISettings(configuration))` (`:257`), which reads OAuth provider availability through [ConfigurationOAuthUISettings](#configurationoauthuisettings) from the OAuth section of the configuration handed to `AddUIShared`, offers no provider when there are no OAuth keys, and reads that configuration when first resolved so a source the head adds afterwards still counts; a head with its own rule registers it with `TryAdd` before the call or with `AddSingleton` after (`:251-256`), and `TryAddSingleton<IForbiddenReExecutionDetector, NoForbiddenReExecutionDetector>()` (`:262`), the not-found page's "is this a 403 re-execution" question, which always answers false because a WebAssembly or MAUI head has no request to read; the Blazor Web host replaces it with the request-reading one (`:259-261`).
-    - **Capabilities.** `AddDeviceCapabilityDefaults()` (`:266`, [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)) so every capability contract resolves on every head, registered here specifically so MAUI and browser hosts can override afterwards under last-registration-wins (`:264-265`).
-  - **`AddCommonUiFacades()`** (`:289-295`): three `TryAddScoped` calls, [IToastService](#itoastservice) to [MudToastService](#mudtoastservice) (`:291`), [IAppDialogService](#iappdialogservice) to [MudAppDialogService](#mudappdialogservice) (`:292`) and [IPendingToastService](#ipendingtoastservice) to [PendingToastService](#pendingtoastservice) (`:293`), the toast that survives a `forceLoad` navigation and is injected by the shared layout's `PendingToastHost`. Its doc comment (`:271-288`) is the clearest statement of the facade rule anywhere in the codebase: apart from the two Mud-backed implementations (and the `ConfirmationDialog` they open), the only framework type that names MudBlazor's `ISnackbar` is [StaleToastSweeper](#staletoastsweeper), which injects it to remove toasts a navigation left behind, asking `MudToastService` which of them are pinned (`:276-278`); pages, other components and the `Result` helpers depend on the contracts, so a test can record toasts without a rendered snackbar host. They are scoped to match the MudBlazor services they wrap, and the method is called both by `AddUIShared` and by the shipped bUnit base so a component test resolves the facades without the rest of the shared-UI surface (`:280-285`).
-  - **`AddClientAuthSessionCookieSync()`** (`:303-307`): one `TryAddScoped<ISessionCookieSync, JsFetchSessionCookieSync>()` (`:305`), the browser session-cookie sync. Its doc comment (`:297-302`) states the contract: it clears the HttpOnly session cookies at logout and writes nothing on sign-in, because the server is the only writer of those cookies. Called from both the Blazor Server host and the WebAssembly client.
-  - **`AddUserAdministrationUI<TUserDto>()`** (`:324-334`), the [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html) UI opt-in for user administration: registers [IUserAdminUIService<TUserDto>](#iuseradminuiservicetuserdto) to [UserAdminService<TUserDto>](#useradminservicetuserdto) (`:326`), then forwards [IUserAdminActionsUIService](#iuseradminactionsuiservice) to the same instance rather than registering it a second time (`:330-331`), so the actions the component performs and the reads the app makes go through one instance (and one substitute, in a test), per the comment at `:328-329`. The doc comment (`:309-323`) states the call convention (once per app, after `AddUIShared`, with the app's own administration DTO) and that an app which serves no administration endpoints registers nothing and the component the service backs is simply never rendered.
-  - **`AddRoleAdministrationUI()`** (`:350-355`): the non-generic [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html) sibling, registering [IRoleAdminUIService](#iroleadminuiservice) to [RoleAdminService](#roleadminservice) (`:352`). Its doc comment (`:336-349`) explains why it takes no type parameter unlike `AddUserAdministrationUI<TUserDto>()`: roles and permissions are strings the framework already owns, so there is no app DTO to name (`:343-344`).
-  - **`AddMachineClientAdministrationUI()`** (`:365-370`), the [ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html) opt-in: [IMachineClientAdminUIService](#imachineclientadminuiservice) to [MachineClientAdminService](#machineclientadminservice) (`:367`), the client the `MachineClientAdmin` page reads and writes the app's `Admin/MachineClients` endpoints through (`:357-364`).
-  - **`AddSupportAccessLogUI()`** (`:383-388`), the [ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html) opt-in: [IViewAsGrantsUIService](#iviewasgrantsuiservice) to [ViewAsGrantsService](#viewasgrantsservice) (`:385`), the client the `SupportAccessLog` page reads the app's `Admin/ViewAsGrants` endpoint through (`:372-382`).
-  - **`AddAuditHistoryUI()`** (`:402-407`), the [ADR-075](https://ivanball.github.io/docs/adr/075-audit-trail.html) opt-in: [IAuditHistoryUIService](#iaudithistoryuiservice) to [AuditHistoryService](#audithistoryservice) (`:404`), the HTTP client an `AuditHistoryPanel`'s `FetchPage` delegate reads an `AuditHistoryControllerBase` endpoint through; the doc comment (`:390-401`) adds that calling it again changes nothing and an app's own registration made first is kept.
-  - **`AddOfflineWriteQueue(Action<OfflineWriteQueueOptions>? configure = null)`** (`:420-432`): the opt-in durable offline write queue ([ADR-144](https://ivanball.github.io/docs/adr/144-offline-writes-and-delta-reads.html)). It registers [IOfflineWriteQueue](#iofflinewritequeue) to [OfflineWriteQueue](#offlinewritequeue) scoped (`:422`), because the browser connectivity service and local store it reads are scoped (`:410-411`), `TimeProvider.System` unless one is registered (`:423`), and [OfflineWriteQueueOptions](#offlinewritequeueoptions) with the optional callback applied (`:425-429`). The doc comment (`:409-419`) notes that Common's `MainLayout` already hosts the `OfflineWriteNotifier` that drains and reports the queue.
-  - **`AddOfflineWriteHandler<THandler>()`** (`:440-446`), constrained to `THandler : class, IOfflineWriteHandler` (`:441`): one `TryAddEnumerable` of a scoped [IOfflineWriteHandler](#iofflinewritehandler) (`:443`), the replay handler for one write kind, so registering the same handler type again adds nothing (`:434-439`).
-  - **`AddFeatureFlagAdministrationUI(params string[] sources)`** (`:461-470`), the [ADR-031](https://ivanball.github.io/docs/adr/031-feature-flag-management.html) opt-in: guards `sources` (`:463`), registers [IFeatureFlagAdminUIService](#ifeatureflagadminuiservice) to [FeatureFlagAdminService](#featureflagadminservice) (`:465`) and appends the sources to [FeatureFlagAdminUIOptions](#featureflagadminuioptions)`.Sources` (`:466-467`). Each source is the API route prefix of one service's `FeatureFlagsControllerBase` (for example `Admin/Conference/FeatureFlags`), so a multi-service host lists every service's flags in one table (`:454-456`).
-  - **`AddUIModule<TModule>()`** (`:490-500`), constrained to `TModule : class, IUIModule` (`:491`): an assembly scan through the framework's internal `AddAssignableTypes` helper ([ServiceCollectionDecoration](group-14-module-system-composition.md#servicecollectiondecoration)) over `typeof(TModule).Assembly`, registering every [IEntityService<TEntityDTO, TIdentifierType>](#ientityservicetentitydto-tidentifiertype) implementation scoped under each of its implemented interfaces ([ScanRegistration](group-14-module-system-composition.md#scanregistration)`.ImplementedInterfaces`) (`:493-497`), then `AddSingleton<IUIModule, TModule>()` (`:499`). The doc comment (`:472-485`) records the deliberate boundary: this is the two-step prologue every module's `Add{Module}UI()` opens with, and module-specific services stay with the caller **afterwards**, so a module whose service must beat a shared default still controls its own registration order. The type-parameter doc (`:486-489`) states the constraint that follows from using the descriptor's assembly as the scan root: it must live alongside the module's entity services and Razor pages. That same `IUIModule` registration is what [PagePermissionPolicyConfigurator](#pagepermissionpolicyconfigurator) enumerates to find guarded pages.
+- **What it is**: the composition root of the UI layer. One `AddUIShared(configuration)` call wires the shared UI infrastructure every head needs (Blazor Server, WebAssembly, MAUI), and twelve smaller methods cover the per-head, per-module and per-opt-in registrations.
+- **Depends on**: nearly the whole group. Settings: [ApiSettings](#apisettings) / [ApiSettingsValidator](#apisettingsvalidator), [LayoutSettings](#layoutsettings), [LegalSettings](#legalsettings), [RegistrationSettings](#registrationsettings), [SignInSettings](#signinsettings), [NotificationBellOptions](#notificationbelloptions). Authorization: [NotificationPageRequirement](#notificationpagerequirement) / [NotificationPageAuthorizationHandler](#notificationpageauthorizationhandler), [TwoFactorPageRequirement](#twofactorpagerequirement) / [TwoFactorPageAuthorizationHandler](#twofactorpageauthorizationhandler), [PagePermissionPolicyConfigurator](#pagepermissionpolicyconfigurator) / [PagePermissionAuthorizationHandler](#pagepermissionauthorizationhandler). Localization: [SupportedCultures](group-12-api-hosting-mapping.md#supportedcultures), [TranslationOverlayStringLocalizerFactory](#translationoverlaystringlocalizerfactory) / [UiResourceTranslation](#uiresourcetranslation), [PseudoStringLocalizerFactory](#pseudostringlocalizerfactory), [ResxMudLocalizer](#resxmudlocalizer), [InvariantMudLocalizationInterceptor](#invariantmudlocalizationinterceptor). Snackbar: [SnackbarDefaults](#snackbardefaults). HTTP: [AuthDelegatingHandler](#authdelegatinghandler), [CultureDelegatingHandler](#culturedelegatinghandler), [SameOriginProxyRequestHandler](#sameoriginproxyrequesthandler), [HttpResilienceDefaults](group-16-aspire-orchestration.md#httpresiliencedefaults). Facades: [IToastService](#itoastservice) / [MudToastService](#mudtoastservice), [IAppDialogService](#iappdialogservice) / [MudAppDialogService](#mudappdialogservice), [IPendingToastService](#ipendingtoastservice) / [PendingToastService](#pendingtoastservice). Services: [IAuthUIService](#iauthuiservice) / [AuthUIService](#authuiservice) (which also backs [ISignInLinkUIService](#isigninlinkuiservice) and [IPasskeyUIService](#ipasskeyuiservice)), [IIdentityTransitionParticipant](#iidentitytransitionparticipant) / [LocalCacheIdentityTransitionParticipant](#localcacheidentitytransitionparticipant) (run by [JwtAuthenticationStateProvider](#jwtauthenticationstateprovider)), [SignOutNavigator](#signoutnavigator), [IEmailConfirmationUIService](#iemailconfirmationuiservice) / [EmailConfirmationUIService](#emailconfirmationuiservice), [IOidcDiscoveryUIService](#ioidcdiscoveryuiservice) / [OidcDiscoveryUIService](#oidcdiscoveryuiservice), [ILegalAcceptanceUIService](#ilegalacceptanceuiservice) / [LegalAcceptanceUIService](#legalacceptanceuiservice), [OAuthFlowStateStore](#oauthflowstatestore), [ListPageStateService](#listpagestateservice), [ListPageQueryStateService](#listpagequerystateservice), [ThemeService](#themeservice), [ICultureApplier](#icultureapplier) / [EndpointCultureApplier](#endpointcultureapplier), [ViewerTimeZone](#viewertimezone), [IPublicLinkBuilder](#ipubliclinkbuilder) / [NavigationPublicLinkBuilder](#navigationpubliclinkbuilder), [IUserPreferenceWriter](#iuserpreferencewriter) / [ApiUserPreferenceWriter](#apiuserpreferencewriter), [IUserPreferenceReader](#iuserpreferencereader) / [ApiUserPreferenceReader](#apiuserpreferencereader), [IOAuthUISettings](#ioauthuisettings) / [ConfigurationOAuthUISettings](#configurationoauthuisettings), [IForbiddenReExecutionDetector](#iforbiddenreexecutiondetector) / [NoForbiddenReExecutionDetector](#noforbiddenreexecutiondetector), [ISessionCookieSync](#isessioncookiesync) / [JsFetchSessionCookieSync](#jsfetchsessioncookiesync). Opt-ins: [IUserAdminUIService<TUserDto>](#iuseradminuiservicetuserdto) / [UserAdminService<TUserDto>](#useradminservicetuserdto), [IUserAdminActionsUIService](#iuseradminactionsuiservice), [IRoleAdminUIService](#iroleadminuiservice) / [RoleAdminService](#roleadminservice), [IMachineClientAdminUIService](#imachineclientadminuiservice) / [MachineClientAdminService](#machineclientadminservice), [IViewAsGrantsUIService](#iviewasgrantsuiservice) / [ViewAsGrantsService](#viewasgrantsservice), [IAuditHistoryUIService](#iaudithistoryuiservice) / [AuditHistoryService](#audithistoryservice), [IOfflineWriteQueue](#iofflinewritequeue) / [OfflineWriteQueue](#offlinewritequeue) / [OfflineWriteQueueOptions](#offlinewritequeueoptions) / [IOfflineWriteHandler](#iofflinewritehandler), [IFeatureFlagAdminUIService](#ifeatureflagadminuiservice) / [FeatureFlagAdminService](#featureflagadminservice) / [FeatureFlagAdminUIOptions](#featureflagadminuioptions). Composition: [IUIModule](#iuimodule), [IEntityService<TEntityDTO, TIdentifierType>](#ientityservicetentitydto-tidentifiertype), and the framework's own internal registration helpers [ServiceCollectionDecoration](group-14-module-system-composition.md#servicecollectiondecoration) (`DecorateWith`, `AddAssignableTypes`) and [ScanRegistration](group-14-module-system-composition.md#scanregistration), reached through `using MMCA.Common.DependencyInjection` (`DependencyInjection.cs:7`). Externals: MudBlazor, and `Microsoft.AspNetCore.Authorization` plus `Microsoft.Extensions.{Configuration, DependencyInjection, Localization, Options}` (`DependencyInjection.cs:1-30`).
+- **Concept introduced, the composition root written as an `extension(T)` block.** The whole registration surface lives inside `extension(IServiceCollection services)` (`DependencyInjection.cs:40`) rather than as classic `this`-parameter extension methods; the class doc comment calls them C# extension members (`DependencyInjection.cs:34-37`). See [primer, C# extension(T) types](00-primer.md#c-extensiont-types--read-this-once) for the language mechanics, taught once. `[Rubric §15, Best Practices & Code Quality]` assesses one consistent idiom across layers, and this file matches the other `DependencyInjection` classes in every layer of the workspace. `[Rubric §33, Developer Experience]` assesses fail-fast startup and a small number of calls per host. `[Rubric §12, Performance & Scalability]` assesses whether concerns are wired once, centrally: localization, snackbar defaults, culture forwarding, authentication, page authorization and the HTTP time limit are all configured here rather than per page.
+- **Walkthrough**: thirteen methods in the extension block.
+  - **`AddUIShared(IConfiguration configuration)`** (`:46-286`), in order:
+    - **Culture list.** `SupportedCultures.Configure(...)` (`:50-51`) fills [SupportedCultures](group-12-api-hosting-mapping.md#supportedcultures) from the children of the `SupportedCultures.ConfigurationKey` section before anything is registered. Per the comment (`:48-49`, [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)), the culture switcher and the startup bootstrap iterate that list on this head too, and a WebAssembly client reads it from its own `wwwroot` appsettings.
+    - **Options.** [ApiSettings](#apisettings) binds with `.ValidateOnStart()` (`:56-58`) and `TryAddEnumerable` registers the source-generated [ApiSettingsValidator](#apisettingsvalidator) as its `IValidateOptions<ApiSettings>` (`:59`); the comment (`:53-55`) records why: the validator checks the data annotations with no reflection and no `Options.DataAnnotations` package on a WebAssembly client. A missing `ApiEndpoint` therefore fails the host at startup rather than at the first HTTP call. [LayoutSettings](#layoutsettings) binds without validation because empty defaults are acceptable (`:62-63`), and so do [LegalSettings](#legalsettings) (`:67-68`, the footer, registration-checkbox and terms-dialog links; an absent section leaves every URL empty, which renders none of them, per `:65-66`), [RegistrationSettings](#registrationsettings) (`:72-73`, the optional blocks of the shared register page; an absent section keeps every block), [SignInSettings](#signinsettings) (`:77-78`, the optional actions of the shared sign-in pages such as sign-in links under [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html); an absent section offers nothing new, per `:75-76`) and [NotificationBellOptions](#notificationbelloptions) (`:81-82`, an absent section leaving the compiled-in defaults, per `:80`).
+    - **Clock.** `TryAddSingleton(TimeProvider.System)` (`:87`), the clock the notification bell and the stale-toast sweep measure against, with a comment explaining both directions of the `TryAdd` (`:84-86`): a host that already registered one, as `AddInfrastructure` does, keeps it, and a test substitutes a `FakeTimeProvider`.
+    - **Page policies.** One `AddAuthorizationCore` call (`:93-109`) registers three policies: `NotificationPageRequirement.PolicyName` carrying a plain [NotificationPageRequirement](#notificationpagerequirement) (`:95-97`), `NotificationPageRequirement.ManagePolicyName` carrying one built with `NotificationPermissions.Manage` (`:98-100`), the policy for the history and compose pages, and `TwoFactorPageRequirement.PolicyName` carrying a [TwoFactorPageRequirement](#twofactorpagerequirement) (`:106-108`). `TryAddEnumerable` adds the transient [NotificationPageAuthorizationHandler](#notificationpageauthorizationhandler) and [TwoFactorPageAuthorizationHandler](#twofactorpageauthorizationhandler) (`:110-113`). The comments state the shared rule: `[Authorize]` semantics (plus `notifications:manage` for the history and compose pages), except that a host without the notification UI (no `AddNotificationUI`) lets the request reach the router, which answers 404 instead of the sign-in challenge or Access Denied (`:89-92`); the two-factor account page follows the same rule for a host without `AddTwoFactorUI`, and its policy is registered unconditionally so the page's attribute resolves in every host (`:102-105`). Then the page permission guards: `TryAddEnumerable` registers [PagePermissionPolicyConfigurator](#pagepermissionpolicyconfigurator) as a transient `IConfigureOptions<AuthorizationOptions>` (`:118-119`) and [PagePermissionAuthorizationHandler](#pagepermissionauthorizationhandler) as a transient `IAuthorizationHandler` (`:120-121`). The comment (`:115-117`, [ADR-020](https://ivanball.github.io/docs/adr/020-permission-based-authorization.html)) explains that there is one policy per permission a page declares through [HasPagePermissionAttribute](#haspagepermissionattribute), discovered from the registered UI modules when the options are first built, so a host adds a guarded page without a registration call of its own `[Rubric §26, Front-End Security]`.
+    - **Localization** ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)). `AddLocalization()` (`:124`) for `IStringLocalizer<T>`, then two decorations of `IStringLocalizerFactory` through `DecorateWith`, the framework's own decoration helper on [ServiceCollectionDecoration](group-14-module-system-composition.md#servicecollectiondecoration), which throws when no `IStringLocalizerFactory` is registered (`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:166`). First `DecorateWith<IStringLocalizerFactory, TranslationOverlayStringLocalizerFactory>()` (`:134`): [TranslationOverlayStringLocalizerFactory](#translationoverlaystringlocalizerfactory) serves a host's own translations of a framework UI resource for a culture the host adds, registered through `AddUiResourceTranslations` below, and is inert with no such registration (`:131-133`). Then `DecorateWith<IStringLocalizerFactory, PseudoStringLocalizerFactory>()` (`:136`) wraps it, so the overlay sits under the pseudo decorator and the pseudo locale still transforms every string (`:132-133`). The pseudo decorator is registered unconditionally because the pseudo-locale transform is inert under every other culture and the pseudo locale is only ever activatable in Development (`:126-130`). `TryAddTransient<MudBlazor.MudLocalizer, ResxMudLocalizer>()` (`:142`) localizes MudBlazor's own component text; the comment (`:138-141`) records why `TryAdd` is authoritative regardless of host registration order, namely that `AddMudServices` registers no `MudLocalizer` of its own and a DI resolution test guards that assumption.
+    - **Snackbar defaults.** `SnackbarDefaults.Register(services)` (`:147`) applies, through [SnackbarDefaults](#snackbardefaults), the snackbar position and on-screen cap every head shares; the comment (`:144-146`) notes that [MudToastService](#mudtoastservice)'s pinned-toast eviction is measured against that cap, and that it is registered as the first configure step, so a host that configures the snackbar itself still wins whichever order it calls `AddMudServices` in.
+    - **Interceptor.** `AddLocalizationInterceptor<InvariantMudLocalizationInterceptor>()` (`:156`) follows: MudBlazor's own default interceptor reads its built-in English strings by assigning `CultureInfo.CurrentUICulture` (invariant, then the previous value back), which writes an `AsyncLocal` culture into the calling context; on a MAUI hybrid head, where that is the main thread, nothing resets it and the app pins to its launch language even after a culture switch reloads the thread defaults. [InvariantMudLocalizationInterceptor](#invariantmudlocalizationinterceptor) reads the same resource under an explicit invariant culture instead, and registers with replace semantics so it wins whether `AddMudServices` ran before or after this call ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html) Decision 10) (`:149-155`).
+    - **The one HTTP client.** Both delegating handlers register transient (`:160-161`). Before the client itself, `usesSameOriginProxy` is computed from the raw configuration (`:166-167`): it is true only when `Api:SameOriginApiEndpoint` carries a value, which per the comment (`:163-165`) happens only on a WebAssembly client whose Server host opted into the same-origin API proxy ([ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html)) and handed that value down through `/client-config`; every other host (Server, MAUI, a WASM client of a host that did not opt in) keeps the pipeline unchanged. Then the named `"APIClient"` (`:170-193`), whose builder is kept in `apiClient` (`:170`) so a handler can be appended afterwards. Its factory resolves `IOptions<ApiSettings>` (`:177`) and sets `client.BaseAddress = new Uri(apiSettings.SameOriginApiEndpoint ?? apiSettings.ApiEndpoint!, UriKind.Absolute)` (`:182`): the same-origin proxy base, when present, replaces the gateway URL for data calls, and the comment (`:179-181`) notes the bootstrap has already resolved it to an absolute address. There is deliberately **no** hand-written endpoint guard, and the comment says why (`:172-176`): resolving `.Value` runs the `ApiSettingsValidator` registered above, so a missing `[Required]` endpoint already fails as an `OptionsValidationException`, and a second check would only give the same failure a different, less informative exception. `client.Timeout` is pinned to [HttpResilienceDefaults](group-16-aspire-orchestration.md#httpresiliencedefaults)`.TotalRequestTimeout` (`:188`), and the comment (`:184-187`) says why it matters: this is the one time limit on the client in every render mode, because WebAssembly and MAUI add no resilience handler and the Blazor web host (`AddMmcaBlazorWebHost`) removes the one `AddServiceDefaults()` puts on every factory client; it is the shared 90-second total-request timeout rather than the BCL's 100-second default `[Rubric §29, Resilience & Business Continuity]`. Default headers are cleared and `Accept: application/json` added (`:189-190`), and the two handlers chain in order (`:192-193`) so every outgoing call carries both the bearer token and the active UI culture as `Accept-Language` (`:158-159`). When `usesSameOriginProxy` is true, [SameOriginProxyRequestHandler](#sameoriginproxyrequesthandler) is registered transient and appended as the **innermost** handler (`:195-201`); the comment (`:197-198`) gives the reason for that position: it must see, and strip, every `Authorization` header the outer handlers or a service's `DefaultRequestHeaders` attached, and it stamps the proxy's CSRF header `[Rubric §26, Front-End Security]`.
+    - **Facades.** `services.AddCommonUiFacades()` (`:205`), factored out so a bUnit harness can register exactly these three without pulling in the whole shared-UI surface (`:203-204`).
+    - **Scoped services**, all via `TryAdd` so several composing hosts cannot double-register: [IAuthUIService](#iauthuiservice) to [AuthUIService](#authuiservice) (`:208`); the framework's identity-transition participant, a scoped [IIdentityTransitionParticipant](#iidentitytransitionparticipant) implemented by [LocalCacheIdentityTransitionParticipant](#localcacheidentitytransitionparticipant) and added with `TryAddEnumerable` (`:213`), through which [JwtAuthenticationStateProvider](#jwtauthenticationstateprovider) wipes the device-local document cache (offline snapshots, the offline write queue) on every sign-in, sign-out and session ended on the server; being an enumerable registration, an app adds its own participants beside it the same way (`:210-212`); [SignOutNavigator](#signoutnavigator) (`:216`, signing out and landing on a chosen page in one navigation without `RedirectToLogin` racing it, per `:215`); [IEmailConfirmationUIService](#iemailconfirmationuiservice) to [EmailConfirmationUIService](#emailconfirmationuiservice) (`:220`, the `/confirm-email` page's client per [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html); a separate interface rather than new `IAuthUIService` members, so a consumer's own `IAuthUIService` implementation keeps compiling, per the comment at `:218-219`); [ISignInLinkUIService](#isigninlinkuiservice) (`:224`) and [IPasskeyUIService](#ipasskeyuiservice) (`:229`, [ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html)), both mapped onto the framework's `AuthUIService` so a redeemed link or a passkey sign-in stores its tokens through the same path a password sign-in does (`:222-223`, `:226-228`; the passkey client is inert until a host offers passkeys through `SignIn:OfferPasskeys` or renders the passkeys panel); [IOidcDiscoveryUIService](#ioidcdiscoveryuiservice) to [OidcDiscoveryUIService](#oidcdiscoveryuiservice) (`:233`, home-realm discovery for the sign-in page's "Sign in with your organization" step, inert until the host configures an OIDC provider that declares email domains, per `:231-232`); [ILegalAcceptanceUIService](#ilegalacceptanceuiservice) to [LegalAcceptanceUIService](#legalacceptanceuiservice) (`:237`, the terms-acceptance client behind `TermsAcceptanceGate`, registered for every host and inert until a host renders the gate, per `:235-236`); [OAuthFlowStateStore](#oauthflowstatestore) (`:241`, binding an OAuth completion to the flow this client started so a deep-linked completion code from someone else's provider round trip is dropped instead of exchanged, per `:239-240`); [ListPageStateService](#listpagestateservice) (`:242`) and [ListPageQueryStateService](#listpagequerystateservice) (`:243`); [ThemeService](#themeservice) (`:246`, [ADR-028](https://ivanball.github.io/docs/adr/028-dark-theme-mode.html)); [ICultureApplier](#icultureapplier) defaulting to [EndpointCultureApplier](#endpointcultureapplier) (`:252`); [ViewerTimeZone](#viewertimezone) (`:256`, the viewer's browser time zone, so UTC instants such as notification and session times render on the clock the person reads, per `:254-255`); [IPublicLinkBuilder](#ipubliclinkbuilder) defaulting to [NavigationPublicLinkBuilder](#navigationpubliclinkbuilder) (`:262`); and the per-user preference writer and reader, [ApiUserPreferenceWriter](#apiuserpreferencewriter) and [ApiUserPreferenceReader](#apiuserpreferencereader) (`:265-266`), documented as best-effort and a no-op for an anonymous user (`:264`). Two singletons close the list: `TryAddSingleton<IOAuthUISettings>(_ => new ConfigurationOAuthUISettings(configuration))` (`:274`), which reads OAuth provider availability through [ConfigurationOAuthUISettings](#configurationoauthuisettings) from the OAuth section of the configuration handed to `AddUIShared`, offers no provider when there are no OAuth keys, and reads that configuration when first resolved so a source the head adds afterwards still counts; a head with its own rule registers it with `TryAdd` before the call or with `AddSingleton` after (`:268-273`), and `TryAddSingleton<IForbiddenReExecutionDetector, NoForbiddenReExecutionDetector>()` (`:279`), the not-found page's "is this a 403 re-execution" question, which always answers false because a WebAssembly or MAUI head has no request to read; the Blazor Web host replaces it with the request-reading one (`:276-278`).
+    - **Capabilities.** `AddDeviceCapabilityDefaults()` (`:283`, [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)) so every capability contract resolves on every head, registered here specifically so MAUI and browser hosts can override afterwards under last-registration-wins (`:281-282`).
+  - **`AddCommonUiFacades()`** (`:306-312`): three `TryAddScoped` calls, [IToastService](#itoastservice) to [MudToastService](#mudtoastservice) (`:308`), [IAppDialogService](#iappdialogservice) to [MudAppDialogService](#mudappdialogservice) (`:309`) and [IPendingToastService](#ipendingtoastservice) to [PendingToastService](#pendingtoastservice) (`:310`), the toast that survives a `forceLoad` navigation and is injected by the shared layout's `PendingToastHost`. Its doc comment (`:288-305`) is the clearest statement of the facade rule anywhere in the codebase: apart from the two Mud-backed implementations (and the `ConfirmationDialog` they open), the only framework type that names MudBlazor's `ISnackbar` is [StaleToastSweeper](#staletoastsweeper), which injects it to remove toasts a navigation left behind, asking `MudToastService` which of them are pinned (`:293-295`); pages, other components and the `Result` helpers depend on the contracts, so a test can record toasts without a rendered snackbar host. They are scoped to match the MudBlazor services they wrap, and the method is called both by `AddUIShared` and by the shipped bUnit base so a component test resolves the facades without the rest of the shared-UI surface (`:297-302`).
+  - **`AddClientAuthSessionCookieSync()`** (`:320-324`): one `TryAddScoped<ISessionCookieSync, JsFetchSessionCookieSync>()` (`:322`), the browser session-cookie sync. Its doc comment (`:314-319`) states the contract: it clears the HttpOnly session cookies at logout and writes nothing on sign-in, because the server is the only writer of those cookies. Called from both the Blazor Server host and the WebAssembly client.
+  - **`AddUserAdministrationUI<TUserDto>()`** (`:341-351`), the [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html) UI opt-in for user administration: registers [IUserAdminUIService<TUserDto>](#iuseradminuiservicetuserdto) to [UserAdminService<TUserDto>](#useradminservicetuserdto) (`:343`), then forwards [IUserAdminActionsUIService](#iuseradminactionsuiservice) to the same instance rather than registering it a second time (`:347-348`), so the actions the component performs and the reads the app makes go through one instance (and one substitute, in a test), per the comment at `:345-346`. The doc comment (`:326-340`) states the call convention (once per app, after `AddUIShared`, with the app's own administration DTO) and that an app which serves no administration endpoints registers nothing and the component the service backs is simply never rendered.
+  - **`AddRoleAdministrationUI()`** (`:367-372`): the non-generic [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html) sibling, registering [IRoleAdminUIService](#iroleadminuiservice) to [RoleAdminService](#roleadminservice) (`:369`). Its doc comment (`:353-366`) explains why it takes no type parameter unlike `AddUserAdministrationUI<TUserDto>()`: roles and permissions are strings the framework already owns, so there is no app DTO to name (`:360-361`).
+  - **`AddUiResourceTranslations<TFrameworkResource, TTranslations>()`** (`:386-390`), the host side of the overlay decorator `AddUIShared` installs ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)): one `AddSingleton` of a [UiResourceTranslation](#uiresourcetranslation) pairing the framework resource anchor with the host's anchor (`:388`), which [TranslationOverlayStringLocalizerFactory](#translationoverlaystringlocalizerfactory) consults. The doc comment (`:374-385`) names the framework resources it targets (such as `SharedResource` or `MudTranslations`) for a culture the host adds through `Localization:SupportedCultures`, calls it the UI counterpart of `AddErrorResources<TResource>`, and states the contract: `TTranslations` anchors `.<culture>.resx` siblings keyed like the framework resource, with its neutral `.resx` empty or absent, consulted only while the UI culture is outside the framework's own cultures, with the framework's English as the fallback for a missing key. Unlike the `TryAdd` registrations around it, it is a plain `AddSingleton`, so each call adds one more translation pair.
+  - **`AddMachineClientAdministrationUI()`** (`:400-405`), the [ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html) opt-in: [IMachineClientAdminUIService](#imachineclientadminuiservice) to [MachineClientAdminService](#machineclientadminservice) (`:402`), the client the `MachineClientAdmin` page reads and writes the app's `Admin/MachineClients` endpoints through (`:392-399`).
+  - **`AddSupportAccessLogUI()`** (`:418-423`), the [ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html) opt-in: [IViewAsGrantsUIService](#iviewasgrantsuiservice) to [ViewAsGrantsService](#viewasgrantsservice) (`:420`), the client the `SupportAccessLog` page reads the app's `Admin/ViewAsGrants` endpoint through (`:407-417`).
+  - **`AddAuditHistoryUI()`** (`:437-442`), the [ADR-075](https://ivanball.github.io/docs/adr/075-audit-trail.html) opt-in: [IAuditHistoryUIService](#iaudithistoryuiservice) to [AuditHistoryService](#audithistoryservice) (`:439`), the HTTP client an `AuditHistoryPanel`'s `FetchPage` delegate reads an `AuditHistoryControllerBase` endpoint through; the doc comment (`:425-436`) adds that calling it again changes nothing and an app's own registration made first is kept.
+  - **`AddOfflineWriteQueue(Action<OfflineWriteQueueOptions>? configure = null)`** (`:455-467`): the opt-in durable offline write queue ([ADR-144](https://ivanball.github.io/docs/adr/144-offline-writes-and-delta-reads.html)). It registers [IOfflineWriteQueue](#iofflinewritequeue) to [OfflineWriteQueue](#offlinewritequeue) scoped (`:457`), because the browser connectivity service and local store it reads are scoped (`:445-446`), `TimeProvider.System` unless one is registered (`:458`), and [OfflineWriteQueueOptions](#offlinewritequeueoptions) with the optional callback applied (`:460-464`). The doc comment (`:444-454`) notes that Common's `MainLayout` already hosts the `OfflineWriteNotifier` that drains and reports the queue.
+  - **`AddOfflineWriteHandler<THandler>()`** (`:475-481`), constrained to `THandler : class, IOfflineWriteHandler` (`:476`): one `TryAddEnumerable` of a scoped [IOfflineWriteHandler](#iofflinewritehandler) (`:478`), the replay handler for one write kind, so registering the same handler type again adds nothing (`:469-474`).
+  - **`AddFeatureFlagAdministrationUI(params string[] sources)`** (`:496-505`), the [ADR-031](https://ivanball.github.io/docs/adr/031-feature-flag-management.html) opt-in: guards `sources` (`:498`), registers [IFeatureFlagAdminUIService](#ifeatureflagadminuiservice) to [FeatureFlagAdminService](#featureflagadminservice) (`:500`) and appends the sources to [FeatureFlagAdminUIOptions](#featureflagadminuioptions)`.Sources` (`:501-502`). Each source is the API route prefix of one service's `FeatureFlagsControllerBase` (for example `Admin/Conference/FeatureFlags`), so a multi-service host lists every service's flags in one table (`:489-491`).
+  - **`AddUIModule<TModule>()`** (`:525-535`), constrained to `TModule : class, IUIModule` (`:526`): an assembly scan through the framework's internal `AddAssignableTypes` helper ([ServiceCollectionDecoration](group-14-module-system-composition.md#servicecollectiondecoration)) over `typeof(TModule).Assembly`, registering every [IEntityService<TEntityDTO, TIdentifierType>](#ientityservicetentitydto-tidentifiertype) implementation scoped under each of its implemented interfaces ([ScanRegistration](group-14-module-system-composition.md#scanregistration)`.ImplementedInterfaces`) (`:528-532`), then `AddSingleton<IUIModule, TModule>()` (`:534`). The doc comment (`:507-520`) records the deliberate boundary: this is the two-step prologue every module's `Add{Module}UI()` opens with, and module-specific services stay with the caller **afterwards**, so a module whose service must beat a shared default still controls its own registration order. The type-parameter doc (`:486-489`) states the constraint that follows from using the descriptor's assembly as the scan root: it must live alongside the module's entity services and Razor pages. That same `IUIModule` registration is what [PagePermissionPolicyConfigurator](#pagepermissionpolicyconfigurator) enumerates to find guarded pages.
 - **Why it's built this way**: `TryAdd` throughout is both a safety property (several composing hosts calling `AddUIShared` cannot double-register) and the override mechanism (a host that registers its own implementation **before** the call wins). Several ordering choices push in the opposite direction and are called out in comments because they are load-bearing: [ICultureApplier](#icultureapplier)'s default round-trips a server `/culture/set` endpoint that a MAUI hybrid head does not have, so hybrids override it **after** `AddUIShared` (`:231-234`); [IPublicLinkBuilder](#ipubliclinkbuilder)'s default resolves against the browser origin, which is wrong for a MAUI WebView whose origin is a virtual host nobody else can open, so that is overridden after as well (`:241-244`); and [IForbiddenReExecutionDetector](#iforbiddenreexecutiondetector)'s default answers false everywhere until the Blazor Web host replaces it (`:259-261`). [SnackbarDefaults](#snackbardefaults) takes the opposite position on purpose: it registers as the first configure step, so a host's own snackbar configuration wins regardless of call order (`:132-135`). [InvariantMudLocalizationInterceptor](#invariantmudlocalizationinterceptor) follows the same head-dependent pattern one layer down: MudBlazor's own interceptor is correct everywhere except the MAUI hybrid main thread, so the replacement is registered unconditionally here rather than left to the affected head to override, because replace semantics make the registration order irrelevant (`:137-144`). [SameOriginProxyRequestHandler](#sameoriginproxyrequesthandler) is the one registration decided by configuration rather than by order: it is added only when `Api:SameOriginApiEndpoint` is present (`:154-155`, `:183-189`), so a host that never opts in carries no trace of it in its pipeline. The page permission policies avoid ordering altogether by deferring discovery to options build time (`:108-112`). Read together, the file encodes a rule worth carrying into any new registration: a contract whose correct implementation depends on the *head* is defaulted here and replaced later (or, where replace semantics make order irrelevant, registered outright), while a contract that is the same everywhere is `TryAdd`ed and left alone. The opt-ins follow the same principle one level up: nothing else in the framework calls any of them (`:318-319`, `:345-346`, `:361-362`, `:378-379`, `:397-398`, `:416`, `:456`), so an app that serves none of those endpoints registers nothing and the corresponding component is simply never rendered.
-- **Where it's used**: called once at startup by all six consuming UI hosts (ADC's `MMCA.ADC.UI.Web`, `MMCA.ADC.UI.Web.Client` and MAUI `MMCA.ADC.UI`, plus the three Store equivalents), each followed by the per-module `Add{Module}UI()` calls, which are usually one-liners over `AddUIModule<TModule>()`, for example `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/DependencyInjection.cs:24` and `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.UI/DependencyInjection.cs:35`. `AddCommonUiFacades()` has a second caller outside any host, the shipped bUnit base (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Infrastructure/BunitComponentTestBase.cs:54`). The administration, audit, offline and feature-flag opt-ins are each meant to be called once per app, after `AddUIShared` (for example `:314`, `:341`), by an app that opts into the corresponding surface; nothing inside the framework itself calls any of them. The `"APIClient"` configured here is the client every [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype)-derived service resolves. The assembly this class lives in is also the one [UISharedAssemblyReference](#uisharedassemblyreference) names for the architecture fitness suite.
+- **Where it's used**: called once at startup by all six consuming UI hosts (ADC's `MMCA.ADC.UI.Web`, `MMCA.ADC.UI.Web.Client` and MAUI `MMCA.ADC.UI`, plus the three Store equivalents), each followed by the per-module `Add{Module}UI()` calls, which are usually one-liners over `AddUIModule<TModule>()`, for example `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/DependencyInjection.cs:24` and `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.UI/DependencyInjection.cs:35`. `AddCommonUiFacades()` has a second caller outside any host, the shipped bUnit base (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Infrastructure/BunitComponentTestBase.cs:56`). The administration, audit, offline and feature-flag opt-ins are each meant to be called once per app, after `AddUIShared` (for example `:314`, `:341`), by an app that opts into the corresponding surface; nothing inside the framework itself calls any of them. The `"APIClient"` configured here is the client every [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype)-derived service resolves. The assembly this class lives in is also the one [UISharedAssemblyReference](#uisharedassemblyreference) names for the architecture fitness suite.
 - **Caveats / not-in-source**: the count of six consuming UI hosts is carried over from the prior section; only the two `AddUIModule` call sites and the bUnit caller were re-read in this pass. The extension block registers no form-factor service, and no `IFormFactor` or `WasmFormFactor` type exists under `MMCA.Common/Source`.
 
 ### BreakpointConstants
@@ -1420,7 +1467,7 @@ lives.
 - **Concept introduced, the single authoritative breakpoint.** `[Rubric §22, Responsive & Cross-Browser]` assesses whether a codebase has one definition of "small screen" rather than a magic number re-chosen per component; this class embodies it by making the mobile/desktop split a named predicate. The doc comment (`BreakpointConstants.cs:11-15`) pins the threshold as MudBlazor's Xs or Sm breakpoint (< 960 px) and states plainly that this is **not** the sidebar boundary: the layout's sidebar collapses separately, below 1024 px. So this class is the one definition of "mobile" for the data-grid-versus-cards switch, not for every responsive decision. `[Rubric §20, Design System & Theming]` applies for the same reason: one named threshold keeps every list page switching modes at the same width instead of at slightly different ones.
 - **Walkthrough**: the type has exactly one member. `IsMobileBreakpoint(Breakpoint breakpoint)` (`BreakpointConstants.cs:16-17`) is expression-bodied and returns `breakpoint is Breakpoint.Xs or Breakpoint.Sm`. That pattern is the whole rule: `Md` and wider is desktop, and there is no third state.
 - **Why it's built this way**: static and dependency-free, so a component can call it without injecting anything, and moving the mobile threshold is a one-line edit rather than a hunt through component code.
-- **Where it's used**: exactly one production call site, [DataGridListPageBase<TDto>](#datagridlistpagebasetdto)'s viewport-change handler `NotifyBrowserViewportChangeAsync` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:444`), which sets `IsMobile` from it at line 414 and, on a desktop-to-mobile transition, resets `MobileCurrentPage` to 1 and re-requests the mobile data (`DataGridListPageBase.cs:454-458`). That single assignment is what swaps a desktop `MudDataGrid` for the [MobileInfiniteScrollList<TItem>](#mobileinfinitescrolllisttitem) card layout on every list page in both consumer apps.
+- **Where it's used**: exactly one production call site, [DataGridListPageBase<TDto>](#datagridlistpagebasetdto)'s viewport-change handler `NotifyBrowserViewportChangeAsync` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.Layout.cs:10`), which sets `IsMobile` from it at line 14 and, on a desktop-to-mobile transition, resets `MobileCurrentPage` to 1 and re-requests the mobile data (`DataGridListPageBase.Layout.cs:20-24`). That single assignment is what swaps a desktop `MudDataGrid` for the [MobileInfiniteScrollList<TItem>](#mobileinfinitescrolllisttitem) card layout on every list page in both consumer apps.
 
 ---
 
@@ -1452,7 +1499,7 @@ lives.
 
   Anything else (a `FormatException`, a `NullReferenceException`) returns `false`, so the exception propagates.
 - **Why it's built this way**: a predicate rather than a wrapper that runs the call, so each caller keeps its own `try` and writes `catch (Exception ex) when (JsInteropFailure.IsUnavailable(ex))`, which leaves the stack unwound only for the absorbed cases and lets the caller choose its own fallback value. Folding `OperationCanceledException` in means a caller that must let its **own** cancellation propagate has to say so: the doc comment (`:24-25`) prescribes adding `!cancellationToken.IsCancellationRequested` to the filter, and `BrowserPasskeyCapability` does exactly that (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Auth/BrowserPasskeyCapability.cs:113`). It is `internal`, not on the public API surface; the sibling packages reach it through `InternalsVisibleTo` entries for `MMCA.Common.UI.Tests`, `MMCA.Common.UI.Maui` and `MMCA.Common.UI.Web` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/MMCA.Common.UI.csproj:22`, `:25`, `:28`).
-- **Where it's used**: as an exception filter at every best-effort interop call in the framework: [ListPageStateService](#listpagestateservice) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/ListPageStateService.cs:140`, `:169`, `:198`), [PendingToastService](#pendingtoastservice) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/PendingToastService.cs:36`, `:62`), [ThemeInterop](#themeinterop) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Theme/ThemeInterop.cs:25`, which reports `false` instead of throwing, `:14`), [ColorModeStamp](#colormodestamp) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Theme/ColorModeStamp.cs:38`), [JsFetchSessionCookieSync](#jsfetchsessioncookiesync) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JsFetchSessionCookieSync.cs:33`), [SameOriginProxyTokenRefresher](#sameoriginproxytokenrefresher) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/SameOriginProxyTokenRefresher.cs:31`), `BrowserPasskeyCapability` (`BrowserPasskeyCapability.cs:52`, `:71`, `:90`, `:113`), the view-as banner and button (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/ViewAsBanner.razor.cs:136`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/ViewAsButton.razor.cs:97`), and, across the package boundary, the handoff session services in UI.Web (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:37`, `:61`, `:73`). Covered by `JsInteropFailureTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Common/JsInteropFailureTests.cs:13`): a five-case theory pins prerender, disconnected, browser, timeout and cancelled as absorbed (`:15-22`), a fact pins that an unrelated `FormatException` is not (`:24-26`), and two facts pin that `ThemeInterop.TryAsync` reports `false` on an interop timeout and `true` on success (`:28-38`) `[Rubric §28, Front-End Testing]`.
+- **Where it's used**: as an exception filter at every best-effort interop call in the framework: [ListPageStateService](#listpagestateservice) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/ListPageStateService.cs:140`, `:169`, `:198`), [PendingToastService](#pendingtoastservice) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/PendingToastService.cs:36`, `:62`), [ThemeInterop](#themeinterop) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Theme/ThemeInterop.cs:25`, which reports `false` instead of throwing, `:14`), [ColorModeStamp](#colormodestamp) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Theme/ColorModeStamp.cs:38`), [JsFetchSessionCookieSync](#jsfetchsessioncookiesync) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JsFetchSessionCookieSync.cs:33`), [SameOriginProxyTokenRefresher](#sameoriginproxytokenrefresher) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/SameOriginProxyTokenRefresher.cs:31`), `BrowserPasskeyCapability` (`BrowserPasskeyCapability.cs:52`, `:71`, `:90`, `:113`), the view-as banner and button (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/ViewAsBanner.razor.cs:136`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/ViewAsButton.razor.cs:97`), and, across the package boundary, the handoff session services in UI.Web (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:44`, `:61`, `:73`). Covered by `JsInteropFailureTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Common/JsInteropFailureTests.cs:13`): a five-case theory pins prerender, disconnected, browser, timeout and cancelled as absorbed (`:15-22`), a fact pins that an unrelated `FormatException` is not (`:24-26`), and two facts pin that `ThemeInterop.TryAsync` reports `false` on an interop timeout and `true` on success (`:28-38`) `[Rubric §28, Front-End Testing]`.
 
 ---
 
@@ -1589,28 +1636,28 @@ lives.
   - `Tallies` (`:51`): a `ConditionalWeakTable<PersistentComponentState, PersistedTally>`, keyed weakly by the state object, so a tally lives exactly as long as the scope that owns the state and needs no DI registration.
   - `TryPersistAsJsonWithinBudget<TValue>(this PersistentComponentState state, string key, TValue instance, int maxJsonBytes = MaxJsonBytes)` (`:71-75`): null-guards `state` (`:77`), serializes **once** to UTF-8 (`:79`) and returns `false` over the per-key cap (`:80-83`). It then fetches or creates the state's tally (`:85`), locks it (`:86`) and returns `false` if the bytes do not fit what is left of `MaxTotalJsonBytes` (`:88-91`). Otherwise it parses the measured bytes into a `JsonDocument` and persists its `RootElement` (`:97-98`), because `PersistentComponentState` takes no raw bytes publicly and a `JsonElement` is written token for token without serializing `TValue` again (`:93-94`). Only then does it add the key to the tally (`:99`) and return `true` (`:100`); the comment at `:95-96` records why: a throw leaves the tally untouched, since `Fits` only reads and the repeat-key restart happens in `Add` (see [PersistedTally](#persistedtally)).
 - **Why it's built this way**: an extension method, so a page calls it where it would have called `PersistAsJson` and no service is injected. The remarks (`:58-64`) state the boundaries honestly: a larger `maxJsonBytes` does not raise the page-wide budget, and a small fixed-size value persisted with `PersistAsJson` directly sits outside the total, which the headroom between 28 KB and 32 KB absorbs. It is public so a consumer page persisting its own content-sized state uses the same budget (`:17-18`).
-- **Where it's used**: [DataGridListPageBase<TDto>](#datagridlistpagebasetdto)'s persisting callback calls it with the grid's [PersistedGridState](#persistedgridstate) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:279`), with a comment that a wide grid of large DTOs at a large page size would otherwise outgrow the circuit-start message (`:274-275`). Covered by `PrerenderStateBudgetTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Common/PrerenderStateBudgetTests.cs:17`), which pins that the second of two 10 KB keys on one state is skipped (`:24`), that a repeated key rejected within one pass keeps the running total (`:51`), that three 4 KB keys under the total all persist (`:85`), and that two state instances never share a total (`:106`) `[Rubric §28, Front-End Testing]`.
+- **Where it's used**: [DataGridListPageBase<TDto>](#datagridlistpagebasetdto)'s persisting callback calls it with the grid's [PersistedGridState](#persistedgridstate) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:276`), with a comment that a wide grid of large DTOs at a large page size would otherwise outgrow the circuit-start message (`:274-275`). Covered by `PrerenderStateBudgetTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Common/PrerenderStateBudgetTests.cs:17`), which pins that the second of two 10 KB keys on one state is skipped (`:24`), that a repeated key rejected within one pass keeps the running total (`:51`), that three 4 KB keys under the total all persist (`:85`), and that two state instances never share a total (`:106`) `[Rubric §28, Front-End Testing]`.
 
 ---
 
 ### ResultUiExtensions
 
-> MMCA.Common.UI · `MMCA.Common.UI.Common` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:75` · Level 4 · class (static, extension methods)
+> MMCA.Common.UI · `MMCA.Common.UI.Common` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:75` · Level 7 · class (static, extension methods)
 
 - **What it is**: the page-side half of the Result transport. It is the four things a Blazor page ever does with a failed [Result](group-01-result-error-handling.md#result), written once so no page hand-rolls them again: unwrap the value, push the message into an inline alert, raise it as a toast, or branch on **why** it failed.
-- **Depends on**: [Result](group-01-result-error-handling.md#result), [Error](group-01-result-error-handling.md#error), [ErrorType](group-01-result-error-handling.md#errortype) and [ErrorTypeSeverity](group-01-result-error-handling.md#errortypeseverity) from `MMCA.Common.Shared.Abstractions` (`ResultUiExtensions.cs:5`); [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) from `MMCA.Common.Shared.Http` (`:6`) and the synthesized-failure codes of [HttpResultExecutor](#httpresultexecutor) (`:9`); [IToastService](#itoastservice) and [ToastSeverity](#toastseverity) (`:7`); the framework's [SharedResource](#sharedresource) resource pair (`:8`); `Microsoft.Extensions.Localization.IStringLocalizer` (`:4`); `System.Resources.ResourceManager` (`:3`); `System.Globalization.CultureInfo` (`:2`); `System.Diagnostics.CodeAnalysis.NotNullWhenAttribute` and `SuppressMessageAttribute` (`:1`).
+- **Depends on**: [Result](group-01-result-error-handling.md#result), [Error](group-01-result-error-handling.md#error), [ErrorType](group-01-result-error-handling.md#errortype) and [ErrorTypeSeverity](group-01-result-error-handling.md#errortypeseverity) from `MMCA.Common.Shared.Abstractions` (`ResultUiExtensions.cs:5`); [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) from `MMCA.Common.Shared.Http` (`:6`) and the synthesized-failure codes of [HttpResultExecutor](#httpresultexecutor) and [ApiFileFetcher](#apifilefetcher) (`:9`); [IToastService](#itoastservice) and [ToastSeverity](#toastseverity) (`:7`); the framework's [SharedResource](#sharedresource) resource pair (`:8`); `Microsoft.Extensions.Localization.IStringLocalizer` (`:4`); `System.Resources.ResourceManager` (`:3`); `System.Globalization.CultureInfo` (`:2`); `System.Diagnostics.CodeAnalysis.NotNullWhenAttribute` and `SuppressMessageAttribute` (`:1`).
 - **Concept introduced, localize-with-pass-through, and severity-ordered deduplication.** `[Rubric §24, Forms, Validation & UX Safety]` assesses whether a failure reaches the user as one clear, actionable sentence; `[Rubric §27, Internationalization]` assesses whether that sentence follows the active culture; `[Rubric §15, Best Practices & Code Quality]` assesses whether the same five lines get re-typed per page. Two mechanisms carry all three.
   - **Pass-through localization** (`:23-27`): every message is looked up as a resource key, and one the localizer does not declare renders **verbatim**. That is what lets a single call site handle both an API error whose text the server already localized and a client-side error whose `Message` is a resource key.
-  - **Code-keyed fallback for synthesized failures** (`:27-34`): a failure the client built itself, with no server-phrased message to pass through (a bodiless HTTP status, a transport failure, a client timeout, a 2xx body that could not be read), is looked up by its error **code** instead: `Http.{status}`, then the generic `Http.Status` format, `Http.TransportFailure`, `Http.Timeout`, `Http.MalformedResponse`. A code the supplied localizer does not hold resolves from the framework's own `SharedResource` pair for the current UI culture, so a consumer page passing its own `IStringLocalizer<PageType>` (which holds no `Http.*` keys) still shows the translated sentence; the English message is the last resort. The class holds a private `ResourceManager SharedResources = new(typeof(SharedResource))` (`:85`) and the format key `HttpStatusFallbackKey = "Http.Status"` (`:79`) for this.
+  - **Code-keyed fallback for synthesized failures** (`:27-34`): a failure the client built itself, with no server-phrased message to pass through (a bodiless HTTP status, a transport failure, a client timeout, a 2xx body that could not be read), is looked up by its error **code** instead: `Http.{status}`, then the generic `Http.Status` format, `Http.TransportFailure`, `Http.Timeout`, `Http.MalformedResponse`, `Http.FileTooLarge` (`:31`). A code the supplied localizer does not hold resolves from the framework's own `SharedResource` pair for the current UI culture, so a consumer page passing its own `IStringLocalizer<PageType>` (which holds no `Http.*` keys) still shows the translated sentence; the English message is the last resort. The class holds a private `ResourceManager SharedResources = new(typeof(SharedResource))` (`:85`) and the format key `HttpStatusFallbackKey = "Http.Status"` (`:79`) for this.
   - **Severity-ordered deduplication** (`:37-40`): messages are made distinct with `StringComparer.Ordinal` and ordered most-severe-first via [ErrorTypeSeverity](group-01-result-error-handling.md#errortypeseverity), so a real 403 or 500 leads and an incidental validation message never buries it. The shape this guards against is common once `Result.Combine` aggregates invariants: the same sentence arriving under several codes now reads as one sentence. This is the client mirror of the server-side status selection recorded in [ADR-013](https://ivanball.github.io/docs/adr/013-result-pattern.html), using the very same ranking type hoisted into `Shared` (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ErrorTypeSeverity.cs:60`) so both edges classify one aggregate identically.
 
   The class doc even ships a before/after pair (`:43-74`) contrasting the old `try` / `catch (Exception ex)` shape with `if (result.TryGetValue(out var dto)) { ... } else { result.NotifyOnFailure(Toast, L); }`, both reading the token as `_cts.LifetimeToken()` ([ComponentLifetimeExtensions](#componentlifetimeextensions)). The `TryGetValue` in that example is the instance method on [Result<T>](group-01-result-error-handling.md#result) itself, not a member of this class (the class doc's bullet list says so at `:17`).
 - **Walkthrough**: twelve public members plus five private helpers, in four tiers.
-  - **Unwrapping.** The plain unwrap lives on the result: `Result<T>.TryGetValue([MaybeNullWhen(false)] out T value)` (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:206-216`) decides the branch by `IsFailure` alone and returns `true` for any success, so when `T` is itself nullable the value stays nullable on the success branch (`Result.cs:202`). This class adds only the three-argument overload `TryGetValue<T>(this Result<T>, [NotNullWhen(true)] out T? value, out IReadOnlyList<Error> errors)` (`ResultUiExtensions.cs:104-121`), whose doc cross-references the instance method (`:88`) and which hands the errors back on the failing branch. Its success test is stricter: `result.IsSuccess && result.Value is not null` (`:111`). It documents that edge honestly (`:91-96`): a *success* carrying a null value also takes the failing branch, and a success has no errors, so `errors` comes back empty. The framework's own services never produce that shape (a 2xx with no value fails with `Http.EmptyResponse`), and the renderers here treat an empty list as nothing to say rather than an empty alert, but a caller switching on the error list should not assume it is non-empty.
+  - **Unwrapping.** The plain unwrap lives on the result: `Result<T>.TryGetValue([MaybeNullWhen(false)] out T value)` (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:209-219`) decides the branch by `IsFailure` alone and returns `true` for any success, so when `T` is itself nullable the value stays nullable on the success branch (`Result.cs:205`). This class adds only the three-argument overload `TryGetValue<T>(this Result<T>, [NotNullWhen(true)] out T? value, out IReadOnlyList<Error> errors)` (`ResultUiExtensions.cs:104-121`), whose doc cross-references the instance method (`:88`) and which hands the errors back on the failing branch. Its success test is stricter: `result.IsSuccess && result.Value is not null` (`:111`). It documents that edge honestly (`:91-96`): a *success* carrying a null value also takes the failing branch, and a success has no errors, so `errors` comes back empty. The framework's own services never produce that shape (a 2xx with no value fails with `Http.EmptyResponse`), and the renderers here treat an empty list as nothing to say rather than an empty alert, but a caller switching on the error list should not assume it is non-empty.
   - **Composing the message.** `LocalizedErrorMessages(this Result, IStringLocalizer?)` (`:133-147`) returns an empty list for a success, so a caller can bind it without a null or success check, and otherwise orders by `ErrorTypeSeverity.Rank` descending, localizes each **error** through the private `LocalizeError` (`:144`) rather than its bare message, drops blanks, and takes ordinal-distinct values (`:142-146`). `LocalizedErrorMessage` (`:157-161`) joins that list with a space and returns `null` for a success. `LocalizeDistinct(IEnumerable<string>?, IStringLocalizer?)` (`:173-185`) gives the same treatment to a plain message list, specifically the `MudForm.Errors` shape whose entries are resource keys produced by the model's DataAnnotations; it preserves original order rather than re-ranking, since those entries carry no `ErrorType`.
   - **Rendering.** `OnFailureSetError(this Result, Action<string?> setError, IStringLocalizer?)` (`:215-222`) hands the composed message to the page's own error field, the one an inline `MudAlert` or the `PageErrorState` component renders (its doc comment names it by its current home, `MMCA.Common.UI.Components.PageState.PageErrorState`, at `:188-189`, matching the file at `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/PageState/PageErrorState.razor:1`), and **clears it on success** by passing the composed message, which is `null` for a success (`:220`), which is why a retry that succeeds does not leave a stale alert on screen. `NotifyOnFailure(this Result, IToastService, IStringLocalizer?, ToastSeverity = Error, string? fallback = null)` (`:267-286`) raises **one** toast, never one per error, calling `toast.Show(message, severity)` only when the chosen message is non-null (`:280-283`). With no `fallback` the message is the composed one; with a `fallback` it is `ActionErrorMessage(localizer, fallback)` (`:277-279`), so a user action keeps its own wording for an unexpected fault while a refusal the API stated still shows the API's text (`:241-247`, example at `:261-264`). `ActionErrorMessage(this Result, IStringLocalizer?, string fallback)` (`:317-330`) is that choice as a public method: it rejects a blank `fallback` (`:320`), returns `null` for a success, returns `fallback` when any error is `ErrorType.Unexpected` (a 500, a transport failure, a timeout, whose own text is diagnostic), and otherwise the composed message, falling back to `fallback` again when that composes to nothing (`:327-329`). Both rendering methods return the same result instance so the call can sit inline, and both have a `Result<T>` overload that delegates to the non-generic one and returns the typed result (`:227-231`, `:291-300`), which is what keeps `(await Service.AddAsync(dto, token)).NotifyOnFailure(Toast, L)` chainable. All four rendering overloads carry the same `[SuppressMessage("ApiDesign", "RS0026...")]` (`:214`, `:226`, `:266`, `:290`): two public overloads with optional parameters is the shape RS0026 forbids, and the justification records them as grandfathered, released after the v1.152 public-API baseline while RS0026/RS0027 were off, so changing the signatures now would be a breaking change.
   - **Branching on why.** `HasErrorType(this Result, ErrorType)` (`:340-344`) is the general predicate; the doc comment (`:333-335`) notes the category survives the HTTP round trip through [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader), which is what makes this meaningful client-side at all. `IsNotFound()` (`:352`) and `IsUnauthorized()` (`:360`) are the two named cases, and their doc comments state the intended UI reaction: a 404 becomes a "not found" state rather than an error alert, a 401 becomes a redirect to the login route.
-  - **The private helpers.** `LocalizeError(Error, IStringLocalizer?)` (`:362-385`) chooses the lookup per error. With no localizer it returns the message verbatim. For a synthesized HTTP status (`ProblemDetailsResultReader.TryGetSynthesizedStatus`) it tries the status's own `Http.{status}` code, then the `Http.Status` format with the status code as argument, then the message (`:372-377`). For any other client-synthesized failure it tries the code, then the message (`:379-382`). `IsSynthesizedClientFailure` (`:414-420`) decides that: the executor's transport and timeout codes match only when the message is still the executor's own English sentence, so a caller that reused one of those codes with a message of its own keeps it (`:416-417`), while `ProblemDetailsResultReader.MalformedResponseCode` (`"Http.MalformedResponse"`, `MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:78`) always matches, because the reader puts the raw serializer text in that message, which is neither localizable nor fit to render (`ResultUiExtensions.cs:410-413`, `:418`). Anything else falls to `Localize`. `LookUpByCode` (`:389`) asks the caller's localizer first and then the framework's `SharedResources`, and `FormatByCode` (`:398`) does the same for a format string. `Localize(string message, IStringLocalizer?)` (`:422-431`) is where pass-through actually happens: a null localizer or a blank message returns the input unchanged, otherwise it indexes the localizer and returns `localized.ResourceNotFound ? message : localized.Value` (`:430`).
+  - **The private helpers.** `LocalizeError(Error, IStringLocalizer?)` (`:362-385`) chooses the lookup per error. With no localizer it returns the message verbatim. For a synthesized HTTP status (`ProblemDetailsResultReader.TryGetSynthesizedStatus`) it tries the status's own `Http.{status}` code, then the `Http.Status` format with the status code as argument, then the message (`:372-377`). For any other client-synthesized failure it tries the code, then the message (`:379-382`). `IsSynthesizedClientFailure` (`:414-421`) decides that: the executor's transport and timeout codes match only when the message is still the executor's own English sentence, so a caller that reused one of those codes with a message of its own keeps it (`:416-417`). [ApiFileFetcher](#apifilefetcher)'s size-cap code `TooLargeErrorCode` (`"Http.FileTooLarge"`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ApiFileFetcher.cs:39`) follows the same rule: it matches only while the message is still the fetcher's own internal `TooLargeMessage` (`ApiFileFetcher.cs:41`, `ResultUiExtensions.cs:418`). `ProblemDetailsResultReader.MalformedResponseCode` (`"Http.MalformedResponse"`, `MMCA.Common/Source/Core/MMCA.Common.Shared/Http/ProblemDetailsResultReader.cs:81`) always matches, because the reader puts the raw serializer text in that message, which is neither localizable nor fit to render (`ResultUiExtensions.cs:410-413`, `:419`). Anything else falls to `Localize`. `LookUpByCode` (`:389`) asks the caller's localizer first and then the framework's `SharedResources`, and `FormatByCode` (`:398`) does the same for a format string. `Localize(string message, IStringLocalizer?)` (`:423-432`) is where pass-through actually happens: a null localizer or a blank message returns the input unchanged, otherwise it indexes the localizer and returns `localized.ResourceNotFound ? message : localized.Value` (`:431`).
 - **Why it's built this way**: extension methods on `Result` rather than an injectable service, because there is no state and nothing to resolve, so a page uses them without a constructor parameter and a unit test calls them directly. Every rendering helper returns the result it was given, which is what allows the fluent one-liner style the class doc advertises. The nullable `IStringLocalizer?` parameter everywhere means the helpers work from a context that has no localizer (they then render verbatim) rather than forcing one in.
 - **Where it's used**: by every page and component that calls an [IEntityService<TEntityDTO, TIdentifierType>](#ientityservicetentitydto-tidentifiertype) member, across the framework package and both consumer apps, plus the shared deduplicating error-summary component. Covered by [ResultUiExtensionsTests](group-29-testing-infrastructure.md#per-project-test-rollup) (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Common/ResultUiExtensionsTests.cs:22`) `[Rubric §28, Front-End Testing]`.
 - **Caveats / not-in-source**: the class doc names the Result transport's record as ADR-013 (`ResultUiExtensions.cs:14`): that is [ADR-013](https://ivanball.github.io/docs/adr/013-result-pattern.html), including the 2026-08-27 revision that names `ResultUiExtensions`; the client data-access half is [ADR-094](https://ivanball.github.io/docs/adr/094-client-entity-data-access.html). Whether that ADR revision's member list already includes `ActionErrorMessage` and the `fallback` parameter is not determinable from source; trust the code over the ADR text for the exact surface.
@@ -1621,15 +1668,15 @@ lives.
 
 - **What it is**: the framework's modal-confirmation contract, one `ConfirmAsync` method in three overloads (plain, with a `destructive` flag, and with a `destructive` flag plus a caller-chosen test id) that asks a yes/no question and resolves once the user answers. It exists so page code never names the component library that draws the dialog.
 - **Depends on**: nothing first-party (the file carries no `using` directives at all). Implemented by [MudAppDialogService](#mudappdialogservice) over MudBlazor's `IDialogService`.
-- **Concept introduced, the vendor-neutral UI facade.** `[Rubric §32, Dependency & Supply-Chain]` assesses whether a third-party dependency is contained behind your own contract or spread across call sites; `[Rubric §14, Testability]` assesses whether a unit of behavior can be exercised without its infrastructure; `[Rubric §1, SOLID]` covers the dependency-inversion half of the same idea. The framework applies all three the same way twice: this interface and its sibling [IToastService](#itoastservice) are the only shapes pages depend on, and their two implementations are the only types in the framework that name MudBlazor's `IDialogService` / `ISnackbar` ([MudAppDialogService](#mudappdialogservice) at `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/MudAppDialogService.cs:13`, doc comment at `:7-12`). The payoff is concrete: a bUnit test answers a confirmation prompt with a stub instead of rendering, driving and dismissing a real dialog. The doc comment (`IAppDialogService.cs:3-17`) also states the deliberate scope limit (`:4-7`): only the yes/no shape is abstracted, and the localized delete prompt `DeleteConfirmation` is built on top of it rather than growing this contract (it injects the service at `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/DeleteConfirmation.razor:2` and calls `ConfirmAsync` at `:27`). It also states a safety default every prompt shares (`:8-10`): Cancel is rendered first and focused, so a stray Enter declines rather than confirms, and Escape declines too.
+- **Concept introduced, the vendor-neutral UI facade.** `[Rubric §32, Dependency & Supply-Chain]` assesses whether a third-party dependency is contained behind your own contract or spread across call sites; `[Rubric §14, Testability]` assesses whether a unit of behavior can be exercised without its infrastructure; `[Rubric §1, SOLID]` covers the dependency-inversion half of the same idea. The framework applies all three the same way twice: this interface and its sibling [IToastService](#itoastservice) are the only shapes pages depend on, and their two implementations are the only types in the framework that name MudBlazor's `IDialogService` / `ISnackbar` ([MudAppDialogService](#mudappdialogservice) at `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/MudAppDialogService.cs:15`, doc comment at `:7-12`). The payoff is concrete: a bUnit test answers a confirmation prompt with a stub instead of rendering, driving and dismissing a real dialog. The doc comment (`IAppDialogService.cs:3-17`) also states the deliberate scope limit (`:4-7`): only the yes/no shape is abstracted, and the localized delete prompt `DeleteConfirmation` is built on top of it rather than growing this contract (it injects the service at `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/DeleteConfirmation.razor:2` and calls `ConfirmAsync` at `:27`). It also states a safety default every prompt shares (`:8-10`): Cancel is rendered first and focused, so a stray Enter declines rather than confirms, and Escape declines too.
 - **Walkthrough**: three overloads of one member, all returning `Task<bool>`.
   - `ConfirmAsync(string title, string message, string confirmText, string cancelText)` (`IAppDialogService.cs:30`) is documented for a non-destructive action (`:21-23`).
   - `ConfirmAsync(string title, string message, string confirmText, string cancelText, bool destructive)` (`:45`) adds the flag the doc defines at `:40-43`: `true` when confirming destroys or ends something (a delete, a lock, a sign-out), which draws the confirming button in the error color instead of the primary one.
   - `ConfirmAsync(string title, string message, string confirmText, string cancelText, bool destructive, string confirmTestId)` (`:60`) behaves as the five-argument form but stamps a caller-chosen `data-testid` on the confirming button so an end-to-end test can target that specific prompt (`:47-51`); `DeleteConfirmation` passes `confirm-delete` (`DeleteConfirmation.razor:9`).
   - Two contract details hold for all three and are honored by the implementation. First, every string parameter is documented as "already-localized" (`:25-28`, `:36-39`): the facade never touches `IStringLocalizer`, the caller resolves its own copy, which is what keeps the resource key next to the page that owns it ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)). Second, dismissing the dialog without choosing counts as declining (`:21-23`, `:33-34`), so a caller only ever has to branch on `true`.
-  - [MudAppDialogService](#mudappdialogservice) forwards the four-string overload to the five-argument one with `destructive: false` (`MudAppDialogService.cs:16-17`), and the five- and six-argument ones open the framework's own `ConfirmationDialog` through its internal `ShowAsync` (`MudAppDialogService.cs:20-25`; `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/ConfirmationDialog.razor:65`), whose `confirmTestId` parameter defaults to `confirm-action` when the caller names none (`ConfirmationDialog.razor:21`, `:72`). That helper collapses every non-answer to `false` with `return result is { Canceled: false, Data: true };` (`ConfirmationDialog.razor:92`). The dialog is deliberately not `MudMessageBox`, whose action row pins initial focus to the Yes button (`ConfirmationDialog.razor:1-5`): it puts the Cancel button first (`:14`), starts its focus trap on the first child (`:6`), and colors the confirm button `Color.Error` when `Destructive` is set, `Color.Primary` otherwise, stamping its `data-testid` from `ConfirmTestId` on the same line (`:15`).
-- **Why it's built this way**: a four-string method with a `bool` answer is the smallest contract that covers every confirmation prompt in the framework, and the two extra overloads are the only variations pages need (a red confirm button for an irreversible action, and a stable test id for a prompt an end-to-end test must find). Keeping it that small is what makes the vendor genuinely swappable: the whole surface an alternative renderer must satisfy is one method in three shapes. It is registered by `AddCommonUiFacades()` alongside the toast facade ([DependencyInjection](#dependencyinjection), `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:292`), scoped to match the MudBlazor services it wraps. See [ADR-067](https://ivanball.github.io/docs/adr/067-ui-module-shell-composition.html), whose 2026-08-29 revision records the vendor choice and these two facades, and whose 2026-08-31 revision records their move into their own registration call.
-- **Where it's used**: injected by the shared framework surfaces that ask before doing something lossy: [DataGridListPageBase<TDto>](#datagridlistpagebasetdto), the notification list, send and inbox pages, `ListPageActions`, the signed-in-devices page (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Sessions.razor.cs`), the `DeleteConfirmation` component (`DeleteConfirmation.razor:2`), and the `UnsavedChangesGuard` component. ADC pages call it directly too, for example the room detail page (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Rooms/RoomDetail.razor.cs`) and the user detail page (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/UserDetail/UserDetail.razor.cs`). Registered for component tests by the shipped bUnit base's `Services.AddCommonUiFacades()` call (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Infrastructure/BunitComponentTestBase.cs:54`), which uses `TryAdd` semantics so a test that wants a recording double registers one afterwards (`BunitComponentTestBase.cs:51-53`).
+  - [MudAppDialogService](#mudappdialogservice) forwards the four-string overload to the five-argument one with `destructive: false` (`MudAppDialogService.cs:18-19`), and the five- and six-argument ones open the framework's own `ConfirmationDialog` through its internal `ShowAsync` (`MudAppDialogService.cs:22-27`; `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/ConfirmationDialog.razor:65`), whose `confirmTestId` parameter defaults to `confirm-action` when the caller names none (`ConfirmationDialog.razor:21`, `:72`). That helper collapses every non-answer to `false` with `return result is { Canceled: false, Data: true };` (`ConfirmationDialog.razor:92`). The dialog is deliberately not `MudMessageBox`, whose action row pins initial focus to the Yes button (`ConfirmationDialog.razor:1-5`): it puts the Cancel button first (`:14`), starts its focus trap on the first child (`:6`), and colors the confirm button `Color.Error` when `Destructive` is set, `Color.Primary` otherwise, stamping its `data-testid` from `ConfirmTestId` on the same line (`:15`).
+- **Why it's built this way**: a four-string method with a `bool` answer is the smallest contract that covers every confirmation prompt in the framework, and the two extra overloads are the only variations pages need (a red confirm button for an irreversible action, and a stable test id for a prompt an end-to-end test must find). Keeping it that small is what makes the vendor genuinely swappable: the whole surface an alternative renderer must satisfy is one method in three shapes. It is registered by `AddCommonUiFacades()` alongside the toast facade ([DependencyInjection](#dependencyinjection), `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:309`), scoped to match the MudBlazor services it wraps. See [ADR-067](https://ivanball.github.io/docs/adr/067-ui-module-shell-composition.html), whose 2026-08-29 revision records the vendor choice and these two facades, and whose 2026-08-31 revision records their move into their own registration call.
+- **Where it's used**: injected by the shared framework surfaces that ask before doing something lossy: [DataGridListPageBase<TDto>](#datagridlistpagebasetdto), the notification list, send and inbox pages, `ListPageActions`, the signed-in-devices page (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Sessions.razor.cs`), the `DeleteConfirmation` component (`DeleteConfirmation.razor:2`), and the `UnsavedChangesGuard` component. ADC pages call it directly too, for example the room detail page (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Rooms/RoomDetail.razor.cs`) and the user detail page (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/UserDetail/UserDetail.razor.cs`). Registered for component tests by the shipped bUnit base's `Services.AddCommonUiFacades()` call (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Infrastructure/BunitComponentTestBase.cs:56`), which uses `TryAdd` semantics so a test that wants a recording double registers one afterwards (`BunitComponentTestBase.cs:53-55`).
 
 ---
 
@@ -1656,7 +1703,7 @@ lives.
 - **Concept reinforced, keeping the vendor enum out of call sites.** The facade idea is taught at [IAppDialogService](#iappdialogservice); this enum is the part of it that is easy to skip. A contract that abstracts the snackbar but takes `MudBlazor.Severity` as a parameter has not abstracted anything, because every caller still references the vendor assembly. The doc comment says exactly that (`IToastService.cs:3-7`): the five levels mirror what every component library exposes, so a host maps them one-to-one without losing anything, and "naming them here is what keeps the vendor's own severity enum out of page code". `[Rubric §32, Dependency & Supply-Chain]` and `[Rubric §9, API & Contract Design]` both apply: the mapping to `MudBlazor.Severity` lives in one private method inside [MudToastService](#mudtoastservice), so swapping renderers is a change to one `switch`.
 - **Walkthrough**: five explicitly numbered members, each documented by what it means for the user rather than by color. `Normal = 0` (`IToastService.cs:11`), neutral with no color emphasis. `Info = 1` (`:14`), something happened that the user did not ask for. `Success = 2` (`:17`), the action the user asked for completed. `Warning = 3` (`:20`), completed partially or with something worth knowing. `Error = 4` (`:23`), the action failed. The explicit values keep the enum stable if members are ever reordered.
 - **Why it's built this way**: five levels rather than four, because `Normal` (an uncolored toast) is a distinct affordance from `Info`, and not more, because there is no shape beyond these that the framework raises. `Info` is the default parameter value on both `ShowPersistent` and `ShowAction` (`:72`, `:100`), which is the neutral choice for an unprompted message.
-- **Where it's used**: the `severity` parameter of `IToastService.Show`, `ShowPersistent` and `ShowAction`; the `severity` parameter of [ResultUiExtensions](#resultuiextensions)`.NotifyOnFailure`, where it defaults to `ToastSeverity.Error` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:271`); and [MudToastService](#mudtoastservice), the one type that maps it to `MudBlazor.Severity` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/MudToastService.cs:45`).
+- **Where it's used**: the `severity` parameter of `IToastService.Show`, `ShowPersistent` and `ShowAction`; the `severity` parameter of [ResultUiExtensions](#resultuiextensions)`.NotifyOnFailure`, where it defaults to `ToastSeverity.Error` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:271`); and [MudToastService](#mudtoastservice), the one type that maps it to `MudBlazor.Severity` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/MudToastService.cs:47`).
 
 ---
 
@@ -1666,7 +1713,7 @@ lives.
 
 - **What it is**: the five settings that make the shared shell look and behave like a specific application: the navbar brand text, an optional brand logo URL, the footer text, an optional role gate on the framework-owned "signed-in devices" nav entry, and an opt-in that stamps the current color mode on the document element.
 - **Depends on**: nothing first-party. `System.Diagnostics.CodeAnalysis.SuppressMessage` (BCL) for one analyzer waiver, and the `Microsoft.Extensions.Options` binder at registration time.
-- **Concept introduced, a settings section as a bound options class.** `[Rubric §17, DevOps & Deployment]` (assesses whether configuration is centralized and typed rather than read ad hoc) and `[Rubric §20, Design System and Theming]` (assesses whether the look of the app is expressed once rather than repeated per page). The shape repeats across every settings class in this namespace: a `public static readonly string SectionName` naming the configuration section (line 12), `init`-only properties with compiled-in defaults, and one `services.AddOptions<T>().Bind(configuration.GetSection(T.SectionName))` call in `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:55-56`). Because every property has a default, an absent section is not an error: the host simply gets the compiled-in values. Components then take `IOptions<LayoutSettings>` and read `.Value`, so nothing in the shell parses configuration itself.
+- **Concept introduced, a settings section as a bound options class.** `[Rubric §17, DevOps & Deployment]` (assesses whether configuration is centralized and typed rather than read ad hoc) and `[Rubric §20, Design System and Theming]` (assesses whether the look of the app is expressed once rather than repeated per page). The shape repeats across every settings class in this namespace: a `public static readonly string SectionName` naming the configuration section (line 12), `init`-only properties with compiled-in defaults, and one `services.AddOptions<T>().Bind(configuration.GetSection(T.SectionName))` call in `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:62-63`). Because every property has a default, an absent section is not an error: the host simply gets the compiled-in values. Components then take `IOptions<LayoutSettings>` and read `.Value`, so nothing in the shell parses configuration itself.
 - **Walkthrough**:
   - `SectionName = "Layout"` (line 12).
   - `BrandName` (line 15) defaults to `"MMCA"`. `NavMenu` renders it as the brand link's text and folds it into the link's localized accessible name (`Layout/NavMenu.razor:23`, `:31`).
@@ -1691,7 +1738,7 @@ lives.
   - Each URL carries a `[SuppressMessage]` for CA1056 (lines 25, 29, 33, 40) sharing one `UrlJustification` constant (lines 18-19): the value is bound from configuration and emitted straight into an `href`, and the empty default is not a valid `System.Uri`, the same precedent as `LayoutSettings.BrandLogoUrl`.
   - `HasFooterLinks` (lines 44-47) is true when any of the three footer documents (Terms, Privacy, Code of Conduct) is non-blank. `DeleteAccountUrl` is not part of it.
 - **Why it's built this way**: the shared shell and the register page ship in the framework package, so the only way an app can publish its own legal documents without forking is configuration. Computing `HasFooterLinks` once on the settings class keeps the "is there anything to show" decision out of every markup file.
-- **Where it's used**: bound by `services.AddOptions<LegalSettings>().Bind(...)` in `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:60-61`. `Layout/MainLayout.razor` injects it (line 13), renders the footer when footer text or `HasFooterLinks` is present (line 87), and emits one `ExternalLink` per configured document (lines 104-114). `Components/Legal/TermsAcceptanceGate.razor.cs` reads it through `IOptions<LegalSettings>` (lines 70, 78) and the gate markup checks `Legal.HasFooterLinks` (`TermsAcceptanceGate.razor:17`). `Pages/Auth/Register.razor` injects it (line 17) and shows the Terms checkbox only when a Terms URL is configured (line 143; `Pages/Auth/RegisterModel.cs:46`). ADC's `LegalAndDataCard.razor.cs` on the profile page reads it too. Covered by `MainLayoutFooterTests` and `RegisterTermsTests` in `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests`.
+- **Where it's used**: bound by `services.AddOptions<LegalSettings>().Bind(...)` in `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:67-68`. `Layout/MainLayout.razor` injects it (line 13), renders the footer when footer text or `HasFooterLinks` is present (line 87), and emits one `ExternalLink` per configured document (lines 104-114). `Components/Legal/TermsAcceptanceGate.razor.cs` reads it through `IOptions<LegalSettings>` (lines 70, 78) and the gate markup checks `Legal.HasFooterLinks` (`TermsAcceptanceGate.razor:17`). `Pages/Auth/Register.razor` injects it (line 17) and shows the Terms checkbox only when a Terms URL is configured (line 143; `Pages/Auth/RegisterModel.cs:46`). ADC's `LegalAndDataCard.razor.cs` on the profile page reads it too. Covered by `MainLayoutFooterTests` and `RegisterTermsTests` in `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests`.
 
 ### NotificationBellOptions
 
@@ -1705,7 +1752,7 @@ lives.
   - `PollInterval` (line 23), default 30 seconds. [`NotificationBell`](#notificationbell) builds its `PeriodicTimer` from it (`Components/Notifications/NotificationBell.razor.cs:103`), against the injected clock rather than the ambient one. Zero or a negative value disables periodic polling while the push refresh and the navigation refresh keep working (lines 20-21): the bell returns before creating the timer when `PollInterval <= TimeSpan.Zero` (`NotificationBell.razor.cs:96-99`), because `PeriodicTimer` rejects such a period and throwing there faulted the circuit (lines 94-95).
   - `NavigationRefreshMaxAge` (line 30), default 30 seconds. On a page change the bell accepts the count it already holds unless it is older than this window (`NotificationBell.razor.cs:166`, via `State.IsStale(...)`). That is what keeps a user clicking through five pages in ten seconds from issuing five reads of a number that has not moved (lines 25-29).
 - **Why it's built this way**: both values are pure policy with no correct universal answer, so they belong in configuration; and because both have defaults, a host that says nothing keeps the framework's chosen 30-second budgets.
-- **Where it's used**: bound in `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:74-75`) and injected as `IOptions<NotificationBellOptions>` by [`NotificationBell`](#notificationbell) (`Components/Notifications/NotificationBell.razor.cs:36`). Covered indirectly by [`NotificationBellTests`](group-29-testing-infrastructure.md#per-project-test-rollup).
+- **Where it's used**: bound in `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:81-82`) and injected as `IOptions<NotificationBellOptions>` by [`NotificationBell`](#notificationbell) (`Components/Notifications/NotificationBell.razor.cs:36`). Covered indirectly by [`NotificationBellTests`](group-29-testing-infrastructure.md#per-project-test-rollup).
 
 ### RegistrationSettings
 
@@ -1716,7 +1763,7 @@ lives.
 - **Concept introduced, a feature switch that defaults to the framework's existing behavior.** `[Rubric §17, DevOps & Deployment]` (assesses whether configuration is centralized and typed rather than read ad hoc). `CollectAddress` defaults to `true` (line 18), so a host that never configures the `Registration` section (`SectionName`, line 11) keeps the address block it always had; only a host that sets `false` changes anything. ADR-070 (fail-fast configuration contract) covers why an absent optional section is not an error.
 - **Walkthrough**: `CollectAddress` (line 18, `get; set;`) is the only member. `true` shows the optional address block; `false` hides it and the registration request carries no address (lines 13-17).
 - **Why it's built this way**: not every deployment wants to ask for a postal address at sign-up, and the register page is framework-owned, so configuration is the only way a consuming app can drop the block without forking the page.
-- **Where it's used**: bound in `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:65-66`. `Pages/Auth/Register.razor` injects `IOptions<RegistrationSettings>` (line 18) and wraps the address block in `@if (CollectAddress)` (line 107); `Pages/Auth/Register.razor.cs` exposes `CollectAddress` from the options (line 13) and branches on it at line 24. Covered by `RegisterAddressOptionTests` in `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Auth`.
+- **Where it's used**: bound in `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:72-73`. `Pages/Auth/Register.razor` injects `IOptions<RegistrationSettings>` (line 18) and wraps the address block in `@if (CollectAddress)` (line 107); `Pages/Auth/Register.razor.cs` exposes `CollectAddress` from the options (line 13) and branches on it at line 24. Covered by `RegisterAddressOptionTests` in `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Auth`.
 
 ### SignInSettings
 
@@ -1731,7 +1778,7 @@ lives.
   - `SignInLinkLandingPath` (line 37), default `"/"`. `Pages/Auth/SignInLinks/SignInLink.razor.cs:189` passes it through `ReturnUrlProtector.Sanitize(..., "/")` before the full-page navigation, which is what enforces the "local path only" rule.
   - Unlike [`LayoutSettings`](#layoutsettings), the properties are `get; set;` rather than `init`.
 - **Why it's built this way**: both offers need a server-side feature enabled as well, and the sign-in page is framework-owned, so a host-level switch with an off default is the only way an app can adopt them without forking the page ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)). The remarks (lines 8-12) record the WebAssembly half: `client-config` forwards the server head's `SignIn` section, so an option turned on in server configuration reaches the client with no second copy.
-- **Where it's used**: bound in `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:70-71`), forwarded by `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigUiSections.cs:41`, injected by `Pages/Auth/Login.razor:23` and `Pages/Auth/SignInLinks/SignInLink.razor.cs:68`, and read by ADC's profile page (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor.cs`). Configured in `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json:51` and `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/appsettings.json:25`. Covered by `LoginSignInLinkTests`, `LoginPasskeyTests` and `LoginSecondFactorTests` in `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests`, and by the shipped `SignInLinkPageTestsBase` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/SignInLinkPageTestsBase.cs`).
+- **Where it's used**: bound in `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:77-78`), forwarded by `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigUiSections.cs:41`, injected by `Pages/Auth/Login.razor:23` and `Pages/Auth/SignInLinks/SignInLink.razor.cs:68`, and read by ADC's profile page (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor.cs`). Configured in `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json:51` and `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/appsettings.json:25`. Covered by `LoginSignInLinkTests`, `LoginPasskeyTests` and `LoginSecondFactorTests` in `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests`, and by the shipped `SignInLinkPageTestsBase` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/SignInLinkPageTestsBase.cs`).
 - **Caveats / not-in-source**: nothing in this class checks that the matching server switch is on; a mismatch shows up only as a button whose requests the API ignores.
 
 ### UIModuleConfiguration
@@ -1752,14 +1799,15 @@ lives.
 
 - **What it is**: the bound options class for the `"Api"` configuration section, validated at startup so a host with no API endpoint fails immediately instead of at the first request. It implements no interface: consumers take `IOptions<ApiSettings>` directly (`ApiSettings.cs:10`).
 - **Depends on**: `System.ComponentModel.DataAnnotations.RequiredAttribute` (BCL) only.
-- **Concept introduced, fail-fast configuration.** `[Rubric §29, Resilience, Reliability & Business Continuity]` and `[Rubric §15, Best Practices and Code Quality]`. The class is three properties of data, but the behavior lives in how it is registered: `AddOptions<ApiSettings>().Bind(...).ValidateOnStart()` plus the source-generated `ApiSettingsValidator` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:49-52`). The `[OptionsValidator]` generator turns the `[Required]` attribute into an options validator at compile time, with no reflection and no data-annotations validation package on a WebAssembly client, and `ValidateOnStart` runs that validator during host startup rather than lazily on first resolution, so a missing `Api:ApiEndpoint` surfaces as an `OptionsValidationException` naming the key before the host accepts traffic ([ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html)). That is what licenses the null-forgiving `apiSettings.ApiEndpoint!` in the client factory (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:167-170`): the validator, not a local check, is the guarantee.
+- **Concept introduced, fail-fast configuration.** `[Rubric §29, Resilience, Reliability & Business Continuity]` and `[Rubric §15, Best Practices and Code Quality]`. The class is three bound properties of data plus one computed one, but the behavior lives in how it is registered: `AddOptions<ApiSettings>().Bind(...).ValidateOnStart()` plus the source-generated `ApiSettingsValidator` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:56-59`). The `[OptionsValidator]` generator turns the `[Required]` attribute into an options validator at compile time, with no reflection and no data-annotations validation package on a WebAssembly client, and `ValidateOnStart` runs that validator during host startup rather than lazily on first resolution, so a missing `Api:ApiEndpoint` surfaces as an `OptionsValidationException` naming the key before the host accepts traffic ([ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html)). That is what licenses the null-forgiving `apiSettings.ApiEndpoint!` in the client factory (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:179-182`): the validator, not a local check, is the guarantee.
 - **Walkthrough**:
   - `SectionName = "Api"` (line 13), the same convention every settings class here uses.
   - `[Required] public string? ApiEndpoint { get; init; }` (lines 16-17). Nullable so the binder can leave it unset, `[Required]` so leaving it unset fails validation. `init`-only, so a bound instance is immutable after construction.
   - `WasmApiEndpoint { get; init; }` (line 25) carries no `[Required]`: it is the browser-facing endpoint a Server head serves to its WebAssembly client through `/client-config`, which lets the server itself use an internal `ApiEndpoint` (faster, no public DNS) while the browser uses the external URL, and it falls back to `ApiEndpoint` when `null` (lines 19-24). The fallback is applied by each reader, for example `api.WasmApiEndpoint ?? api.ApiEndpoint` in the CSP builder (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs:51`), while `/client-config` refuses to serve without it (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs:87-91`).
-  - `SameOriginApiEndpoint { get; init; }` (line 39) is `null` everywhere except on a WebAssembly client whose Server host opted in with `AddCommonSameOriginApiProxy` (lines 27-38). The host serves it as an origin-relative path in `/client-config` and [`MmcaClientConfigBootstrap`](#mmcaclientconfigbootstrap)`.LoadAsync` resolves it to an absolute address. When it is set, the `"APIClient"` and the notification hub target it instead of `ApiEndpoint`, send no `Authorization` header (the proxy attaches the bearer from the HttpOnly session cookie server-side) and add the proxy's CSRF header; `ApiEndpoint` keeps the gateway URL for full-page navigations that must reach the gateway itself, such as the external sign-in challenge ([ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html)). In the client factory the switch is `client.BaseAddress = new Uri(apiSettings.SameOriginApiEndpoint ?? apiSettings.ApiEndpoint!, ...)` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:170`), and the same configuration key decides at registration time whether the proxy pipeline is wired at all (`DependencyInjection.cs:151-155`).
-- **Why it's built this way**: `sealed` plus `init` gives an immutable snapshot of configuration that cannot drift while the app runs. Putting the validation attribute on the options class rather than writing a guard in the `HttpClient` factory keeps one failure mode with one message: the comment at `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:160-164` records that a second hand-written check would only give the same failure a different, less informative exception.
-- **Where it's used**: bound in `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:49-51`); read by the named `"APIClient"` `HttpClient` factory to set `BaseAddress` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:158-170`, alongside the 90-second total-request timeout at `:172-176`); read by [`ApiFileDownloadButton`](#apifiledownloadbutton) for its browser download URL, `SameOriginApiEndpoint ?? WasmApiEndpoint ?? ApiEndpoint` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/ApiFileDownloadButton.razor.cs:132-142`); read by [`NotificationHubService`](#notificationhubservice) and [`BlazorCspPolicyProvider`](#blazorcsppolicyprovider); and served to the WebAssembly client by each Server head's `/client-config` endpoint, both routed through the shared `MapClientConfigEndpoint` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs:84-95`; mapped by `UseMmcaBlazorWebPipeline` at `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:211`, which the hosts call at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:120-126` and `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:86-94`).
+  - `SameOriginApiEndpoint { get; init; }` (line 39) is `null` everywhere except on a WebAssembly client whose Server host opted in with `AddCommonSameOriginApiProxy` (lines 27-38). The host serves it as an origin-relative path in `/client-config` and [`MmcaClientConfigBootstrap`](#mmcaclientconfigbootstrap)`.LoadAsync` resolves it to an absolute address. When it is set, the `"APIClient"` and the notification hub target it instead of `ApiEndpoint`, send no `Authorization` header (the proxy attaches the bearer from the HttpOnly session cookie server-side) and add the proxy's CSRF header; `ApiEndpoint` keeps the gateway URL for full-page navigations that must reach the gateway itself, such as the external sign-in challenge ([ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html)). In the client factory the switch is `client.BaseAddress = new Uri(apiSettings.SameOriginApiEndpoint ?? apiSettings.ApiEndpoint!, ...)` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:182`), and the same configuration key decides at registration time whether the proxy pipeline is wired at all (`DependencyInjection.cs:163-167`).
+  - `BrowserApiEndpoint` (line 56) is a get-only computed property, the API base a browser (or a MAUI web view) can reach for a URL the client fetches itself, such as an `<img>` source or a download link (lines 41-55). It returns the first of `SameOriginApiEndpoint`, `WasmApiEndpoint` and `ApiEndpoint` that is not `null`, empty or whitespace, or `null` when all three are blank, through the private `FirstNonBlank(params ReadOnlySpan<string?>)` helper (lines 59-70). Skipping blanks rather than only `null` means an empty `Api:WasmApiEndpoint` left in configuration does not hide the endpoint after it, and because the property has no setter the configuration binder ignores it: a configured `Api:BrowserApiEndpoint` key is never bound (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Common/Settings/ApiSettingsTests.cs:20-47`). No source type reads it yet: [`ApiFileDownloadButton`](#apifiledownloadbutton) and [`BlazorCspPolicyProvider`](#blazorcsppolicyprovider) still spell out their own `??` chains, which skip only `null`.
+- **Why it's built this way**: `sealed` plus `init` gives an immutable snapshot of configuration that cannot drift while the app runs. Putting the validation attribute on the options class rather than writing a guard in the `HttpClient` factory keeps one failure mode with one message: the comment at `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:172-176` records that a second hand-written check would only give the same failure a different, less informative exception.
+- **Where it's used**: bound in `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:56-58`); read by the named `"APIClient"` `HttpClient` factory to set `BaseAddress` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:170-182`, alongside the 90-second total-request timeout at `:188`, from `MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:21`); read by [`ApiFileDownloadButton`](#apifiledownloadbutton) for its browser download URL, `SameOriginApiEndpoint ?? WasmApiEndpoint ?? ApiEndpoint` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/ApiFileDownloadButton.razor.cs:131-141`); read by [`NotificationHubService`](#notificationhubservice) and [`BlazorCspPolicyProvider`](#blazorcsppolicyprovider); and served to the WebAssembly client by each Server head's `/client-config` endpoint, both routed through the shared `MapClientConfigEndpoint` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs:84-95`; mapped by `UseMmcaBlazorWebPipeline` at `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:211`, which the hosts call at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:120-126` and `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:86-94`).
 
 ### IToastService
 
@@ -1769,12 +1817,12 @@ lives.
 - **Depends on**: [ToastSeverity](#toastseverity) (same file). Implemented by [MudToastService](#mudtoastservice) over MudBlazor's `ISnackbar`.
 - **Concept introduced, fire-and-forget by design.** The facade rationale is taught at [IAppDialogService](#iappdialogservice); what is specific here is that every method returns `void`. The doc comment explains why (`IToastService.cs:31-35`): during server-side prerender there is no toast host at all, so the call is a silent no-op, and a contract that reported whether the message rendered would force every call site to handle a condition it can do nothing about. `[Rubric §24, Forms, Validation & UX Safety]` assesses whether outcomes surface to the user in a recoverable way; `[Rubric §27, Internationalization]` applies because every parameter is documented as **already localized**, which pushes resource resolution out to the page that owns the key. That last rule is enforced, not merely documented: an architecture fitness regex fails the build on a literal first argument to any toast method (`Toast\.(?:Success|Info|Warning|Error|Show|ShowPersistent|ShowAction)\(\s*\$?"`, at `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Ui/ArchitectureRules.LocalizedText.cs:14`, with the comment at `:12-13` recording that it is the same guard that previously watched direct `ISnackbar` use at `:9`).
 - **Walkthrough**: seven members, in three tiers.
-  - **The four named severities**, `Success` (`IToastService.cs:41`), `Info` (`:45`), `Warning` (`:49`) and `Error` (`:53`), each taking one already-localized message. [MudToastService](#mudtoastservice) implements each as a one-line `snackbar.Add(message, Severity.X)` (`MudToastService.cs:15-42`).
+  - **The four named severities**, `Success` (`IToastService.cs:41`), `Info` (`:45`), `Warning` (`:49`) and `Error` (`:53`), each taking one already-localized message. [MudToastService](#mudtoastservice) implements each as a one-line `snackbar.Add(message, Severity.X)` (`MudToastService.cs:17-44`).
   - **`Show(string message, ToastSeverity severity)`** (`:62`) is the same thing with the level as a parameter, and the doc comment names its motivating caller: [ResultUiExtensions](#resultuiextensions)`.NotifyOnFailure`, which carries the severity through as an argument rather than picking one of the four (`:55-58`).
-  - **`ShowPersistent(string title, string body, ToastSeverity severity = ToastSeverity.Info)`** (`:72`) is the push-notification shape: an emphasized title above a body, staying on screen until dismissed. The reasoning (`:64-67`) is that a message arriving unprompted must not expire before the user has looked at the screen. [MudToastService](#mudtoastservice) builds it as a render fragment, a `<strong>` title, a `<br>`, then the body (`MudToastService.cs:59-69`).
+  - **`ShowPersistent(string title, string body, ToastSeverity severity = ToastSeverity.Info)`** (`:72`) is the push-notification shape: an emphasized title above a body, staying on screen until dismissed. The reasoning (`:64-67`) is that a message arriving unprompted must not expire before the user has looked at the screen. [MudToastService](#mudtoastservice) builds it as a render fragment, a `<strong>` title, a `<br>`, then the body (`MudToastService.cs:61-71`).
   - **`ShowAction(string message, string actionText, Func<Task> onAction, ToastSeverity severity = ToastSeverity.Info, bool requireInteraction = false)`** (`:96-101`) is the undo / view-it / retry shape a bare message cannot express. Two contract details are documented rather than enforced. First, the callback runs outside any render callback, so nothing catches what it throws: a caller whose work can fail must guard it and raise its own failure toast (`:78-81`, restated at `:86-88`). Second, `requireInteraction: true` pins the toast open until the user dismisses it or takes the action, and the MudBlazor implementation additionally renders it filled, following the same emphasis convention `ShowPersistent` uses, "because a toast that waits for the user has to look like it is waiting" (`:90-95`).
-- **Why it's built this way**: a small, `void`-returning, already-localized contract is what allows the vendor to appear in exactly one class. It is registered scoped by `AddCommonUiFacades()` ([DependencyInjection](#dependencyinjection), `MMCA.Common.UI/DependencyInjection.cs:291`) to match the lifetime of the MudBlazor `ISnackbar` it wraps. See [ADR-067](https://ivanball.github.io/docs/adr/067-ui-module-shell-composition.html).
-- **Where it's used**: essentially everywhere a page reports an outcome. Inside the framework package: [DataGridListPageBase<TDto>](#datagridlistpagebasetdto), [MobileInfiniteScrollList<TItem>](#mobileinfinitescrolllisttitem), `ListPageActions`, the three notification pages, the sessions page, and the `UnsavedChangesGuard`, `SharePageButton`, `ApiFileDownloadButton` and `NotificationListener` components. Outside it, every consumer page reaches it indirectly through [ResultUiExtensions](#resultuiextensions)`.NotifyOnFailure`. Component tests resolve it from the shipped bUnit base (`BunitComponentTestBase.cs:54`, whose comment at `:50-51` records that without it a consumer's component test fails to resolve `IToastService` and each repo ends up re-registering the same pair).
+- **Why it's built this way**: a small, `void`-returning, already-localized contract is what allows the vendor to appear in exactly one class. It is registered scoped by `AddCommonUiFacades()` ([DependencyInjection](#dependencyinjection), `MMCA.Common.UI/DependencyInjection.cs:308`) to match the lifetime of the MudBlazor `ISnackbar` it wraps. See [ADR-067](https://ivanball.github.io/docs/adr/067-ui-module-shell-composition.html).
+- **Where it's used**: essentially everywhere a page reports an outcome. Inside the framework package: [DataGridListPageBase<TDto>](#datagridlistpagebasetdto), [MobileInfiniteScrollList<TItem>](#mobileinfinitescrolllisttitem), `ListPageActions`, the three notification pages, the sessions page, and the `UnsavedChangesGuard`, `SharePageButton`, `ApiFileDownloadButton` and `NotificationListener` components. Outside it, every consumer page reaches it indirectly through [ResultUiExtensions](#resultuiextensions)`.NotifyOnFailure`. Component tests resolve it from the shipped bUnit base (`BunitComponentTestBase.cs:56`, whose comment at `:50-51` records that without it a consumer's component test fails to resolve `IToastService` and each repo ends up re-registering the same pair).
 
 ---
 
@@ -1788,7 +1836,7 @@ lives.
 - **Walkthrough**: two members.
   - **`QueueAsync(ToastSeverity severity, string message, CancellationToken ct = default)`** (`:40`) parks the toast. The documented usage is: call it, await it, then navigate with `forceLoad: true` (`:27-30`). The token comes with a trap spelled out in the doc comment (`:33-37`): when the same action signs the user out of an `[Authorize]` page, the sign-out re-renders the route into the login redirect and disposes the page, which cancels the page's lifetime token and silently drops the toast, so pass `CancellationToken.None` (or nothing) there.
   - **`TakeAsync(CancellationToken ct = default)`** (`:48`) reads and removes the parked toast, returning a `(ToastSeverity Severity, string Message)?` that is `null` when nothing is waiting or storage is unavailable (`:47`). It is called by `PendingToastHost`; a host that renders its own layout calls it once after its first interactive render (`:43-45`).
-- **Why it's built this way**: a nullable tuple and a `ValueTask` keep the contract free of any storage type, so the `sessionStorage` choice stays inside [PendingToastService](#pendingtoastservice), which also swallows every interop failure (prerender, torn-down circuit, refused storage) because losing the toast must not fail the action that raised it (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/PendingToastService.cs:36-39`, with the same catch in `TakeAsync` at `:62-65`). It is registered scoped with `TryAddScoped<IPendingToastService, PendingToastService>()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:293`). See [ADR-067](https://ivanball.github.io/docs/adr/067-ui-module-shell-composition.html).
+- **Why it's built this way**: a nullable tuple and a `ValueTask` keep the contract free of any storage type, so the `sessionStorage` choice stays inside [PendingToastService](#pendingtoastservice), which also swallows every interop failure (prerender, torn-down circuit, refused storage) because losing the toast must not fail the action that raised it (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/PendingToastService.cs:36-39`, with the same catch in `TakeAsync` at `:62-65`). It is registered scoped with `TryAddScoped<IPendingToastService, PendingToastService>()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:310`). See [ADR-067](https://ivanball.github.io/docs/adr/067-ui-module-shell-composition.html).
 - **Where it's used**: implemented by [PendingToastService](#pendingtoastservice); drained by `PendingToastHost` (`PendingToastHostTests.cs` covers it); queued by the ADC profile page after account deletion (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor.cs`), with `ProfileDeleteAccountTests` and the `AccountDeletionTests` E2E workflow exercising it.
 
 ---
@@ -1800,9 +1848,9 @@ lives.
 - **What it is**: the source-generated options validator for [`ApiSettings`](#apisettings): it checks the same data annotations `ValidateDataAnnotations` would, without reflection, so it also runs on a trimmed WebAssembly client that carries no `Microsoft.Extensions.Options.DataAnnotations` (`ApiSettingsValidator.cs:5-9`).
 - **Depends on**: [`ApiSettings`](#apisettings) (the type it validates) and `IValidateOptions<T>` plus the `[OptionsValidator]` source generator (`Microsoft.Extensions.Options`).
 - **Concept introduced**: see the fail-fast configuration concept on [`ApiSettings`](#apisettings). This type is the compile-time half of it: the declaration is one line with no body (line 11), and the `[OptionsValidator]` attribute (line 10) makes the options source generator emit the `Validate` method from the annotations on `ApiSettings`. `[Rubric §23, Front-End Performance]` (assesses whether the client avoids work and payload it does not need) applies because the generator removes a reflection path and a package from the WebAssembly download.
-- **Walkthrough**: registered in `AddUIShared` right after the options binding, `AddOptions<ApiSettings>().Bind(...).ValidateOnStart()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:49-51`), with `services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ApiSettings>, ApiSettingsValidator>())` (line 52). `TryAddEnumerable` keeps a repeated `AddUIShared` call from registering the validator twice; `ValidateOnStart` is what runs it during host startup. The comment at lines 46-48 states the reason for the generated validator.
-- **Why it's built this way**: an `internal` generated validator keeps the validation rule on the options class's own attributes while costing the client nothing at run time, and the client factory's null-forgiving read of `ApiEndpoint` relies on it (comment, `DependencyInjection.cs:161`).
-- **Where it's used**: only in `AddUIShared` (`DependencyInjection.cs:52`), and named in the `ApiSettings` doc comment (`Common/Settings/ApiSettings.cs:8`). Covered by `ApiClientRegistrationTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/ApiClientRegistrationTests.cs`).
+- **Walkthrough**: registered in `AddUIShared` right after the options binding, `AddOptions<ApiSettings>().Bind(...).ValidateOnStart()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:56-58`), with `services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ApiSettings>, ApiSettingsValidator>())` (line 52). `TryAddEnumerable` keeps a repeated `AddUIShared` call from registering the validator twice; `ValidateOnStart` is what runs it during host startup. The comment at lines 46-48 states the reason for the generated validator.
+- **Why it's built this way**: an `internal` generated validator keeps the validation rule on the options class's own attributes while costing the client nothing at run time, and the client factory's null-forgiving read of `ApiEndpoint` relies on it (comment, `DependencyInjection.cs:173`).
+- **Where it's used**: only in `AddUIShared` (`DependencyInjection.cs:59`), and named in the `ApiSettings` doc comment (`Common/Settings/ApiSettings.cs:8`). Covered by `ApiClientRegistrationTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/ApiClientRegistrationTests.cs`).
 - **Caveats / not-in-source**: the generated `Validate` body is produced at build time and is not in the source tree.
 
 ### MmcaClientConfigBootstrap
@@ -1861,7 +1909,7 @@ lives.
   - `AddAsync(TEntityDTO entity, CancellationToken)` (`:56-58`) returns the server-assigned DTO including its generated id.
   - `UpdateAsync(TEntityDTO entity, CancellationToken)` (`:61-63`) and `DeleteAsync(TIdentifierType id, CancellationToken)` (`:66-68`) return the non-generic `Result`, because there is no value to carry back, only a verdict.
 - **Why it's built this way**: an interface keeps Blazor components testable (mock the contract, no HTTP) and hides the API URL structure behind a typed surface. The generic-over-DTO shape is the client mirror of the server's generic controller layer ([ADR-034](https://ivanball.github.io/docs/adr/034-generic-entity-query-layer.html)), which is why one base class implements it for every entity in the system. The uniform `Result` return is deliberate rather than convenient: mixing nullable returns for reads with `bool` for writes forces each call site to invent its own error story, whereas returning `Result` everywhere means one small set of helpers covers all seven members.
-- **Where it's used**: implemented for every entity by [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:35-41`, a primary-constructor class over `AuthenticatedServiceBase` that takes only the endpoint, the `IHttpClientFactory` and the `ITokenStorageService`, with no client-side read cache) and consumed by every module CRUD page, most of them through [DataGridListPageBase<TDto>](#datagridlistpagebasetdto). Registration is automatic: `AddUIModule<TModule>()` calls the framework's own `AddAssignableTypes` scan over the module's assembly, which picks up every class assignable to `IEntityService<,>` and registers it scoped as its implemented interfaces ([DependencyInjection](#dependencyinjection), `MMCA.Common.UI/DependencyInjection.cs:493-497`). The `(Items, TotalItems)` shape of `GetPagedAsync` is also the shape [MobileInfiniteScrollList<TItem>](#mobileinfinitescrolllisttitem)'s page-fetch delegate expects.
+- **Where it's used**: implemented for every entity by [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:35-41`, a primary-constructor class over `AuthenticatedServiceBase` that takes only the endpoint, the `IHttpClientFactory` and the `ITokenStorageService`, with no client-side read cache) and consumed by every module CRUD page, most of them through [DataGridListPageBase<TDto>](#datagridlistpagebasetdto). Registration is automatic: `AddUIModule<TModule>()` calls the framework's own `AddAssignableTypes` scan over the module's assembly, which picks up every class assignable to `IEntityService<,>` and registers it scoped as its implemented interfaces ([DependencyInjection](#dependencyinjection), `MMCA.Common.UI/DependencyInjection.cs:528-532`). The `(Items, TotalItems)` shape of `GetPagedAsync` is also the shape [MobileInfiniteScrollList<TItem>](#mobileinfinitescrolllisttitem)'s page-fetch delegate expects.
 
 ### QrErrorCorrectionLevel
 
@@ -2041,7 +2089,8 @@ lives.
   - Grid branch: the `[EditorRequired]` `ServerData` callback (`:110-112`), `CurrentPage` with
     `CurrentPageChanged` for `@bind-CurrentPage` (`:115`, `:118`), `RowsPerPage` default 10 (`:121`),
     `Dense` default true (`:124`), the `[EditorRequired]` `Columns` (`:127-129`) and `PageSizeOptions`,
-    whose `null` offers 5, 10, 25, 50 and 100 (`:132`, `:169`).
+    whose `null` offers 5, 10, 25, 50 and 100 (`:132`); the private `GetEffectivePageSizeOptions()`
+    (`:169`) resolves that fallback and the pager calls it (`ListPageShell.razor:81`).
   - States: `LoadFailed`, `EmptyConfirmed` and `EmptyMessage` (`:135-141`), `OnRetry` (`:144`),
     `ShowDeleteConfirmation` default true and `DeleteEntityType` (`:147`, `:150`).
   - Exposed references: `Grid` is `null` on a phone (`:153`), `MobileList` is `null` on desktop (`:156`)
@@ -2067,24 +2116,25 @@ lives.
 
 ### ApiFileDownloadButton
 
-> MMCA.Common.UI · `MMCA.Common.UI.Components.Forms` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/ApiFileDownloadButton.razor.cs:20` · Level 6 · class (partial component)
+> MMCA.Common.UI · `MMCA.Common.UI.Components.Forms` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/ApiFileDownloadButton.razor.cs:19` · Level 7 · class (partial component)
 
-- **What it is**: a payload-agnostic icon button that hands the user a file produced by an API endpoint. On a browser it is, by default, a plain download link to the endpoint; on a native (MAUI) head, where the WebView cannot download, it fetches the bytes over the API client and hands them to the head's [`ISensitiveFileSaver`](group-26-device-capability-layer.md#isensitivefilesaver), which stages them in the head's dedicated, purged folder and opens the OS share sheet. An endpoint that needs the caller's bearer token opts in with `RequiresAuthentication`, and the browser then fetches through the same API client and saves the bytes through the browser saver. Every client-side fetch is capped by `MaxBytes` (25 MiB by default), so one click cannot buffer an unbounded payload. Callers supply the endpoint, the file name, the MIME type and the labels; the button knows nothing about what the payload is (`ApiFileDownloadButton.razor.cs:11-19`, `Components/Forms/ApiFileDownloadButton.razor:12-19`).
-- **Depends on**: [`IExternalLinkService`](group-26-device-capability-layer.md#iexternallinkservice) and [`ISensitiveFileSaver`](group-26-device-capability-layer.md#isensitivefilesaver) (the device-capability abstractions), `IHttpClientFactory`, [`ApiSettings`](#apisettings) through `IOptions<ApiSettings>`, [`IToastService`](#itoastservice), and `IStringLocalizer<ApiFileDownloadButton>` over the component's own `.resx` pair, all injected in the markup file (`Components/Forms/ApiFileDownloadButton.razor:5-10`). The code-behind also injects `IServiceProvider` (`ApiFileDownloadButton.razor.cs:120-121`) so it can resolve [`ITokenStorageService`](#itokenstorageservice) optionally, and it calls [`AuthDelegatingHandler`](#authdelegatinghandler)`.TrackTokenOwner` on the authenticated fetch (`:230`). The file name goes through the package's static [`SafeFileName`](group-26-device-capability-layer.md#safefilename) helper (`Services/Capabilities/Files/SafeFileName.cs:14`). Externals: `HttpCompletionOption`, `MemoryStream`, `AuthenticationHeaderValue`, and MudBlazor's `MudIconButton`.
-- **Concept introduced, one component, two heads, one contract.** `[Rubric §18, UI Architecture]` (assesses whether components have a single clear responsibility and keep host differences out of pages) and `[Rubric §26, Front-End Security]` (assesses whether the front end treats caller-supplied data as untrusted). The head split is decided by a *capability query*, not by a compilation symbol: the markup branches on `ExternalLink.InterceptsLinks || RequiresAuthentication` (`ApiFileDownloadButton.razor:21`). The first branch is a button whose click runs `DownloadThroughClientAsync` (`:23-28`); the second is the plain link (`:32-36`). Both render the same `MudIconButton` with the same icon, size and accessible name, so the affordance looks identical while the mechanism differs ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)). How the bytes reach the user is the head's [`ISensitiveFileSaver`](group-26-device-capability-layer.md#isensitivefilesaver): the browser saver saves through a temporary object URL, the MAUI saver stages in the head's own folder (purged before each write, at app start and on every identity transition) and opens the share sheet. The security concept is **path containment**: a file name built from entity data must not be able to steer a filesystem write, which is why the name passes through `SafeFileName.Reduce` before the fetch. A second, smaller one is a **bounded buffer**: the client-side fetch holds the whole file in memory, which on a Blazor Server circuit is server memory per click, so it refuses anything past `MaxBytes`.
+- **What it is**: a payload-agnostic icon button that hands the user a file produced by an API endpoint. On a browser it is, by default, a plain download link to the endpoint; on a native (MAUI) head, where the WebView cannot download, it fetches the bytes over the API client and hands them to the head's [`ISensitiveFileSaver`](group-26-device-capability-layer.md#isensitivefilesaver), which stages them in the head's dedicated, purged folder and opens the OS share sheet. An endpoint that needs the caller's bearer token opts in with `RequiresAuthentication`, and the browser then fetches through the same API client and saves the bytes through the same saver (the browser one). Every client-side fetch is capped by `MaxBytes` (25 MiB by default), so one click cannot buffer an unbounded payload. Callers supply the endpoint, the file name, the MIME type and the labels; the button knows nothing about what the payload is (`ApiFileDownloadButton.razor.cs:10-18`, `Components/Forms/ApiFileDownloadButton.razor:12-19`).
+- **Depends on**: [`IExternalLinkService`](group-26-device-capability-layer.md#iexternallinkservice) and [`ISensitiveFileSaver`](group-26-device-capability-layer.md#isensitivefilesaver) (the device-capability abstractions), `IHttpClientFactory`, [`ApiSettings`](#apisettings) through `IOptions<ApiSettings>`, [`IToastService`](#itoastservice), and `IStringLocalizer<ApiFileDownloadButton>` over the component's own `.resx` pair, all injected in the markup file (`Components/Forms/ApiFileDownloadButton.razor:5-10`). The code-behind also injects `IServiceProvider` (`ApiFileDownloadButton.razor.cs:117-120`) so it can resolve [`ITokenStorageService`](#itokenstorageservice) optionally, hands the fetch to the static [`ApiFileFetcher`](#apifilefetcher) (`:223-227`), which returns a [`Result`](group-01-result-error-handling.md#result) of [`ApiFile`](#apifile), and reduces the file name through the package's static [`SafeFileName`](group-26-device-capability-layer.md#safefilename) helper (`:157`; `Services/Capabilities/Files/SafeFileName.cs:14`). Externals: `HttpRequestException`, `OperationCanceledException` and MudBlazor's `MudIconButton`.
+- **Concept introduced, one component, two heads, one contract.** `[Rubric §18, UI Architecture]` (assesses whether components have a single clear responsibility and keep host differences out of pages) and `[Rubric §26, Front-End Security]` (assesses whether the front end treats caller-supplied data as untrusted). The head split is decided by a *capability query*, not by a compilation symbol: the markup branches on `ExternalLink.InterceptsLinks || RequiresAuthentication` (`ApiFileDownloadButton.razor:21`). The first branch is a button whose click runs `DownloadThroughClientAsync` (`:23-28`); the second is the plain link (`:32-36`). Both render the same `MudIconButton` with the same icon, size and accessible name, so the affordance looks identical while the mechanism differs ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)). Below the click path the head difference is a second capability: the component never touches a filesystem or JS itself, it hands the bytes to whichever `ISensitiveFileSaver` the head registered (`ApiFileDownloadButton.razor.cs:171`). The security concept is **path containment**: a file name built from entity data must not be able to steer a filesystem write, which is why the name is reduced through `SafeFileName.Reduce` before the fetch (`:157-162`). A second, smaller one is a **bounded buffer**: the client-side fetch holds the whole file in memory, which on a Blazor Server circuit is server memory per click, so it refuses anything past `MaxBytes`.
 - **Walkthrough**:
-  - `DefaultMaxBytes` (line 23) is the public default for `MaxBytes`, `25L * 1024 * 1024` (25 MiB).
-  - Parameters (lines 25-114). Three are `[EditorRequired]`: `RelativeApiPath` (line 28), `FileName` (line 39) and `ShareTitle` (line 44). `ContentType` defaults to `application/octet-stream` (line 52) and is what the share sheet uses to pick target apps. `Icon` defaults to the generic download glyph (line 56), `Size` to `Size.Small` (line 60). `AriaLabel`, `UnavailableMessage` and `FailureMessage` (lines 68, 75, 82) are nullable overrides over localized defaults. `HttpClientName` defaults to `"APIClient"` (line 89), the framework's bearer-token plus culture-header client. `RequiresAuthentication` (line 103) defaults to `false`: the doc comment (lines 91-101) records the trade, the plain link streams a large file without loading it into memory but carries cookies only, while `true` fetches through the named client with the signed-in user's bearer read from the component's own token storage and set on the request, on every head, a Blazor Server circuit included, and saves through the head's saver. `MaxBytes` (line 114) defaults to `DefaultMaxBytes` and bounds what the client-side fetch (a native head, or a browser with `RequiresAuthentication`) will hold in memory; a larger response is refused with the failure toast, and the plain browser link is not affected because the browser streams that download itself (lines 105-112). There is no staging-folder parameter: the folder belongs to the head's saver.
-  - `Services` (lines 120-121) is an injected `IServiceProvider`, used only to resolve `ITokenStorageService` optionally: per the comment (lines 118-119), a host or a component test that registers no token storage still gets the handler's own bearer.
-  - `AccessibleLabel` (line 123) resolves `AriaLabel ?? L["Button.Download.Aria"].Value`, and the markup binds it to BOTH `aria-label` and `title` on either branch (`ApiFileDownloadButton.razor:25-26`, `:34-35`), so an icon-only control always carries a name (WCAG 4.1.2, per the `AriaLabel` doc comment at lines 62-66). The default key lives in the component's own resource file (`Components/Forms/ApiFileDownloadButton.resx:15`).
-  - `BrowserDownloadUrl` (lines 132-142) is the link branch's `Href`. The anchor is a plain top-level navigation, so it carries cookies but never an `Authorization` header (lines 125-131), and the base is chosen in that light as `SameOriginApiEndpoint ?? WasmApiEndpoint ?? ApiEndpoint` (line 137). On a WebAssembly client of a host running the same-origin API proxy the link targets the proxy, the same base the `"APIClient"` uses: the browser sends the HttpOnly session cookie and the proxy attaches the real bearer server-side, so an authenticated download works with no token in script ([ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html)). Everywhere else it prefers `WasmApiEndpoint` over `ApiEndpoint` because the browser needs the externally reachable gateway URL: on the Server head `ApiEndpoint` may be a container-internal name, and on the WASM head `ApiEndpoint` is already the browser-reachable value fetched from `/client-config`. With no base URL configured it falls back to the relative path (lines 138-139); otherwise it composes an absolute URI (line 140).
-  - `DownloadThroughClientAsync` (lines 147-202) is the click path of every head that does not use the plain link (comment, lines 144-146). It re-entrancy-guards on `_isExporting` and an empty path (lines 149-152), reduces `FileName` through `SafeFileName.Reduce` **before** the fetch so an unusable name costs no download (lines 157-163), pulls the bytes through `FetchAsync` (line 165) and toasts the failure when that returns `null` for an over-cap payload (lines 166-170), then hands them to `FileSaver.SaveAsync` with the sanitized name, `ContentType` and `ShareTitle` (line 172), toasting `UnavailableMessage` or its localized default when no surface took the file: no share target accepted it, the browser circuit is gone, or the head registered no saver (lines 174-176). Three catch blocks all surface the failure toast through `WarnDownloadFailed` (line 274) rather than throwing: `HttpRequestException` (line 179), `OperationCanceledException` (line 183, which here is the `HttpClient` timeout, not a disposal, since no token is passed), and a bare `Exception` (line 190, under a scoped CA1031 waiver at line 189) covering a failed staging write, the share sheet and a failed browser save, because this runs in an `OnClick` callback where an unhandled exception is fatal to a native host (lines 193-195). The `finally` clears the guard (line 200).
-  - `FetchAsync` (lines 218-248) creates the named client and builds a GET for the relative path (lines 220-221). With `RequiresAuthentication` set it resolves `ITokenStorageService` from the component's own scope (line 223); when that yields a non-blank access token it sets the `Bearer` header on the request (line 229) and calls `AuthDelegatingHandler.TrackTokenOwner(token, tokenStorage)` (line 230). It then sends with `HttpCompletionOption.ResponseHeadersRead` (line 236), so the size cap runs before the body is buffered (the default completion option would read the whole body inside `SendAsync`, per the comment at lines 234-235), and calls `EnsureSuccessStatusCode` (line 237, so a non-success status becomes the `HttpRequestException` the caller catches). A `Content-Length` above `MaxBytes` returns `null` before any body byte is read (lines 238-241); otherwise the body stream goes through `ReadCappedAsync` (lines 243-247). The doc comment (lines 204-217) gives the reason for setting the header here: `IHttpClientFactory` builds `AuthDelegatingHandler` in a DI scope of its own, which on a Blazor Server circuit is not the circuit's, so left to the handler the download could go out anonymous; the handler leaves an existing `Authorization` header alone and is told which storage owns the token, so a 401 still renews (or ends) the session this page holds. It is the same pattern [`AuthenticatedServiceBase`](#authenticatedservicebase) and [`ApiUserPreferenceWriter`](#apiuserpreferencewriter) follow. Without `RequiresAuthentication`, or with no token storage registered, the request carries no header of its own and the handler attaches its bearer.
-  - `ReadCappedAsync` (lines 256-272) copies the body into a `MemoryStream` in 81,920-byte chunks (line 259) and returns `null` as soon as the buffered length plus the next chunk would pass the cap (lines 263-266), otherwise the array (line 271). Per its doc comment (lines 250-255) this covers a chunked body with no `Content-Length` and a length header that understates the body.
-  - The sanitizer is not a private method of the component: it is the public static `SafeFileName.Reduce` in the same package (`Services/Capabilities/Files/SafeFileName.cs:23-32`), which trims the name, reduces it to a bare name with `Path.GetFileName` and rejects an empty result, `.` and `..` (lines 25-31), returning null when nothing usable remains. Its remarks (lines 7-13) state the exact hazard: `Path.Combine` discards the root outright when its second argument is rooted, and `..` segments walk out of it, so an unsanitized name built from entity data or taken from a response header would decide where a staging delete and write land. The browser sensitive-file saver (`Services/Capabilities/Files/BrowserSensitiveFileSaver.cs:30`) and the MAUI staging folder (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Files/SensitiveFileStagingFolder.cs:31`, `:58`) call the same helper again on the name they receive.
-- **Why it's built this way**: the download mechanics are the part every consumer would otherwise re-implement per file type, and they are exactly the part that differs per head, so they belong in the framework behind a capability query ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)). Delegating the save to `ISensitiveFileSaver` puts every staged file of a native head in the one folder the head purges, so a downloaded calendar file or report gets the same lifetime as the personal-data export. Making the authenticated browser path an opt-in keeps the streaming plain link as the default for public files. The opt-in sets the bearer from the component's own token storage rather than trusting the delegating handler, because the handler's DI scope is not the circuit's on Blazor Server; reading the token where the page lives is what makes it the signed-in user's token on every head. The byte cap is checked twice (the header, then the running copy) because a server can omit or understate `Content-Length`, and only the copy loop sees the real size. Keeping the wording out of the component (labels are parameters with localized fallbacks) is what lets one button serve a calendar file, an export, or a receipt without the framework knowing any of those words.
-- **Where it's used**: ADC wraps it in a thin calendar affordance, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Components/AddToCalendarButton.razor:8`, which supplies `ContentType="text/calendar"`, the calendar glyph, and its own localized aria-label and failure messages while the download and save mechanics stay here. ADC's ticket insights CSV export uses it with `RequiresAuthentication="true"` because the export needs the organizer's bearer token (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/Tickets/Insights/InsightReportSection.razor:25-32`). Covered by [`ApiFileDownloadButtonTests` and `ApiFileDownloadButtonAuthenticatedTests`](group-29-testing-infrastructure.md#per-project-test-rollup).
-- **Caveats / not-in-source**: with `RequiresAuthentication` the browser holds the whole payload in memory before saving it, which the plain link avoids (lines 91-101); `MaxBytes` bounds that buffer but does not stream it. No ADC caller in this source sets `MaxBytes`. ADC's personal-data export on the profile page does not use this component: `LegalAndDataCard` hands the file to [`ISensitiveFileSaver`](group-26-device-capability-layer.md#isensitivefilesaver) directly (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/LegalAndDataCard.razor.cs:44`, `:156`), the same saver this button uses, whose MAUI head stages into the `mmca-exports` folder named at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:108`. Which apps a native share sheet offers for a given MIME type is OS behavior and not determinable from this source.
+  - `DefaultMaxBytes` (line 22) is the public default for `MaxBytes`, bound to `ApiFileFetcher.DefaultMaxBytes`, which is `25L * 1024 * 1024` (25 MiB) (`Services/Api/ApiFileFetcher.cs:36`).
+  - Parameters (lines 24-113). Three are `[EditorRequired]`: `RelativeApiPath` (line 27), `FileName` (line 38) and `ShareTitle` (line 43). `FileName`'s doc comment (lines 29-35) records that directory segments and rooted paths are stripped before the fetch, so a value built from entity data cannot steer the write out of the staging folder. `ContentType` defaults to `application/octet-stream` (line 51) and is what the share sheet uses to pick target apps. `Icon` defaults to the generic download glyph (line 55), `Size` to `Size.Small` (line 59). `AriaLabel`, `UnavailableMessage` and `FailureMessage` (lines 67, 74, 81) are nullable overrides over localized defaults. `HttpClientName` defaults to `"APIClient"` (line 88), the framework's bearer-token plus culture-header client. `RequiresAuthentication` (line 102) defaults to `false`: the doc comment (lines 90-100) records the trade, the plain link streams a large file without loading it into memory but carries cookies only, while `true` fetches through the named client with the signed-in user's bearer read from the component's own token storage and set on the request, on every head, a Blazor Server circuit included, and saves the bytes through the browser saver that `AddBrowserDeviceCapabilities` registers. `MaxBytes` (line 113) defaults to `DefaultMaxBytes` and bounds what the client-side fetch (a native head, or a browser with `RequiresAuthentication`) will hold in memory; a larger response is refused with the failure toast, and the plain browser link is not affected because the browser streams that download itself (lines 104-111).
+  - `Services` (lines 117-120) is an injected `IServiceProvider`, used only to resolve `ITokenStorageService` optionally: per the comment, a host or a component test that registers no token storage still gets the handler's own bearer.
+  - `AccessibleLabel` (line 122) resolves `AriaLabel ?? L["Button.Download.Aria"].Value`, and the markup binds it to BOTH `aria-label` and `title` on either branch (`ApiFileDownloadButton.razor:25-26`, `:34-35`), so an icon-only control always carries a name (WCAG 4.1.2, per the `AriaLabel` doc comment at lines 61-65). The default key lives in the component's own resource file (`Components/Forms/ApiFileDownloadButton.resx:15`).
+  - `BrowserDownloadUrl` (lines 131-141) is the link branch's `Href`. The anchor is a plain top-level navigation, so it carries cookies but never an `Authorization` header (lines 124-130), and the base is chosen in that light as `SameOriginApiEndpoint ?? WasmApiEndpoint ?? ApiEndpoint` (line 136). On a WebAssembly client of a host running the same-origin API proxy the link targets the proxy, the same base the `"APIClient"` uses: the browser sends the HttpOnly session cookie and the proxy attaches the real bearer server-side, so an authenticated download works with no token in script ([ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html)). Everywhere else it prefers `WasmApiEndpoint` over `ApiEndpoint` because the browser needs the externally reachable gateway URL: on the Server head `ApiEndpoint` may be a container-internal name, and on the WASM head `ApiEndpoint` is already the browser-reachable value fetched from `/client-config`. With no base URL configured it falls back to the relative path (line 138); otherwise it composes an absolute URI (line 139).
+  - `DownloadThroughClientAsync` (lines 146-201) is the click path of every head that does not use the plain link (comment, lines 143-145). It re-entrancy-guards on `_isExporting` and an empty path (lines 148-151), reduces `FileName` through `SafeFileName.Reduce` **before** the fetch so an unusable name costs no download (lines 156-162), pulls the bytes through `FetchAsync` (line 164) and toasts the failure when that returns `null` (lines 165-169). It then calls `FileSaver.SaveAsync(safeName, ContentType, bytes, ShareTitle)` (line 171); a `false` answer means no surface took the file (no share target accepted it, the browser circuit is gone, or the head registered no saver), and toasts `UnavailableMessage` or the localized `Snackbar.ShareUnavailable` default (lines 173-175). Three catch blocks all surface the failure toast through `WarnDownloadFailed` (line 232) rather than throwing: `HttpRequestException` (line 178), `OperationCanceledException` (line 182, which per its comment is the `HttpClient` timeout, not a disposal, since no token is passed), and a bare `Exception` (line 189, under a scoped CA1031 waiver at line 188) covering a saver that throws on a failed staging write or a failed browser save, and the share sheet, because this runs in an `OnClick` callback where an unhandled exception is fatal to a native host (lines 192-194). The `finally` clears the guard (lines 197-200).
+  - `FetchAsync` (lines 218-230) creates the named client (line 220), resolves `ITokenStorageService` from the component's own scope only when `RequiresAuthentication` is set (line 221), and calls `ApiFileFetcher.GetAsync(client, relative URI, tokenStorage, MaxBytes)` (lines 223-227). It returns the payload on success and `null` on any failure (line 229), so the server-suggested file name and media type the fetcher reads into `ApiFile` are discarded: the button saves under its own `FileName` and `ContentType`. The doc comment (lines 203-217) gives the reason for passing the component's storage: `IHttpClientFactory` builds `AuthDelegatingHandler` in a DI scope of its own, which on a Blazor Server circuit is not the circuit's, so left to the handler the download could go out anonymous; the handler leaves an existing `Authorization` header alone and is told which storage owns the token, so a 401 still renews (or ends) the session this page holds. It is the same pattern [`AuthenticatedServiceBase`](#authenticatedservicebase) and [`ApiUserPreferenceWriter`](#apiuserpreferencewriter) follow. Without `RequiresAuthentication`, or with no token storage registered, `tokenStorage` is `null` and the request carries no header of its own, so the handler attaches its bearer.
+  - What the fetcher does with those arguments lives in its own section, [`ApiFileFetcher`](#apifilefetcher): it reads the bearer from the passed storage and calls [`AuthDelegatingHandler`](#authdelegatinghandler)`.TrackTokenOwner` (`Services/Api/ApiFileFetcher.cs:119-134`), sends a fresh GET per retry attempt with `HttpCompletionOption.ResponseHeadersRead` so the cap runs before the body is buffered (`:90-104`), reads a non-success response through the Problem Details reader (`:108-112`), refuses a `Content-Length` above the cap before any body byte is read (`:139-142`) and otherwise copies the body in 81,920-byte chunks (`:43`, `:148`), refusing it as soon as it passes the cap (`:151-154`). Per its doc comment nothing throws for a server answer or a transport fault (`:16-19`), so the component's `HttpRequestException` and `OperationCanceledException` catches are a backstop rather than the normal failure path.
+  - The sanitizer is not a private method of the component: it is the public static `SafeFileName.Reduce` in the same package (`Services/Capabilities/Files/SafeFileName.cs:23`), which trims the name and reduces it to a bare name with `Path.GetFileName` (line 25), returning null when nothing usable remains. The savers apply it again: the browser saver throws on a name with nothing usable left (`Services/Capabilities/Files/BrowserSensitiveFileSaver.cs:30-31`), and the MAUI staging folder reduces both its folder name and the file name (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Files/SensitiveFileStagingFolder.cs:31`, `:58`). The component reduces first so a bad name fails before the download and is reported with the failure toast instead of an `ArgumentException` from the saver (`ISensitiveFileSaver.cs:25-29`, `:40`).
+  - The savers behind `SaveAsync` (`Services/Capabilities/Files/ISensitiveFileSaver.cs:41-46`): the browser one wraps the bytes in a `DotNetStreamReference` and calls the shipped `file-download.js` module's `saveFile` export, which saves through a temporary object URL, and answers `false` on a `JSDisconnectedException` (`BrowserSensitiveFileSaver.cs:13`, `:34-53`); the MAUI one stages into the head's dedicated temp folder, purged of every file before each write and wholesale at app start and on every identity transition, and never deletes the staged copy after the share, because Android's share request returns when the intent launches (`ISensitiveFileSaver.cs:11-16`).
+- **Why it's built this way**: the download mechanics are the part every consumer would otherwise re-implement per file type, and they are exactly the part that differs per head, so they belong in the framework behind capability queries ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)). Handing the bytes to `ISensitiveFileSaver` and the fetch to `ApiFileFetcher` means the staging, purge and browser-save rules and the bearer, retry and size-cap rules each live once, shared with every other caller of those types, rather than as private copies in this component. Making the authenticated browser path an opt-in keeps the streaming plain link as the default for public files. The opt-in passes the component's own token storage rather than trusting the delegating handler, because the handler's DI scope is not the circuit's on Blazor Server; reading the token where the page lives is what makes it the signed-in user's token on every head. Keeping the wording out of the component (labels are parameters with localized fallbacks) is what lets one button serve a calendar file, an export, or a receipt without the framework knowing any of those words.
+- **Where it's used**: ADC wraps it in a thin calendar affordance, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Components/AddToCalendarButton.razor:8`, which supplies `ContentType="text/calendar"`, the calendar glyph, and its own localized aria-label and failure messages (`:11-16`) while the download and share mechanics stay here. ADC's ticket insights CSV export uses it with `ContentType="text/csv"` and `RequiresAuthentication="true"` because the export needs the organizer's bearer token (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/Tickets/Insights/InsightReportSection.razor:25-32`). Covered by [`ApiFileDownloadButtonTests` and `ApiFileDownloadButtonAuthenticatedTests`](group-29-testing-infrastructure.md#per-project-test-rollup).
+- **Caveats / not-in-source**: with `RequiresAuthentication` the browser holds the whole payload in memory before saving it, which the plain link avoids (lines 90-100); `MaxBytes` bounds that buffer but does not stream it. No ADC caller in this source sets `MaxBytes`. ADC's personal-data export on the profile page does not use this component but calls the same [`ISensitiveFileSaver`](group-26-device-capability-layer.md#isensitivefilesaver) directly (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/LegalAndDataCard.razor.cs:21-24`, `:44`); ADC's MAUI head names its purged staging folder `mmca-exports` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:108`), so a calendar file this button shares on a phone is staged there too. Which apps a native share sheet offers for a given MIME type is OS behavior and not determinable from this source.
 
 ### FilePickerButton
 
@@ -2140,30 +2190,6 @@ lives.
 - **Why it's built this way**: the fallback to the unsuffixed `key` means a resx file that has not yet been split into `.One`/`.Other` entries still renders something legible instead of a raw resource-key string; the suffix convention keeps plural-aware resources in the same flat resx format every other string uses, no separate plural-rules resource format.
 - **Where it's used**: not referenced outside the file that defines it.
 
-### NotificationPageNotFoundStatus
-
-> MMCA.Common.UI · `MMCA.Common.UI.Notifications` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Notifications/NotificationPageNotFoundStatus.cs:11` · Level 0 · class (internal, sealed)
-
-- **What it is**: a render-nothing `ComponentBase` whose only job is to tell the host the response is a 404 when the router answers a notification route with the not-found page.
-- **Depends on**: externals only: `Microsoft.AspNetCore.Components` (`ComponentBase`, `[Inject]`, `NavigationManager`). No first-party types.
-- **Concept introduced, a not-found that is a real status.** `[Rubric §25, Navigation, Routing & Information Architecture]` assesses whether the routing answer matches what the host composed. Rendering the not-found page alone would still return HTTP 200 on a server render; calling `NavigationManager.NotFound()` is the framework signal that sets the 404 status.
-- **Walkthrough**
-  - `Navigation` (lines 14-15) is an `[Inject]`ed private `NavigationManager`.
-  - `OnInitialized()` (line 18) is the whole behavior: `Navigation.NotFound()`.
-- **Why it's built this way**: the call has to run inside a component lifecycle, so the signal is a tiny component rather than code in `Routes.razor`; `internal` because only the router uses it.
-- **Where it's used**: mounted through `<DynamicComponent Type="typeof(NotificationPageNotFoundStatus)" />` in the hidden branch of the router (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Routes.razor:25`), next to the not-found page rendered by [NotificationPageGate](#notificationpagegate)'s decision.
-
-### NotificationPageRequirement
-
-> MMCA.Common.UI · `MMCA.Common.UI.Notifications` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Notifications/NotificationPageRequirement.cs:24` · Level 0 · class (internal, sealed, primary constructor)
-
-- **What it is**: the `IAuthorizationRequirement` behind the two policies the notification pages declare instead of a bare `[Authorize]`: `mmca:notification-pages` (the inbox, any signed-in caller) and `mmca:notification-manage-pages` (history and compose, a signed-in caller who also holds `notifications:manage`). It carries two policy-name constants (`PolicyName`, line 29; `ManagePolicyName`, line 35) and an optional required permission (`Permission`, line 41).
-- **Depends on**: externals only: `Microsoft.AspNetCore.Authorization` (`IAuthorizationRequirement`). The class doc references [LayoutSettings](#layoutsettings) and [NotificationPageGate](#notificationpagegate).
-- **Concept introduced, a policy that can defer to the router.** `[Rubric §11, Security]` and `[Rubric §25, Navigation, Routing & Information Architecture]`. A bare `[Authorize]` becomes endpoint metadata, so on a Blazor Web host the authorization middleware challenged a signed-out request (a sign-in redirect) before the router's gate ran, and a page that does not exist for this host asked the visitor to sign in (class remarks). The same metadata is what answers a full page load, so the history and compose pages carry the `notifications:manage` permission here: a signed-in caller without it is refused at authorization (403, the in-shell Access Denied) instead of being served a page that renders Forbidden under a 200. The requirement only carries the optional permission; the decision is made by [NotificationPageAuthorizationHandler](#notificationpageauthorizationhandler).
-- **Walkthrough**: `PolicyName` is `"mmca:notification-pages"` (line 29, any signed-in caller). `ManagePolicyName` is `"mmca:notification-manage-pages"` (line 35, signed in and holding `NotificationPermissions.Manage`). `Permission` (line 41) is the constructor's `permission` argument, `null` when being signed in is enough.
-- **Why it's built this way**: a named policy with its own requirement lets the pass condition be "the pages are hidden, or signed in (with the permission when one is named)" while still reading as `[Authorize]` semantics on the page. One requirement type with an optional permission serves both policies, so there is a single handler.
-- **Where it's used**: both policies are added in `AddUIShared`: `PolicyName` with `new NotificationPageRequirement()` and `ManagePolicyName` with `new NotificationPageRequirement(NotificationPermissions.Manage)` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:89-93`); evaluated by the handler (`NotificationPageAuthorizationHandler.cs`, 4 references).
-
 ### FocusOnInAppNavigate
 
 > MMCA.Common.UI · `MMCA.Common.UI.Layout` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/FocusOnInAppNavigate.razor.cs:12` · Level 0 · class (sealed, partial component, implements `IDisposable`)
@@ -2179,6 +2205,32 @@ lives.
   - `Dispose` (line 30) unsubscribes from `LocationChanged`.
 - **Why it's built this way**: wrapping rather than reimplementing keeps the framework's own focus logic (selector lookup, focus call) in charge; the wrapper only decides when that logic enters the tree. The flag is one-way because after the first navigation the stock component's "focus on every render" behavior is exactly what is wanted.
 - **Where it's used**: rendered by the shared router in `MMCA.Common/Source/Presentation/MMCA.Common.UI/Routes.razor:52` with `Selector="h1"`, so every host that uses the shared `Routes` gets it. Covered by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Layout/FocusOnInAppNavigateTests.cs`.
+
+### TranslationOverlayStringLocalizer
+
+> MMCA.Common.UI · `MMCA.Common.UI.Globalization` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Globalization/TranslationOverlayStringLocalizerFactory.cs:59` · Level 0 · class (private, sealed, nested, implements `IStringLocalizer`)
+
+- **What it is**: the localizer [`TranslationOverlayStringLocalizerFactory`](#translationoverlaystringlocalizerfactory) hands out for a framework resource that has host translations: it reads the host's translations first and the framework's own resource as the fallback (summary, `TranslationOverlayStringLocalizerFactory.cs:58`), but only while the UI culture is one the framework does not translate itself.
+- **Depends on**: `IStringLocalizer` and `LocalizedString` (Microsoft.Extensions.Localization, NuGet), and its owner's static `IsAddedCulture()` gate (`TranslationOverlayStringLocalizerFactory.cs:42-50`). Built with a list of overlay localizers and one framework localizer through its primary constructor (lines 59-61).
+- **Concept introduced**: the overlay itself is taught under its owner, [`TranslationOverlayStringLocalizerFactory`](#translationoverlaystringlocalizerfactory); this type is the per-resource half that does the lookup. `[Rubric §27, Internationalization]` assesses whether a consumer can extend the shipped languages; this class is where a host's added language actually reaches a framework string.
+- **Walkthrough**:
+  - `this[string name]` (line 63) and `this[string name, params object[] arguments]` (lines 65-66) each run the same lookup through `Resolve` and fall back to the framework localizer when `Resolve` returns null.
+  - `Resolve(Func<IStringLocalizer, LocalizedString>)` (lines 88-105) returns null at once when `IsAddedCulture()` is false (90-93), so an English, Spanish or pseudo-locale request never touches an overlay. Otherwise it walks the overlays in registration order (95) and returns the first result whose `ResourceNotFound` is false (97-101); a key no overlay carries returns null (104), which sends the caller to the framework string.
+  - `GetAllStrings(bool includeParentCultures)` (lines 68-86) starts from the framework's strings in a dictionary keyed by name with `StringComparer.Ordinal` (70-71). Under an added culture it then writes each overlay's strings over them, asking each overlay without parent cultures (78) and iterating the overlays in reverse (76) so that, as the comment at 75 records, the first registered translation wins, matching the indexer. It returns the merged values (85).
+- **Why it's built this way**: `private sealed` and nested because only its factory constructs it (line 35), and every outside caller sees a plain `IStringLocalizer`. Falling back per key rather than per resource means a host can translate a subset of a framework resource and still render the rest in the framework's English (covered by `AnAddedCulture_FallsBackToTheFramework_ForAKeyTheHostLeftOut`, `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Globalization/TranslationOverlayStringLocalizerFactoryTests.cs:57`).
+- **Where it's used**: constructed only in [`TranslationOverlayStringLocalizerFactory`](#translationoverlaystringlocalizerfactory)`.Create(Type)` (`TranslationOverlayStringLocalizerFactory.cs:35`); not referenced outside the file that defines it. Exercised through the factory by `TranslationOverlayStringLocalizerFactoryTests` (`GetAllStrings_UnderAnAddedCulture_MergesTheTranslationOverTheFramework` at line 81, `TheFirstRegisteredTranslation_Wins` at line 108).
+
+### UiResourceTranslation
+
+> MMCA.Common.UI · `MMCA.Common.UI.Globalization` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Globalization/UiResourceTranslation.cs:11` · Level 0 · record (public, sealed, positional)
+
+- **What it is**: one registration of a host's translations for a framework UI resource: the pair "this framework resource type is translated by that host resource type" (doc comment, `UiResourceTranslation.cs:3-8`, [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)).
+- **Depends on**: `System.Type` only. No first-party dependency.
+- **Concept introduced**: none of its own; it is the registration data for the overlay taught in [`TranslationOverlayStringLocalizerFactory`](#translationoverlaystringlocalizerfactory).
+- **Walkthrough**: two positional members (line 11). `FrameworkResource` is the framework resource anchor being translated, such as [`SharedResource`](#sharedresource) or [`MudTranslations`](#mudtranslations) (line 9). `Translations` is the host's resource anchor whose `.<culture>.resx` siblings carry entries keyed like the framework resource, for a culture the host adds through configuration (lines 5-6, 10).
+- **Why it's built this way**: a record registered as a DI singleton lets any number of hosts or modules each add a translation without a shared options object; the factory receives them all as `IEnumerable<UiResourceTranslation>` (`TranslationOverlayStringLocalizerFactory.cs:22`). Value equality is what the registration test relies on (`TranslationOverlayStringLocalizerFactoryTests.cs:38`).
+- **Where it's used**: created by `AddUiResourceTranslations<TFrameworkResource, TTranslations>()`, which adds `new UiResourceTranslation(typeof(TFrameworkResource), typeof(TTranslations))` as a singleton (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:386-390`); its doc comment (374-382) asks the host to keep the translations anchor's neutral `.resx` empty or absent and calls the method the UI counterpart of `AddErrorResources<TResource>`. Consumed by [`TranslationOverlayStringLocalizerFactory`](#translationoverlaystringlocalizerfactory) (`TranslationOverlayStringLocalizerFactory.cs:24`, `:31`).
+- **Caveats / not-in-source**: no call to `AddUiResourceTranslations` exists under `MMCA.ADC/Source`; whether Store or Helpdesk call it was not searched within this unit's budget.
 
 ### InvariantMudLocalizationInterceptor
 
@@ -2215,7 +2267,22 @@ lives.
 - **Concept introduced, adapting a third-party localization hook.** `[Rubric §2, Design Patterns]` (this is an **Adapter**, bridging MudBlazor's `MudLocalizer` contract to the ASP.NET Core `IStringLocalizer` world) and `[Rubric §27, Internationalization]`. MudBlazor exposes exactly one extension point for translating its built-in strings: subclass `MudLocalizer` and override its indexer. This adapter routes that indexer straight to `IStringLocalizer<MudTranslations>`. MudBlazor's own `DefaultLocalizationInterceptor` consults this localizer only for non-English cultures and falls back to its built-in English whenever the returned `LocalizedString.ResourceNotFound` is true (per the doc comment, `ResxMudLocalizer.cs:9-12`), so any untranslated key degrades gracefully.
 - **Walkthrough**: a one-member class. `internal sealed class ResxMudLocalizer(IStringLocalizer<MudTranslations> localizer) : MudLocalizer` (line 17) with a single `public override LocalizedString this[string key] => localizer[key];` (line 19). The doc comment (lines 13-15) also notes that because resolution flows through the DI `IStringLocalizerFactory`, the [`PseudoStringLocalizerFactory`](#pseudostringlocalizerfactory) decorator applies here too, so under the development-only `qps-Ploc` culture MudBlazor's chrome pseudo-localizes alongside the application text.
 - **Why it's built this way**: `internal` because it is pure host wiring no consumer needs to name; delegating to the injected `IStringLocalizer<MudTranslations>` reuses the exact same `.resx`/factory pipeline as app strings (one localization mechanism, not two), which is what lets pseudo-loc reach MudBlazor for free.
-- **Where it's used**: registered as MudBlazor's `MudLocalizer` in `AddUIShared` via `services.TryAddTransient<MudBlazor.MudLocalizer, ResxMudLocalizer>()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:130`). `TryAdd` is authoritative because `AddMudServices` does not register a `MudLocalizer` of its own (guarded by a DI-resolution test, per the comment at `DependencyInjection.cs:126-129`), regardless of host registration order. Covered by [`ResxMudLocalizerTests`](group-29-testing-infrastructure.md#per-project-test-rollup).
+- **Where it's used**: registered as MudBlazor's `MudLocalizer` in `AddUIShared` via `services.TryAddTransient<MudBlazor.MudLocalizer, ResxMudLocalizer>()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:142`). `TryAdd` is authoritative because `AddMudServices` does not register a `MudLocalizer` of its own (guarded by a DI-resolution test, per the comment at `DependencyInjection.cs:138-141`), regardless of host registration order. Covered by [`ResxMudLocalizerTests`](group-29-testing-infrastructure.md#per-project-test-rollup).
+
+### TranslationOverlayStringLocalizerFactory
+
+> MMCA.Common.UI · `MMCA.Common.UI.Globalization` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Globalization/TranslationOverlayStringLocalizerFactory.cs:20` · Level 1 · class (internal, sealed)
+
+- **What it is**: an `IStringLocalizerFactory` decorator that lets a host translate a framework UI resource into a culture the framework does not ship. For a resource type with at least one [`UiResourceTranslation`](#uiresourcetranslation) it returns a localizer that reads the host's translations first and the framework's resource second; for every other type it returns the inner localizer unchanged (doc comment, `TranslationOverlayStringLocalizerFactory.cs:7-12`, [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)).
+- **Depends on**: [`UiResourceTranslation`](#uiresourcetranslation) and its own nested [`TranslationOverlayStringLocalizer`](#translationoverlaystringlocalizer) (both Level 0), [`SupportedCultures`](group-12-api-hosting-mapping.md#supportedcultures) (`FrameworkCultures` and `IsPseudoLocale`), and `IStringLocalizerFactory`/`IStringLocalizer`/`CultureInfo` (Microsoft.Extensions.Localization, BCL). Constructed with the `inner` factory and every registered translation through its primary constructor (lines 20-22).
+- **Concept introduced, a translation overlay over a shipped resource.** `[Rubric §27, Internationalization]` assesses whether the app can take on a new language without forking the code; here a host adds a culture to framework strings (menu labels, MudBlazor chrome) by shipping its own `.resx` siblings, with no change to the framework resource. `[Rubric §2, Design Patterns]` assesses idiomatic pattern use; this is the factory-level Decorator already taught at [`PseudoStringLocalizerFactory`](#pseudostringlocalizerfactory), applied per resource type instead of to every product. The overlay rule has one boundary: the host's translations are consulted only while the UI culture's language is outside `SupportedCultures.FrameworkCultures` (remarks, lines 13-17), which is `[Default, "es"]` (`MMCA.Common/Source/Core/MMCA.Common.Shared/Globalization/SupportedCultures.cs:42`), so an English or Spanish string always comes from the framework whatever the host's resource holds.
+- **Walkthrough**:
+  - `_translations` (line 24) materializes the injected sequence once into a list.
+  - `Create(Type resourceSource)` (lines 27-36) creates the framework localizer (29), then one overlay localizer per translation whose `FrameworkResource` equals the requested type, built from the inner factory over the host's `Translations` type (30-33). With no match it returns the framework localizer itself (35), so an untranslated resource pays nothing; otherwise it wraps both in a [`TranslationOverlayStringLocalizer`](#translationoverlaystringlocalizer).
+  - `Create(string baseName, string location)` (line 39) passes straight through to the inner factory: name-based localizers get no overlay.
+  - `IsAddedCulture()` (lines 42-50), `internal static`, reads `CultureInfo.CurrentUICulture.Name` (45) and is true only when the name is non-empty, is not the pseudo locale, and its language part matches none of the framework cultures' language parts under `OrdinalIgnoreCase` (46-49). The comment at 44 gives the reason for comparing names rather than `CultureInfo` data: a WebAssembly head then behaves like a server head. `LanguageOf` (lines 52-56) takes the text before the first `-`, so `es-MX` counts as Spanish and stays a framework culture.
+- **Why it's built this way**: decorating the factory reaches every `IStringLocalizer<T>` for a translated resource, including MudBlazor chrome through [`ResxMudLocalizer`](#resxmudlocalizer), without touching a consumer. It is registered unconditionally with `services.DecorateWith<IStringLocalizerFactory, TranslationOverlayStringLocalizerFactory>()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:134`) because it is inert with no registration, and it is registered before [`PseudoStringLocalizerFactory`](#pseudostringlocalizerfactory) (line 136) so it sits under the pseudo decorator and the pseudo locale still transforms every string (comment at 131-133). Excluding the pseudo locale from `IsAddedCulture` keeps a pseudo-localized run on the framework's own strings. `internal` because hosts never name it: they call `AddUiResourceTranslations<TFrameworkResource, TTranslations>()` (`DependencyInjection.cs:386`).
+- **Where it's used**: registered in `AddUIShared` (`DependencyInjection.cs:134`). Covered by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Globalization/TranslationOverlayStringLocalizerFactoryTests.cs`: an added culture (`fr`, `fr-CA`) reads the host string (line 44), a framework culture or the pseudo locale (`en-US`, `es`, `es-MX`, `qps-Ploc`) reads the framework string (line 69), an untranslated resource gets the inner localizer unchanged (line 124), and name-based creation passes through (line 137).
 
 ### PseudoStringLocalizerFactory
 
@@ -2227,8 +2294,8 @@ lives.
 - **Walkthrough**: two forwarding overrides, each wrapping the inner factory's product:
   - `Create(Type resourceSource)` (lines 14-15): `new PseudoStringLocalizer(inner.Create(resourceSource))`, the path used by `IStringLocalizer<T>`.
   - `Create(string baseName, string location)` (lines 18-19): `new PseudoStringLocalizer(inner.Create(baseName, location))`, the path used by name-based localizers.
-- **Why it's built this way**: registering the wrapper on the factory is the minimal, DI-idiomatic way to make pseudo-loc universal; combined with the culture gate inside [`PseudoStringLocalizer`](#pseudostringlocalizer), it can be registered **unconditionally** because it is inert under every non-pseudo culture, so production wiring is not conditional on environment (the registration comment, `DependencyInjection.cs:119-123`, says exactly that: the pseudo locale is only ever activatable in Development).
-- **Where it's used**: registered via `services.DecorateWith<IStringLocalizerFactory, PseudoStringLocalizerFactory>()` (the framework's own linked decoration helper, `MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:166`) in `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:124`), after `services.AddLocalization()` (line 117). Its reach includes MudBlazor chrome through [`ResxMudLocalizer`](#resxmudlocalizer), which resolves its `IStringLocalizer<MudTranslations>` through this same factory.
+- **Why it's built this way**: registering the wrapper on the factory is the minimal, DI-idiomatic way to make pseudo-loc universal; combined with the culture gate inside [`PseudoStringLocalizer`](#pseudostringlocalizer), it can be registered **unconditionally** because it is inert under every non-pseudo culture, so production wiring is not conditional on environment (the registration comment, `DependencyInjection.cs:126-130`, says exactly that: the pseudo locale is only ever activatable in Development).
+- **Where it's used**: registered via `services.DecorateWith<IStringLocalizerFactory, PseudoStringLocalizerFactory>()` (the framework's own linked decoration helper, `MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:166`) in `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:136`), after `services.AddLocalization()` (line 117). Its reach includes MudBlazor chrome through [`ResxMudLocalizer`](#resxmudlocalizer), which resolves its `IStringLocalizer<MudTranslations>` through this same factory.
 
 ### NavUnit
 
@@ -2240,6 +2307,50 @@ lives.
 - **Walkthrough**: six positional members (line 135): `Key` (the group key, or null for the ungrouped block), `TitleResource` (the resource type the heading key resolves against, taken from the group's first registered item), `Icon` and `Expanded` (from the described [`NavGroup`](#navgroup), defaulting to the folder icon and collapsed), `Order` (the unit's sort key, 0 when undescribed) and `Items` (the group's items already sorted by `NavItem.Order`). All six are filled in `NavMenu.Arrange` (`NavMenu.razor.cs:51-66`).
 - **Why it's built this way**: precomputing icon, expansion and item order into an immutable record at rebuild time keeps the markup a plain loop with no lookups, and `private sealed` keeps it an implementation detail of the menu.
 - **Where it's used**: only inside [`NavMenu`](#navmenu): `DisplayGroup` (`NavMenu.razor.cs:37-46`) localizes its heading, and the `SectionUnits` render fragment (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor:131-152`) draws a `MudNavGroup` for a unit with a key and flat `MudNavLink`s for the unit without one.
+
+### NavMenu
+
+> MMCA.Common.UI · `MMCA.Common.UI.Layout` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor.cs:14` · Level 8 · class (partial component, implements `IDisposable`)
+
+- **What it is**: the shared sidebar every host renders: the account block (identity, the Sessions link, log out or log in/register), then the General, My Account and Administration sections, built from the nav items of every registered [`IUIModule`](#iuimodule), filtered by the signed-in user and arranged into groups ([ADR-067](https://ivanball.github.io/docs/adr/067-ui-module-shell-composition.html); doc comment, `NavMenu.razor.cs:9-13`).
+- **Depends on**: injected in the markup (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor:8-13`): `IEnumerable<`[`IUIModule`](#iuimodule)`>`, `AuthenticationStateProvider`, [`SignOutNavigator`](#signoutnavigator), `IOptions<`[`LayoutSettings`](#layoutsettings)`>`, `IStringLocalizer<`[`SharedResource`](#sharedresource)`>` and `IStringLocalizerFactory`. Works over [`NavItem`](#navitem), [`NavGroup`](#navgroup), [`NavSection`](#navsection) and its own nested [`NavUnit`](#navunit), and uses `HasPermissionClaim` from [`ClaimsPrincipalExtensions`](group-08-auth.md#claimsprincipalextensions). MudBlazor supplies `MudNavMenu`, `MudNavGroup`, `MudNavLink` and the icons.
+- **Concept introduced, a shell menu composed from module contributions.** `[Rubric §25, Navigation & IA]` (assesses whether navigation is coherent, role-appropriate and discoverable) and `[Rubric §18, UI Architecture]` (assesses whether features plug into the shell without the shell knowing them). No module edits the menu: each contributes `NavItems`, `NavGroups` and app-bar component types through [`IUIModule`](#iuimodule), and the menu flattens, filters and arranges them per request. `[Rubric §27, Internationalization]` applies too: item titles and group keys are resource keys resolved at render time ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html), comment at `NavMenu.razor.cs:26-28`), and `[Rubric §11, Security]` through the role, claim and permission filter ([ADR-020](https://ivanball.github.io/docs/adr/020-permission-based-authorization.html)). The filter hides entries only; it is not the authorization of the pages themselves.
+- **Walkthrough**:
+  - Fields (lines 16-24): the current `_user`, the authenticated and public app-bar component type lists, `_groupDescriptions` keyed by group key, the three arranged section lists (`_generalUnits`, `_userUnits`, `_adminUnits`), `_showSessionsLink` and the `_subscribed` flag.
+  - `Display(NavItem)` (lines 29-33) creates a localizer for the item's `TitleResource` through the factory and returns the raw `Title` when the key is not found. `DisplayGroup(NavUnit)` (lines 37-46) does the same for a group heading against the resource of the group's first registered item (comment at 35-36), returning an empty string for the ungrouped unit.
+  - `Arrange(IEnumerable<NavItem>)` (lines 51-66) groups items by `Group` in first-appearance order, builds a [`NavUnit`](#navunit) per group with the described icon (default `Icons.Material.Filled.Folder`, line 60), expansion (default collapsed, line 61) and order (default 0, line 62), sorts items inside the unit by `NavItem.Order` (line 63) and the units by their order (line 65). Both sorts are stable, so a host that describes no group and orders no item keeps the former arrangement (comment at 48-50).
+  - `OnInitializedAsync` (lines 72-90) collects the app-bar component types from every module (74-75), registers group descriptions with first-registration-wins via `TryAdd` (78-81), builds the sections from the current auth state (83), then subscribes to `AuthenticationStateChanged` (88-89). The comment at 85-87 gives the reason: a failed silent refresh signs the user out in-circuit without a reload, and the admin and user sections must not stay visible to a signed-out visitor.
+  - `OnAuthenticationStateChanged` (lines 94-95) discards the task of `RefreshFromAuthStateAsync` (lines 97-111), which rebuilds and re-renders inside `InvokeAsync` and swallows the `ObjectDisposedException` raised when the renderer is torn down between the event and the dispatch (107). The comment at 92-93 explains the discard as avoiding an `async void` handler (VSTHRD100).
+  - `RebuildFromAuthStateAsync` (lines 113-131) stores the user, shows the Sessions link when `LayoutSettings.SessionsNavRequiredRole` is blank or the user is in that role (118-119), keeps each item whose `RequiredRole`, `RequiredClaim` and `RequiredPermission` are each either unset or satisfied (121-126), and arranges the survivors per [`NavSection`](#navsection) (128-130).
+  - `HandleLogoutAsync` (line 70) delegates to `SignOutNavigator.SignOutAsync("/login")` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Navigation/SignOutNavigator.cs:47`), which runs `IAuthUIService.LogoutAsync` and then issues the one forced navigation to `/login`. The comment at 68-69 gives the reason: a plain sign-out on a protected page was raced by `RedirectToLogin`'s own navigation, and while the navigator's sign-out is in flight `RedirectToLogin` stands down (`SignOutNavigator.cs:16-21`). The log-out link binds it at `NavMenu.razor:93`. `Dispose(bool)` (lines 137-146) unsubscribes once, guarded by `_subscribed`; `Dispose()` (lines 149-153) calls it and suppresses finalization.
+  - In the markup, the My Account and Administration sections render only for an authenticated user with at least one surviving item (`NavMenu.razor:110-123`); the comment at 116-118 notes the authentication check is repeated there because `NavItem.RequiredRole` defaults to null, so an admin item registered without a role would otherwise disclose its URL to anonymous visitors.
+- **Why it's built this way**: computing the sections from the user in code-behind, and recomputing them on every auth-state change, keeps the menu correct across in-circuit sign-out ([ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html) covers the refresh sessions behind the Sessions page). Resolving titles at render time rather than at registration lets the menu follow a culture switch. Group descriptions are optional, so a module can contribute items without describing any group and still get a sensible default.
+- **Where it's used**: rendered by the shared layout in every Blazor host; ADC modules contribute to it through their UI modules (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/ConferenceUIModule.cs`, `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/EngagementUIModule.cs`, `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/DeviceUIModule.cs`). Covered by `NavMenuTests` and `NavMenuOrderingTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Layout/`), the sign-out path by `LayoutSignOutTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Navigation/LayoutSignOutTests.cs`), and the `NavItemGuardContractTestsBase` contract in `MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Navigation/NavItemGuardContractTestsBase.cs`.
+- **Caveats / not-in-source**: Not determinable from source within this unit's budget: the exact layout file that places `<NavMenu />` was not opened, so "the shared layout" is not cited by line.
+
+### NotificationPageNotFoundStatus
+
+> MMCA.Common.UI · `MMCA.Common.UI.Notifications` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Notifications/NotificationPageNotFoundStatus.cs:11` · Level 0 · class (internal, sealed)
+
+- **What it is**: a render-nothing `ComponentBase` whose only job is to tell the host the response is a 404 when the router answers a notification route with the not-found page.
+- **Depends on**: externals only: `Microsoft.AspNetCore.Components` (`ComponentBase`, `[Inject]`, `NavigationManager`). No first-party types.
+- **Concept introduced, a not-found that is a real status.** `[Rubric §25, Navigation, Routing & Information Architecture]` assesses whether the routing answer matches what the host composed. Rendering the not-found page alone would still return HTTP 200 on a server render; calling `NavigationManager.NotFound()` is the framework signal that sets the 404 status.
+- **Walkthrough**
+  - `Navigation` (lines 14-15) is an `[Inject]`ed private `NavigationManager`.
+  - `OnInitialized()` (line 18) is the whole behavior: `Navigation.NotFound()`.
+- **Why it's built this way**: the call has to run inside a component lifecycle, so the signal is a tiny component rather than code in `Routes.razor`; `internal` because only the router uses it.
+- **Where it's used**: mounted through `<DynamicComponent Type="typeof(NotificationPageNotFoundStatus)" />` in the hidden branch of the router (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Routes.razor:25`), next to the not-found page rendered by [NotificationPageGate](#notificationpagegate)'s decision.
+
+### NotificationPageRequirement
+
+> MMCA.Common.UI · `MMCA.Common.UI.Notifications` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Notifications/NotificationPageRequirement.cs:24` · Level 0 · class (internal, sealed, primary constructor)
+
+- **What it is**: the `IAuthorizationRequirement` behind the two policies the notification pages declare instead of a bare `[Authorize]`: `mmca:notification-pages` (the inbox, any signed-in caller) and `mmca:notification-manage-pages` (history and compose, a signed-in caller who also holds `notifications:manage`). It carries two policy-name constants (`PolicyName`, line 29; `ManagePolicyName`, line 35) and an optional required permission (`Permission`, line 41).
+- **Depends on**: externals only: `Microsoft.AspNetCore.Authorization` (`IAuthorizationRequirement`). The class doc references [LayoutSettings](#layoutsettings) and [NotificationPageGate](#notificationpagegate).
+- **Concept introduced, a policy that can defer to the router.** `[Rubric §11, Security]` and `[Rubric §25, Navigation, Routing & Information Architecture]`. A bare `[Authorize]` becomes endpoint metadata, so on a Blazor Web host the authorization middleware challenged a signed-out request (a sign-in redirect) before the router's gate ran, and a page that does not exist for this host asked the visitor to sign in (class remarks). The same metadata is what answers a full page load, so the history and compose pages carry the `notifications:manage` permission here: a signed-in caller without it is refused at authorization (403, the in-shell Access Denied) instead of being served a page that renders Forbidden under a 200. The requirement only carries the optional permission; the decision is made by [NotificationPageAuthorizationHandler](#notificationpageauthorizationhandler).
+- **Walkthrough**: `PolicyName` is `"mmca:notification-pages"` (line 29, any signed-in caller). `ManagePolicyName` is `"mmca:notification-manage-pages"` (line 35, signed in and holding `NotificationPermissions.Manage`). `Permission` (line 41) is the constructor's `permission` argument, `null` when being signed in is enough.
+- **Why it's built this way**: a named policy with its own requirement lets the pass condition be "the pages are hidden, or signed in (with the permission when one is named)" while still reading as `[Authorize]` semantics on the page. One requirement type with an optional permission serves both policies, so there is a single handler.
+- **Where it's used**: both policies are added in `AddUIShared`: `PolicyName` with `new NotificationPageRequirement()` and `ManagePolicyName` with `new NotificationPageRequirement(NotificationPermissions.Manage)` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:96-100`); evaluated by the handler (`NotificationPageAuthorizationHandler.cs`, 4 references).
 
 ### NotificationUIModule
 
@@ -2274,6 +2385,20 @@ lives.
 - **Why it's built this way**: keeping the decision in a small `internal static` predicate, with the page type and module list passed in, keeps `Routes.razor` to a one-line branch and lets a unit test cover every combination without rendering a router. Answering with the framework's own not-found page inside the main layout gives the user the same experience as any unknown URL instead of a render failure.
 - **Where it's used**: called once per route match from the `<Found>` branch of the framework router, `NotificationPageGate.Hides(routeData.PageType, UIModules) || TwoFactorPageGate.Hides(routeData.PageType, UIModules)` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Routes.razor:15`), which renders `Pages.NotFound` inside `MainLayout` when either returns `true` ([TwoFactorPageGate](#twofactorpagegate) is the two-factor twin of this gate); also referenced from the doc comments of [NotificationPageNotFoundStatus](#notificationpagenotfoundstatus) and [NotificationPageRequirement](#notificationpagerequirement); pinned by `NotificationPageGateTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Notifications/NotificationPageGateTests.cs`, 4 references).
 
+### NotificationPageAuthorizationHandler
+
+> MMCA.Common.UI · `MMCA.Common.UI.Notifications` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Notifications/NotificationPageAuthorizationHandler.cs:13` · Level 9 · class (internal, sealed)
+
+- **What it is**: the `AuthorizationHandler<NotificationPageRequirement>` that evaluates both notification policies (`mmca:notification-pages` and `mmca:notification-manage-pages`, `NotificationPageRequirement.cs:27,33`): it succeeds for an authenticated caller who also holds the requirement's permission when one is named, and for every caller when the host hides the notification pages because it never registered the notification UI.
+- **Depends on**: first-party: [NotificationPageRequirement](#notificationpagerequirement) (the requirement it handles), [NotificationPageGate](#notificationpagegate) (`HidesNotificationPages`), [IUIModule](#iuimodule) (the registered modules). Externals: `Microsoft.AspNetCore.Authorization`.
+- **Concept introduced, authorization that steps aside for a 404.** `[Rubric §11, Security]` assesses that access rules are explicit and centrally evaluated. The handler keeps `[Authorize]` semantics but lets a hidden page reach the router, so a signed-out visitor to a route the host does not serve gets a not-found answer instead of a sign-in challenge (requirement doc, `NotificationPageRequirement.cs`, class remarks). Nothing is ever failed explicitly: the handler only calls `Succeed`, so an unauthenticated caller, or a signed-in caller missing the named permission, on a host that shows the pages falls through to the default denial.
+- **Walkthrough**
+  - Primary constructor (line 13) takes only `IEnumerable<IUIModule> modules`.
+  - `HandleRequirementAsync` (lines 17-31) guards `context` and `requirement` with `ArgumentNullException.ThrowIfNull` (lines 21-22), then calls `context.Succeed(requirement)` (line 27) when `NotificationPageGate.HidesNotificationPages(modules)` is true (line 24) or `IsSignedInWithPermission` is true (line 25), and returns `Task.CompletedTask` (line 30).
+  - `IsSignedInWithPermission` (lines 35-39): true when any identity `IsAuthenticated` and either `requirement.Permission` is `null` or `context.User.HasPermissionClaim(requirement.Permission)`. It is the same check the pages run themselves, so the policy and the in-page gate cannot disagree.
+- **Why it's built this way**: delegating the "hidden" question to `NotificationPageGate.HidesNotificationPages` means the router and the policy cannot disagree about when the pages are hidden. The handler is synchronous work wrapped in a completed task because no I/O is needed.
+- **Where it's used**: registered as a transient `IAuthorizationHandler` with `TryAddEnumerable` in `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:110-111`), alongside the two notification policy registrations at lines 87-92 (the two-factor policy and its handler sit beside them at lines 98-100 and 104-105); also named by `NavItemGuardContractTestsBase` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Navigation/NavItemGuardContractTestsBase.cs`, 1 reference).
+
 ### DependencyInjection
 
 > MMCA.Common.UI · `MMCA.Common.UI.Notifications` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Notifications/DependencyInjection.cs:12` · Level 8 · class (static)
@@ -2289,47 +2414,13 @@ lives.
 - **Where it's used**: called from the `Program.cs` of each consuming host (Blazor Web and MAUI) that opts into the notification UI; it complements the main `MMCA.Common.UI` registration rather than replacing it.
 - **Caveats / not-in-source**: this method does not register [NotificationBellOptions](#notificationbelloptions). The bell injects `IOptions<NotificationBellOptions>` (`NotificationBell.razor.cs:40`) and the options type supplies its own defaults (`NotificationBellOptions.cs:23,30`), so the unconfigured case works, but where a host binds the `NotificationBell` configuration section is not visible from this file.
 
-### NotificationPageAuthorizationHandler
-
-> MMCA.Common.UI · `MMCA.Common.UI.Notifications` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Notifications/NotificationPageAuthorizationHandler.cs:13` · Level 9 · class (internal, sealed)
-
-- **What it is**: the `AuthorizationHandler<NotificationPageRequirement>` that evaluates both notification policies (`mmca:notification-pages` and `mmca:notification-manage-pages`, `NotificationPageRequirement.cs:27,33`): it succeeds for an authenticated caller who also holds the requirement's permission when one is named, and for every caller when the host hides the notification pages because it never registered the notification UI.
-- **Depends on**: first-party: [NotificationPageRequirement](#notificationpagerequirement) (the requirement it handles), [NotificationPageGate](#notificationpagegate) (`HidesNotificationPages`), [IUIModule](#iuimodule) (the registered modules). Externals: `Microsoft.AspNetCore.Authorization`.
-- **Concept introduced, authorization that steps aside for a 404.** `[Rubric §11, Security]` assesses that access rules are explicit and centrally evaluated. The handler keeps `[Authorize]` semantics but lets a hidden page reach the router, so a signed-out visitor to a route the host does not serve gets a not-found answer instead of a sign-in challenge (requirement doc, `NotificationPageRequirement.cs`, class remarks). Nothing is ever failed explicitly: the handler only calls `Succeed`, so an unauthenticated caller, or a signed-in caller missing the named permission, on a host that shows the pages falls through to the default denial.
-- **Walkthrough**
-  - Primary constructor (line 13) takes only `IEnumerable<IUIModule> modules`.
-  - `HandleRequirementAsync` (lines 17-31) guards `context` and `requirement` with `ArgumentNullException.ThrowIfNull` (lines 21-22), then calls `context.Succeed(requirement)` (line 27) when `NotificationPageGate.HidesNotificationPages(modules)` is true (line 24) or `IsSignedInWithPermission` is true (line 25), and returns `Task.CompletedTask` (line 30).
-  - `IsSignedInWithPermission` (lines 35-39): true when any identity `IsAuthenticated` and either `requirement.Permission` is `null` or `context.User.HasPermissionClaim(requirement.Permission)`. It is the same check the pages run themselves, so the policy and the in-page gate cannot disagree.
-- **Why it's built this way**: delegating the "hidden" question to `NotificationPageGate.HidesNotificationPages` means the router and the policy cannot disagree about when the pages are hidden. The handler is synchronous work wrapped in a completed task because no I/O is needed.
-- **Where it's used**: registered as a transient `IAuthorizationHandler` with `TryAddEnumerable` in `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:103-104`), alongside the two notification policy registrations at lines 87-92 (the two-factor policy and its handler sit beside them at lines 98-100 and 104-105); also named by `NavItemGuardContractTestsBase` (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Navigation/NavItemGuardContractTestsBase.cs`, 1 reference).
-
-### NavMenu
-
-> MMCA.Common.UI · `MMCA.Common.UI.Layout` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor.cs:14` · Level 8 · class (partial component, implements `IDisposable`)
-
-- **What it is**: the shared sidebar every host renders: the account block (identity, the Sessions link, log out or log in/register), then the General, My Account and Administration sections, built from the nav items of every registered [`IUIModule`](#iuimodule), filtered by the signed-in user and arranged into groups ([ADR-067](https://ivanball.github.io/docs/adr/067-ui-module-shell-composition.html); doc comment, `NavMenu.razor.cs:9-13`).
-- **Depends on**: injected in the markup (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor:8-13`): `IEnumerable<`[`IUIModule`](#iuimodule)`>`, `AuthenticationStateProvider`, [`SignOutNavigator`](#signoutnavigator), `IOptions<`[`LayoutSettings`](#layoutsettings)`>`, `IStringLocalizer<`[`SharedResource`](#sharedresource)`>` and `IStringLocalizerFactory`. Works over [`NavItem`](#navitem), [`NavGroup`](#navgroup), [`NavSection`](#navsection) and its own nested [`NavUnit`](#navunit), and uses `HasPermissionClaim` from [`ClaimsPrincipalExtensions`](group-08-auth.md#claimsprincipalextensions). MudBlazor supplies `MudNavMenu`, `MudNavGroup`, `MudNavLink` and the icons.
-- **Concept introduced, a shell menu composed from module contributions.** `[Rubric §25, Navigation & IA]` (assesses whether navigation is coherent, role-appropriate and discoverable) and `[Rubric §18, UI Architecture]` (assesses whether features plug into the shell without the shell knowing them). No module edits the menu: each contributes `NavItems`, `NavGroups` and app-bar component types through [`IUIModule`](#iuimodule), and the menu flattens, filters and arranges them per request. `[Rubric §27, Internationalization]` applies too: item titles and group keys are resource keys resolved at render time ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html), comment at `NavMenu.razor.cs:26-28`), and `[Rubric §11, Security]` through the role, claim and permission filter ([ADR-020](https://ivanball.github.io/docs/adr/020-permission-based-authorization.html)). The filter hides entries only; it is not the authorization of the pages themselves.
-- **Walkthrough**:
-  - Fields (lines 16-24): the current `_user`, the authenticated and public app-bar component type lists, `_groupDescriptions` keyed by group key, the three arranged section lists (`_generalUnits`, `_userUnits`, `_adminUnits`), `_showSessionsLink` and the `_subscribed` flag.
-  - `Display(NavItem)` (lines 29-33) creates a localizer for the item's `TitleResource` through the factory and returns the raw `Title` when the key is not found. `DisplayGroup(NavUnit)` (lines 37-46) does the same for a group heading against the resource of the group's first registered item (comment at 35-36), returning an empty string for the ungrouped unit.
-  - `Arrange(IEnumerable<NavItem>)` (lines 51-66) groups items by `Group` in first-appearance order, builds a [`NavUnit`](#navunit) per group with the described icon (default `Icons.Material.Filled.Folder`, line 60), expansion (default collapsed, line 61) and order (default 0, line 62), sorts items inside the unit by `NavItem.Order` (line 63) and the units by their order (line 65). Both sorts are stable, so a host that describes no group and orders no item keeps the former arrangement (comment at 48-50).
-  - `OnInitializedAsync` (lines 72-90) collects the app-bar component types from every module (74-75), registers group descriptions with first-registration-wins via `TryAdd` (78-81), builds the sections from the current auth state (83), then subscribes to `AuthenticationStateChanged` (88-89). The comment at 85-87 gives the reason: a failed silent refresh signs the user out in-circuit without a reload, and the admin and user sections must not stay visible to a signed-out visitor.
-  - `OnAuthenticationStateChanged` (lines 94-95) discards the task of `RefreshFromAuthStateAsync` (lines 97-111), which rebuilds and re-renders inside `InvokeAsync` and swallows the `ObjectDisposedException` raised when the renderer is torn down between the event and the dispatch (107). The comment at 92-93 explains the discard as avoiding an `async void` handler (VSTHRD100).
-  - `RebuildFromAuthStateAsync` (lines 113-131) stores the user, shows the Sessions link when `LayoutSettings.SessionsNavRequiredRole` is blank or the user is in that role (118-119), keeps each item whose `RequiredRole`, `RequiredClaim` and `RequiredPermission` are each either unset or satisfied (121-126), and arranges the survivors per [`NavSection`](#navsection) (128-130).
-  - `HandleLogoutAsync` (line 70) delegates to `SignOutNavigator.SignOutAsync("/login")` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Navigation/SignOutNavigator.cs:47`), which runs `IAuthUIService.LogoutAsync` and then issues the one forced navigation to `/login`. The comment at 68-69 gives the reason: a plain sign-out on a protected page was raced by `RedirectToLogin`'s own navigation, and while the navigator's sign-out is in flight `RedirectToLogin` stands down (`SignOutNavigator.cs:16-21`). The log-out link binds it at `NavMenu.razor:93`. `Dispose(bool)` (lines 137-146) unsubscribes once, guarded by `_subscribed`; `Dispose()` (lines 149-153) calls it and suppresses finalization.
-  - In the markup, the My Account and Administration sections render only for an authenticated user with at least one surviving item (`NavMenu.razor:110-123`); the comment at 116-118 notes the authentication check is repeated there because `NavItem.RequiredRole` defaults to null, so an admin item registered without a role would otherwise disclose its URL to anonymous visitors.
-- **Why it's built this way**: computing the sections from the user in code-behind, and recomputing them on every auth-state change, keeps the menu correct across in-circuit sign-out ([ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html) covers the refresh sessions behind the Sessions page). Resolving titles at render time rather than at registration lets the menu follow a culture switch. Group descriptions are optional, so a module can contribute items without describing any group and still get a sensible default.
-- **Where it's used**: rendered by the shared layout in every Blazor host; ADC modules contribute to it through their UI modules (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/ConferenceUIModule.cs`, `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/EngagementUIModule.cs`, `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/DeviceUIModule.cs`). Covered by `NavMenuTests` and `NavMenuOrderingTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Layout/`), the sign-out path by `LayoutSignOutTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Navigation/LayoutSignOutTests.cs`), and the `NavItemGuardContractTestsBase` contract in `MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Navigation/NavItemGuardContractTestsBase.cs`.
-- **Caveats / not-in-source**: Not determinable from source within this unit's budget: the exact layout file that places `<NavMenu />` was not opened, so "the shared layout" is not cited by line.
-
 ### FeatureFlagAdminResources
 
 > MMCA.Common.UI · `MMCA.Common.UI.Pages.Administration` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/FeatureFlagAdminResources.cs:13` · Level 0 · class (sealed, empty)
 
 - **What it is**: the empty resx-marker class `public sealed class FeatureFlagAdminResources;`, the generic argument of the `IStringLocalizer<FeatureFlagAdminResources>` that [`FeatureFlagAdmin`](#featureflagadmin) falls back to.
 - **Depends on**: nothing; no members.
-- **Concept reinforced**: the app-localizer-first fallback [`RoleAdminEditResources`](#roleadmineditresources) introduces. `[Rubric §27, Internationalization]`. [`FeatureFlagAdmin`](#featureflagadmin) injects it as `L` (`FeatureFlagAdmin.razor.cs:72`) and its `T(key, args)` helper (`:120-132`) consults the app's `Localizer` parameter first.
+- **Concept reinforced**: the app-localizer-first fallback [`RoleAdminEditResources`](#roleadmineditresources) introduces. `[Rubric §27, Internationalization]`. [`FeatureFlagAdmin`](#featureflagadmin) injects it as `L` (`FeatureFlagAdmin.razor.cs:72`) and its `T(resourceName, args)` helper (`:120-132`) consults the app's `Localizer` parameter first.
 - **Walkthrough**: no members.
 - **Why it's built this way**: one marker per component, so the flag page's resx and its fallback scope stay independent of the other administration components.
 - **Where it's used**: `FeatureFlagAdmin.razor.cs` (3 references) and 2 more, including `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`.
@@ -2340,21 +2431,21 @@ lives.
 
 - **What it is**: the same empty resx-marker shape, scoped to [`MachineClientAdmin`](#machineclientadmin).
 - **Depends on**: nothing; no members.
-- **Concept reinforced**: the app-localizer-first fallback [`RoleAdminEditResources`](#roleadmineditresources) introduces. `[Rubric §27, Internationalization]`. Injected as `L` in `MachineClientAdmin.razor.cs:52` and reached through its `T(key, args)` helper (`:92-104`).
+- **Concept reinforced**: the app-localizer-first fallback [`RoleAdminEditResources`](#roleadmineditresources) introduces. `[Rubric §27, Internationalization]`. Injected as `L` in `MachineClientAdmin.razor.cs:52` and reached through its `T(resourceName, args)` helper (`:92-104`).
 - **Walkthrough**: no members.
 - **Why it's built this way**: one marker per component, same rationale as its siblings.
 - **Where it's used**: `MachineClientAdmin.razor.cs` (3 references) and `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Administration/MachineClientAdminTests.cs` (3 references).
 
 ### PermissionGroup
 
-> MMCA.Common.UI · `MMCA.Common.UI.Pages.Administration` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/RoleAdminEdit.razor.cs:340` · Level 0 · record (private, sealed, nested)
+> MMCA.Common.UI · `MMCA.Common.UI.Pages.Administration` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/RoleAdminEdit.razor.cs:350` · Level 0 · record (private, sealed, nested)
 
 - **What it is**: a private record nested inside [`RoleAdminEdit`](#roleadminedit) that groups the permissions filed under one `area:capability` prefix, the shape the edit form renders one checkbox section per.
 - **Depends on**: nothing first-party beyond its own owner; an `IReadOnlyList<string>` for the member permissions.
 - **Concept**: no new pattern; a compact in-memory grouping record with two positional properties.
-- **Walkthrough**: `Area` (the text before the first colon, or the localized "General") and `Permissions` (that area's permissions, ordered). Built by `RoleAdminEdit.Group(IEnumerable<string>)` (`RoleAdminEdit.razor.cs:317-329`), which groups the catalog's permissions by [`RoleAdminEdit.AreaOf`](#roleadminedit) and orders both the groups and each group's members with `StringComparer.Ordinal`, so the checkbox layout is stable across loads.
+- **Walkthrough**: `Area` (the text before the first colon, or the localized "General") and `Permissions` (that area's permissions, ordered). Built by `RoleAdminEdit.Group(IEnumerable<string>)` (`RoleAdminEdit.razor.cs:327-339`), which groups the catalog's permissions by [`RoleAdminEdit.AreaOf`](#roleadminedit) and orders both the groups and each group's members with `StringComparer.Ordinal`, so the checkbox layout is stable across loads.
 - **Why it's built this way**: `private` and `sealed` because it exists only to shape one component's markup loop; nothing outside `RoleAdminEdit` needs it.
-- **Where it's used**: the `_groups` field of [`RoleAdminEdit`](#roleadminedit) (`RoleAdminEdit.razor.cs:131`), populated by `Group(...)` and iterated by the permission checkbox markup.
+- **Where it's used**: the `_groups` field of [`RoleAdminEdit`](#roleadminedit) (`RoleAdminEdit.razor.cs:141`), populated by `Group(...)` and iterated by the permission checkbox markup.
 
 ### RoleAdminEditResources
 
@@ -2362,7 +2453,7 @@ lives.
 
 - **What it is**: an empty marker class, `public sealed class RoleAdminEditResources;`, whose only job is to be the generic argument of an `IStringLocalizer<RoleAdminEditResources>`.
 - **Depends on**: nothing; it carries no members.
-- **Concept introduced, a fallback-resource marker for an app-first localization pattern.** `[Rubric §27, Internationalization]` assesses whether an app can supply its own wording without forking framework code. [`RoleAdminEdit`](#roleadminedit) injects `IStringLocalizer<RoleAdminEditResources>` as `L` (`RoleAdminEdit.razor.cs:160`) and its private `T(key, args)` helper (`:205-217`) checks the caller-supplied `Localizer` parameter first, falling through to `L` (this marker's resx) only when the app's localizer does not carry the key. The marker class itself defines no strings; it exists purely so .NET's resource-file convention (`RoleAdminEditResources.resx` beside the class) has something to key against.
+- **Concept introduced, a fallback-resource marker for an app-first localization pattern.** `[Rubric §27, Internationalization]` assesses whether an app can supply its own wording without forking framework code. [`RoleAdminEdit`](#roleadminedit) injects `IStringLocalizer<RoleAdminEditResources>` as `L` (`RoleAdminEdit.razor.cs:92`) and its private `T(resourceName, args)` helper (`:151-163`) checks the caller-supplied `Localizer` parameter first, falling through to `L` (this marker's resx) only when the app's localizer does not carry the key. The marker class itself defines no strings; it exists purely so .NET's resource-file convention (`RoleAdminEditResources.resx` beside the class) has something to key against.
 - **Walkthrough**: no members.
 - **Why it's built this way**: `sealed` because nothing subclasses a resource marker; kept as a distinct class per component (paired with `RoleAdminListResources`, `UserAdminListResources`) rather than one shared marker, so each component's resx file, and its "app localizer not consulted for this key" fallback, is scoped independently.
 - **Where it's used**: `RoleAdminEdit.razor.cs` (3 references: the injected `L` property, the `T` fallback call, and the DI registration type argument) and 2 more, including `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`.
@@ -2384,7 +2475,7 @@ lives.
 
 - **What it is**: the same empty resx-marker shape, scoped to [`SupportAccessLog`](#supportaccesslog).
 - **Depends on**: nothing; no members.
-- **Concept reinforced**: the app-localizer-first fallback [`RoleAdminEditResources`](#roleadmineditresources) introduces. `[Rubric §27, Internationalization]`. Injected as `L` in `SupportAccessLog.razor.cs:69`; that component's `T(key)` (`:150-162`) takes no format arguments, the one difference from its siblings.
+- **Concept reinforced**: the app-localizer-first fallback [`RoleAdminEditResources`](#roleadmineditresources) introduces. `[Rubric §27, Internationalization]`. Injected as `L` in `SupportAccessLog.razor.cs:69`; that component's `T(resourceName)` (`:150-162`) takes no format arguments, the one difference from its siblings.
 - **Walkthrough**: no members.
 - **Why it's built this way**: one marker per component, same rationale as its siblings.
 - **Where it's used**: `SupportAccessLog.razor.cs` (3 references) and 2 more, including `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`.
@@ -2418,7 +2509,7 @@ lives.
 - **What it is**: the operator page component for ADR-031 runtime flag overrides: it lists every flag from one or more API sources and lets an operator set or clear an override (mode, percentage, users, groups, and a reason) per flag.
 - **Depends on**: [`IFeatureFlagAdminUIService`](#ifeatureflagadminuiservice) (injected as `Flags`, line 70), [`FeatureFlagAdminUIOptions`](#featureflagadminuioptions) (`ConfiguredSources`, 74), `IStringLocalizer<FeatureFlagAdminResources>` (`L`, 72, see [`FeatureFlagAdminResources`](#featureflagadminresources)), the shared contracts [`FeatureFlagStatusResponse`](group-12-api-hosting-mapping.md#featureflagstatusresponse), [`SetFeatureFlagOverrideRequest`](group-12-api-hosting-mapping.md#setfeatureflagoverriderequest), [`FeatureFlagOverrideMode`](group-12-api-hosting-mapping.md#featureflagoverridemode), [`FeatureFlagLifetime`](group-12-api-hosting-mapping.md#featureflaglifetime) and [`FeatureFlagValueKind`](group-12-api-hosting-mapping.md#featureflagvaluekind), [`Result`](group-01-result-error-handling.md#result), and its nested [`FlagRow`](#flagrow). Externals: Blazor's `ComponentBase`, `IOptions<T>`, `IStringLocalizer`.
 - **Concept introduced, a multi-source admin table.** `[Rubric §18, UI Architecture & Component Design]` assesses whether a reusable component adapts to an app's layout without a fork. Flags are declared per module, and an app can expose several flag endpoints, so the component reads a list of route prefixes: the `Sources` parameter (56) when supplied, otherwise the sources `AddFeatureFlagAdministrationUI` configured (`EffectiveSources`, 76). `LoadAsync` (141-171) walks every source in order, appends each source's flags as [`FlagRow`](#flagrow)s, and keeps only the first failure (`firstFailure ??=`, 160), so one unreachable source still leaves the other sources' rows on screen beside an inline failure. The source column renders only when there is more than one source (`ShowSource`, 79).
-- **Concept reinforced**: the app-localizer-first `T(key, args)` fallback [`RoleAdminEdit`](#roleadminedit) introduces (120-132 here, same shape). `[Rubric §27, Internationalization]`. Enum values are localized by key composition: `LifetimeText` (134, `Lifetime.{value}` or `Lifetime.Unknown`), `ValueText` (137), `ModeText` (139).
+- **Concept reinforced**: the app-localizer-first `T(resourceName, args)` fallback [`RoleAdminEdit`](#roleadminedit) introduces (120-132 here, same shape). `[Rubric §27, Internationalization]`. Enum values are localized by key composition: `LifetimeText` (134, `Lifetime.{value}` or `Lifetime.Unknown`), `ValueText` (137), `ModeText` (139).
 - **Walkthrough**:
   - **State** (32-50): `Modes`, every `FeatureFlagOverrideMode` value for the mode picker (32), the component-scoped `CancellationTokenSource` (34), `_rows` (36), `_editing` (37, the row whose editor is open), the editor fields `_mode`/`_percentage`/`_users`/`_groups`/`_reason` (38-42), `_saving` (43), `_disposed` (44), `_loadResult`/`_saveResult` (47, 50, the last outcomes rendered inline).
   - **Parameters**: `Sources` (56), `Heading` (59, default the localized "Feature flags"), `Localizer` (65). `IsLoading` (68) is the protected spinner flag.
@@ -2439,7 +2530,7 @@ lives.
 - **Depends on**: [`IMachineClientAdminUIService`](#imachineclientadminuiservice) (`Clients`, 50), `IStringLocalizer<MachineClientAdminResources>` (`L`, 52, see [`MachineClientAdminResources`](#machineclientadminresources)), the shared contracts [`MachineClientResponse`](group-08-auth.md#machineclientresponse), [`MachineClientSecretResponse`](group-08-auth.md#machineclientsecretresponse) and [`CreateMachineClientRequest`](group-08-auth.md#createmachineclientrequest), and [`Result`](group-01-result-error-handling.md#result). Externals: Blazor's `ComponentBase`, `IStringLocalizer`.
 - **Concept introduced, a 404 read as "feature off".** `[Rubric §18, UI Architecture & Component Design]`. Every machine-client route answers 404 while `MachineClients:Enabled` is false on the server, so `NotEnabled` (61) is true when nothing is loaded and the load failed as not found; the component then renders a notice in place of the form and the list instead of an error.
 - **Concept introduced (2), a show-once secret.** `[Rubric §11, Security]` assesses how credentials are handled. A create (`CreateAsync`, 137) or rotate (`RotateAsync`, 164) returns a `MachineClientSecretResponse`; the component keeps it in `_issued` (26) only until `DismissSecret` (196) clears it, and adds or replaces the client row from `issued.Client` (148, 170).
-- **Concept reinforced**: the app-localizer-first `T(key, args)` fallback (92-104), as introduced in [`RoleAdminEdit`](#roleadminedit). `[Rubric §27, Internationalization]`.
+- **Concept reinforced**: the app-localizer-first `T(resourceName, args)` fallback (92-104), as introduced in [`RoleAdminEdit`](#roleadminedit). `[Rubric §27, Internationalization]`.
 - **Walkthrough**:
   - **State** (23-36): `_cts` (23), `_clients` (25), `_issued` (26), the form fields `_name`/`_role` (27-28), `_saving` (29), `_disposed` (30), `_loadResult` (33, the last load's or row action's outcome), `_saveResult` (36, the last create's outcome).
   - **Parameters**: `Heading` (39, default the localized "Machine clients"), `Localizer` (45).
@@ -2456,38 +2547,40 @@ lives.
 > MMCA.Common.UI · `MMCA.Common.UI.Pages.Administration` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/RoleAdminEdit.razor.cs:36` · Level 4 · class (partial, `ComponentBase, IDisposable`)
 
 - **What it is**: the UI half of ADR-116 role administration: an editable, grouped checkbox matrix of every permission the catalog knows about for one `Role`, with code-compiled permissions shown locked and only the operator's extra grants persisted.
-- **Depends on**: `IRoleAdminUIService` (injected as `Roles`, line 80), `IToastService` (`Toast`, 82), `IStringLocalizer<RoleAdminEditResources>` (`L`, 84, see [`RoleAdminEditResources`](#roleadmineditresources)), `LatestLoadGuard` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/LatestLoadGuard.cs:38`, held as `_load`, line 42), its own nested [`PermissionGroup`](#permissiongroup) record, and `AdministrationPermissions.ManageRoles` (`MMCA.Common.Shared.Auth.Administration`). Externals: `Microsoft.Extensions.Localization.IStringLocalizer`, Blazor's `ComponentBase`.
-- **Concept introduced, a compiled/stored permission split rendered as locked vs. editable checkboxes.** `[Rubric §11, Security]` assesses whether a role's code-granted authority stays visible and non-revocable from the UI; `[Rubric §18, UI Architecture & Component Design]` assesses whether that split is legible to the operator. `_compiled` (line 47) is the set of permissions the role's code already grants (the registry, unconditionally locked); `_stored` (48) is the operator-editable overlay persisted to the `PermissionGrant` table. A permission is ticked when either set contains it (`IsChecked`, line 253) but is read-only, and therefore excluded from a save, when it is compiled OR is `AdministrationPermissions.ManageRoles` itself (`IsReadOnly`, 258-260): the second clause is a deliberate lockout guard, an operator can never uncheck the one permission that lets a role reach this very page.
-- **Concept introduced (2), an app-localizer-first fallback with per-call override args.** `[Rubric §27, Internationalization]`. The private `T(key, args)` helper (141-153) checks the caller-supplied `Localizer` parameter first via its indexer (`overridden.ResourceNotFound`), falling back to `L` (an `IStringLocalizer<RoleAdminEditResources>`) only when the app's localizer does not carry the key; the same shape repeats verbatim in [`RoleAdminList`](#roleadminlist) and [`UserAdminList<TUser>`](#useradminlisttuser).
+- **Depends on**: `IRoleAdminUIService` (injected as `Roles`, line 88), `IToastService` (`Toast`, 90), `IStringLocalizer<RoleAdminEditResources>` (`L`, 92, see [`RoleAdminEditResources`](#roleadmineditresources)), `LatestLoadGuard` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/LatestLoadGuard.cs:38`, held as `_load`, line 42), its own nested [`PermissionGroup`](#permissiongroup) record, and `AdministrationPermissions.ManageRoles` (`MMCA.Common.Shared.Auth.Administration`). Externals: `Microsoft.Extensions.Localization.IStringLocalizer`, Blazor's `ComponentBase`.
+- **Concept introduced, a compiled/stored permission split rendered as locked vs. editable checkboxes.** `[Rubric §11, Security]` assesses whether a role's code-granted authority stays visible and non-revocable from the UI; `[Rubric §18, UI Architecture & Component Design]` assesses whether that split is legible to the operator. `_compiled` (line 47) is the set of permissions the role's code already grants (the registry, unconditionally locked); `_stored` (48) is the operator-editable overlay persisted to the `PermissionGrant` table. A permission is ticked when either set contains it (`IsChecked`, line 263) but is read-only, and therefore excluded from a save, when it is compiled OR is `AdministrationPermissions.ManageRoles` itself (`IsReadOnly`, 268-270): the second clause is a deliberate lockout guard, an operator can never uncheck the one permission that lets a role reach this very page.
+- **Concept introduced (2), an app-localizer-first fallback with per-call override args.** `[Rubric §27, Internationalization]`. The private `T(resourceName, args)` helper (151-163) checks the caller-supplied `Localizer` parameter first via its indexer (`overridden.ResourceNotFound`), falling back to `L` (an `IStringLocalizer<RoleAdminEditResources>`) only when the app's localizer does not carry the key; the same shape repeats in [`RoleAdminList`](#roleadminlist) (where the parameter is still named `key`) and [`UserAdminList<TUser>`](#useradminlisttuser).
 - **Walkthrough**:
   - **State** (39-59): `GeneralAreaKey` const `"Group.General"` (39, the resource key for an ungrouped permission), a component-scoped `CancellationTokenSource` (41), the `LatestLoadGuard` `_load` (42, supersedes an in-flight load), `_compiled`/`_stored` as `HashSet<string>(StringComparer.Ordinal)` (47-48, `IDE0028` suppressed because a collection expression cannot carry the comparer), `_groups` (51, the display-ready [`PermissionGroup`](#permissiongroup) list), `_loadResult`/`_saveResult` (52-53, the last load/save outcome for inline rendering), `_loadedRole` (54, guards a redundant reload), `_isDirty` (58, whether `_stored` has diverged from what was last loaded or saved, the whole unsaved state a navigation guard protects), `_disposed` (59).
-  - **Parameters**: `Role` (62-64, `[EditorRequired]`), `ListHref` (67-69, `[EditorRequired]`, the route back to the roster), `Heading` (72, optional override of the default "Permissions for {role}" title), `Localizer` (78).
-  - `OnParametersSetAsync` (108): reloads only when `Role` actually changed (`string.Equals(_loadedRole, Role, Ordinal)`), so a parent re-render does not throw away an operator's half-made edits. A `Role` change also supersedes the load still in flight (the doc comment at 103-105), so a late answer for the previous role can never become what Save posts for the current one.
-  - `Dispose(bool)` (116-): cancels and disposes `_cts` and also disposes `_load` (127).
-  - `LoadAsync` (160-217): opens a generation with `_load.Begin()` (162), capturing `(token, generation)`, and snapshots `Role` into `requestedRole` (163). It loads the role with that token, then the catalog; after each `await` it returns silently unless `_load.IsCurrent(generation)` still holds (174, 187), so a superseded load never touches the form. Each result is unwrapped with `TryGetValue` (`role.TryGetValue(out var loadedRole)`, 179; `catalog.TryGetValue(out var permissionCatalog)`, 192), so no null-forgiving `.Value!` read remains; either failure sets `_loadResult` and calls `Reset()` (219) and returns early. It clears `_isDirty` (169) up front, since a fresh load has nothing unsaved yet. On success it repopulates `_compiled` from `loadedRole.RegisteredPermissions` (200) and `_stored` from `loadedRole.StoredPermissions` (202), then builds `_groups` from `permissionCatalog.Permissions` via `Group(...)` (204). An `OperationCanceledException` is swallowed only when the load is no longer current (206), and `finally` clears `IsLoading` only for the current generation (212), so the newer load owns the spinner.
-  - `Group(permissions)` (233): groups by `AreaOf` (243, the text before the first `:` or the localized `GeneralAreaKey`), orders groups and, within each, members, both with `StringComparer.Ordinal`, so the rendered layout is deterministic across loads.
-  - `ReadOnlyHint(permission)` (265): the reason text beside a locked checkbox, `Hint.Compiled` when the code grants it, `Hint.ManageRoles` for the self-lockout case, empty otherwise.
-  - `Toggle(permission, granted)` (277-289): adds or removes the permission from `_stored` only, a compiled permission is never touched because it is not a member of `_stored` to begin with, and sets `_isDirty = true` (288) unconditionally, since either direction of a toggle is an edit worth protecting.
-  - `SaveAsync` (291-335): captures `savedRole = Role` before the await (303, the save-side twin of the load guard) and posts `_stored`, ordered, via `Roles.SetStoredPermissionsAsync(savedRole, permissions, _cts.LifetimeToken())` (304). Afterwards `formStillShowsSavedRole` (305) compares `savedRole` with the current `Role`: when `Role` changed while the save was in flight, the form belongs to the newly loaded role, so a failure (detected by `!result.TryGetValue(out var saved)`, 306) no longer sets `_saveResult` (308-311) and a success no longer re-seeds the form. On success, while the form still shows the saved role, it does **not** trust what it submitted: it re-seeds `_compiled` and `_stored` from the server's response, `saved.RegisteredPermissions` and `saved.StoredPermissions` (323, 325) (the comment at 317-319 records that the two lists the server reports are disjoint, so a permission the host compiles in moves to the locked half even if the operator's own submission still carried it as stored), and it clears `_isDirty` (326) now that the form matches what the server holds. The toast fires either way (313, 329).
-  - The nested [`PermissionGroup`](#permissiongroup) record (340) closes the file.
+  - **Parameters**: `Role` (62-64, `[EditorRequired]`), `ListHref` (67-69, `[EditorRequired]`, the route back to the roster), `Heading` (72, optional override of the default "Permissions for {role}" title), `Localizer` (78), `RoleLabel` (86, optional `Func<string, string>` mapping a stored role value to its display name, the [`UserAdminList<TUser>`](#useradminlisttuser) `RoleLabel` contract).
+  - `Title` (100) is `Heading ?? T("Title", RoleText(Role))`, and `RoleText` (102) is `RoleLabel?.Invoke(role) ?? role`: the display name appears only in the default title, while the load and the save always send the raw `Role` (the parameter's doc comment, 80-85).
+  - `OnParametersSetAsync` (118): reloads only when `Role` actually changed (`string.Equals(_loadedRole, Role, Ordinal)`), so a parent re-render does not throw away an operator's half-made edits. A `Role` change also supersedes the load still in flight (the doc comment at 113-115), so a late answer for the previous role can never become what Save posts for the current one.
+  - `Dispose(bool)` (126-): cancels and disposes `_cts` and also disposes `_load` (137).
+  - `LoadAsync` (170-227): opens a generation with `_load.Begin()` (172), capturing `(token, generation)`, and snapshots `Role` into `requestedRole` (173). It loads the role with that token, then the catalog; after each `await` it returns silently unless `_load.IsCurrent(generation)` still holds (184, 197), so a superseded load never touches the form. Each result is unwrapped with `TryGetValue` (`role.TryGetValue(out var loadedRole)`, 189; `catalog.TryGetValue(out var permissionCatalog)`, 202), so no null-forgiving `.Value!` read remains; either failure sets `_loadResult` and calls `Reset()` (229) and returns early. It clears `_isDirty` (179) up front, since a fresh load has nothing unsaved yet. On success it repopulates `_compiled` from `loadedRole.RegisteredPermissions` (210) and `_stored` from `loadedRole.StoredPermissions` (212), then builds `_groups` from `permissionCatalog.Permissions` via `Group(...)` (214). An `OperationCanceledException` is swallowed only when the load is no longer current (216), and `finally` clears `IsLoading` only for the current generation (222), so the newer load owns the spinner.
+  - `Group(permissions)` (243): groups by `AreaOf` (253, the text before the first `:` or the localized `GeneralAreaKey`), orders groups and, within each, members, both with `StringComparer.Ordinal`, so the rendered layout is deterministic across loads.
+  - `ReadOnlyHint(permission)` (275): the reason text beside a locked checkbox, `Hint.Compiled` when the code grants it, `Hint.ManageRoles` for the self-lockout case, empty otherwise.
+  - `Toggle(permission, granted)` (287-299): adds or removes the permission from `_stored` only, a compiled permission is never touched because it is not a member of `_stored` to begin with, and sets `_isDirty = true` (298) unconditionally, since either direction of a toggle is an edit worth protecting.
+  - `SaveAsync` (301-345): captures `savedRole = Role` before the await (313, the save-side twin of the load guard) and posts `_stored`, ordered, via `Roles.SetStoredPermissionsAsync(savedRole, permissions, _cts.LifetimeToken())` (314). Afterwards `formStillShowsSavedRole` (315) compares `savedRole` with the current `Role`: when `Role` changed while the save was in flight, the form belongs to the newly loaded role, so a failure (detected by `!result.TryGetValue(out var saved)`, 316) no longer sets `_saveResult` (318-321) and a success no longer re-seeds the form. On success, while the form still shows the saved role, it does **not** trust what it submitted: it re-seeds `_compiled` and `_stored` from the server's response, `saved.RegisteredPermissions` and `saved.StoredPermissions` (333, 335) (the comment at 327-329 records that the two lists the server reports are disjoint, so a permission the host compiles in moves to the locked half even if the operator's own submission still carried it as stored), and it clears `_isDirty` (336) now that the form matches what the server holds. The toast fires either way (323, 339).
+  - The nested [`PermissionGroup`](#permissiongroup) record (350) closes the file.
 - **Why it's built this way**: reseeding from the server's answer rather than the submitted payload is the same "server is the authority, reload rather than assume" principle [`Sessions`](#sessions) applies after a revoke; locking `ManageRoles` unconditionally is a UI-level backstop for a lockout the server-side authorization gate would otherwise only catch after the fact.
-- **Where it's used**: wrapped by MMCA.ADC's `RoleEdit.razor.cs` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Roles/RoleEdit.razor.cs`), registered in `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`. Tested by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Administration/RoleAdminEditTests.cs` (17 tests), `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Administration/RoleAdminEditPageTests.cs` (over the shared base `MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/RoleAdminEditPageTestsBase.cs`), `MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.UI.Tests/Pages/Roles/RoleEditTests.cs`, and the shared e2e page object `MMCA.Common/Source/Hosting/MMCA.Common.Testing.E2E/PageObjects/RoleAdminPage.cs`; the UI gallery stubs it through `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/Stubs/StubRoleAdminUIService.cs`. See [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
+- **Where it's used**: wrapped by MMCA.ADC's `RoleEdit.razor.cs` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Roles/RoleEdit.razor.cs`), registered in `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`. Tested by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Administration/RoleAdminEditTests.cs` (19 test methods), `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Administration/RoleAdminEditPageTests.cs` (over the shared base `MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/RoleAdminEditPageTestsBase.cs`), `MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.UI.Tests/Pages/Roles/RoleEditTests.cs`, and the shared e2e page object `MMCA.Common/Source/Hosting/MMCA.Common.Testing.E2E/PageObjects/RoleAdminPage.cs`; the UI gallery stubs it through `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/Stubs/StubRoleAdminUIService.cs`. See [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
 
 ### RoleAdminList
 
 > MMCA.Common.UI · `MMCA.Common.UI.Pages.Administration` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/RoleAdminList.razor.cs:28` · Level 4 · class (partial, `ComponentBase, IDisposable`)
 
 - **What it is**: the ADR-116 role roster: every declared role with a link into [`RoleAdminEdit`](#roleadminedit) for each, loaded whole in one call rather than through a paged grid.
-- **Depends on**: `IRoleAdminUIService` (`Roles`, 49), `IStringLocalizer<RoleAdminListResources>` (`L`, 51, see [`RoleAdminListResources`](#roleadminlistresources)). Externals: same `ComponentBase`/`IStringLocalizer` shape as its sibling.
-- **Concept reinforced**: the app-localizer-first `T(key, args)` fallback [`RoleAdminEdit`](#roleadminedit) introduces (100-112 here, identical shape). `[Rubric §27, Internationalization]`.
+- **Depends on**: `IRoleAdminUIService` (`Roles`, 57), `IStringLocalizer<RoleAdminListResources>` (`L`, 59, see [`RoleAdminListResources`](#roleadminlistresources)). Externals: same `ComponentBase`/`IStringLocalizer` shape as its sibling.
+- **Concept reinforced**: the app-localizer-first fallback [`RoleAdminEdit`](#roleadminedit) introduces, here still written as `T(key, args)` (110-122, the same shape; its siblings name the parameter `resourceName`). `[Rubric §27, Internationalization]`.
 - **Walkthrough**:
   - **State** (30-33): `_cts` (30), `_roles` as `IReadOnlyList<RolePermissionsResponse>` (32, defaulting empty), `_disposed` (33).
-  - **Parameters**: `Heading` (36, optional), `EditHref` (39-41, `[EditorRequired]` `Func<string, string>` that builds the route to one role's editor), `Localizer` (47).
-  - `OnInitializedAsync` (69) calls `LoadRolesAsync` once.
-  - `LoadRolesAsync` (114): calls `Roles.GetAllAsync(_cts.LifetimeToken())` (121), stores the whole `Result` in `_loadResult` (59, private field) for inline failure rendering, and sets `_roles` through `result.TryGetValue(out var roles) ? roles : []` (123): the unwrapped value on success, empty on failure.
-  - Dispose pattern (`Dispose(bool)`, 76): the same idempotent cancel-and-dispose shape as [`RoleAdminEdit`](#roleadminedit) and [`Sessions`](#sessions).
+  - **Parameters**: `Heading` (36, optional), `EditHref` (39-41, `[EditorRequired]` `Func<string, string>` that builds the route to one role's editor), `Localizer` (47), `RoleLabel` (55, optional `Func<string, string>` mapping a stored role value to its display name, the [`UserAdminList<TUser>`](#useradminlisttuser) `RoleLabel` contract).
+  - `RoleText` (66) is `RoleLabel?.Invoke(role) ?? role`; per the parameter's doc comment (49-54) the display name is used in the Role column and in each edit link's accessible name, while `EditHref` always receives the raw value.
+  - `OnInitializedAsync` (79) calls `LoadRolesAsync` once.
+  - `LoadRolesAsync` (124): calls `Roles.GetAllAsync(_cts.LifetimeToken())` (131), stores the whole `Result` in `_loadResult` (69, private field) for inline failure rendering, and sets `_roles` through `result.TryGetValue(out var roles) ? roles : []` (133): the unwrapped value on success, empty on failure.
+  - Dispose pattern (`Dispose(bool)`, 86): the same idempotent cancel-and-dispose shape as [`RoleAdminEdit`](#roleadminedit) and [`Sessions`](#sessions).
 - **Why it's built this way**: unlike [`UserAdminList<TUser>`](#useradminlisttuser), which pages through `MudDataGrid`'s server-data contract, this component loads the entire roster in one `GetAllAsync` call: the declared-role set is small and bounded by the app's own role list, so a paging protocol would add ceremony without solving a real scale problem.
-- **Where it's used**: wrapped by MMCA.ADC's `RoleList.razor.cs` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Roles/RoleList.razor.cs`), registered in `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`. Tested by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Administration/RoleAdminListTests.cs` (7 tests), `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Administration/RoleAdminListPageTests.cs` (over the shared base `MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/RoleAdminListPageTestsBase.cs`), `MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.UI.Tests/Pages/Roles/RoleListTests.cs`, and the shared e2e page object `MMCA.Common/Source/Hosting/MMCA.Common.Testing.E2E/PageObjects/RoleAdminPage.cs`; the UI gallery stubs it through `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/Stubs/StubRoleAdminUIService.cs`. See [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
+- **Where it's used**: wrapped by MMCA.ADC's `RoleList.razor.cs` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Roles/RoleList.razor.cs`), registered in `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`. Tested by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Administration/RoleAdminListTests.cs` (9 test methods), `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Administration/RoleAdminListPageTests.cs` (over the shared base `MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/RoleAdminListPageTestsBase.cs`), `MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.UI.Tests/Pages/Roles/RoleListTests.cs`, and the shared e2e page object `MMCA.Common/Source/Hosting/MMCA.Common.Testing.E2E/PageObjects/RoleAdminPage.cs`; the UI gallery stubs it through `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/Stubs/StubRoleAdminUIService.cs`. See [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
 
 ### SupportAccessLog
 
@@ -2496,7 +2589,7 @@ lives.
 - **What it is**: the read-only audit view for ADR-137 view-as support access: a filtered, paged list of every view-as grant (who viewed whom, when, and the grant's status).
 - **Depends on**: [`IViewAsGrantsUIService`](#iviewasgrantsuiservice) (`Grants`, 67), [`ViewerTimeZone`](#viewertimezone) (`ViewerTime`, 71), `IStringLocalizer<SupportAccessLogResources>` (`L`, 69, see [`SupportAccessLogResources`](#supportaccesslogresources)), the shared contracts [`ViewAsGrantListRequest`](group-08-auth.md#viewasgrantlistrequest), [`ViewAsGrantSummaryResponse`](group-08-auth.md#viewasgrantsummaryresponse) and [`ViewAsGrantStatus`](group-08-auth.md#viewasgrantstatus), and [`Result`](group-01-result-error-handling.md#result). Externals: Blazor's `ComponentBase`, MudBlazor's `Color`.
 - **Concept introduced, date filters on the viewer's clock.** `[Rubric §27, Internationalization]` assesses locale and time-zone correctness. The From and To pickers mean local days, so `StartOfViewerDayUtc(date, addDays)` (133-142) converts a local midnight to UTC through `ViewerTime.Zone.GetUtcOffset` (141). To is sent as the start of the NEXT local day (`addDays: 1`, 178), an exclusive bound that is not always 24 hours later across a daylight-saving change. Until the browser reports its zone, `ViewerTimeZone.Zone` is UTC; `OnAfterRenderAsync` (86) awaits `EnsureResolvedAsync` (89) on the first render and re-renders once the zone is known.
-- **Concept reinforced**: the app-localizer-first fallback, here as `T(key)` with no format arguments (150-162). `[Rubric §27, Internationalization]`.
+- **Concept reinforced**: the app-localizer-first fallback, here as `T(resourceName)` with no format arguments (150-162). `[Rubric §27, Internationalization]`.
 - **Walkthrough**:
   - **State** (35-50): `_cts` (35), `_grants` (37), `_applied` (38, the filter set the current page was loaded with), `_currentPage`/`_totalPages` (39-40), `_disposed` (41), the unapplied filter inputs `_staffFilter`/`_viewedFilter`/`_fromFilter`/`_toFilter`/`_statusFilter` (43-47), `_loadResult` (50).
   - **Parameters**: `Heading` (53, default the localized "Support access log"), `Localizer` (59), `PageSize` (62, defaults to `ViewAsGrantListRequest.DefaultPageSize`; the server clamps it to `MaxPageSize`).
@@ -2513,29 +2606,29 @@ lives.
 > MMCA.Common.UI · `MMCA.Common.UI.Pages.Administration` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/UserAdminList.razor.cs:44` · Level 4 · class (partial, generic, constrained `where TUser : IUserAdminDTO`)
 
 - **What it is**: a drop-in, generic account roster component covering the ADR-116 user-administration operator actions (lock, unlock, change role, optional delete), built as a component rather than a page so the app supplies the route, the authorization attribute, and the detail link.
-- **Depends on**: `IUserAdminActionsUIService` (`Actions`, 138, the three account actions), `IAppDialogService` (`Dialogs`, 140, confirmation dialogs), `AuthenticationStateProvider` (142, to find the signed-in operator's own id), `IStringLocalizer<UserAdminListResources>` (`L`, 144, see [`UserAdminListResources`](#useradminlistresources)), `MudDataGrid<TUser>`/`MobileInfiniteScrollList<TUser>` (148-149), `DeleteConfirmation` (150), and `IUserAdminDTO` as the `TUser` bound. Its class declaration (`UserAdminList.razor.cs:44-46`) shows no base in this partial; the base is [`DataGridListPageBase<TDto>`](#datagridlistpagebasetdto), declared by `@inherits MMCA.Common.UI.Pages.Common.DataGridListPageBase<TUser>` in the paired `UserAdminList.razor:4`, which is why `Title`, `GridRef`, `OnParametersSet`, `OnInitializedAsync`, `SaveFilters` and `RestoreFilters` are `protected override`. Two base helpers carry the layout plumbing: `ReloadActiveLayoutAsync(mobileList)` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:1879`) and `MobilePageFetcher(...)` (`DataGridListPageBase.cs:1101`).
+- **Depends on**: `IUserAdminActionsUIService` (`Actions`, 138, the three account actions), `IAppDialogService` (`Dialogs`, 140, confirmation dialogs), `AuthenticationStateProvider` (142, to find the signed-in operator's own id), `IStringLocalizer<UserAdminListResources>` (`L`, 144, see [`UserAdminListResources`](#useradminlistresources)), `MudDataGrid<TUser>`/`MobileInfiniteScrollList<TUser>` (148-149), `DeleteConfirmation` (150), and `IUserAdminDTO` as the `TUser` bound. Its class declaration (`UserAdminList.razor.cs:44-46`) shows no base in this partial; the base is [`DataGridListPageBase<TDto>`](#datagridlistpagebasetdto), declared by `@inherits MMCA.Common.UI.Pages.Common.DataGridListPageBase<TUser>` in the paired `UserAdminList.razor:4`, which is why `Title`, `GridRef`, `OnParametersSet`, `OnInitializedAsync`, `SaveFilters` and `RestoreFilters` are `protected override`. Two base helpers carry the layout plumbing: `ReloadActiveLayoutAsync(mobileList)` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.StatePersistence.cs:76`) and `MobilePageFetcher(...)` (`DataGridListPageBase.PagedLoad.cs:82`).
 - **Concept introduced, one required data source delegate.** `[Rubric §18, UI Architecture & Component Design]` assesses whether a reusable component adapts to an app's own backend without a fork. The roster reads only through `FetchPage` (87-95, `[EditorRequired]`, a delegate in the standard paged entity-service shape: filter bag with operators, page, page size, sort column, sort direction, token). There is no default path and no `IUserAdminUIService<TUser>` fallback: `OnParametersSet` (165) throws a directive `InvalidOperationException` when `FetchPage` is null, validating at parameter-set time rather than first fetch because the grid's load pipeline would report a throwing fetch as an inline "could not load" state that reads as a transient failure. `LoadServerData` (248) and `MobileFetch` (252) both go through that one delegate. The three account actions (lock/unlock/role-change) go through `IUserAdminActionsUIService`.
 - **Concept introduced (2), hiding an operator's destructive power over their own row.** `[Rubric §11, Security]`. `CanAdminister(user)` (219) is false when `_currentUserId` (set from `AuthenticationStateProvider` in `OnInitializedAsync`, 178-186, read once per load with `BL0013` suppressed at 182-184 because subscribing would need a dispose hook the base's non-virtual `DisposeAsync` does not offer) equals the row's `Id`, and every administration affordance (lock, role, delete) checks it: an operator who locked, demoted or deleted themselves would lose the very capability needed to undo it (self-service deletion stays on the profile page), and the API itself has no notion of "the caller", so the guard is UI-only and deliberately placed here.
 - **Walkthrough**:
-  - **Parameters**: `Heading` (48), `DetailHref` (`[EditorRequired]`, declared just above `AssignableRoles`), `AssignableRoles` (60, ordered least to most privileged, offered as "Set role to X" menu items, empty offers only lock/unlock), `RoleLabel` (68, maps a stored role value to a display label; raw value shown when null), `Columns`/`TrailingColumns`/`CardContent` (71-77, extension render fragments), `FetchPage` (87-95, required), `Sortable` (103, defaults false; turn it on when the endpoint behind `FetchPage` honors the sort column and direction, which the generic paged entity endpoint does), `ShowSearch` (106, default true), `MobileFilters` (114, the app's own filter controls for the mobile card list, rendered under the search box on a phone only, since the card list has no column headers), `InjectMobileFilters` (122, adds the app's mobile filter choices to the filter bag of every mobile fetch, read at fetch time; the desktop grid never runs it), `OnDelete` (129, null means no Delete affordance at all: account erasure has its own authorization rule the framework does not assume exists), `Localizer` (136).
+  - **Parameters**: `Heading` (48), `DetailHref` (`[EditorRequired]`, declared just above `AssignableRoles`), `AssignableRoles` (60, ordered least to most privileged, offered as "Set role to X" menu items, empty offers only lock/unlock), `RoleLabel` (68, maps a stored role value to a display label; raw value shown when null; [`RoleAdminList`](#roleadminlist) and [`RoleAdminEdit`](#roleadminedit) take a `RoleLabel` of their own that their doc comments define as this contract), `Columns`/`TrailingColumns`/`CardContent` (71-77, extension render fragments), `FetchPage` (87-95, required), `Sortable` (103, defaults false; turn it on when the endpoint behind `FetchPage` honors the sort column and direction, which the generic paged entity endpoint does), `ShowSearch` (106, default true), `MobileFilters` (114, the app's own filter controls for the mobile card list, rendered under the search box on a phone only, since the card list has no column headers), `InjectMobileFilters` (122, adds the app's mobile filter choices to the filter bag of every mobile fetch, read at fetch time; the desktop grid never runs it), `OnDelete` (129, null means no Delete affordance at all: account erasure has its own authorization rule the framework does not assume exists), `Localizer` (136).
   - **State**: `_currentUserId` (146), `_dataGrid`/`_infiniteList` (148-149, the two render-mode grid handles), `_deleteConfirm` (150), `_searchString` (151).
   - `RoleText(role)` (211): `RoleLabel?.Invoke(role) ?? role`.
   - `SaveFilters`/`RestoreFilters` (223-228): persist and restore `_searchString` under the `"search"` key, the list-page filter-persistence contract [`DataGridListPageBase<TDto>`](#datagridlistpagebasetdto) defines.
-  - `ReloadAsync` (235): the public entry point that reloads the active layout from its first page (mobile card list on a phone, grid otherwise); an app calls it after its `MobileFilters` choice changes. It goes through the private `ReloadActiveLayoutAsync()` (237), which hands `_infiniteList` to the base's `ReloadActiveLayoutAsync(mobileList)`; on a phone the base saves the filter state before resetting the card list (`DataGridListPageBase.cs:1879-1883`).
+  - `ReloadAsync` (235): the public entry point that reloads the active layout from its first page (mobile card list on a phone, grid otherwise); an app calls it after its `MobileFilters` choice changes. It goes through the private `ReloadActiveLayoutAsync()` (237), which hands `_infiniteList` to the base's `ReloadActiveLayoutAsync(mobileList)`; on a phone the base saves the filter state before resetting the card list (`DataGridListPageBase.StatePersistence.cs:78-81`).
   - `LoadServerData` (248): `LoadServerDataAsync(state, FetchPage, InjectSearchFilter)`, nothing else.
-  - `MobileFetch` (252-260): the card list's fetch delegate, built by the base's `MobilePageFetcher(FetchPage, filters => { InjectSearchFilter; InjectMobileFilters }, "Email")`, so a phone page applies the search box then the app's mobile filters and sorts by `"Email"` ascending (the helper's default direction, `DataGridListPageBase.cs:1106`).
+  - `MobileFetch` (252-260): the card list's fetch delegate, built by the base's `MobilePageFetcher(FetchPage, filters => { InjectSearchFilter; InjectMobileFilters }, "Email")`, so a phone page applies the search box then the app's mobile filters and sorts by `"Email"` ascending (the helper's default direction, `DataGridListPageBase.PagedLoad.cs:87`).
   - `InjectSearchFilter` (269): adds the free-text box to the filter bag as a `"contains"` filter on the plain `Email` key the generic paged endpoint resolves, only when non-blank. When the grid already filters Email, the base's additional-filter step keeps the column's filter on that key and moves this one to the aliased search key, so the server ANDs both.
   - `ToggleLockAsync` (278-306): confirms via `IAppDialogService`, marking the dialog `destructive: locking` (287) so a lock reads as destructive and an unlock does not, then calls `Actions.LockAsync`/`UnlockAsync` with `user.Id`, toasts, and reloads the active layout on success.
   - `ChangeRoleAsync` (308-332): confirms, calls `Actions.SetRoleAsync(user.Id, role)`, toasts, and reloads.
   - `DeleteUserAsync` (335): routes through `ListPageActions.DeleteWithConfirmationAsync`, the shared delete-confirm-toast-reload sequence, calling `OnDelete!(user)` (the null-forgiving operator is safe here because the Delete button only renders when `OnDelete` is non-null).
 - **Why it's built this way**: a single required `FetchPage` replaces the earlier injected-service-or-delegate fork, so there is one fetch path to reason about and a list rendered without a source fails loudly instead of showing nothing; the framework's own users endpoint is reached by the app passing its entity service's `GetPagedAsync`.
-- **Where it's used**: wrapped by MMCA.ADC's `UserList.razor.cs` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/UserList.razor.cs`, 2 references), registered in `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`, and referenced from `RoleAdminEdit.razor.cs` and `RoleAdminList.razor.cs`. Tested by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Administration/UserAdminListTests.cs` (8 tests) and `MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.UI.Tests/Pages/Users/UserListTests.cs`, with prerender coverage in `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Administration/UserAdminListPrerenderTests.cs`; its `[EditorRequired]` parameters are checked by `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/EditorRequiredParameterConventionTests.cs`.
+- **Where it's used**: wrapped by MMCA.ADC's `UserList.razor.cs` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/UserList.razor.cs`, 2 references), registered in `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`, and referenced from `RoleAdminEdit.razor.cs` and `RoleAdminList.razor.cs`. Tested by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Administration/UserAdminListTests.cs` (30 test methods) and `MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.UI.Tests/Pages/Users/UserListTests.cs`, with prerender coverage in `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Administration/UserAdminListPrerenderTests.cs`; its `[EditorRequired]` parameters are checked by `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/EditorRequiredParameterConventionTests.cs`.
 
 ### ConfirmationState
 
-> MMCA.Common.UI · `MMCA.Common.UI.Pages.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor.cs:67` · Level 0 · enum (private, nested)
+> MMCA.Common.UI · `MMCA.Common.UI.Pages.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor.cs:68` · Level 0 · enum (private, nested)
 
-- **What it is**: the four states [`ConfirmEmail`](#confirmemail) moves through while redeeming an email-confirmation link: `Working`, `Form`, `Confirmed` and `PasswordProof` (`ConfirmEmail.razor.cs:67-80`).
+- **What it is**: the four states [`ConfirmEmail`](#confirmemail) moves through while redeeming an email-confirmation link: `Working`, `Form`, `Confirmed` and `PasswordProof` (`ConfirmEmail.razor.cs:68-81`).
 - **Depends on**: nothing; a private nested enum with no other type references.
 - **Concept**: a private nested enum used purely as component render-state, the same shape used throughout the UI layer to drive conditional markup without a separate view-model class.
 - **Walkthrough**:
@@ -2561,14 +2654,14 @@ lives.
   - `FillEmpty` (`:97-110`): writes the value into the address or the token only when that one is still blank.
   - `TryReadLinkPair` (`:120-139`): rejects a pair with no `=` or an empty name (`:125-128`), matches the names `email` and `token` exactly with ordinal comparison (`:131-135`), and returns the value through `Uri.UnescapeDataString` (`:137`).
 - **Why it's built this way**: a pure static class is trivially unit-testable and cannot drift between the two pages. Treating the query string as a second input to the same merge means a link that arrives in the older query shape gets the same precedence rules and the same scrub as a fragment link (the doc comments cite the Store review findings D3 and R6b, `:20`, `:73`).
-- **Where it's used**: [`ConfirmEmail`](#confirmemail) (`ConfirmEmail.razor.cs:172`, `:159`, `:163`, `:217`) and [`ResetPassword`](#resetpassword) (`ResetPassword.razor.cs:54`, `:60`, `:92`). [`SignInLink`](#signinlink) does not use it: it parses its own fragment.
+- **Where it's used**: [`ConfirmEmail`](#confirmemail) (`ConfirmEmail.razor.cs:167`, `:159`, `:163`, `:217`) and [`ResetPassword`](#resetpassword) (`ResetPassword.razor.cs:48`, `:60`, `:92`). [`SignInLink`](#signinlink) does not use it: it parses its own fragment.
 - **Caveats / not-in-source**: `internal`, so a consuming app cannot call it; the pages are the only entry points.
 
 ### LinkState
 
-> MMCA.Common.UI · `MMCA.Common.UI.Pages.Auth.SignInLinks` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor.cs:65` · Level 0 · enum (private, nested)
+> MMCA.Common.UI · `MMCA.Common.UI.Pages.Auth.SignInLinks` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor.cs:67` · Level 0 · enum (private, nested)
 
-- **What it is**: the three states [`SignInLink`](#signinlink) moves through on its landing page: `Reading`, `Ready`, `Failed` (`SignInLink.razor.cs:65-75`).
+- **What it is**: the three states [`SignInLink`](#signinlink) moves through on its landing page: `Reading`, `Ready`, `Failed` (`SignInLink.razor.cs:67-77`).
 - **Depends on**: nothing; a private nested enum.
 - **Concept**: the same render-state shape as [`ConfirmationState`](#confirmationstate), with one meaningful difference in vocabulary: there is a `Ready` state between reading the link and acting on it, because this page never redeems on its own (see [`SignInLink`](#signinlink)).
 - **Walkthrough**: `Reading` is the initial value (`:42`) while the fragment is read on first render. `Ready` means both the address and the token are present and the page is waiting for a tap on Continue (`:112`). `Failed` covers an incomplete link (`:105-109`) and a refused redemption (`:196`), and is where the page offers a fresh link.
@@ -2615,7 +2708,7 @@ lives.
   - `Password` (line 22), `[Required]` with the name `PasswordRequired` (line 21). There is deliberately no complexity rule here: login validates an *existing* credential, not a new one, and rejecting a legacy password client-side would lock a user out of their own account.
   - `TwoFactorCode` (line 29), a nullable string for the authenticator or recovery code. It carries no validation attribute (doc comment, lines 24-28): the field is shown only once the API answers that the account needs a second factor, so an attribute would block every first attempt; the page checks it in code while the step is shown (`BuildLoginRequest`, [`Login`](#login)).
 - **Why it's built this way**: `sealed` and mutable because `EditForm` two-way-binds each input; each attribute names one `AuthFieldMessages` entry so each field shows exactly one verdict, in the reader's language.
-- **Where it's used**: instantiated as `_model` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor:295`) and bound by `<EditForm Model="_model" OnValidSubmit="HandleLoginAsync">` plus `<LocalizedDataAnnotationsValidator />` (`Login.razor:42-43`), with inputs bound `For="@(() => _model.Email)"` and `For="@(() => _model.Password)"` at lines 99 and 106 so each `MudTextField` shows its own message, and the code field bound to `_model.TwoFactorCode` at line 115. On valid submit the [`Login`](#login) code-behind builds a [`LoginRequest`](group-08-auth.md#loginrequest) from it (`Login.razor.cs:152`, `:162`) and the page sends it through [`IAuthUIService`](#iauthuiservice) (`Login.razor:361`). Sibling of [`RegisterModel`](#registermodel); its shape rules are unit-tested alongside the other auth models in `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Auth/AuthModelValidationTests.cs:11`.
+- **Where it's used**: instantiated as `_model` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor:295`) and bound by `<EditForm Model="_model" OnValidSubmit="HandleLoginAsync">` plus `<LocalizedDataAnnotationsValidator />` (`Login.razor:42-43`), with inputs bound `For="@(() => _model.Email)"` and `For="@(() => _model.Password)"` at lines 99 and 106 so each `MudTextField` shows its own message, and the code field bound to `_model.TwoFactorCode` at line 115. On valid submit the [`Login`](#login) code-behind builds a [`LoginRequest`](group-08-auth.md#loginrequest) from it (`Login.razor.cs:154`, `:162`) and the page sends it through [`IAuthUIService`](#iauthuiservice) (`Login.razor:361`). Sibling of [`RegisterModel`](#registermodel); its shape rules are unit-tested alongside the other auth models in `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Auth/AuthModelValidationTests.cs:11`.
 
 ### RegisterModel
 
@@ -2652,19 +2745,19 @@ lives.
 
 ### ResetPassword
 
-> MMCA.Common.UI · `MMCA.Common.UI.Pages.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ResetPassword.razor.cs:12` · Level 2 · class (partial, page code-behind)
+> MMCA.Common.UI · `MMCA.Common.UI.Pages.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ResetPassword.razor.cs:13` · Level 2 · class (partial, page code-behind)
 
 - **What it is**: the code-behind half of the shared Reset Password page (`@page "/reset-password"`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ResetPassword.razor:1`). The markup half's `@code` block owns the form, the query and first-render prefill and the submit (`ResetPassword.razor:101-175`); this file owns what happens when a second emailed link is opened in a tab that is already showing the page, plus the fragment read and merge both paths share.
-- **Depends on**: [`EmailedLinkReader`](#emailedlinkreader) (`ResetPassword.razor.cs:54`, `:60`, `:92`), [`CapabilitiesJsModule`](group-26-device-capability-layer.md#capabilitiesjsmodule) (resolved optionally, `:83`), [`ResetPasswordModel`](#resetpasswordmodel) (the `_model` field, `ResetPassword.razor:108`); externals: `NavigationManager.LocationChanged` and `LocationChangedEventArgs` (`Microsoft.AspNetCore.Components.Routing`), BCL `IAsyncDisposable`, `ValueTask`.
-- **Concept introduced, a page that is not rebuilt must still notice a new link.** `[Rubric §26, Front-End Security]` and `[Rubric §24, Forms, Validation & UX Safety]`. Opening a fresh reset link in a tab already on `/reset-password` (for example after asking for a new one) changes only the fragment or query string, so Blazor keeps the component and its first-render read never runs again (remarks, `ResetPassword.razor.cs:30-35`). Without a listener the form would keep the old, spent token. The page therefore subscribes to `LocationChanged` and treats a navigation that carries link data as a new link whose values replace the stale ones, exactly as a fresh tab would, and scrubs the new single-use token from the address bar as it reads it.
+- **Depends on**: [`EmailedLinkReader`](#emailedlinkreader) (`ResetPassword.razor.cs:48`, `:54`, `:86`), [`LinkLocationSubscription`](group-26-device-capability-layer.md#linklocationsubscription) (`:34`, `:20`), [`CapabilitiesJsModule`](group-26-device-capability-layer.md#capabilitiesjsmodule) (resolved optionally, `:77`), [`ResetPasswordModel`](#resetpasswordmodel) (the `_model` field, `ResetPassword.razor:108`); externals: `NavigationManager` and `LocationChangedEventArgs` (`Microsoft.AspNetCore.Components.Routing`), BCL `IAsyncDisposable`, `ValueTask`.
+- **Concept introduced, a page that is not rebuilt must still notice a new link.** `[Rubric §26, Front-End Security]` and `[Rubric §24, Forms, Validation & UX Safety]`. Opening a fresh reset link in a tab already on `/reset-password` (for example after asking for a new one) changes only the fragment or query string, so Blazor keeps the component and its first-render read never runs again (remarks, `ResetPassword.razor.cs:26-32`). In the app the deep-link listener reports a fragment-only link, for which the MAUI WebView raises no location change at all (`:30-31`). Without a listener the form would keep the old, spent token. The page therefore listens to both sources through one [`LinkLocationSubscription`](group-26-device-capability-layer.md#linklocationsubscription) and treats a navigation that carries link data as a new link whose values replace the stale ones, exactly as a fresh tab would, and scrubs the new single-use token from the address bar as it reads it.
 - **Walkthrough**:
-  - `OnInitialized()` (`:36-40`): subscribes `OnLocationChanged` and records `_locationHandlerRegistered` (field at `ResetPassword.razor:113`).
-  - `OnLocationChanged` (`:42-64`): ignored once disposed or before the first-render read has run (`_fragmentRead`, `:44-47`; set at `ResetPassword.razor:143`). A location with a non-empty fragment (`:49-50`) is read through `TakeFragmentAsync`, which also scrubs it, and handed to `PrefillNewLink` (`:52`). Otherwise, when `EmailedLinkReader.LinkQueryOf` finds an `email` or `token` pair in the query (`:54`), the page calls `EmailedLinkReader.ScrubLinkQuery` (`:60`) and prefills from that query (`:61`). Both run through `InvokeAsync`, because the event is raised outside the renderer's context.
-  - `PrefillNewLink(link)` (`:68-78`): merges with `replace: true` (`:70`) and, only when the link carried a recognized pair, resets `_isCompleted` and `_errorMessage` and re-renders (`:75-77`), so a page that showed "password changed" for the previous link returns to the form.
-  - `TakeFragmentAsync()` (`:81-87`): resolves `CapabilitiesJsModule` from `Services` and calls `locationHashTake`, returning `null` when the module is absent.
-  - `ApplyFragment(fragment, replace)` (`:90-100`): calls `EmailedLinkReader.MergeLinkFragment` with the model's current values (`:92`) and writes them back only when a pair was recognized (`:93-97`). The markup's first-render read calls it with `replace: false` (`ResetPassword.razor:144`), so a value the query string already put in the form wins.
-  - `DisposeAsync()` (`:16-27`): sets `_disposed` and unsubscribes the handler when it was registered.
-- **Why it's built this way**: the replace rule is the security point: on a new link nothing the form held survives, so an old token is never submitted under a new address. Scrubbing the query-string variant the same way as the fragment keeps the single-use token out of the address bar and history whichever shape the email used. Keeping the parser in [`EmailedLinkReader`](#emailedlinkreader) is what makes this page and [`ConfirmEmail`](#confirmemail) behave identically.
+  - `OnInitialized()` (`:33-34`): creates a `LinkLocationSubscription` over `Navigation`, `Services` and `OnLocationChanged` and keeps it in `_locationSubscription` (field at `ResetPassword.razor:113`). That object subscribes the handler to `NavigationManager.LocationChanged` and, when the host registers a `SameRouteDeepLinkNotifier`, to its `SameRouteNavigated` event (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Navigation/LinkLocationSubscription.cs:25-35`).
+  - `OnLocationChanged` (`:36-58`): ignored once disposed or before the first-render read has run (`_fragmentRead`, `:38-41`; set at `ResetPassword.razor:143`). A location with a non-empty fragment (`:43-44`) is read through `TakeFragmentAsync`, which also scrubs it, and handed to `PrefillNewLink` (`:46`). Otherwise, when `EmailedLinkReader.LinkQueryOf` finds an `email` or `token` pair in the query (`:48`), the page calls `EmailedLinkReader.ScrubLinkQuery` (`:54`) and prefills from that query (`:55`). Both run through `InvokeAsync`, because the event is raised outside the renderer's context.
+  - `PrefillNewLink(link)` (`:62-72`): merges with `replace: true` (`:64`) and, only when the link carried a recognized pair, resets `_isCompleted` and `_errorMessage` and re-renders (`:69-71`), so a page that showed "password changed" for the previous link returns to the form.
+  - `TakeFragmentAsync()` (`:75-81`): resolves `CapabilitiesJsModule` from `Services` (`:77`) and calls `locationHashTake`, returning `null` when the module is absent.
+  - `ApplyFragment(fragment, replace)` (`:84-94`): calls `EmailedLinkReader.MergeLinkFragment` with the model's current values (`:86`) and writes them back only when a pair was recognized (`:87-91`). The markup's first-render read calls it with `replace: false` (`ResetPassword.razor:144`), so a value the query string already put in the form wins.
+  - `DisposeAsync()` (`:17-23`): sets `_disposed` (`:19`) and disposes `_locationSubscription` (`:20`), which unsubscribes the handler from both sources and is itself guarded against a second call (`LinkLocationSubscription.cs:38-48`).
+- **Why it's built this way**: the replace rule is the security point: on a new link nothing the form held survives, so an old token is never submitted under a new address. Scrubbing the query-string variant the same way as the fragment keeps the single-use token out of the address bar and history whichever shape the email used. Keeping the parser in [`EmailedLinkReader`](#emailedlinkreader) and the subscription in [`LinkLocationSubscription`](group-26-device-capability-layer.md#linklocationsubscription) is what makes this page, [`ConfirmEmail`](#confirmemail) and [`SignInLink`](#signinlink) notice and read a new link identically.
 - **Where it's used**: routed at `/reset-password` in any host that maps the framework's Auth pages; the model it fills is described under [`ResetPasswordModel`](#resetpasswordmodel). Covered by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Auth/Recovery/ResetPasswordFragmentTests.cs` and `ResetPasswordQueryLinkTests.cs` in the same folder, and by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Auth/AuthFormValidationMessageTests.cs`. The server half is [ADR-091](https://ivanball.github.io/docs/adr/091-cache-backed-password-reset.html).
 - **Caveats / not-in-source**: the first-render read and the submit live in the `.razor` `@code` block, not in this file; `HandleResetAsync` (`ResetPassword.razor:150-175`) is not cancellable, since `ResetPasswordAsync` is called without a token (`ResetPassword.razor:157`).
 
@@ -2673,53 +2766,53 @@ lives.
 > MMCA.Common.UI · `MMCA.Common.UI.Pages.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:19` · Level 4 · class (partial, page code-behind)
 
 - **What it is**: the code-behind half of the shared Login page (`@page "/login"`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor:1`). The markup half owns the form, the initialization and the submit handler; this file owns the steps around a sign-in: the second-factor step, the resend prompt for an unconfirmed address, the emailed sign-in link request, the OIDC and "Sign in with your organization" starts, the passkey offer, the address handed over by another auth page, turning refusal codes into words, starting a web-redirect provider sign-in, and the page lifetime that cancels a sign-in still in flight (`IDisposable`, `Login.razor.cs:19`).
-- **Depends on**: [`LoginModel`](#loginmodel) (the `_model` field, `Login.razor:295`), [`LoginRequest`](group-08-auth.md#loginrequest) (`Login.razor.cs:152`, `:162`), [`LoginRefusals`](#loginrefusals) and [`LoginRefusal`](#loginrefusal) (`:125-134`), [`AuthEmailPrefill`](#authemailprefill) (`:182`, `:211`), [`ISignInLinkUIService`](#isigninlinkuiservice) (`:231`), [`IOidcDiscoveryUIService`](#ioidcdiscoveryuiservice) (`:285`), [`OidcProviderOption`](#oidcprovideroption) (`:45`), [`IPasskeyCapability`](group-26-device-capability-layer.md#ipasskeycapability) and [`IPasskeyUIService`](#ipasskeyuiservice) (`:202-203`), [`SignInSettings`](#signinsettings) (as `SignInOptions`, `Login.razor:23`), [`IExternalAuthBroker`](group-26-device-capability-layer.md#iexternalauthbroker) (`Login.razor:22`), [`OAuthFlowStateStore`](#oauthflowstatestore) (`Login.razor:15`), [`ReturnUrlProtector`](#returnurlprotector) (`:207`), `IStringLocalizer<SharedResource>` as `L` (see [`SharedResource`](#sharedresource)), [`Result`](group-01-result-error-handling.md#result) and its `LocalizedErrorMessage` extension, [`ComponentLifetimeExtensions`](#componentlifetimeextensions)`.LifetimeToken` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ComponentLifetimeExtensions.cs:26`); externals: `[SupplyParameterFromQuery]` and `NavigationManager` (`Microsoft.AspNetCore.Components`), MudBlazor `MudTextField<string>`, BCL `IDisposable`, `CancellationTokenSource`, `HttpRequestException`, `InvalidOperationException`, `OperationCanceledException`.
-- **Concept introduced, a refusal code is a machine value that is mapped to words and never displayed.** `[Rubric §27, Internationalization]` assesses whether user-facing text translates; `[Rubric §26, Front-End Security]` assesses whether the front end leaks internals. The OAuth completion endpoint sends every refusal back to `/login?error={code}`, and `Error` (`Login.razor.cs:82-83`, bound by `[SupplyParameterFromQuery(Name = "error")]`) receives it. `ExternalSignInErrorMessage` (`:326-332`) maps `null` or empty to no message, `oauth_failed` and `missing_claims` to their own resources, and any other code to `RefusalMessage` (`:334-338`). That helper looks up `Auth.Login.ExternalError.{code}` and, when the resource is missing (`ResourceNotFound`), falls back to the generic `Auth.Login.ExternalError.Refused` text. The doc comment (`:317-323`) explains the split: a code with a recovery path of its own (a locked account, an email already linked to another sign-in, an unverified provider email) gets its own resource, and every other domain code (for example an invalid name) shows the generic refusal. The raw code is never rendered.
-- **Concept introduced (2), the second factor as a step of the same form.** `[Rubric §11, Security]` and `[Rubric §24, Forms, Validation & UX Safety]`. A password sign-in for an account with two-factor turned on is refused with a code [`LoginRefusals`](#loginrefusals)`.Classify` recognizes (`:125`). `HandleRefusalStep` (`:123-140`, doc `:116-122`) then keeps the email and password, sets `_awaitingSecondFactor`, clears any previous code and asks for focus on the code field (`:126-131`). It returns `true` for `SecondFactorRequired`, so no error shows the first time the step appears, and `false` for `SecondFactorInvalid`, so a wrong code keeps the step and shows the message. An `EmailNotConfirmed` refusal records the trimmed address for the resend prompt (`:134-137`). The markup wires it as `_errorMessage = HandleRefusalStep(result) ? null : PasswordLoginErrorMessage(result)` (`Login.razor:364`).
+- **Depends on**: [`LoginModel`](#loginmodel) (the `_model` field, `Login.razor:295`), [`LoginRequest`](group-08-auth.md#loginrequest) (`Login.razor.cs:154`, `:164`), [`LoginRefusals`](#loginrefusals) and [`LoginRefusal`](#loginrefusal) (`:127-136`), [`AuthEmailPrefill`](#authemailprefill) (`:184`, `:213`), [`ISignInLinkUIService`](#isigninlinkuiservice) (`:233`), [`IOidcDiscoveryUIService`](#ioidcdiscoveryuiservice) (`:287`), [`OidcProviderOption`](#oidcprovideroption) (`:45`), [`IPasskeyCapability`](group-26-device-capability-layer.md#ipasskeycapability) and [`IPasskeyUIService`](#ipasskeyuiservice) (`:204-205`), [`SignInSettings`](#signinsettings) (as `SignInOptions`, `Login.razor:23`), [`IExternalAuthBroker`](group-26-device-capability-layer.md#iexternalauthbroker) (`Login.razor:22`), [`OAuthFlowStateStore`](#oauthflowstatestore) (`Login.razor:15`), [`ReturnUrlProtector`](#returnurlprotector) (`:209`), `IStringLocalizer<SharedResource>` as `L` (see [`SharedResource`](#sharedresource)), [`Result`](group-01-result-error-handling.md#result) and its `LocalizedErrorMessage` extension, [`ComponentLifetimeExtensions`](#componentlifetimeextensions)`.LifetimeToken` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ComponentLifetimeExtensions.cs:26`); externals: `[SupplyParameterFromQuery]` and `NavigationManager` (`Microsoft.AspNetCore.Components`), MudBlazor `MudTextField<string>`, BCL `IDisposable`, `CancellationTokenSource`, `HttpRequestException`, `InvalidOperationException`, `OperationCanceledException`.
+- **Concept introduced, a refusal code is a machine value that is mapped to words and never displayed.** `[Rubric §27, Internationalization]` assesses whether user-facing text translates; `[Rubric §26, Front-End Security]` assesses whether the front end leaks internals. The OAuth completion endpoint sends every refusal back to `/login?error={code}`, and `Error` (`Login.razor.cs:84-85`, bound by `[SupplyParameterFromQuery(Name = "error")]`) receives it; a rate limiter that refuses a top-level navigation to the challenge or callback sends `oauth_throttled` the same way (doc `:80-82`). `ExternalSignInErrorMessage` (`:328-335`) maps `null` or empty to no message, the three transport-level codes `oauth_failed`, `missing_claims` and `oauth_throttled` to their own resources (`Auth.Login.ExternalError.Throttled` for the last, `:333`), and any other code to `RefusalMessage` (`:337-341`). That helper looks up `Auth.Login.ExternalError.{code}` and, when the resource is missing (`ResourceNotFound`), falls back to the generic `Auth.Login.ExternalError.Refused` text. The doc comment (`:319-325`) explains the split: any code other than the three transport-level ones is a domain refusal of the account, and a code with a recovery path of its own (a locked account, an email already linked to another sign-in, an unverified provider email) gets its own resource, and every other domain code (for example an invalid name) shows the generic refusal. The raw code is never rendered.
+- **Concept introduced (2), the second factor as a step of the same form.** `[Rubric §11, Security]` and `[Rubric §24, Forms, Validation & UX Safety]`. A password sign-in for an account with two-factor turned on is refused with a code [`LoginRefusals`](#loginrefusals)`.Classify` recognizes (`:127`). `HandleRefusalStep` (`:125-142`, doc `:118-124`) then keeps the email and password, sets `_awaitingSecondFactor`, clears any previous code and asks for focus on the code field (`:128-133`). It returns `true` for `SecondFactorRequired`, so no error shows the first time the step appears, and `false` for `SecondFactorInvalid`, so a wrong code keeps the step and shows the message. An `EmailNotConfirmed` refusal records the trimmed address for the resend prompt (`:136-139`). The markup wires it as `_errorMessage = HandleRefusalStep(result) ? null : PasswordLoginErrorMessage(result)` (`Login.razor:364`).
 - **Walkthrough**:
   - `_cts` and `_disposed` (`:24-25`): the page's lifetime source and its dispose guard. The comment (`:21-23`) states the purpose: a sign-in still in flight when the user navigates away, or when an `InteractiveAuto` render-mode transition tears the page down, stops instead of completing into a component that is gone.
   - State fields (`:31-67`): `_externalSignInUnavailable` (`:31`, set when device storage dropped the OAuth attempt, which disables the web-redirect provider buttons, doc `:27-30`), `_existingAccountEmail` (`:37`), `_signInLinkSentTo` and `_isSendingLink` (`:40-42`), `_oidcProviders` (`:45`), `_offersOrganizationSignIn` and `_isDiscovering` (`:48-50`), `_offersPasskeys` (`:53`), `_awaitingSecondFactor` (`:59`), `_codeField` and `_focusCode` (`:61-64`), `_unconfirmedEmail` (`:67`).
-  - `Reason` (`:74-75`, bound to `?reason=`): `two-factor-enabled` or `two-factor-required` shows its notice; any other value is ignored (doc `:69-73`). `Error` (`:82-83`) is described above.
-  - `Dispose()` (`:86-90`) and `Dispose(bool)` (`:94-104`, doc `:92-93`): the standard dispose pattern. The protected overload returns early when already disposed or not disposing (`:96-99`), otherwise sets `_disposed`, cancels `_cts` and disposes it (`:101-103`), so it is safe to call more than once.
-  - `OnAfterRenderAsync` (`:107-114`): moves focus to the code field once it exists (`:112`), so a keyboard or screen-reader user lands on the new input.
-  - `BuildLoginRequest()` (`:147-163`, doc `:142-146`): clears the resend prompt; outside the code step it returns a plain `LoginRequest` (`:152`), so a first attempt never carries a stale code. In the step, an empty code sets `Auth.Login.SecondFactor.CodeRequired` and returns `null` (`:155-160`); otherwise the request carries the trimmed `TwoFactorCode` (`:162`). The markup returns early on `null` (`Login.razor:350`) and passes `_cts.LifetimeToken()` to `AuthService.LoginAsync` (`Login.razor:361`).
-  - `StartOver()` (`:166-174`): leaves the step and clears the code, the password and both messages, so another account can sign in (`Login.razor:143`).
-  - `ApplyHandedOverEmail()` (`:180-193`): prefills the address another auth page handed over through [`AuthEmailPrefill`](#authemailprefill)`.Read` (`:182`), which uses history state and never the URL, and raises the existing-account notice when registration refused the address as already registered (`:189-192`). Called on initialization (`Login.razor:310`).
-  - `OffersPasskeys()` (`:200-203`): true only when `SignInSettings.OfferPasskeys` is on, the head's `IPasskeyCapability` reports `IsAvailable`, and an `IPasskeyUIService` is registered; both are resolved optionally, so a host that registers neither shows no button (doc `:195-199`, [ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html)). `OnPasskeySignedInAsync` (`:206-207`) lands the user on the sanitized return URL as a password sign-in does.
-  - `OpenPasswordReset()` (`:210-211`): opens `/forgot-password` with the typed address handed over (`Login.razor:63`).
-  - `SendSignInLinkAsync()` (`:217-257`, doc `:213-216`, [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)): asks for an emailed sign-in link. An empty address shows `Auth.Login.EmailMeLink.EnterEmail` (`:223-227`); `ISignInLinkUIService` is resolved at the click (`:231`), so a host that never offers the button need not register it. On success it records the address for the sent notice (`:243`); the endpoint answers 202 for every well-formed address, so the notice says only "if an account exists". A failure shows the localized message or `Auth.Login.GenericError` (`:247`), and a cancellation while disposed is swallowed (`:249`).
-  - `SignInWithOidcAsync(provider)` (`:264-265`): starts a configured OIDC provider through the system-browser broker when `ExternalAuthBroker.IsAvailable`, otherwise through the web redirect (`Login.razor:265` for the per-provider buttons).
-  - `SignInWithOrganizationAsync()` (`:272-315`, doc `:267-271`): the email-first organization step. It resolves `IOidcDiscoveryUIService` at the click (`:285`), asks which provider claims the address's domain (`:294`), shows `Auth.Login.SignInWithOrganization.NotFound` when none does (`:297`), and otherwise starts that provider (`:301`). An `HttpRequestException` becomes the generic error (`:307-310`).
-  - `PasswordLoginErrorMessage(Result)` (`:349-361`, doc comment `:340-348`): the API's message is an English sentence, not a resource key, so when the failure carries exactly one error with a non-empty code (`:351`) the code itself is looked up in `L` (`:353`) and, if a resource exists (`Auth.InvalidCredentials`, `Auth.AccountLocked`), that text is returned in the active culture (`:354-357`). Any other refusal keeps the previous chain: `result.LocalizedErrorMessage(L)`, then the generic `Auth.Login.InvalidCredentials` wording when nothing renderable came back (`:360`).
-  - `SignInWithRedirectAsync(provider)` (`:373-394`, doc comment `:363-371`): the attempt is minted at the click, not at first render, so its lifetime runs from the moment the user chose a provider and a second login tab replaces the attempt only when the user clicks there (latest click wins; the comment cites M237). It awaits `OAuthFlowState.BeginAsync(_cts.LifetimeToken())` (`:378`) into a local `oauthState`. An `OperationCanceledException` raised while `_disposed` is set (`:380-384`) means the page went away mid-write, so it returns with nothing to navigate from. If the store throws `InvalidOperationException` (`:385`), because storage accepted the write without keeping it (storage full, site data blocked, private mode), it sets `_externalSignInUnavailable`, shows `Auth.Login.ExternalSignInStorageUnavailable`, and returns without navigating (`:387-389`); the page re-renders on its own as the handler completes. Otherwise it calls `Navigation.NavigateTo(BuildOAuthUrl(provider, oauthState), forceLoad: true)` (`:393`), a full load because the challenge is a server endpoint, not a route (comment, `:392`).
-- **Why it's built this way**: the completion page refuses a flow whose state it cannot find one redirect later, with no explanation; failing at the click, staying on the page with the buttons disabled and a reason on screen, turns a silent dead end into an actionable message (doc comment, `:363-371`). Keeping the second factor on the same form, with the password retained read-only, means the user types the code without re-entering credentials, and sending the code only while the step is shown keeps a stale code out of an ordinary attempt. Resolving the optional services (sign-in links, OIDC discovery, passkeys) at the moment of use lets a host that does not opt in skip their registration entirely. The fallback-to-generic rule means a new domain error code never surfaces as a raw key, and resolving the password refusal by error code keeps it in the viewer's culture instead of the API's English sentence. Reading the token through `LifetimeToken()` rather than `_cts.Token` matters because the work can resume after `Dispose`: on a disposed source the raw `Token` throws `ObjectDisposedException`, while `LifetimeToken` returns an already-cancelled token so the work stops through its normal cancellation path (`ComponentLifetimeExtensions.cs:3-10`). The `when (_disposed)` filter keeps a cancellation the page did not cause from being silently swallowed.
+  - `Reason` (`:74-75`, bound to `?reason=`): `two-factor-enabled` or `two-factor-required` shows its notice; any other value is ignored (doc `:69-73`). `Error` (`:84-85`) is described above.
+  - `Dispose()` (`:88-92`) and `Dispose(bool)` (`:96-106`, doc `:94-95`): the standard dispose pattern. The protected overload returns early when already disposed or not disposing (`:98-101`), otherwise sets `_disposed`, cancels `_cts` and disposes it (`:103-105`), so it is safe to call more than once.
+  - `OnAfterRenderAsync` (`:109-116`): moves focus to the code field once it exists (`:114`), so a keyboard or screen-reader user lands on the new input.
+  - `BuildLoginRequest()` (`:149-165`, doc `:144-148`): clears the resend prompt; outside the code step it returns a plain `LoginRequest` (`:154`), so a first attempt never carries a stale code. In the step, an empty code sets `Auth.Login.SecondFactor.CodeRequired` and returns `null` (`:157-162`); otherwise the request carries the trimmed `TwoFactorCode` (`:164`). The markup returns early on `null` (`Login.razor:350`) and passes `_cts.LifetimeToken()` to `AuthService.LoginAsync` (`Login.razor:361`).
+  - `StartOver()` (`:168-176`): leaves the step and clears the code, the password and both messages, so another account can sign in (`Login.razor:143`).
+  - `ApplyHandedOverEmail()` (`:182-195`): prefills the address another auth page handed over through [`AuthEmailPrefill`](#authemailprefill)`.Read` (`:184`), which uses history state and never the URL, and raises the existing-account notice when registration refused the address as already registered (`:191-194`). Called on initialization (`Login.razor:310`).
+  - `OffersPasskeys()` (`:202-205`): true only when `SignInSettings.OfferPasskeys` is on, the head's `IPasskeyCapability` reports `IsAvailable`, and an `IPasskeyUIService` is registered; both are resolved optionally, so a host that registers neither shows no button (doc `:197-201`, [ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html)). `OnPasskeySignedInAsync` (`:208-209`) lands the user on the sanitized return URL as a password sign-in does.
+  - `OpenPasswordReset()` (`:212-213`): opens `/forgot-password` with the typed address handed over (`Login.razor:63`).
+  - `SendSignInLinkAsync()` (`:219-259`, doc `:215-218`, [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)): asks for an emailed sign-in link. An empty address shows `Auth.Login.EmailMeLink.EnterEmail` (`:225-229`); `ISignInLinkUIService` is resolved at the click (`:233`), so a host that never offers the button need not register it. On success it records the address for the sent notice (`:245`); the endpoint answers 202 for every well-formed address, so the notice says only "if an account exists". A failure shows the localized message or `Auth.Login.GenericError` (`:249`), and a cancellation while disposed is swallowed (`:251`).
+  - `SignInWithOidcAsync(provider)` (`:266-267`): starts a configured OIDC provider through the system-browser broker when `ExternalAuthBroker.IsAvailable`, otherwise through the web redirect (`Login.razor:265` for the per-provider buttons).
+  - `SignInWithOrganizationAsync()` (`:274-317`, doc `:269-273`): the email-first organization step. It resolves `IOidcDiscoveryUIService` at the click (`:287`), asks which provider claims the address's domain (`:296`), shows `Auth.Login.SignInWithOrganization.NotFound` when none does (`:299`), and otherwise starts that provider (`:303`). An `HttpRequestException` becomes the generic error (`:309-312`).
+  - `PasswordLoginErrorMessage(Result)` (`:352-364`, doc comment `:343-351`): the API's message is an English sentence, not a resource key, so when the failure carries exactly one error with a non-empty code (`:354`) the code itself is looked up in `L` (`:356`) and, if a resource exists (`Auth.InvalidCredentials`, `Auth.AccountLocked`), that text is returned in the active culture (`:357-360`). Any other refusal keeps the previous chain: `result.LocalizedErrorMessage(L)`, then the generic `Auth.Login.InvalidCredentials` wording when nothing renderable came back (`:363`).
+  - `SignInWithRedirectAsync(provider)` (`:376-397`, doc comment `:366-375`): the attempt is minted at the click, not at first render, so its lifetime runs from the moment the user chose a provider and a second login tab replaces the attempt only when the user clicks there (latest click wins; the comment cites M237). It awaits `OAuthFlowState.BeginAsync(_cts.LifetimeToken())` (`:381`) into a local `oauthState`. An `OperationCanceledException` raised while `_disposed` is set (`:383-387`) means the page went away mid-write, so it returns with nothing to navigate from. If the store throws `InvalidOperationException` (`:388`), because storage accepted the write without keeping it (storage full, site data blocked, private mode), it sets `_externalSignInUnavailable`, shows `Auth.Login.ExternalSignInStorageUnavailable`, and returns without navigating (`:390-392`); the page re-renders on its own as the handler completes. Otherwise it calls `Navigation.NavigateTo(BuildOAuthUrl(provider, oauthState), forceLoad: true)` (`:396`), a full load because the challenge is a server endpoint, not a route (comment, `:395`).
+- **Why it's built this way**: the completion page refuses a flow whose state it cannot find one redirect later, with no explanation; failing at the click, staying on the page with the buttons disabled and a reason on screen, turns a silent dead end into an actionable message (doc comment, `:366-375`). Keeping the second factor on the same form, with the password retained read-only, means the user types the code without re-entering credentials, and sending the code only while the step is shown keeps a stale code out of an ordinary attempt. Resolving the optional services (sign-in links, OIDC discovery, passkeys) at the moment of use lets a host that does not opt in skip their registration entirely. The fallback-to-generic rule means a new domain error code never surfaces as a raw key, and resolving the password refusal by error code keeps it in the viewer's culture instead of the API's English sentence. Reading the token through `LifetimeToken()` rather than `_cts.Token` matters because the work can resume after `Dispose`: on a disposed source the raw `Token` throws `ObjectDisposedException`, while `LifetimeToken` returns an already-cancelled token so the work stops through its normal cancellation path (`ComponentLifetimeExtensions.cs:3-10`). The `when (_disposed)` filter keeps a cancellation the page did not cause from being silently swallowed.
 - **Where it's used**: the `Login.razor` provider buttons call `SignInWithRedirectAsync("apple")`, `("google")` and `("github")` (`Login.razor:207`, `:229`, `:251`), and `BuildOAuthUrl` (`Login.razor:313`) appends the state to the provider redirect query. The second-factor step is covered by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Auth/SecondFactor/LoginSecondFactorTests.cs`, the passkey offer by `Passkeys/LoginPasskeyTests.cs`, the OIDC starts by `Oidc/LoginOidcTests.cs`, the sign-in link request by `SignInLinks/LoginSignInLinkTests.cs` and the resend prompt by `EmailConfirmation/LoginResendPromptTests.cs` (all under the same `Pages/Auth/` test folder). Error mapping is covered by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Auth/LoginErrorQueryTests.cs`, the attempt flow by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Auth/LoginOAuthAttemptTests.cs`, the in-flight cancellation by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Auth/Lifetime/AuthSubmitLifetimeTests.cs`, and the form models by [`LoginModel`](#loginmodel). The OAuth design is [ADR-036](https://ivanball.github.io/docs/adr/036-external-oauth-login.html) and the native callback is [ADR-043](https://ivanball.github.io/docs/adr/043-mobile-deep-links-and-native-oauth-callback.html).
 - **Caveats / not-in-source**: the markup half was read only for the cited lines; the form submit path and provider buttons live there, not here.
 
 ### ConfirmEmail
 
-> MMCA.Common.UI · `MMCA.Common.UI.Pages.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor.cs:46` · Level 4 · class (sealed, partial, page code-behind)
+> MMCA.Common.UI · `MMCA.Common.UI.Pages.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor.cs:47` · Level 4 · class (sealed, partial, page code-behind)
 
-- **What it is**: the code-behind for the shared, anonymous landing page of the emailed confirmation link (`@page "/confirm-email"` with `[AllowAnonymous]`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor:1-3`; summary `ConfirmEmail.razor.cs:15-18`, [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)). It reads the address and token from the URL fragment or the query string, redeems them once on the first interactive render, asks for the account's password (or a new one) when the API requires that proof, and falls back to manual entry plus a resend option when redemption is refused.
-- **Depends on**: [`IEmailConfirmationUIService`](#iemailconfirmationuiservice) (injected as `ConfirmationService`, `:90`), [`CapabilitiesJsModule`](group-26-device-capability-layer.md#capabilitiesjsmodule) (the optional JS interop module that takes the URL fragment, resolved through `IServiceProvider` at `:221`), [`EmailedLinkReader`](#emailedlinkreader) (`:172`, `:176`, `:180`, `:234`), [`AuthErrorCodes`](group-08-auth.md#autherrorcodes)`.EmailConfirmationPasswordRequired` (`:266`), [`ConfirmEmailRequest`](group-08-auth.md#confirmemailrequest) (`:329-331`), [`Result`](group-01-result-error-handling.md#result) and its `LocalizedErrorMessage` extension (`:275`, `:294-295`), [`SharedResource`](#sharedresource) (as `IStringLocalizer<SharedResource>`, `:96`), [`ComponentLifetimeExtensions`](#componentlifetimeextensions)`.LifetimeToken` (`:259`, `:337`, `:379`), the private nested [`ConfirmationState`](#confirmationstate) (`:67-80`); externals: `[SupplyParameterFromQuery]`, `[Inject]`, `NavigationManager` and its `LocationChanged` event, `LocationChangedEventArgs` (`Microsoft.AspNetCore.Components.Routing`), BCL `IDisposable`, `CancellationTokenSource`, `StringComparison`, `OperationCanceledException`.
-- **Concept**: the remarks (`:19-45`) give four rules. The credentials arrive in the URI fragment (`.../confirm-email#email=..&token=..`), which a browser never sends to a server, so the live token stays out of access logs, telemetry and `Referer` headers, and `locationHashTake` scrubs it from the address bar and history; query-string parameters are a fallback and both fields stay editable (`:20-27`). One POST per link, through a service that never retries, because the token is single-use (`:28-34`). The page is anonymous because an unconfirmed account may not be able to sign in (`:35-38`). An account that holds a password must prove it: on `AuthErrorCodes.EmailConfirmationPasswordRequired` the token is still unspent and the page offers the current password or a new one (a new one claims the account and signs out every other session), then posts the same address and token again with it (`:39-44`). On the first render the query values are applied first (`OnParametersSet`) and the fragment only fills what is still empty (`ApplyFragment(..., replace: false)`, `:155`); a new link opened on the showing page replaces both (`replace: true`, `:191`).
-- **Walkthrough**: the const `InvalidConfirmationTokenCode` (`"Authentication.InvalidConfirmationToken"`, `:49`), thirteen private fields (`_cts` through `_newPassword`, `:51-64`, including `_locationHandlerRegistered`, `_claimWithNewPassword`, `_currentPassword` and `_newPassword`), and two query-bindable properties (`EmailFromQuery`, `:83-84`; `TokenFromQuery`, `:87-88`).
-  - `Dispose()` (`:99-114`): idempotent through `_disposed`; unsubscribes from `Navigation.LocationChanged` when it was registered (`:107-110`), then cancels and disposes `_cts`.
-  - `OnInitialized()` (`:122-126`): subscribes to `Navigation.LocationChanged`, because a new link opened in this tab changes only the fragment or query and does not rebuild the page (remarks `:117-121`).
-  - `OnParametersSet()` (`:133-144`): fills `_email`/`_token` from the query parameters only when the field is still empty, so a value the visitor corrected by hand survives a re-render.
-  - `OnAfterRenderAsync(firstRender)` (`:147-157`): runs once (`_attempted`, `:149-154`), merges the taken fragment without replacing (`:155`) and calls `RedeemOrShowFormAsync` (`:156`).
-  - `OnLocationChanged(sender, e)` (`:165-184`, summary `:159-164`): ignored once disposed or before the first read (`:167-170`). A location with a fragment re-takes it and redeems it as a new link (`:172-174`); otherwise a query carrying the link's pairs (`LinkQueryOf`, `:176`) is scrubbed from the address bar (`:180`) and redeemed (`:181`). Both paths marshal onto the renderer through `InvokeAsync`.
-  - `RedeemNewLinkAsync(link)` (`:189-200`): does nothing once disposed or when the link carries no recognized pair (`:191-194`); otherwise clears `_linkSent` and `_errorMessage`, returns to `Working` (`:196-198`) and redeems as a fresh tab does (`:199`).
-  - `RedeemOrShowFormAsync()` (`:202-214`): with the address or the token blank it goes straight to `Form` and re-renders without posting (`:204-211`); otherwise it calls `ConfirmAsync` (`:213`).
-  - `TakeFragmentAsync()` (`:216-226`): resolves `CapabilitiesJsModule` from `Services` and calls `locationHashTake`, returning `null` when the module is absent (SSR prerender, a component test, a host without the capabilities module, comment `:218-220`).
-  - `ApplyFragment(fragment, replace)` (`:232-238`): delegates to `EmailedLinkReader.MergeLinkFragment` (`:234`) and returns whether a pair was recognized.
-  - `ConfirmAsync()` (`:240-292`): with either value blank it shows `Auth.Confirm.EmailAndTokenRequired` in `Form` (`:245-250`). Otherwise it sets `_isBusy` and re-renders (`:252-255`), posts `ConfirmEmailAsync(_email.Trim(), _token.Trim(), _cts.LifetimeToken())` (`:259`), and moves to `Confirmed` on success (`:260-264`), to `PasswordProof` through `ShowPasswordProof` on the password-required code (`:266-270`), or to `Form` with the API's own wording or `Auth.Confirm.GenericError` on any other refusal, which the server collapses into one indistinguishable error (`:272-276`). A cancellation is swallowed as expected during disposal or an `InteractiveAuto` transition (`:278-281`), and the `finally` re-renders unless disposed (`:282-291`).
-  - `HasErrorCode(result, code)` (`:294-295`): an ordinal match over `result.Errors`.
-  - `ShowPasswordProof()` (`:297-304`): clears the message, resets the toggle to "current password" and empties both password fields, then sets `PasswordProof`.
-  - `ToggleProof()` (`:306-310`): switches between the current-password and new-password inputs, clearing the message; bound to a button in the markup (`ConfirmEmail.razor:92`).
-  - `ConfirmWithPasswordAsync()` (`:318-362`, summary `:312-317`): an empty password shows `Auth.Field.Password.Required` (`:322-327`). It builds a `ConfirmEmailRequest` carrying `NewPassword` or `CurrentPassword` by the toggle (`:329-331`) and posts it through `ConfirmEmailWithPasswordAsync` (`:337`). Success clears both password fields and moves to `Confirmed` (`:338-344`). A refusal sets the API's message (`:346`); only the invalid-token code clears the passwords and returns to `Form` for a resend (`:347-352`), so a wrong password, a lockout or a password the policy refuses keeps the password step. Bound to a button in the markup (`ConfirmEmail.razor:81`).
-  - `ResendAsync()` (`:364-398`): an empty address shows `Auth.Confirm.EmailRequired` (`:369-373`); otherwise it calls `ResendEmailConfirmationAsync(_email.Trim(), _cts.LifetimeToken())` (`:379`) and sets `_linkSent` on success without changing `_state` (`:384`). The endpoint answers 202 whether or not the address holds an unconfirmed account, so the notice says exactly that (comment `:382-383`), the same anti-enumeration rule the [`ForgotPasswordModel`](#forgotpasswordmodel) flow uses.
-- **Why it's built this way**: separating the automatic redeem attempt from the manual/resend UI means a stale, already-used, or malformed link degrades to a working form instead of a dead end. The password step exists because a confirmation link alone must not hand over an account that already holds a password: the token stays unspent until the visitor proves the password or claims the account with a new one, and only a dead token sends the visitor back to request a fresh link. Listening for location changes means a fresh link opened from the resend notice in the same tab is redeemed, not ignored. Collapsing resend and redeem-failure onto the same `Form` state keeps `_state` purely about which panel renders, while `_errorMessage` and `_linkSent` carry the finer detail.
+- **What it is**: the code-behind for the shared, anonymous landing page of the emailed confirmation link (`@page "/confirm-email"` with `[AllowAnonymous]`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor:1-3`; summary `ConfirmEmail.razor.cs:16-19`, [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)). It reads the address and token from the URL fragment or the query string, redeems them once on the first interactive render, asks for the account's password (or a new one) when the API requires that proof, and falls back to manual entry plus a resend option when redemption is refused.
+- **Depends on**: [`IEmailConfirmationUIService`](#iemailconfirmationuiservice) (injected as `ConfirmationService`, `:91`), [`CapabilitiesJsModule`](group-26-device-capability-layer.md#capabilitiesjsmodule) (the optional JS interop module that takes the URL fragment, resolved through `IServiceProvider` at `:216`), [`EmailedLinkReader`](#emailedlinkreader) (`:167`, `:171`, `:175`, `:229`), [`LinkLocationSubscription`](group-26-device-capability-layer.md#linklocationsubscription) (`:121`, `:108`), [`AuthErrorCodes`](group-08-auth.md#autherrorcodes)`.EmailConfirmationPasswordRequired` (`:261`), [`ConfirmEmailRequest`](group-08-auth.md#confirmemailrequest) (`:324-326`), [`Result`](group-01-result-error-handling.md#result) and its `LocalizedErrorMessage` extension (`:270`, `:289-290`), [`SharedResource`](#sharedresource) (as `IStringLocalizer<SharedResource>`, `:97`), [`ComponentLifetimeExtensions`](#componentlifetimeextensions)`.LifetimeToken` (`:254`, `:332`, `:374`), the private nested [`ConfirmationState`](#confirmationstate) (`:68-81`); externals: `[SupplyParameterFromQuery]`, `[Inject]`, `NavigationManager`, `LocationChangedEventArgs` (`Microsoft.AspNetCore.Components.Routing`), BCL `IDisposable`, `CancellationTokenSource`, `StringComparison`, `OperationCanceledException`.
+- **Concept**: the remarks (`:20-46`) give four rules. The credentials arrive in the URI fragment (`.../confirm-email#email=..&token=..`), which a browser never sends to a server, so the live token stays out of access logs, telemetry and `Referer` headers, and `locationHashTake` scrubs it from the address bar and history; query-string parameters are a fallback and both fields stay editable (`:21-28`). One POST per link, through a service that never retries, because the token is single-use (`:29-35`). The page is anonymous because an unconfirmed account may not be able to sign in (`:36-39`). An account that holds a password must prove it: on `AuthErrorCodes.EmailConfirmationPasswordRequired` the token is still unspent and the page offers the current password or a new one (a new one claims the account and signs out every other session), then posts the same address and token again with it (`:40-45`). On the first render the query values are applied first (`OnParametersSet`) and the fragment only fills what is still empty (`ApplyFragment(..., replace: false)`, `:150`); a new link opened on the showing page replaces both (`replace: true`, `:186`).
+- **Walkthrough**: the const `InvalidConfirmationTokenCode` (`"Authentication.InvalidConfirmationToken"`, `:50`), thirteen private fields (`_cts` through `_newPassword`, `:52-65`, including `_locationSubscription`, `_claimWithNewPassword`, `_currentPassword` and `_newPassword`), and two query-bindable properties (`EmailFromQuery`, `:84-85`; `TokenFromQuery`, `:88-89`).
+  - `Dispose()` (`:100-111`): idempotent through `_disposed`; disposes `_locationSubscription` (`:108`), which unsubscribes the handler from every source it was attached to, then cancels and disposes `_cts` (`:109-110`).
+  - `OnInitialized()` (`:120-121`): creates a [`LinkLocationSubscription`](group-26-device-capability-layer.md#linklocationsubscription) over `Navigation`, `Services` and `OnLocationChanged`, because a new link opened in this tab changes only the fragment or query and does not rebuild the page, and in the app the deep-link listener reports a fragment-only link for which the MAUI WebView raises no location change (remarks `:114-119`). The subscription attaches the handler to `NavigationManager.LocationChanged` and, when registered, to the `SameRouteDeepLinkNotifier` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Navigation/LinkLocationSubscription.cs:25-35`).
+  - `OnParametersSet()` (`:128-139`): fills `_email`/`_token` from the query parameters only when the field is still empty, so a value the visitor corrected by hand survives a re-render.
+  - `OnAfterRenderAsync(firstRender)` (`:142-152`): runs once (`_attempted`, `:144-149`), merges the taken fragment without replacing (`:150`) and calls `RedeemOrShowFormAsync` (`:151`).
+  - `OnLocationChanged(sender, e)` (`:160-179`, summary `:154-159`): ignored once disposed or before the first read (`:162-165`). A location that `EmailedLinkReader.HasFragment` reports as carrying a fragment (`:167`) re-takes it and redeems it as a new link (`:167-170`); otherwise a query carrying the link's pairs (`LinkQueryOf`, `:171`) is scrubbed from the address bar (`:175`) and redeemed (`:176`). Both paths marshal onto the renderer through `InvokeAsync`.
+  - `RedeemNewLinkAsync(link)` (`:184-195`): does nothing once disposed or when the link carries no recognized pair (`:186-189`); otherwise clears `_linkSent` and `_errorMessage`, returns to `Working` (`:191-193`) and redeems as a fresh tab does (`:194`).
+  - `RedeemOrShowFormAsync()` (`:197-209`): with the address or the token blank it goes straight to `Form` and re-renders without posting (`:199-206`); otherwise it calls `ConfirmAsync` (`:208`).
+  - `TakeFragmentAsync()` (`:211-221`): resolves `CapabilitiesJsModule` from `Services` and calls `locationHashTake`, returning `null` when the module is absent (SSR prerender, a component test, a host without the capabilities module, comment `:213-215`).
+  - `ApplyFragment(fragment, replace)` (`:227-233`): delegates to `EmailedLinkReader.MergeLinkFragment` (`:229`) and returns whether a pair was recognized.
+  - `ConfirmAsync()` (`:235-287`): with either value blank it shows `Auth.Confirm.EmailAndTokenRequired` in `Form` (`:240-245`). Otherwise it sets `_isBusy` and re-renders (`:247-250`), posts `ConfirmEmailAsync(_email.Trim(), _token.Trim(), _cts.LifetimeToken())` (`:254`), and moves to `Confirmed` on success (`:255-259`), to `PasswordProof` through `ShowPasswordProof` on the password-required code (`:261-265`), or to `Form` with the API's own wording or `Auth.Confirm.GenericError` on any other refusal, which the server collapses into one indistinguishable error (`:267-271`). A cancellation is swallowed as expected during disposal or an `InteractiveAuto` transition (`:273-276`), and the `finally` re-renders unless disposed (`:277-286`).
+  - `HasErrorCode(result, code)` (`:289-290`): an ordinal match over `result.Errors`.
+  - `ShowPasswordProof()` (`:292-299`): clears the message, resets the toggle to "current password" and empties both password fields, then sets `PasswordProof`.
+  - `ToggleProof()` (`:301-305`): switches between the current-password and new-password inputs, clearing the message; bound to a button in the markup (`ConfirmEmail.razor:92`).
+  - `ConfirmWithPasswordAsync()` (`:313-357`, summary `:307-312`): an empty password shows `Auth.Field.Password.Required` (`:317-322`). It builds a `ConfirmEmailRequest` carrying `NewPassword` or `CurrentPassword` by the toggle (`:324-326`) and posts it through `ConfirmEmailWithPasswordAsync` (`:332`). Success clears both password fields and moves to `Confirmed` (`:333-339`). A refusal sets the API's message (`:341`); only the invalid-token code clears the passwords and returns to `Form` for a resend (`:342-347`), so a wrong password, a lockout or a password the policy refuses keeps the password step. Bound to a button in the markup (`ConfirmEmail.razor:81`).
+  - `ResendAsync()` (`:359-393`): an empty address shows `Auth.Confirm.EmailRequired` (`:364-368`); otherwise it calls `ResendEmailConfirmationAsync(_email.Trim(), _cts.LifetimeToken())` (`:374`) and sets `_linkSent` on success without changing `_state` (`:379`). The endpoint answers 202 whether or not the address holds an unconfirmed account, so the notice says exactly that (comment `:377-378`), the same anti-enumeration rule the [`ForgotPasswordModel`](#forgotpasswordmodel) flow uses.
+- **Why it's built this way**: separating the automatic redeem attempt from the manual/resend UI means a stale, already-used, or malformed link degrades to a working form instead of a dead end. The password step exists because a confirmation link alone must not hand over an account that already holds a password: the token stays unspent until the visitor proves the password or claims the account with a new one, and only a dead token sends the visitor back to request a fresh link. Listening for location changes, and for the same-route deep link a native head reports, means a fresh link opened from the resend notice in the same tab or app is redeemed, not ignored. Collapsing resend and redeem-failure onto the same `Form` state keeps `_state` purely about which panel renders, while `_errorMessage` and `_linkSent` carry the finer detail.
 - **Where it's used**: reached wherever a host maps the framework's shared Auth pages. Exercised by the shared conformance test base `MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/ConfirmEmailPageTestsBase.cs`, and backed downstream by ADC's confirm-email domain and application workflow that `IEmailConfirmationUIService` ultimately calls through the API (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ConfirmEmail/ConfirmEmailHandler.cs`, `ConfirmEmailCommand.cs`, `MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IEmailConfirmableUser.cs`) and the shared `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/ConfirmEmailHandlerBase.cs`.
 - **Caveats / not-in-source**: the markup half was read only for the cited lines. Which server-side rule decides that an account needs password proof lives behind the API, not in this component.
 
@@ -2741,29 +2834,29 @@ lives.
 
 ### SignInLink
 
-> MMCA.Common.UI · `MMCA.Common.UI.Pages.Auth.SignInLinks` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor.cs:46` · Level 4 · class (sealed, partial, page code-behind)
+> MMCA.Common.UI · `MMCA.Common.UI.Pages.Auth.SignInLinks` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor.cs:47` · Level 4 · class (sealed, partial, page code-behind)
 
-- **What it is**: the code-behind for the anonymous landing page of an emailed sign-in or invitation link (`@page "/auth/sign-in-link"` with `[AllowAnonymous]`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor:1-3`). It reads the address and single-use token from the URL fragment, waits for the user to tap Continue, redeems the link, and offers a fresh link when the one it holds is incomplete or refused (summary, `SignInLink.razor.cs:19-22`, [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)).
-- **Depends on**: [`ISignInLinkUIService`](#isigninlinkuiservice) (injected as `SignInLinks`, `:77`), [`SignInSettings`](#signinsettings) (as `SignInOptions`, `:81`, for `SignInLinkLandingPath`), [`LegalSettings`](#legalsettings) (as `LegalOptions`, `:83`), [`CapabilitiesJsModule`](group-26-device-capability-layer.md#capabilitiesjsmodule) (resolved optionally, `:211`), [`EmailedLinkReader`](#emailedlinkreader) (`:227`), [`ReturnUrlProtector`](#returnurlprotector) (`:251`), [`SharedResource`](#sharedresource) as `IStringLocalizer<SharedResource>` (`:87`), [`Result`](group-01-result-error-handling.md#result) and its `LocalizedErrorMessage` extension (`:292`), [`ComponentLifetimeExtensions`](#componentlifetimeextensions)`.LifetimeToken` (`:246`, `:285`), the private nested [`LinkState`](#linkstate) (`:65-75`), and the framework's `ExternalLink` component (`:200`); externals: `[Inject]`, `NavigationManager` and its `LocationChanged` event, `LocationChangedEventArgs` (`Microsoft.AspNetCore.Components.Routing`), `RenderFragment`, `IOptions<T>`, MudBlazor `Underline`, BCL `IDisposable`, `CancellationTokenSource`, `Uri`, `OperationCanceledException`.
-- **Concept introduced, a link that opens a session is redeemed on a tap, never on render.** `[Rubric §26, Front-End Security]` and `[Rubric §11, Security]`. The remarks (`:23-45`) give three rules. First, the credentials arrive in the URI fragment, as on [`ConfirmEmail`](#confirmemail): a browser never sends a fragment to a server, so the live token stays out of access logs, telemetry and `Referer` headers, and `locationHashTake` scrubs it from the address bar and history (`:24-28`). Second, unlike the confirmation page, which redeems on first render, this token opens a session, so a mail scanner that renders the page with script enabled would otherwise spend the token and sign itself in (`:29-34`). The page therefore stops in [`LinkState`](#linkstate)`.Ready` and posts only from the Continue button (`SignInLink.razor:28`, `:45`). One POST per tap, through a service that never retries, because a retried POST of a single-use token can only spend it twice (`:35-38`). Third, a second link opened while the page is showing is read too (`:39-44`): on MAUI an app link that lands on this route is a same-page navigation that renders nothing new, so the page reads the fragment of every location change to its own route, waits for Continue on the new link, and never shows a token it already posted again.
+- **What it is**: the code-behind for the anonymous landing page of an emailed sign-in or invitation link (`@page "/auth/sign-in-link"` with `[AllowAnonymous]`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor:1-3`). It reads the address and single-use token from the URL fragment, waits for the user to tap Continue, redeems the link, and offers a fresh link when the one it holds is incomplete or refused (summary, `SignInLink.razor.cs:20-23`, [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)).
+- **Depends on**: [`ISignInLinkUIService`](#isigninlinkuiservice) (injected as `SignInLinks`, `:79`), [`SignInSettings`](#signinsettings) (as `SignInOptions`, `:83`, for `SignInLinkLandingPath`), [`LegalSettings`](#legalsettings) (as `LegalOptions`, `:85`), [`CapabilitiesJsModule`](group-26-device-capability-layer.md#capabilitiesjsmodule) (resolved optionally, `:216`), [`EmailedLinkReader`](#emailedlinkreader) (`:232`), [`LinkLocationSubscription`](group-26-device-capability-layer.md#linklocationsubscription) (`:117`, `:105`), [`ReturnUrlProtector`](#returnurlprotector) (`:256`), [`SharedResource`](#sharedresource) as `IStringLocalizer<SharedResource>` (`:89`), [`Result`](group-01-result-error-handling.md#result) and its `LocalizedErrorMessage` extension (`:297`), [`ComponentLifetimeExtensions`](#componentlifetimeextensions)`.LifetimeToken` (`:251`, `:290`), the private nested [`LinkState`](#linkstate) (`:67-77`), and the framework's `ExternalLink` component (`:205`); externals: `[Inject]`, `NavigationManager`, `LocationChangedEventArgs` (`Microsoft.AspNetCore.Components.Routing`), `RenderFragment`, `IOptions<T>`, MudBlazor `Underline`, BCL `IDisposable`, `CancellationTokenSource`, `Uri`, `OperationCanceledException`.
+- **Concept introduced, a link that opens a session is redeemed on a tap, never on render.** `[Rubric §26, Front-End Security]` and `[Rubric §11, Security]`. The remarks (`:24-46`) give three rules. First, the credentials arrive in the URI fragment, as on [`ConfirmEmail`](#confirmemail): a browser never sends a fragment to a server, so the live token stays out of access logs, telemetry and `Referer` headers, and `locationHashTake` scrubs it from the address bar and history (`:25-29`). Second, unlike the confirmation page, which redeems on first render, this token opens a session, so a mail scanner that renders the page with script enabled would otherwise spend the token and sign itself in (`:30-35`). The page therefore stops in [`LinkState`](#linkstate)`.Ready` and posts only from the Continue button (`SignInLink.razor:28`, `:45`). One POST per tap, through a service that never retries, because a retried POST of a single-use token can only spend it twice (`:36-39`). Third, a second link opened while the page is showing is read too (`:40-45`): on MAUI an app link that lands on this route is a same-page navigation that renders nothing new, so the page reads the fragment of every location change to its own route, waits for Continue on the new link, and never shows a token it already posted again.
 - **Walkthrough**:
-  - State fields (`:48-62`): `_cts`, `_state` (starts at `LinkState.Reading`), `_email`, `_token`, `_errorMessage`, `_linkSent`, `_isBusy`, `_attempted`, `_disposed`, plus `_ownPath` (the route the page was opened on) and `_submittedToken` (the last token Continue posted, comment `:59-60`).
-  - `RequiresTerms` (`:92`): true when the host published a Terms URL in [`LegalSettings`](#legalsettings), the same rule the register page uses (comment, `:91`).
-  - `Dispose()` (`:95-106`): idempotent through `_disposed`; unsubscribes from `Navigation.LocationChanged` (`:103`), then cancels and disposes `_cts`.
-  - `OnInitialized()` (`:109-113`): records `_ownPath` from the current URI's absolute path and subscribes to `Navigation.LocationChanged`.
-  - `OnAfterRenderAsync(firstRender)` (`:116-126`): runs once (`_attempted`, `:118-123`), passes the taken fragment to `ShowLink` (`:124`), then re-renders.
-  - `OnLocationChanged(sender, e)` (`:133-144`, summary `:128-132`): ignores the event until the first read has happened, when the new location carries no fragment, or when its path is not `_ownPath` (case-insensitive, `:135-141`); otherwise it marshals `ShowNewLinkAsync` with the fragment minus its hash onto the renderer through `InvokeAsync` (`:143`). Before the first read the pending `OnAfterRenderAsync` picks the new fragment up itself.
-  - `ShowNewLinkAsync(fragment)` (`:146-167`): does nothing once disposed or while a redemption is in flight, because that redemption owns the page (`:149-152`). It calls `TakeFragmentAsync` only to scrub the new link from the address bar and history, since the values already came with the navigation (`:156`), then drops a link whose token equals `_submittedToken` (`:158-162`). Otherwise it clears `_linkSent` (`:164`) and shows the link through `ShowLink` (`:165`).
-  - `ShowLink(fragment)` (`:174-188`, summary `:169-173`): parses the fragment into `_email` and `_token` (`:176`) and moves to `Failed` with `Auth.SignInLink.Incomplete` when either is missing (`:178-182`), otherwise clears any earlier message and moves to `Ready` (`:183-187`).
-  - `LegalDocument(url, name)` (`:192-205`): renders a document name in the consent sentence as an `ExternalLink` when the host published that document, plain text when it did not; the markup shows the sentence only when `RequiresTerms` holds (`SignInLink.razor:31-41`).
-  - `TakeFragmentAsync()` (`:207-216`): resolves `CapabilitiesJsModule` from `Services` and calls `locationHashTake`, returning `null` when the module is absent (SSR prerender, a component test, a host without the capabilities module, comment `:209-210`).
-  - `ParseFragment(fragment)` (`:225-229`, summary `:218-222`): returns an `(Email, Token)` tuple, each empty when the fragment does not carry it, by calling `EmailedLinkReader.MergeLinkFragment(fragment, replace: true, email: null, token: null)` (`:227`). It goes through the same emailed-link parser [`EmailedLinkReader`](#emailedlinkreader) the confirm-email and reset-password pages use, so a duplicated pair resolves the same way on every page: the first one wins.
-  - `RedeemAsync()` (`:231-268`): returns at once while busy or when the trimmed token equals `_submittedToken`, so a second tap or the same link opened again never spends it twice (`:233-238`), then records the token as submitted (`:240`). It calls `RedeemSignInLinkAsync(_email.Trim(), token, RequiresTerms, _cts.LifetimeToken())` (`:246`), so the tap carries the Terms acceptance. On success it does a full-load navigation to the sanitized `SignInLinkLandingPath`, falling back to `/` (`:251`), so every component re-reads the new auth state. On failure it clears `_token` (the token is spent or was never valid), sets the message from `RefusalMessage` and moves to `Failed` (`:256-258`). A cancellation is swallowed as expected during disposal or an `InteractiveAuto` transition (`:260-263`).
-  - `RequestNewLinkAsync()` (`:270-302`): an empty address shows `Auth.Confirm.EmailRequired` (`:275-279`); otherwise it calls `RequestSignInLinkAsync(_email.Trim(), _cts.LifetimeToken())` (`:285`) and sets `_linkSent` on success, or shows the localized error or `Auth.SignInLink.GenericError` (`:292`). The markup words the sent notice as "if that address has an account", because the endpoint answers 202 either way (`SignInLink.razor:68`).
-  - `RefusalMessage(result)` (`:310-322`, summary `:304-309`): when the failure carries exactly one error with a non-empty code, that code is looked up as a resource (an invalid link, an account that needs its second factor) and used if it exists (`:312-319`); otherwise the generic `Auth.SignInLink.GenericError` (`:321`). The raw code is never rendered, the same rule as [`Login`](#login).
+  - State fields (`:49-64`): `_cts`, `_state` (starts at `LinkState.Reading`), `_email`, `_token`, `_errorMessage`, `_linkSent`, `_isBusy`, `_attempted`, `_disposed`, plus `_ownPath` (the route the page was opened on), `_submittedToken` (the last token Continue posted, comment `:60-61`) and `_locationSubscription` (`:64`).
+  - `RequiresTerms` (`:94`): true when the host published a Terms URL in [`LegalSettings`](#legalsettings), the same rule the register page uses (comment, `:93`).
+  - `Dispose()` (`:97-108`): idempotent through `_disposed`; disposes `_locationSubscription` (`:105`), which unsubscribes the handler from every source it was attached to, then cancels and disposes `_cts`.
+  - `OnInitialized()` (`:111-118`): records `_ownPath` from the current URI's absolute path (`:113`) and creates a [`LinkLocationSubscription`](group-26-device-capability-layer.md#linklocationsubscription) over `Navigation`, `Services` and `OnLocationChanged` (`:117`). As the comment says (`:115-116`), in the app the deep-link listener reports a fragment-only link for which the MAUI WebView raises no location change, so the subscription attaches the handler to `NavigationManager.LocationChanged` and, when registered, to the `SameRouteDeepLinkNotifier` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Navigation/LinkLocationSubscription.cs:25-35`).
+  - `OnAfterRenderAsync(firstRender)` (`:121-131`): runs once (`_attempted`, `:123-128`), passes the taken fragment to `ShowLink` (`:129`), then re-renders.
+  - `OnLocationChanged(sender, e)` (`:138-149`, summary `:133-137`): ignores the event until the first read has happened, when the new location carries no fragment, or when its path is not `_ownPath` (case-insensitive, `:141-146`); otherwise it marshals `ShowNewLinkAsync` with the fragment minus its hash onto the renderer through `InvokeAsync` (`:148`). Before the first read the pending `OnAfterRenderAsync` picks the new fragment up itself.
+  - `ShowNewLinkAsync(fragment)` (`:151-172`): does nothing once disposed or while a redemption is in flight, because that redemption owns the page (`:154-157`). It calls `TakeFragmentAsync` only to scrub the new link from the address bar and history, since the values already came with the navigation (`:161`), then drops a link whose token equals `_submittedToken` (`:163-167`). Otherwise it clears `_linkSent` (`:169`) and shows the link through `ShowLink` (`:170`).
+  - `ShowLink(fragment)` (`:179-193`, summary `:174-178`): parses the fragment into `_email` and `_token` (`:181`) and moves to `Failed` with `Auth.SignInLink.Incomplete` when either is missing (`:183-187`), otherwise clears any earlier message and moves to `Ready` (`:188-192`).
+  - `LegalDocument(url, name)` (`:197-210`): renders a document name in the consent sentence as an `ExternalLink` when the host published that document, plain text when it did not; the markup shows the sentence only when `RequiresTerms` holds (`SignInLink.razor:31-41`).
+  - `TakeFragmentAsync()` (`:212-221`): resolves `CapabilitiesJsModule` from `Services` and calls `locationHashTake`, returning `null` when the module is absent (SSR prerender, a component test, a host without the capabilities module, comment `:214-215`).
+  - `ParseFragment(fragment)` (`:230-234`, summary `:223-229`): returns an `(Email, Token)` tuple, each empty when the fragment does not carry it, by calling `EmailedLinkReader.MergeLinkFragment(fragment, replace: true, email: null, token: null)` (`:232`). It goes through the same emailed-link parser [`EmailedLinkReader`](#emailedlinkreader) the confirm-email and reset-password pages use, so a duplicated pair resolves the same way on every page: the first one wins.
+  - `RedeemAsync()` (`:236-273`): returns at once while busy or when the trimmed token equals `_submittedToken`, so a second tap or the same link opened again never spends it twice (`:238-243`), then records the token as submitted (`:245`). It calls `RedeemSignInLinkAsync(_email.Trim(), token, RequiresTerms, _cts.LifetimeToken())` (`:251`), so the tap carries the Terms acceptance. On success it does a full-load navigation to the sanitized `SignInLinkLandingPath`, falling back to `/` (`:256`), so every component re-reads the new auth state. On failure it clears `_token` (the token is spent or was never valid), sets the message from `RefusalMessage` and moves to `Failed` (`:261-263`). A cancellation is swallowed as expected during disposal or an `InteractiveAuto` transition (`:265-268`).
+  - `RequestNewLinkAsync()` (`:275-307`): an empty address shows `Auth.Confirm.EmailRequired` (`:280-284`); otherwise it calls `RequestSignInLinkAsync(_email.Trim(), _cts.LifetimeToken())` (`:290`) and sets `_linkSent` on success, or shows the localized error or `Auth.SignInLink.GenericError` (`:297`). The markup words the sent notice as "if that address has an account", because the endpoint answers 202 either way (`SignInLink.razor:68`).
+  - `RefusalMessage(result)` (`:315-327`, summary `:309-314`): when the failure carries exactly one error with a non-empty code, that code is looked up as a resource (an invalid link, an account that needs its second factor) and used if it exists (`:317-324`); otherwise the generic `Auth.SignInLink.GenericError` (`:326`). The raw code is never rendered, the same rule as [`Login`](#login).
 - **Why it's built this way**: waiting for the tap is what keeps a link-scanning mail gateway from consuming the token and holding a session the user never asked for, and it gives the Terms acceptance an explicit user action to ride on. Clearing the token on any refusal means the only way forward is a fresh link, which the `Failed` panel offers in place with the address kept. Listening for same-route navigations closes the loop on MAUI, where the fresh link the user asked for from that panel opens on the page that is already showing, and remembering the posted token keeps that second read from ever posting a token twice.
 - **Where it's used**: routed at `/auth/sign-in-link` in any host that maps the framework's Auth pages; the emailed link is composed server-side by `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs`. The [`Login`](#login) page requests the same links from its "email me a link" button. Covered by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Auth/SignInLinks/SignInLinkPageTests.cs` and the shared conformance base `MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/SignInLinkPageTestsBase.cs`; `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Api/AnonymousEndpointTests.cs` also references it. Shell composition is [ADR-067](https://ivanball.github.io/docs/adr/067-ui-module-shell-composition.html).
-- **Caveats / not-in-source**: the markup half was read only for the cited lines. Whether `ISignInLinkUIService` is registered is a host decision; this page injects it directly (`:77`), so a host that routes the page must register the service.
+- **Caveats / not-in-source**: the markup half was read only for the cited lines. Whether `ISignInLinkUIService` is registered is a host decision; this page injects it directly (`:79`), so a host that routes the page must register the service.
 
 ### Sessions
 
@@ -2790,10 +2883,10 @@ lives.
 
 ### CachedPage
 
-> MMCA.Common.UI · `MMCA.Common.UI.Pages.Common` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/OfflineFirstPageSnapshot.cs:40` · Level 0 · record (sealed, private, nested)
+> MMCA.Common.UI · `MMCA.Common.UI.Pages.Common` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/OfflineFirstPageSnapshot.cs:45` · Level 0 · record (sealed, private, nested)
 
 - **What it is**: the on-disk shape of an offline list snapshot, a two-field record `(List<TItem> Items, int TotalItems)` nested privately inside [`OfflineFirstPageSnapshot<TItem>`](#offlinefirstpagesnapshottitem). It is what actually gets serialized when a list page remembers its first page for a dead network.
-- **Depends on**: nothing first-party. It is round-tripped through [`ILocalCacheStore`](group-26-device-capability-layer.md#ilocalcachestore), whose `SetAsync`/`GetAsync<T>` do the JSON work (`OfflineFirstPageSnapshot.cs:45-46`, `:63`).
+- **Depends on**: nothing first-party. It is round-tripped through [`ILocalCacheStore`](group-26-device-capability-layer.md#ilocalcachestore), whose `SetAsync`/`GetAsync<T>` do the JSON work (`OfflineFirstPageSnapshot.cs:50-51`, `:63`).
 - **Concept introduced, the private nested cache payload.** `[Rubric §19, State Management & Data Flow]` assesses whether client-held state has an explicit, owned shape rather than being smeared across ad-hoc dictionaries; `[Rubric §29, Resilience & Business Continuity]` assesses whether a surface degrades instead of failing when a dependency is gone. Declaring the payload as a `private sealed record` inside the only type that reads and writes it makes the snapshot format an implementation detail: no consumer can take a dependency on the field names, so the shape can change without a public-API break. The trade-off is the flip side of that: because the format is private and unversioned, a shape change silently orphans whatever is already in the device store.
 - **Walkthrough**: one line. `private sealed record CachedPage(List<TItem> Items, int TotalItems);` (line 26). Written by `RememberAsync`, which materializes the fetched rows into a fresh list with a collection expression, `new CachedPage([.. fetched.Items], fetched.TotalItems)` (line 44), so the cached copy is decoupled from the caller's live list. Read back by `TryReadAsync` as `store.GetAsync<CachedPage>(cacheKey, cancellationToken)` (line 63) and immediately destructured into the tuple the grid expects, `(cached.Items, cached.TotalItems)` (line 64).
 - **Why it's built this way**: a `record` gives value semantics and a positional constructor for free, which is all a serialization payload needs; `List<TItem>` rather than `IReadOnlyList<TItem>` is the concrete collection the round-trip materializes into. Nesting it privately keeps the type out of the package's public surface entirely.
@@ -2806,22 +2899,22 @@ lives.
 
 - **What it is**: a small factory of user-facing failure strings (load, save, delete, delete-failed, not-found, validation) so every page code-behind reports an outcome with identical, culture-correct phrasing, resolved through a shared localizer once one is configured ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)).
 - **Depends on**: `IStringLocalizer` / `LocalizedString` (Microsoft.Extensions.Localization, NuGet) and `string.Format` with `CultureInfo.CurrentCulture` (BCL). No first-party types at all. The localizer it is handed is an `IStringLocalizer<SharedResource>` (doc comment, `ErrorMessages.cs:32`), so it shares the [`SharedResource`](#sharedresource) `.resx` keys.
-- **Concept introduced, the static helper back-filled with an injected localizer, and the "never show raw exception text" rule.** `[Rubric §27, Internationalization]` assesses whether user-facing copy resolves per UI culture from resources instead of being hard-coded English; `[Rubric §15, Best Practices & Code Quality]` assesses whether a wording change lands in one place; `[Rubric §24, Forms, Validation & UX Safety]` assesses that internal error text never leaks to the user. The mechanism is the interesting part: the API is `static`, so any page can call `ErrorMessages.LoadError(Title, ex)` without taking a DI dependency, yet the output is culture-aware because the root layout hands the class one shared localizer at startup. Every method routes through a private `Localize(key, fallbackFormat, args)` that returns the resource value when the localizer is set and the key resolves, and the inline English format string otherwise. The scope note in the class comment (lines 14-22) is what pins the responsibility boundary: a server answer reaches a page as a `Result` and is rendered by [`ResultUiExtensions`](#resultuiextensions) (`NotifyOnFailure`, `OnFailureSetError`), so these helpers only cover the exceptions a page can still see, which are its own faults (a JS-interop failure, a mapping bug, a callback the page supplied). Such an exception's `Message` is never rendered: raw exception text is neither localizable nor safe to surface ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html) Decision 9).
+- **Concept introduced, the static helper back-filled with an injected localizer, and the "never show raw exception text" rule.** `[Rubric §27, Internationalization]` assesses whether user-facing copy resolves per UI culture from resources instead of being hard-coded English; `[Rubric §15, Best Practices & Code Quality]` assesses whether a wording change lands in one place; `[Rubric §24, Forms, Validation & UX Safety]` assesses that internal error text never leaks to the user. The mechanism is the interesting part: the API is `static`, so any page can call `ErrorMessages.LoadError(Title, ex)` without taking a DI dependency, yet the output is culture-aware because the root layout hands the class one shared localizer at startup. Every method routes through a private `Localize(resourceName, fallbackFormat, args)` that returns the resource value when the localizer is set and the resource name resolves, and the inline English format string otherwise. The scope note in the class comment (lines 14-22) is what pins the responsibility boundary: a server answer reaches a page as a `Result` and is rendered by [`ResultUiExtensions`](#resultuiextensions) (`NotifyOnFailure`, `OnFailureSetError`), so these helpers only cover the exceptions a page can still see, which are its own faults (a JS-interop failure, a mapping bug, a callback the page supplied). Such an exception's `Message` is never rendered: raw exception text is neither localizable nor safe to surface ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html) Decision 9).
 - **Walkthrough**: one mutable static field plus pure builders.
   - `_localizer` (line 26), a nullable `IStringLocalizer?`, null until configured.
   - `Configure(IStringLocalizer localizer)` (line 33), the single wiring point: an expression-bodied assignment, idempotent, called once from the root layout.
-  - `Localize(key, fallbackFormat, args)` (lines 35-47), the resolution core: when `_localizer` is set and the lookup's `ResourceNotFound` is false it returns `localized.Value` (lines 37-44); otherwise `string.Format(CultureInfo.CurrentCulture, fallbackFormat, args)` (line 46).
+  - `Localize(resourceName, fallbackFormat, args)` (lines 35-47), the resolution core: when `_localizer` is set and the lookup `_localizer[resourceName, args]` (line 39) has `ResourceNotFound` false, it returns `localized.Value` (lines 37-44); otherwise `string.Format(CultureInfo.CurrentCulture, fallbackFormat, args)` (line 46).
   - `LoadError`/`SaveError`/`DeleteError` (lines 56-57, 60-61, 64-65), the three CRUD failure paths, keyed `Common.Error.Load`/`Save`/`Delete`. Each passes the entity name **and** `ex.Message` as format arguments, and the shipped templates deliberately ignore the second one (doc comment, lines 49-55), so the exception text is available to a resource that wants it while the shipped copy never prints it. The two siblings carry `<inheritdoc cref="LoadError"/>` (lines 59, 63) rather than repeating the rationale.
   - `DeleteFailed(string entityName)` (lines 67-68, key `Common.Error.DeleteFailed`), the "the call returned but the delete did not happen" case, distinct from `DeleteError`, which carries an exception.
   - `NotFound(string entityName, object id)` (lines 70-71, key `Common.Error.NotFound`), interpolating the entity name and the missing id.
   - `ValidationError` (lines 73-74, key `Common.Error.Validation`), a parameterless property and the only fixed sentence.
-- **Why it's built this way**: keeping the API static means call sites never move, while the `Configure` indirection adds localization without a signature change anywhere. The uniform "template only" answer is what makes the class safe to call from any `catch`: there is no branch on exception type, so no curated-message path can accidentally become a leak path. The mutable static is a deliberate, single exception to the framework's no-static-state rule and is named explicitly in the architecture fitness allowlist (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/StateManagementConventionTests.cs:22`, with the reasoning at lines 16-21: write-once wiring, not per-user state).
-- **Where it's used**: configured once per host by `ErrorMessages.Configure(L)` in the root layout (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/MainLayout.razor:103`). Called by [`DataGridListPageBase<TDto>`](#datagridlistpagebasetdto) on the two non-`Result` failure paths (`DataGridListPageBase.cs:1497` paged, `:665` virtualized, `:767` mobile), by `NotificationSend` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Notifications/NotificationSend.razor.cs:127`), and by the Store entity pages for `NotFound` and `ValidationError` (for example `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Products/ProductDetail.razor.cs:86` and `:200`).
-- **Caveats / not-in-source**: the `.resx` payloads (`SharedResource.resx`, `SharedResource.es.resx`) are resources, not `.cs`, so per-key contents are not enumerable here; a shipped template that *did* consume `{1}` would print the exception text, and only the unit tests pin that it does not (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Common/ErrorMessagesTests.cs:10`, including the explicit case that even a `DomainInvariantViolationException` gets the plain template, `:45`).
+- **Why it's built this way**: keeping the API static means call sites never move, while the `Configure` indirection adds localization without a signature change anywhere. The uniform "template only" answer is what makes the class safe to call from any `catch`: there is no branch on exception type, so no curated-message path can accidentally become a leak path. The mutable static is a deliberate, single exception to the framework's no-static-state rule and is named explicitly in the architecture fitness allowlist (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/StateManagementConventionTests.cs:31`, with the reasoning at lines 16-19: write-once wiring, not per-user state).
+- **Where it's used**: configured once per host by `ErrorMessages.Configure(L)` in the root layout (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/MainLayout.razor:199`). Called by [`DataGridListPageBase<TDto>`](#datagridlistpagebasetdto) once, in the shared fetch pipeline's exception path that the paged, virtualized and mobile loaders all go through (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.Fetch.cs:175`), by [`CreatePageBase`](#createpagebase) for `ValidationError` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/CreatePageBase.cs:71`), by `NotificationSend` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Notifications/NotificationSend.razor.cs:127`), by the ADC list pages for `DeleteFailed` (for example `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Activities/ActivityList.razor.cs:84`), and by the Store entity pages for `ValidationError` (for example `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Products/ProductDetail.razor.cs:210`).
+- **Caveats / not-in-source**: the `.resx` payloads (`SharedResource.resx`, `SharedResource.es.resx`) are resources, not `.cs`, so per-key contents are not enumerable here; a shipped template that *did* consume `{1}` would print the exception text, and only the unit tests pin that it does not (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Common/ErrorMessagesTests.cs:10`, including the explicit cases that an exception carrying business-rule wording still gets the plain template, from `:44`).
 
 ### PersistedGridState
 
-> MMCA.Common.UI · `MMCA.Common.UI.Pages.Common` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:2067` · Level 0 · record (sealed, private, nested)
+> MMCA.Common.UI · `MMCA.Common.UI.Pages.Common` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:343` · Level 0 · record (sealed, private, nested)
 
 - **What it is**: a tiny serializable record `(List<TDto> Items, int TotalItems)` that carries the grid's already-fetched rows from the SSR pre-render pass into the interactive circuit, so the first interactive `ServerData` call can answer instantly instead of re-hitting the API.
 - **Depends on**: `Microsoft.AspNetCore.Components.PersistentComponentState` (the Blazor mechanism that serializes it). Nested privately inside [`DataGridListPageBase<TDto>`](#datagridlistpagebasetdto).
@@ -2845,7 +2938,7 @@ lives.
   - **`Dispose(bool)`** (lines 41-55): `protected virtual`, returning at once when `_disposed` is set; when `disposing` it cancels and then disposes `_cts`, and marks the page disposed. The class remarks (lines 12-15) give the override rule: release your own resources, then call the base, which cancels and disposes the source exactly once.
 - **Why it's built this way**: before this base each page base carried its own copy of the source, the token property and the dispose pair. Lifting it one level means a fix to the cancellation contract (such as the late-read guarantee of `LifetimeToken()`) lands in every page base at once, and a derived page can pass the token on but cannot cancel or dispose it out from under the base.
 - **Where it's used**: derived by [`DetailPageBase`](#detailpagebase) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DetailPageBase.cs:27`) and [`CreatePageBase`](#createpagebase) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/CreatePageBase.cs:21`), and exercised through both by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Common/CreatePageBaseTests.cs` and `DetailPageBaseTests.cs` beside it.
-- **Caveats / not-in-source**: [`DataGridListPageBase<TDto>`](#datagridlistpagebasetdto) does not derive from it; the list base swaps its source on every load (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:1639`), which a single construction-time source cannot express.
+- **Caveats / not-in-source**: [`DataGridListPageBase<TDto>`](#datagridlistpagebasetdto) does not derive from it; the list base swaps its source on every load (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.Fetch.cs:255`), which a single construction-time source cannot express.
 
 ### CreateSubmitOptions
 
@@ -2876,7 +2969,7 @@ lives.
 
 ### OfflineFirstPageSnapshot<TItem>
 
-> MMCA.Common.UI · `MMCA.Common.UI.Pages.Common` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/OfflineFirstPageSnapshot.cs:30` · Level 1 · class (sealed, generic)
+> MMCA.Common.UI · `MMCA.Common.UI.Pages.Common` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/OfflineFirstPageSnapshot.cs:35` · Level 1 · class (sealed, generic)
 
 - **What it is**: a small helper that keeps the last successful **first page** of a list on the device and hands it back when a fetch fails while the device is offline, so a dead venue network still shows content instead of an empty grid ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)).
 - **Depends on**: [`ILocalCacheStore`](group-26-device-capability-layer.md#ilocalcachestore) and [`IConnectivityStatusService`](group-26-device-capability-layer.md#iconnectivitystatusservice), both taken through the primary constructor along with a `string cacheKey` and an optional `string? userScope = null` (lines 29-33), plus the private nested [`CachedPage`](#cachedpage) payload. No external NuGet dependency at all.
@@ -2968,7 +3061,7 @@ lives.
 
 - **What it is**: one static helper every admin list page shares: the confirm-delete-toast-reload flow, `DeleteWithConfirmationAsync` (line 32).
 - **Depends on**: [`IToastService`](#itoastservice), [`Result`](group-01-result-error-handling.md#result), and the `DeleteConfirmation` dialog component (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/DeleteConfirmation.razor:27`).
-- **Concept introduced, the shared page helper that stays out of the base class.** `[Rubric §15, Best Practices & Code Quality]` assesses whether a repeated flow exists once; `[Rubric §24, Forms, Validation & UX Safety]` assesses that destructive actions confirm first and that failures surface to the user. The placement argument is in the class comment (lines 7-13): the flow is a plain static rather than a member on [`DataGridListPageBase<TDto>`](#datagridlistpagebasetdto), so a page that composes its own layout can reuse it **without inheriting anything**. The same comment records why the layout reload is **not** here: it lives on the base as `ReloadActiveLayoutAsync` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:1879`), because on a phone it must save the page's filters, which only the page can read.
+- **Concept introduced, the shared page helper that stays out of the base class.** `[Rubric §15, Best Practices & Code Quality]` assesses whether a repeated flow exists once; `[Rubric §24, Forms, Validation & UX Safety]` assesses that destructive actions confirm first and that failures surface to the user. The placement argument is in the class comment (lines 7-13): the flow is a plain static rather than a member on [`DataGridListPageBase<TDto>`](#datagridlistpagebasetdto), so a page that composes its own layout can reuse it **without inheriting anything**. The same comment records why the layout reload is **not** here: it lives on the base as `ReloadActiveLayoutAsync` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.StatePersistence.cs:76`), because on a phone it must save the page's filters, which only the page can read.
 - **Walkthrough**: `DeleteWithConfirmationAsync(deleteConfirm, entityName, deleteAsync, toast, successMessage, errorMessage, reloadAsync)` (lines 32-69) takes the page's `DeleteConfirmation` ref, the entity display name, a `Func<Task<Result>>` delete call, the toast service, a localized success message, a `Func<Result, string>` error mapper, and a reload callback. It guards every reference argument with `ArgumentNullException.ThrowIfNull` (lines 41-45), shows the dialog, and returns immediately when it answers `false` (lines 47-50): `DeleteConfirmation.ShowAsync` returns a plain `Task<bool>` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/DeleteConfirmation.razor:24`), and Escape backs out with `false` (the component comment at line 6), so a dismissal is a cancel, not a confirm. On confirm it awaits the delete and branches on the `Result` (lines 54-59): a failure toasts the mapped error and returns without reloading, a success toasts and awaits `reloadAsync` (lines 61-62). The single `catch (OperationCanceledException)` (lines 64-67) is swallowed with a comment naming the two causes, component disposal and the InteractiveAuto render-mode transition.
 - **Why it's built this way**: passing the localized strings and the error mapper in as parameters keeps this class free of any resource dependency, so each page supplies its own translated text ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)) while the flow itself stays identical everywhere. The `errorMessage` delegate is what lets a page choose between a fixed sentence and the API's own wording via `result.LocalizedErrorMessage(L)`, which the parameter doc (lines 26-30) spells out. Taking the reload as a delegate is what lets the phone-aware reload stay on the base.
 - **Where it's used**: Common's own `UserAdminList` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/UserAdminList.razor.cs`) and ADC's Conference list pages `ActivityList`, `ConferenceCategoryList`, `EventList`, `PartnerList`, `QuestionList`, `RoomList`, `SessionList`, `SpeakerList` and `SponsorList` (under `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/`). Covered by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Common/ListPageActionsTests.cs`.
@@ -2978,32 +3071,32 @@ lives.
 
 > MMCA.Common.UI · `MMCA.Common.UI.Pages.Common` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.ColumnFilters.cs:20` · Level 4 · class (abstract, partial)
 
-- **What it is**: the abstract Blazor base for every server-paged `MudDataGrid<TDto>` list page. It folds the otherwise copy-pasted concerns (cancellation lifecycle, loading, failure and confirmed-empty flags, mobile/desktop viewport detection and the layout-known gate, filter, column-filter and sort extraction and restore, error reporting, scroll tracking and restore, density toggle, URL plus session plus prerender state plumbing, an opt-in virtualization funnel, newest-load-wins ordering for overlapping loads, and disposal) into one reusable component. It is split over two files: the main declaration `public abstract partial class DataGridListPageBase<TDto> : ComponentBase, IBrowserViewportObserver, IListLayoutSource, IAsyncDisposable, IDisposable` (`DataGridListPageBase.cs:24`) and the column-filter persistence part (`DataGridListPageBase.ColumnFilters.cs:20`).
+- **What it is**: the abstract Blazor base for every server-paged `MudDataGrid<TDto>` list page. It folds the otherwise copy-pasted concerns (cancellation lifecycle, loading, failure and confirmed-empty flags, mobile/desktop viewport detection and the layout-known gate, filter, column-filter and sort extraction and restore, error reporting, scroll tracking and restore, density toggle, URL plus session plus prerender state plumbing, an opt-in virtualization funnel, newest-load-wins ordering for overlapping loads, and disposal) into one reusable component. It is split by concern over eleven partial files: the main declaration `public abstract partial class DataGridListPageBase<TDto> : ComponentBase, IBrowserViewportObserver, IListLayoutSource, IAsyncDisposable, IDisposable` (`DataGridListPageBase.cs:21`, holding the injections, state, fields and `OnInitialized`) and the parts `.Navigation`, `.Layout`, `.FirstRender`, `.Restore`, `.ColumnFilters` (the cited declaration, `DataGridListPageBase.ColumnFilters.cs:20`), `.PagedLoad`, `.Fetch`, `.FetchParameters`, `.StatePersistence` and `.Disposal`.
 - **Depends on**: [`IToastService`](#itoastservice), [`SharedResource`](#sharedresource) (as `IStringLocalizer<SharedResource>`), [`ListPageState`](#listpagestate) and its [`ColumnFilterState`](#columnfilterstate) entries, [`ListPageStateService`](#listpagestateservice), [`ListPageQueryStateService`](#listpagequerystateservice), [`BreakpointConstants`](#breakpointconstants), [`ErrorMessages`](#errormessages), [`ResultUiExtensions`](#resultuiextensions) (`NotifyOnFailure`), [`ComponentLifetimeExtensions`](#componentlifetimeextensions) (`LifetimeToken`), [`MobileInfiniteScrollList<TItem>`](#mobileinfinitescrolllisttitem), [`IListLayoutSource`](#ilistlayoutsource) (implemented explicitly), [`QueryFilterKeys`](group-08-auth.md#queryfilterkeys) (`Alias`, `SearchTag`), [`Result`](group-01-result-error-handling.md#result), and the nested [`PersistedGridState`](#persistedgridstate). Externals: MudBlazor's `MudDataGrid<T>`, `GridState<T>`, `GridStateVirtualize<T>`, `GridData<T>`, `FilterDefinition<T>`, `IBrowserViewportObserver` / `IBrowserViewportService`, and Blazor's `PersistentComponentState`, `NavigationManager`, `IJSRuntime`, `RendererInfo`.
-- **Concept introduced, a behavior-rich Blazor base component.** `[Rubric §18, UI Architecture & Component Design]` assesses reuse, and every list page in both apps inherits this behavior with no copy-paste ([ADR-146](https://ivanball.github.io/docs/adr/146-ui-page-bases-and-list-shell.html)). `[Rubric §23, Front-End Performance & Rendering]` assesses render and fetch cost: only the requested page is ever fetched, the prerender cache skips a redundant round trip, and the opt-in virtualization funnel keeps the DOM small for large sets. `[Rubric §19, State Management & Data Flow]` covers the four-channel persistence (URL, in-memory, sessionStorage, prerender cache), which now carries the grid's own column filters and restored sort as well as the page's filters, and the newest-load-wins rule for overlapping fetches. `[Rubric §27, Internationalization]` applies because the cancellation toast and every `Result` failure message resolve through [`SharedResource`](#sharedresource). `[Rubric §24, Forms, Validation & UX Safety]` shows up in two flags: `LoadFailed` (line 55), because a failed fetch renders zero rows, which is visually identical to a genuinely empty list once the error toast expires, and `EmptyConfirmed` (lines 66-68), true only when the NEWEST load completed with `TotalItems == 0`, because the loading state ends and renders before MudDataGrid has received the rows. Many of the members below carry an inline diagnosis of the E2E-discovered defect they fix, touching `[Rubric §28, Front-End Testing]`.
-- **Walkthrough**, in teaching order (lines are in `DataGridListPageBase.cs` unless the column-filter file is named):
-  - **Abstract and virtual surface**: derived pages supply the abstract `Title` (line 72) and may override `SaveFilters` / `RestoreFilters` (lines 191, 194), `GridRef` (line 204), `MobileListRef` (line 214, the page's card list), `OnRestoredStateAppliedAsync` (line 755), `OnBeforeFetchAsync` (line 1077), `OnMobileDataRequestedAsync` (line 1999), and the three virtualization knobs `VirtualizeGrid` (line 227, default `false`), `VirtualizedGridHeight` (line 235, default `70vh`) and `VirtualizedItemSize` (line 243, default 52).
-  - **Public and protected state**: `IsLoading` (lines 42-44), `LoadFailed` (line 55), `EmptyConfirmed` (lines 66-68), `IsMobile` (line 75), `IsLayoutKnown` (line 87, surfaced through the explicit [`IListLayoutSource`](#ilistlayoutsource) member at line 90), the mobile card-view block `MobileItems` / `MobileTotalItems` / `MobileCurrentPage` / `MobilePageSize` (lines 93-96), the bindable `CurrentPageState` (line 103, 0-indexed), `RowsPerPageState` (line 113, defaulting to 10 to match MudDataGrid v9's own default), and `DenseGrid` (line 122). `IsLoading` is computed as `field || !RendererInfo.IsInteractive` (line 44): always true during the non-interactive SSR prerender pass, because the grid fetches from `OnAfterRenderAsync`, which a static render never reaches. `EmptyConfirmed` is its mirror image, `field && RendererInfo.IsInteractive` (line 68). `IsLayoutKnown` stays false until the first viewport notification sets `IsMobile`: its summary (lines 77-86) records that rendering a layout before then took the desktop grid, which a phone swapped for the card list, fetching twice and shifting everything below the list (CLS 0.3 to 0.44, X-17), so [`ListPageShell<TItem>`](#listpageshelltitem) renders a viewport-high placeholder and fetches nothing until it is true.
-  - **Constants** (lines 128, 132): `PrerenderFetchTimeoutMs = 5000` bounds the SSR fetch, and `VirtualizedScrollContainerSelector = ".mud-table-container"` records where a virtualized grid actually scrolls.
-  - **Private fields** (lines 134-182): the nullable CTS, the `_disposed` guard, the scroll module and its `DotNetObjectReference`, the persistence subscription, the prerender caches, `_newestPagedLoad` (line 142), the saved-state mirrors, `_restoredPagePending` (line 153), `_restoredSortPending` (line 160, so a restored sort wins over the default column sort every page seeds), `_shadowedGridSort` (line 163), `_restoreGridWhenRendered` (line 168, set both on widening and when the first-render setup finds no grid yet), the `_layoutRenderPending` / `_setupWaitsForLayoutRender` pair that parks the first-render setup until the layout render has run, `_navigatingAway` (line 179), the re-entrancy and deferral flags, and a per-instance `_scrollTrackerId` (line 182). The observer contract's `Id` and `ResizeOptions` (a 250 ms report rate) sit at lines 185 and 188.
-  - **`OnInitialized`** (from line 252), synchronously: restores any [`PersistedGridState`](#persistedgridstate) under the key `grid:{GetType().FullName}` (line 258); registers the persisting callback with an explicit `RenderMode.InteractiveAuto` (line 284); pins `_ownRoutePath` to this page's route (line 291); reads the URL through [`ListPageQueryStateService`](#listpagequerystateservice), falling back to the in-memory [`ListPageStateService`](#listpagestateservice) snapshot; primes the pager, sort, density and page filters, and takes the restored column filters (`RestoreColumnFilters`, line 317) so the grid's first `ServerData` call already fetches the right rows.
-  - **`OnLocationChanged`** (from line 339): does nothing once the page is navigating away (line 349), reacts only to same-path back/forward navigation (an `Ordinal` path compare, line 357), re-reads the URL (including column filters, line 380), and hands off to `ReloadActiveLayoutAfterNavigationAsync` (line 401): on a phone with a card list it reloads the way a filter change does, through `ReloadActiveLayoutAsync`; otherwise the grid takes the URL's page, column filters (line 419) and sort and reloads. `IsEchoOfSavedState` (line 1948) recognizes a location that carries exactly the query the last save wrote. `ApplyCurrentPageFromUrl` (line 435) is BL0005-suppressed (line 434).
-  - **Viewport** (`NotifyBrowserViewportChangeAsync`, line 444): recomputes `IsMobile` from [`BreakpointConstants`](#breakpointconstants) and, on the first notification, sets `IsLayoutKnown` (line 452) and marks the render it queues as the layout render. When the viewport widens from the card list back to the grid, `PrepareGridRestoreAfterWidening` (line 473) seeds the newly created grid from the saved pager and sort, because the new grid starts on page 1 at the default page size and sort.
-  - **First render**: `OnAfterRenderAsync` (line 500) awaits `RunFirstRenderSetupAsync` (line 554) on the first render and `OnLaterRenderAsync` (line 532) after that. The setup subscribes to the viewport first (`SubscribeToViewportAsync`, line 679), because that first notification picks the layout a `ListPageShell` holds back; when the notification queued a layout render, the setup parks (`_setupWaitsForLayoutRender`, line 571) and `OnLaterRenderAsync` resumes it once the grid or card list has mounted. `ContinueFirstRenderSetupAsync` (line 582) then hydrates session state (`ApplyHydratedStateAsync`, line 638), checks `_disposed` after each interop round trip, starts scroll tracking (`StartScrollTrackingAsync`, line 695, importing `./_content/MMCA.Common.UI/list-page-scroll.js` at line 701), restores the grid state and awaits `OnRestoredStateAppliedAsync`. `OnLaterRenderAsync` also puts the saved pager and sort on a grid that has just been created when `_restoreGridWhenRendered` is set. `ReleaseLateFirstRenderSetupAsync` (line 763) and `ReleaseScrollTrackingAsync` (line 779) release what the setup created when the page went away mid-setup; JS calls back into `[JSInvokable] OnScrollPositionChanged` (line 820).
-  - **Pager and sort restore**: `RestoreCurrentPageAfterRowsPerPageReset` (line 844, BL0005-suppressed at line 843) works around the MudDataGrid v9 `RowsPerPage` setter that resets `CurrentPage`. `ApplyRestoredState` (line 882) feeds the column filters too (line 895). `RestoreGridStateAsync` (line 905) is the single entry point for the pager-restore machinery, then `ApplyRestoredSortOrReloadAsync` (line 955) puts the restored column filters on the grid (line 964) and the restored sort through `RestoreSort` (line 974) and `ApplyRestoredSortToGridAsync` (line 989). The latter's summary gives the reason: every list page seeds a default column sort, so without it a shared `?s=Name&sd=desc` link was rewritten to the default on first load.
-  - **Column-filter persistence** (`DataGridListPageBase.ColumnFilters.cs`): the grid's own column filters are saved with the rest of the list state (URL `c:` keys, in-memory state and `sessionStorage`) and put back on the grid on restore, so a filter survives opening a row and pressing Back, a refresh and a shared link (content comment, lines 7-12). `RestoreColumnFilters` (line 29) takes the restored set and marks it pending; `ResolveColumnFilters` (line 49) is what a fetch sends and saves: while a restore is pending (or was pending when the fetch started, the `restorePendingAtLoadStart` parameter) it builds the restored definitions against the rendered grid, otherwise it uses the grid's own. `ApplyRestoredColumnFiltersToGrid` (line 75) replaces the grid's `FilterDefinitions` directly rather than through `AddFilterAsync`, so the filter panel stays closed and no load starts. `SnapshotColumnFilters` (line 92) writes values in the invariant culture through `FormatFilterValue`, and `BuildColumnFilterDefinitions` drops a saved filter whose column the grid does not render or allow filtering on, or whose value no longer parses (`TryParseFilterValue` and `TryParseDateOrNumber`: string, bool, enum, Guid, `DateOnly`, `DateTime` round-trip, then numbers through `Convert.ChangeType`).
-  - **Paged loads**: `LoadServerDataAsync` (line 1051, remarks at lines 1041-1050) starts `LoadPagedAsync` (line 1137), records it in `_newestPagedLoad` **before anything yields**, and returns `NewestPagedResultAsync` (line 1187), so overlapping calls end on the NEWEST call's rows, never a superseded call's empty cancelled page (MudDataGrid applies whichever `ServerData` call completes last). `FetchPagedAsync` (line 1204) holds the fetch, awaiting `OnBeforeFetchAsync` and sending the resolved column filters; `FetchWithinRangeAsync` (line 1265) fetches the last page instead when the requested page lies past the end, and `MovePagerToRows` / `MovePagerTo` (lines 1307, 1321) put the pager on the page the returned rows belong to.
-  - **`OnBeforeFetchAsync`** (line 1077): a `protected virtual` hook awaited by every loader and by every delegate `MobilePageFetcher` builds, before the filter bag is built, so a page that must wait for state its filter callback reads (a picker's options loading) waits in one place. The default does nothing; a throw inside a grid loader is reported like a throwing fetch.
-  - **`MobilePageFetcher`** (line 1101): turns the grid's fetch delegate and filter callback into the `FetchPageResult` delegate a [`MobileInfiniteScrollList<TItem>`](#mobileinfinitescrolllisttitem) takes, so one fetch method serves the grid and the phone list. It applies an optional default sort and an optional `afterFetchAsync` step, and returns the `Result` unchanged (no toast, no page state change), because the list owns retry and error display.
-  - **Virtualized and mobile loads**: `LoadVirtualizedServerDataAsync` (line 1356) maps the row window MudBlazor asks for onto the same page-based fetch through `ComputeVirtualWindow` (line 1538, `internal static` so the tests drive it directly). `LoadMobileDataAsync` (line 1577) is the card-list equivalent, with `ClearMobileItems` (line 1628) as its page-1 failure shape.
-  - **One fetch pipeline**: `RunFetchAsync<TResult>` (line 1453) sits behind the paged, virtualized and mobile loaders. It takes the load's own source rather than re-reading `_cts`, sets and clears the loading and failure flags, runs the caller's fetch inside the `try` so a throw from page code cannot strand `IsLoading`, and toasts the localized `Grid.Snackbar.LoadCancelled` (line 1481) only for a current, undisposed load. `FailedFetch<TResult>` (line 1516) is the `Result`-branch counterpart, and `EmptyGridData` (line 1523) the empty shape. `CreateFetchCts` (line 1560) links the load's lifetime token, the caller's token, and the 5 s prerender timeout during non-interactive rendering.
-  - **Load identity**: `ResetCancellationTokenAsync` (line 1639) swaps in a fresh CTS first and returns the source it swapped in. `IsCurrentLoad` (line 1673) is `ReferenceEquals(loadSource, _cts)`, and `ThrowIfSuperseded` (line 1680) ends a superseded load on the silent cancellation path.
-  - **Filters and sort**: `ExtractGridFilters` (line 1699) flattens the grid's filter definitions one entry per column through `EffectiveColumnFilters` (line 1715); `ApplyAdditionalFilters` (line 1733) runs the page's callback without letting it overwrite a grid key, moving a clashing value to `QueryFilterKeys.Alias(key, QueryFilterKeys.SearchTag)`. `ExtractSortParameters` (line 1757) and `ResolveSortParameters` (line 1770) pick the sort, letting a pending restored sort win over the grid's seeded default.
-  - **Saving state**: `SaveCurrentState` (line 1822) also takes the column filters to save, falling back to the stored entry's and then the restored set. `SaveFilterState` (line 1869) saves the page's filters keeping pager and sort, and `ReloadActiveLayoutAsync(mobileList)` (line 1879) reloads whichever layout is rendered: on a phone it saves the filters first and resets the card list from page 1 (the list's fetch saves nothing, so a filter changed there was otherwise lost on leaving); otherwise it reloads `GridRef`. `ToggleDensity` / `PersistDensity` (lines 1895, 1916) and `ResolvePagerState` (line 1907) complete the persistence.
-  - **Route pinning, leaving and teardown**: `_ownRoutePath` (line 1939), `GetRoutePath()` (line 1941) and `IsOwnRouteCurrent()` (line 1967, false once `_navigatingAway` is set, line 1968, then an `OrdinalIgnoreCase` compare at line 1969) drop a stale write after navigation. `NavigateAway(uri, forceLoad, replace)` (line 1987) is what a derived page calls instead of `NavigationManager.NavigateTo` when it redirects in response to a same-route navigation: it sets `_navigatingAway`, so the base neither reloads on that location change nor mirrors its state to the URL, because the base's replace navigation, landing after the redirect, cancelled it (summary, lines 1971-1979, A-23). `CancelLoading` (line 2001) is the manual cancel hook. `DisposeAsync` (line 2004), `Dispose(bool)` (line 2032), `UnsubscribeLocationChanged` (line 2048) and `Dispose` (line 2057) release the subscription, the scroll module and the CTS, `_disposed`-idempotent. [`PersistedGridState`](#persistedgridstate) closes the file at line 2067.
-- **Why it's built this way**: every concern here was independently re-implemented (and re-broken) on individual pages before being lifted into one base, so a single fix now propagates to every list page at once. The four-channel persistence covers how a user can leave and return to a list (browser back, in-app navigation, refresh or `forceLoad`, a shared link), and the column filters and restored sort now travel the same way, so none of those paths silently drops part of what the user set. The delegate signature mirrors [`IEntityService<TEntityDTO, TIdentifierType>`](#ientityservicetentitydto-tidentifiertype)`.GetPagedAsync` exactly (remarks at lines 1041-1050), so a page passes a method group with no adapter. The column-filter logic lives in its own partial file to keep the main file's concerns readable. The phone reload moved here from [`ListPageActions`](#listpageactions) because it must save the page's filters, which a static helper cannot read.
+- **Concept introduced, a behavior-rich Blazor base component.** `[Rubric §18, UI Architecture & Component Design]` assesses reuse, and every list page in both apps inherits this behavior with no copy-paste ([ADR-146](https://ivanball.github.io/docs/adr/146-ui-page-bases-and-list-shell.html)). `[Rubric §23, Front-End Performance & Rendering]` assesses render and fetch cost: only the requested page is ever fetched, the prerender cache skips a redundant round trip, and the opt-in virtualization funnel keeps the DOM small for large sets. `[Rubric §19, State Management & Data Flow]` covers the four-channel persistence (URL, in-memory, sessionStorage, prerender cache), which now carries the grid's own column filters and restored sort as well as the page's filters, and the newest-load-wins rule for overlapping fetches. `[Rubric §27, Internationalization]` applies because the cancellation toast and every `Result` failure message resolve through [`SharedResource`](#sharedresource). `[Rubric §24, Forms, Validation & UX Safety]` shows up in two flags: `LoadFailed` (`DataGridListPageBase.cs:52`), because a failed fetch renders zero rows, which is visually identical to a genuinely empty list once the error toast expires, and `EmptyConfirmed` (`DataGridListPageBase.cs:63-67`), true only when the NEWEST load completed with `TotalItems == 0`, because the loading state ends and renders before MudDataGrid has received the rows. Many of the members below carry an inline diagnosis of the E2E-discovered defect they fix, touching `[Rubric §28, Front-End Testing]`.
+- **Walkthrough**, in teaching order (each bullet names the partial file its lines are in; all eleven sit in `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/`):
+  - **Abstract and virtual surface** (`DataGridListPageBase.cs` unless named): derived pages supply the abstract `Title` (line 69) and may override `SaveFilters` / `RestoreFilters` (lines 188, 191), `GridRef` (line 201), `MobileListRef` (line 211, the page's card list), `OnRestoredStateAppliedAsync` (`DataGridListPageBase.FirstRender.cs:269`), `OnBeforeFetchAsync` (`DataGridListPageBase.PagedLoad.cs:58`), `OnMobileDataRequestedAsync` (`DataGridListPageBase.Layout.cs:126`), and the three virtualization knobs `VirtualizeGrid` (line 224, default `false`), `VirtualizedGridHeight` (line 232, default `70vh`) and `VirtualizedItemSize` (line 240, default 52).
+  - **Public and protected state** (`DataGridListPageBase.cs`): `IsLoading` (lines 39-43), `LoadFailed` (line 52), `EmptyConfirmed` (lines 63-67), `IsMobile` (line 72), `IsLayoutKnown` (line 84, surfaced through the explicit [`IListLayoutSource`](#ilistlayoutsource) member at line 87), the mobile card-view block `MobileItems` / `MobileTotalItems` / `MobileCurrentPage` / `MobilePageSize` (lines 90-93), the bindable `CurrentPageState` (line 100, 0-indexed), `RowsPerPageState` (line 110, defaulting to 10 to match MudDataGrid v9's own default), and `DenseGrid` (line 119). `IsLoading` is computed as `field || !RendererInfo.IsInteractive` (line 41): always true during the non-interactive SSR prerender pass, because the grid fetches from `OnAfterRenderAsync`, which a static render never reaches. `EmptyConfirmed` is its mirror image, `field && RendererInfo.IsInteractive` (line 65). `IsLayoutKnown` stays false until the first viewport notification sets `IsMobile`: its summary (lines 74-83) records that rendering a layout before then took the desktop grid, which a phone swapped for the card list, fetching twice and shifting everything below the list (CLS 0.3 to 0.44, X-17), so [`ListPageShell<TItem>`](#listpageshelltitem) renders a viewport-high placeholder and fetches nothing until it is true.
+  - **Constants** (`DataGridListPageBase.cs:125`, `:129`): `PrerenderFetchTimeoutMs = 5000` bounds the SSR fetch, and `VirtualizedScrollContainerSelector = ".mud-table-container"` records where a virtualized grid actually scrolls.
+  - **Private fields** (`DataGridListPageBase.cs`, lines 131-179): the nullable CTS, the `_disposed` guard, the scroll module and its `DotNetObjectReference`, the persistence subscription, the prerender caches, `_newestPagedLoad` (line 139), the saved-state mirrors, `_restoredPagePending` (line 150), `_restoredSortPending` (line 157, so a restored sort wins over the default column sort every page seeds), `_shadowedGridSort` (line 160), `_restoreGridWhenRendered` (line 165, set both on widening and when the first-render setup finds no grid yet), the `_layoutRenderPending` / `_setupWaitsForLayoutRender` pair (lines 170-171) that parks the first-render setup until the layout render has run, `_navigatingAway` (line 176), the re-entrancy and deferral flags, and a per-instance `_scrollTrackerId` (line 179). The observer contract's `Id` and `ResizeOptions` (a 250 ms report rate) sit at lines 182 and 185.
+  - **`OnInitialized`** (`DataGridListPageBase.cs:249`), synchronously: restores any [`PersistedGridState`](#persistedgridstate) under the key `grid:{GetType().FullName}` (line 255); registers the persisting callback with an explicit `RenderMode.InteractiveAuto` (line 281), which persists the last successful page only within the state budget (`TryPersistAsJsonWithinBudget`, line 276), so an oversized page is fetched again interactively instead of outgrowing the circuit-start message; pins `_ownRoutePath` to this page's route (line 288); reads the URL through [`ListPageQueryStateService`](#listpagequerystateservice), falling back to the in-memory [`ListPageStateService`](#listpagestateservice) snapshot; primes the pager, sort, density and page filters, and takes the restored column filters (`RestoreColumnFilters`, line 314) so the grid's first `ServerData` call already fetches the right rows.
+  - **`OnLocationChanged`** (`DataGridListPageBase.Navigation.cs:10`): does nothing once the page is navigating away (line 20), reacts only to same-path back/forward navigation (an `Ordinal` path compare, line 28), skips a location that `IsEchoOfSavedState` (line 121, checked at line 37) recognizes as carrying exactly the query the last save wrote, re-reads the URL (including column filters, line 51), and hands off to `ReloadActiveLayoutAfterNavigationAsync` (line 72): on a phone with a card list it reloads the way a filter change does, through `ReloadActiveLayoutAsync` (line 76); otherwise the grid takes the URL's page, column filters (line 90) and sort (line 93) and reloads. `ApplyCurrentPageFromUrl` (line 106) is BL0005-suppressed (line 105).
+  - **Viewport** (`DataGridListPageBase.Layout.cs`, `NotifyBrowserViewportChangeAsync` at line 10): recomputes `IsMobile` from [`BreakpointConstants`](#breakpointconstants) and, on the first notification, sets `IsLayoutKnown` (line 18) and marks the render it queues as the layout render. When the viewport widens from the card list back to the grid, `PrepareGridRestoreAfterWidening` (line 39) seeds the newly created grid from the saved pager, sort and column filters, because the new grid starts on page 1 at the default page size and sort.
+  - **First render** (`DataGridListPageBase.FirstRender.cs`): `OnAfterRenderAsync` (line 14) awaits `RunFirstRenderSetupAsync` (line 68) on the first render and `OnLaterRenderAsync` (line 46) after that. The setup subscribes to the viewport first (`SubscribeToViewportAsync`, line 193), because that first notification picks the layout a `ListPageShell` holds back; when the notification queued a layout render, the setup parks (`_setupWaitsForLayoutRender = true`, line 85) and `OnLaterRenderAsync` resumes it once the grid or card list has mounted. `ContinueFirstRenderSetupAsync` (line 96) then hydrates session state (`ApplyHydratedStateAsync`, line 152), checks `_disposed` after each interop round trip, starts scroll tracking (`StartScrollTrackingAsync`, line 209, importing `./_content/MMCA.Common.UI/list-page-scroll.js` at line 215 and following `ScrollContainerSelector`, line 327, for a virtualized grid), restores the grid state and awaits `OnRestoredStateAppliedAsync` (line 269). `OnLaterRenderAsync` also puts the saved pager and sort on a grid that has just been created when `_restoreGridWhenRendered` is set. `ReleaseLateFirstRenderSetupAsync` (line 277) and `ReleaseScrollTrackingAsync` (line 293) release what the setup created when the page went away mid-setup; JS calls back into `[JSInvokable] OnScrollPositionChanged` (line 334).
+  - **Pager and sort restore** (`DataGridListPageBase.Restore.cs`): `RestoreCurrentPageAfterRowsPerPageReset` (line 29, BL0005-suppressed at line 28) works around the MudDataGrid v9 `RowsPerPage` setter that resets `CurrentPage`. `ApplyRestoredState` (line 67) feeds the column filters too (line 80). `RestoreGridStateAsync` (line 90) is the single entry point for the pager-restore machinery, then `ApplyRestoredSortOrReloadAsync` (line 140) puts the restored column filters on the grid (line 149) and the restored sort through `RestoreSort` (line 159) and `ApplyRestoredSortToGridAsync` (line 174, resolving the column through `FindSortableColumn`, line 208). The latter's summary gives the reason: every list page seeds a default column sort, so without it a shared `?s=Name&sd=desc` link was rewritten to the default on first load.
+  - **Column-filter persistence** (`DataGridListPageBase.ColumnFilters.cs`): the grid's own column filters are saved with the rest of the list state (URL `c:` keys, in-memory state and `sessionStorage`) and put back on the grid on restore, so a filter survives opening a row and pressing Back, a refresh and a shared link (remarks, lines 13-19). `RestoreColumnFilters` (line 29) takes the restored set and marks it pending; `ResolveColumnFilters` (line 49) is what a fetch sends and saves: while a restore is pending (or was pending when the fetch started, the `restorePendingAtLoadStart` parameter) it builds the restored definitions against the rendered grid, otherwise it uses the grid's own. `ApplyRestoredColumnFiltersToGrid` (line 75) replaces the grid's `FilterDefinitions` directly rather than through `AddFilterAsync`, so the filter panel stays closed and no load starts. `SnapshotColumnFilters` (line 92) writes values in the invariant culture through `FormatFilterValue` (line 133), and `BuildColumnFilterDefinitions` (line 102) drops a saved filter whose column the grid does not render or allow filtering on, or whose value no longer parses (`TryParseFilterValue`, line 146, and `TryParseDateOrNumber`, line 180: string, bool, enum, Guid, `DateOnly`, `DateTime` round-trip, then numbers through `Convert.ChangeType`).
+  - **Paged loads** (`DataGridListPageBase.PagedLoad.cs`): `LoadServerDataAsync` (line 32, remarks at lines 22-31) starts `LoadPagedAsync` (line 118), records it in `_newestPagedLoad` **before anything yields**, and returns `NewestPagedResultAsync` (line 173), so overlapping calls end on the NEWEST call's rows, never a superseded call's empty cancelled page (MudDataGrid applies whichever `ServerData` call completes last). `FetchPagedAsync` (line 190) holds the fetch, awaiting `OnBeforeFetchAsync` (line 203) and sending the resolved column filters; `FetchWithinRangeAsync` (line 252) fetches the last page instead when the requested page lies past the end, and `MovePagerToRows` / `MovePagerTo` (lines 294, 308) put the pager on the page the returned rows belong to.
+  - **`OnBeforeFetchAsync`** (`DataGridListPageBase.PagedLoad.cs:58`): a `protected virtual` hook awaited by every loader and by every delegate `MobilePageFetcher` builds, before the filter bag is built, so a page that must wait for state its filter callback reads (a picker's options loading) waits in one place. The default does nothing; a throw inside a grid loader is reported like a throwing fetch.
+  - **`MobilePageFetcher`** (`DataGridListPageBase.PagedLoad.cs:82`): turns the grid's fetch delegate and filter callback into the `FetchPageResult` delegate a [`MobileInfiniteScrollList<TItem>`](#mobileinfinitescrolllisttitem) takes, so one fetch method serves the grid and the phone list. It applies an optional default sort and an optional `afterFetchAsync` step, and returns the `Result` unchanged (no toast, no page state change), because the list owns retry and error display.
+  - **Virtualized and mobile loads**: `LoadVirtualizedServerDataAsync` (`DataGridListPageBase.Fetch.cs:34`) maps the row window MudBlazor asks for onto the same page-based fetch through `ComputeVirtualWindow` (`DataGridListPageBase.Fetch.cs:216`, `internal static` so the tests drive it directly). `LoadMobileDataAsync` (`DataGridListPageBase.Layout.cs:64`) is the card-list equivalent, with `ClearMobileItems` (`DataGridListPageBase.Layout.cs:115`) as its page-1 failure shape.
+  - **One fetch pipeline** (`DataGridListPageBase.Fetch.cs`): `RunFetchAsync<TResult>` (line 131) sits behind the paged, virtualized and mobile loaders. It takes the load's own source rather than re-reading `_cts`, sets and clears the loading and failure flags, runs the caller's fetch inside the `try` so a throw from page code cannot strand `IsLoading`, toasts the localized `Grid.Snackbar.LoadCancelled` (line 159) only for a current, undisposed load, and reports any other exception through [`ErrorMessages`](#errormessages)`.LoadError(Title, ex)` (line 175), the template that never shows the exception text. `FailedFetch<TResult>` (line 194) is the `Result`-branch counterpart (`NotifyOnFailure`, line 196), and `EmptyGridData` (line 201) the empty shape. `CreateFetchCts` (line 238) links the load's lifetime token, the caller's token, and the 5 s prerender timeout during non-interactive rendering (line 245).
+  - **Load identity** (`DataGridListPageBase.Fetch.cs`): `ResetCancellationTokenAsync` (line 255) swaps in a fresh CTS first and returns the source it swapped in. `IsCurrentLoad` (line 289) is `ReferenceEquals(loadSource, _cts)`, and `ThrowIfSuperseded` (line 296) ends a superseded load on the silent cancellation path. `CancelLoading` (line 304) is the manual cancel hook.
+  - **Filters and sort** (`DataGridListPageBase.FetchParameters.cs`): `ExtractGridFilters` (line 19) flattens the grid's filter definitions one entry per column through `EffectiveColumnFilters` (line 35); `ApplyAdditionalFilters` (line 53) runs the page's callback without letting it overwrite a grid key, moving a clashing value to `QueryFilterKeys.Alias(key, QueryFilterKeys.SearchTag)` (line 73). `ExtractSortParameters` (line 77) and `ResolveSortParameters` (line 90) pick the sort, letting a pending restored sort win over the grid's seeded default when `IsSavedSortColumnUsable` (line 127) holds.
+  - **Saving state** (`DataGridListPageBase.StatePersistence.cs`): `SaveCurrentState` (line 19) also takes the column filters to save, falling back to the stored entry's and then the restored set. `SaveFilterState` (line 66) saves the page's filters keeping pager and sort, and `ReloadActiveLayoutAsync(mobileList)` (line 76) reloads whichever layout is rendered: on a phone it saves the filters first and resets the card list from page 1 (the list's fetch saves nothing, so a filter changed there was otherwise lost on leaving); otherwise it reloads `GridRef` (line 84). `ToggleDensity` / `PersistDensity` (lines 92, 113) and `ResolvePagerState` (line 104) complete the persistence.
+  - **Route pinning, leaving and teardown**: `_ownRoutePath` (`DataGridListPageBase.cs:337`), `GetRoutePath()` (`DataGridListPageBase.Navigation.cs:114`) and `IsOwnRouteCurrent()` (`DataGridListPageBase.Navigation.cs:140`, false once `_navigatingAway` is set, line 141, then an `OrdinalIgnoreCase` compare at line 142) drop a stale write after navigation. `NavigateAway(uri, forceLoad, replace)` (`DataGridListPageBase.Navigation.cs:160`) is what a derived page calls instead of `NavigationManager.NavigateTo` when it redirects in response to a same-route navigation: it sets `_navigatingAway` (line 164), so the base neither reloads on that location change nor mirrors its state to the URL, because the base's replace navigation, landing after the redirect, cancelled it (summary, A-23 at line 150). `DisposeAsync` (`DataGridListPageBase.Disposal.cs:6`), `Dispose(bool)` (line 34), `UnsubscribeLocationChanged` (line 50) and `Dispose` (line 59) release the subscription, the scroll module and the CTS, `_disposed`-idempotent. [`PersistedGridState`](#persistedgridstate) closes the main file at `DataGridListPageBase.cs:343`.
+- **Why it's built this way**: every concern here was independently re-implemented (and re-broken) on individual pages before being lifted into one base, so a single fix now propagates to every list page at once. The four-channel persistence covers how a user can leave and return to a list (browser back, in-app navigation, refresh or `forceLoad`, a shared link), and the column filters and restored sort now travel the same way, so none of those paths silently drops part of what the user set. The delegate signature mirrors [`IEntityService<TEntityDTO, TIdentifierType>`](#ientityservicetentitydto-tidentifiertype)`.GetPagedAsync` exactly (remarks, `DataGridListPageBase.PagedLoad.cs:22-31`), so a page passes a method group with no adapter. The partial files give each concern its own file (navigation, layout, first render, restore, column filters, paged load, fetch, fetch parameters, state persistence, disposal), so no part runs past 344 lines while the type stays one component. The phone reload moved here from [`ListPageActions`](#listpageactions) because it must save the page's filters, which a static helper cannot read.
 - **Where it's used**: base class for the list pages in both apps, including ADC's `PublicSessionListView` and `PublicSessionList` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Sessions/`), ADC's `EventFilteredListPageBase` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Common/EventFilteredListPageBase.cs`), and Engagement's `AttendeeSearchPanel` (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/CheckIns/AttendeeSearchPanel.razor.cs`); Common's `ListPageShell` and `InfiniteScrollSentinel` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Lists/`) reference it. Covered by bUnit tests at `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Common/DataGridListPageBaseTests.cs` and, beside it, `DataGridListPageBaseLifecycleTests.cs`, `DataGridListPageBaseFilterStateTests.cs` and `DataGridListPageBaseMobileFetchTests.cs`, plus the conformance probe `Conformance/ProbeListPage.cs`.
-- **Caveats / not-in-source**: three BL0005-related members set `grid.CurrentPage` from outside the component (justifications inlined at lines 434 and 843). The prerender optimization assumes a warm backend; under a cold one the prerender fetch times out at 5 s and the interactive pass refills the grid. The `list-page-scroll.js` module and `ListNoRecordsContent` are referenced here only by name, so their behavior is not verifiable from these `.cs` files. The route comparison is `Ordinal` in `OnLocationChanged` (line 357) but `OrdinalIgnoreCase` in `IsOwnRouteCurrent` (line 1969); the source does not state why the two differ.
+- **Caveats / not-in-source**: two members set `grid.CurrentPage` from outside the component, each BL0005-suppressed with an inline justification (`DataGridListPageBase.Navigation.cs:105`, `DataGridListPageBase.Restore.cs:28`). The prerender optimization assumes a warm backend; under a cold one the prerender fetch times out at 5 s and the interactive pass refills the grid. The `list-page-scroll.js` module and `ListNoRecordsContent` are referenced here only by name, so their behavior is not verifiable from these `.cs` files. The route comparison is `Ordinal` in `OnLocationChanged` (`DataGridListPageBase.Navigation.cs:28`) but `OrdinalIgnoreCase` in `IsOwnRouteCurrent` (`DataGridListPageBase.Navigation.cs:142`); the source does not state why the two differ.
 
 ### TwoFactorEnrollmentPanel
 
@@ -3032,7 +3125,7 @@ lives.
 - **Concept reinforced, the resource-anchor type.** The idiom is introduced in full at [`SharedResource`](#sharedresource): ASP.NET Core's `IStringLocalizer<T>` resolves keys against the `.resx` whose base name matches `T`, so a dedicated empty class becomes the *name* of a shared string table. `MudTranslations` is the second anchor, scoped to third-party chrome rather than app chrome. `[Rubric §27, Internationalization]` assesses whether *all* user-visible copy follows the active culture, including the component library's; `[Rubric §20, Design System & Theming]` assesses a coherent design system, and a pager that still reads "Rows per page" under an `es` UI would break that coherence at exactly the surface the user interacts with most.
 - **Walkthrough**: there are no members. The whole contract is "be a public sealed type named `MudTranslations` in this namespace, with sibling `.resx` files whose keys match MudBlazor's `LanguageResource`". The doc comment (lines 3-9) records the verbatim-English-mirror invariant.
 - **Why it's built this way**: MudBlazor exposes exactly one extension point for translating its built-in strings (an injectable `MudLocalizer`), and it needs some resource base to read from. A separate anchor keeps the library's keys in their own table, mirroring the upstream names one to one, cleanly apart from the app's own [`SharedResource`](#sharedresource) chrome. This is the [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html) way to translate a dependency you do not own.
-- **Where it's used**: injected as `IStringLocalizer<MudTranslations>` by [`ResxMudLocalizer`](#resxmudlocalizer), which `AddUIShared` registers as MudBlazor's `MudLocalizer` via `TryAddTransient` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:130`). Because resolution flows through the DI `IStringLocalizerFactory`, the [`PseudoStringLocalizerFactory`](#pseudostringlocalizerfactory) decorator registered at `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:124` reaches these strings too.
+- **Where it's used**: injected as `IStringLocalizer<MudTranslations>` by [`ResxMudLocalizer`](#resxmudlocalizer), which `AddUIShared` registers as MudBlazor's `MudLocalizer` via `TryAddTransient` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:142`). Because resolution flows through the DI `IStringLocalizerFactory`, the [`PseudoStringLocalizerFactory`](#pseudostringlocalizerfactory) decorator registered at `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:136` reaches these strings too.
 - **Caveats / not-in-source**: the `.resx` files and their per-key match to MudBlazor v9.6.0's `LanguageResource` are resources, not `.cs`; individual key contents are not enumerated here.
 
 ### PhoneDeliveryLine
@@ -3055,7 +3148,7 @@ lives.
 - **Concept introduced, the resource-anchor type.** `[Rubric §27, Internationalization]` assesses whether user-facing copy is externalized to per-culture resources keyed stably rather than hard-coded. ASP.NET Core's `IStringLocalizer<T>` convention resolves keys against the resource file whose base name matches the type `T`, so a dedicated empty class becomes the *name* that ties many components to one shared string table: injecting `IStringLocalizer<SharedResource>` anywhere reads the same dotted, stable keys (`Common.Error.Load`, `Grid.Snackbar.LoadCancelled`, `Auth.Sessions.Title`). The doc comment (lines 3-8) enumerates the chrome it covers: buttons, layout labels, snackbar and error templates, and the culture- and theme-switcher text. Its counterpart for library chrome is [`MudTranslations`](#mudtranslations).
 - **Walkthrough**: there are no members. The whole contract is "be a public sealed type named `SharedResource` in this namespace, with sibling `.resx` files". The work lives in the key/value pairs and in the localization middleware that resolves them by culture.
 - **Why it's built this way**: a marker type is the idiomatic ASP.NET Core way to scope a shared resource table without inventing a real class, and one anchor keeps the chrome strings in a single table every component shares ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)).
-- **Where it's used**: injected as `IStringLocalizer<SharedResource>` by [`DataGridListPageBase<TDto>`](#datagridlistpagebasetdto) for its cancellation toast and its `Result` error rendering (`DataGridListPageBase.cs:27`), by [`Sessions`](#sessions) for every label on the devices page (`Sessions.razor.cs:35`), by the auth pages for their field labels and messages, and handed to [`ErrorMessages.Configure`](#errormessages) from the root layout (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/MainLayout.razor:103`) so the static helper resolves the same table.
+- **Where it's used**: injected as `IStringLocalizer<SharedResource>` by [`DataGridListPageBase<TDto>`](#datagridlistpagebasetdto) for its cancellation toast and its `Result` error rendering (`DataGridListPageBase.cs:24`), by [`Sessions`](#sessions) for every label on the devices page (`Sessions.razor.cs:35`), by the auth pages for their field labels and messages, and handed to [`ErrorMessages.Configure`](#errormessages) from the root layout (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/MainLayout.razor:103`) so the static helper resolves the same table.
 - **Caveats / not-in-source**: the `.resx` files are resources, not `.cs`; their per-key contents are not enumerated here.
 
 ### AuthFieldMessages
@@ -3065,9 +3158,9 @@ lives.
 - **What it is**: a static lookup of the localized validation messages the auth page models attach to their form fields (first name, last name, email, password, confirm password, token), resolved from the shared resource table.
 - **Depends on**: [`SharedResource`](#sharedresource) only, as the type that names the `.resx` table; it builds a `ResourceManager` over `typeof(SharedResource).FullName` and `typeof(SharedResource).Assembly` (line 21).
 - **Concept**: the validation-attribute counterpart to injecting `IStringLocalizer<SharedResource>`. A DataAnnotations attribute on a model property needs its message at attribute-evaluation time, where there is no DI container to inject a localizer from, so the messages are static properties read through a `ResourceManager` on demand. Each property is a one-line `Get("Auth.Field.<Field>.<Rule>")` call (lines 24-42): `FirstNameRequired`, `LastNameRequired`, `EmailRequired`, `EmailInvalid`, `PasswordRequired`, `PasswordMaxLength`, `PasswordComplexity`, `ConfirmPasswordRequired`, `ConfirmPasswordMismatch` and `TokenRequired`. `[Rubric §27, Internationalization]` assesses that user-facing copy is externalized to per-culture resources.
-- **Walkthrough**: `Get` (line 44) calls `Resources.GetString(key, CultureInfo.CurrentUICulture)` and falls back to the key itself when the entry is missing, so a missing translation shows a stable dotted key rather than throwing or rendering blank. Because it reads `CurrentUICulture` on every access, the message follows the active culture at the moment the validator runs.
+- **Walkthrough**: `Get(string resourceName)` (line 44) calls `Resources.GetString(resourceName, CultureInfo.CurrentUICulture)` and falls back to the resource name itself when the entry is missing, so a missing translation shows a stable dotted key rather than throwing or rendering blank. Because it reads `CurrentUICulture` on every access, the message follows the active culture at the moment the validator runs.
 - **Why it's built this way**: keeping the auth messages in the same `SharedResource` table as the rest of the chrome means one `.resx` pair per locale ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)) rather than a second resource file just for validation text. The type is `internal`, so it is an implementation detail of this assembly, not framework surface.
-- **Where it's used**: the auth page models `RegisterModel.cs` (10 references), `ResetPasswordModel.cs` (9), `LoginModel.cs` (4) and `ForgotPasswordModel.cs` (3), all under `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/`.
+- **Where it's used**: the auth page models `RegisterModel.cs` (10 references), `ResetPasswordModel.cs` (9), `LoginModel.cs` (4) and `ForgotPasswordModel.cs` (3), all under `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/`, plus one read outside the page models: [`ChangePasswordCard`](#changepasswordcard) uses `AuthFieldMessages.PasswordComplexity` as its new-password complexity message (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/ChangePasswordCard.razor.cs:122`).
 - **Caveats / not-in-source**: the `Auth.Field.*` keys live in the `SharedResource` `.resx` files, which are resources rather than `.cs`, so their per-key text is not enumerated here. How the model attributes bind to these properties (for example through `ErrorMessageResourceType`) is in the model files, not in this type.
 
 ### NotificationSendModel
@@ -3261,7 +3354,7 @@ lives.
   [BrowserPasskeyCapability](group-26-device-capability-layer.md#browserpasskeycapability)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Auth/BrowserPasskeyCapability.cs:27`),
   [ViewerTimeZone](#viewertimezone)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Culture/ViewerTimeZone.cs:30`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Culture/ViewerTimeZone.cs:31`),
   [PendingToastService](#pendingtoastservice) (`PendingToastService.cs:21`),
   [AppLockInertBackground](#applockinertbackground)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Capabilities/AppLockInertBackground.cs:20`)
@@ -3360,8 +3453,8 @@ lives.
 - **Why it's built this way**: inserting at the front instead of using `TryAdd` or `Configure` is what
   lets the call sit inside `AddUIShared` without caring whether the host called `AddMudServices`
   earlier or later. The DI comment says exactly that
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:132-134`).
-- **Where it's used**: called once from `AddUIShared` (`DependencyInjection.cs:135`). Pinned by
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:144-146`).
+- **Where it's used**: called once from `AddUIShared` (`DependencyInjection.cs:147`). Pinned by
   `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Registrations/SnackbarDefaultsTests.cs`.
 - **Caveats / not-in-source**: the idempotence check matches on `ImplementationType`, so a host that
   registers its own `IConfigureOptions<SnackbarConfiguration>` is unaffected by it and simply runs
@@ -3415,8 +3508,8 @@ lives.
   which is what makes the "update only scroll position" and "update only density" paths in the
   services one-liners.
 - **Where it's used**: produced and consumed by both list-page state services and by
-  [DataGridListPageBase<TDto>](#datagridlistpagebasetdto) (`DataGridListPageBase.cs:878-880`, where a
-  non-empty `ColumnFilters` also counts as restorable state, and `DataGridListPageBase.cs:882`);
+  [DataGridListPageBase<TDto>](#datagridlistpagebasetdto) (`DataGridListPageBase.Restore.cs:63-65`, where a
+  non-empty `ColumnFilters` also counts as restorable state, and `DataGridListPageBase.Restore.cs:67`);
   serialized to `sessionStorage` as JSON and encoded into the query string. The column-filter half is
   read back by `RestoreColumnFilters`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.ColumnFilters.cs:29-32`).
@@ -3425,7 +3518,7 @@ lives.
 
 ### MudAppDialogService
 
-> MMCA.Common.UI · `MMCA.Common.UI.Services` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/MudAppDialogService.cs:13` · Level 1 · class (internal sealed)
+> MMCA.Common.UI · `MMCA.Common.UI.Services` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/MudAppDialogService.cs:15` · Level 1 · class (internal sealed)
 
 - **What it is**: the MudBlazor-backed implementation of the framework's confirm-prompt facade. All
   three of its overloads open the shared `ConfirmationDialog` component and reduce the answer to a
@@ -3436,28 +3529,28 @@ lives.
   the usings at `MudAppDialogService.cs:1-3`. It has no other state.
 - **Concept introduced, quarantining the component library behind a facade.**
   `[Rubric §15, Best Practices & Code Quality]` assesses how much of the codebase would have to change if a vendor
-  dependency changed; the class comment (`MudAppDialogService.cs:7-12`) records the answer for dialogs:
+  dependency changed; the class comment (`MudAppDialogService.cs:7-14`) records the answer for dialogs:
   this type and [MudToastService](#mudtoastservice) are the only two types in the framework that name a
   component-library service. (The facade registration doc adds the one other type that touches
   MudBlazor's `ISnackbar`, [StaleToastSweeper](#staletoastsweeper), plus the `ConfirmationDialog` this
-  class opens: `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:275-278`.)
+  class opens: `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:292-295`.)
   `[Rubric §14, Testability]` is the other half of the payoff, spelled out on the interface
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Interfaces/IAppDialogService.cs:12-16`):
   a test can answer the prompt with a stub instead of driving a rendered dialog.
 - **Walkthrough**
-  - The primary constructor takes MudBlazor's `IDialogService` (`MudAppDialogService.cs:13`); the class
+  - The primary constructor takes MudBlazor's `IDialogService` (`MudAppDialogService.cs:15`); the class
     is `internal`, so consumers only ever see the interface.
   - The four-argument `ConfirmAsync(string title, string message, string confirmText, string cancelText)`
-    (`MudAppDialogService.cs:16-17`) is the non-destructive case: it forwards to the five-argument
+    (`MudAppDialogService.cs:18-19`) is the non-destructive case: it forwards to the five-argument
     overload with `destructive: false`. The labels are already localized by the caller, per the
     interface doc (`IAppDialogService.cs:25-28`).
-  - The five-argument `ConfirmAsync(..., bool destructive)` (`MudAppDialogService.cs:20-21`) hands
+  - The five-argument `ConfirmAsync(..., bool destructive)` (`MudAppDialogService.cs:22-23`) hands
     everything to `ConfirmationDialog.ShowAsync`. `destructive` is documented on the interface
     (`IAppDialogService.cs:40-43`) as "confirming destroys or ends something (a delete, a lock, a
     sign-out)", and the dialog draws the confirm button in the error color instead of the primary one
     (`ConfirmationDialog.razor:15`).
   - The six-argument `ConfirmAsync(..., bool destructive, string confirmTestId)`
-    (`MudAppDialogService.cs:24-25`) passes a caller-chosen `data-testid` for the confirming button
+    (`MudAppDialogService.cs:26-27`) passes a caller-chosen `data-testid` for the confirming button
     through to `ConfirmationDialog.ShowAsync`, so an end-to-end test can target one specific prompt
     (`IAppDialogService.cs:47-59`). Without it the button carries `DefaultConfirmTestId`,
     `"confirm-action"` (`ConfirmationDialog.razor:21` and `ConfirmationDialog.razor:15`);
@@ -3479,8 +3572,8 @@ lives.
   delete prompt built on it (`IAppDialogService.cs:3-7`). Keeping the implementation `internal` and registered by
   `AddUIShared` means an app cannot accidentally depend on the MudBlazor type through this path.
 - **Where it's used**: registered with
-  `TryAddScoped<IAppDialogService, MudAppDialogService>()` (`DependencyInjection.cs:292`, under the
-  facade-registration doc at `DependencyInjection.cs:271-288`). Consumers resolve the interface: the
+  `TryAddScoped<IAppDialogService, MudAppDialogService>()` (`DependencyInjection.cs:309`, under the
+  facade-registration doc at `DependencyInjection.cs:288-305`). Consumers resolve the interface: the
   shared `DeleteConfirmation` component, through the `confirmTestId` overload
   (`DeleteConfirmation.razor:33`), the shared `UnsavedChangesGuard` component
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/UnsavedChangesGuard.razor:14` and
@@ -3594,12 +3687,12 @@ lives.
   URI used to stamp grid parameters onto the next page's URL and issue a spurious navigation that
   disposed it mid-load, and detail pages reached by clicking a list row had their first data fetch
   canceled about 66ms in, leaving them stuck on their loading state.
-- **Where it's used**: registered `TryAddScoped` (`DependencyInjection.cs:226`) and injected into
+- **Where it's used**: registered `TryAddScoped` (`DependencyInjection.cs:243`) and injected into
   [DataGridListPageBase<TDto>](#datagridlistpagebasetdto)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:30`), which
-  reads the URL on initialization and on parameter changes (`DataGridListPageBase.cs:293` and
-  `DataGridListPageBase.cs:371`) and writes it back after a grid or filter change
-  (`DataGridListPageBase.cs:1853` and `DataGridListPageBase.cs:1930`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:27`), which
+  reads the URL on initialization and on location changes (`DataGridListPageBase.cs:290` and
+  `DataGridListPageBase.Navigation.cs:42`) and writes it back after a grid, filter or density change
+  (`DataGridListPageBase.StatePersistence.cs:50` and `DataGridListPageBase.StatePersistence.cs:127`).
 
 ---
 
@@ -3671,31 +3764,31 @@ lives.
   calling page", which is why this class swallows what [LazyJsModule](#lazyjsmodule) deliberately does
   not. Scoped registration means one instance per circuit, so the in-memory dictionary is naturally
   per-user without any keying by identity.
-- **Where it's used**: registered `TryAddScoped` (`DependencyInjection.cs:225`) and injected into
-  [DataGridListPageBase<TDto>](#datagridlistpagebasetdto) (`DataGridListPageBase.cs:29`), which reads
-  it during state restore (`DataGridListPageBase.cs:295`), recovers from session on first render
-  through `RecoverFromSessionAsync` (`DataGridListPageBase.cs:588`) and applies the returned entry
-  rather than re-reading the dictionary (`DataGridListPageBase.cs:654` and
-  `DataGridListPageBase.cs:666`), records scroll offsets (`DataGridListPageBase.cs:821`), and
-  saves plus persists after grid and density changes (`DataGridListPageBase.cs:1832-1859` and
-  `DataGridListPageBase.cs:1925-1934`). [JwtAuthenticationStateProvider](#jwtauthenticationstateprovider)
+- **Where it's used**: registered `TryAddScoped` (`DependencyInjection.cs:242`) and injected into
+  [DataGridListPageBase<TDto>](#datagridlistpagebasetdto) (`DataGridListPageBase.cs:26`), which reads
+  it during state restore (`DataGridListPageBase.cs:292`), recovers from session on first render
+  through `RecoverFromSessionAsync` (`DataGridListPageBase.FirstRender.cs:102`) and applies the returned entry
+  rather than re-reading the dictionary (`DataGridListPageBase.FirstRender.cs:162` and
+  `DataGridListPageBase.FirstRender.cs:168-169`), records scroll offsets (`DataGridListPageBase.FirstRender.cs:334-335`), and
+  saves plus persists after grid and density changes (`DataGridListPageBase.StatePersistence.cs:19-58` and
+  `DataGridListPageBase.StatePersistence.cs:113-133`). [JwtAuthenticationStateProvider](#jwtauthenticationstateprovider)
   takes it as an optional dependency
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:43`)
-  and calls `ClearAsync` on sign-in and sign-out (`JwtAuthenticationStateProvider.cs:141`,
-  `JwtAuthenticationStateProvider.cs:149` and `JwtAuthenticationStateProvider.cs:153-154`); the
+  and calls `ClearAsync` on sign-in and sign-out (`JwtAuthenticationStateProvider.cs:171`,
+  `JwtAuthenticationStateProvider.cs:182` and `JwtAuthenticationStateProvider.cs:191-192`); the
   session-ended handler cannot await, so it relies on the synchronous in-memory clear
   (`JwtAuthenticationStateProvider.cs:147-148`).
 
 ---
 
 ### MudToastService
-> MMCA.Common.UI · `MMCA.Common.UI.Services` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/MudToastService.cs:33` · Level 2 · class (internal sealed)
+> MMCA.Common.UI · `MMCA.Common.UI.Services` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/MudToastService.cs:35` · Level 2 · class (internal sealed)
 
 - **What it is**: the MudBlazor-backed [IToastService](#itoastservice). It is one of only two types in
   the framework that name a component-library service, the other being its sibling
   [MudAppDialogService](#mudappdialogservice).
 - **Depends on**: [IToastService](#itoastservice) (the contract implemented at
-  `MudToastService.cs:33`) and [ToastSeverity](#toastseverity) (the vendor-neutral level, taken as a
+  `MudToastService.cs:35`) and [ToastSeverity](#toastseverity) (the vendor-neutral level, taken as a
   `Show` parameter at line 56 and switched over at lines 205-210); MudBlazor's `ISnackbar` (held in a
   private field, line 35), `Snackbar`, `Severity`, `Variant`, `Color` and `SnackbarOptions`, and
   `Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder` (ASP.NET Core) for the one method that
@@ -3706,7 +3799,7 @@ lives.
   `IToastService`; apart from this class and `MudAppDialogService` (and the `ConfirmationDialog` the
   latter opens), the only framework type that names MudBlazor's `ISnackbar` is
   [StaleToastSweeper](#staletoastsweeper), and the DI comment says so outright
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:275-280`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:292-297`).
   `[Rubric §14, Testability & Test Strategy]` is the practical payoff: a test records toasts against
   the interface without rendering a snackbar host, which is how
   [ResultUiExtensions](#resultuiextensions)`.NotifyOnFailure` can be tested at all
@@ -3754,7 +3847,7 @@ lives.
     service raised (lines 139-145), then adds the new one and subscribes `ForgetPinned` to its
     `OnClose` (lines 149-154). The newest is therefore always the one on screen. The class comment states the
     scope: only toasts this service added are ever removed, timed toasts and snackbars raised
-    elsewhere are untouched (`MudToastService.cs:18-27`), and the tracking is per circuit or per app
+    elsewhere are untouched (`MudToastService.cs:20-29`), and the tracking is per circuit or per app
     because the service is scoped, with a lock because close events arrive on timer threads (lines
     28-31). A null return from `add()` means the host's duplicate prevention suppressed the toast, so
     there is nothing to track (comment at line 148).
@@ -3784,15 +3877,15 @@ lives.
 - **Why it's built this way**: keeping the vendor type behind a facade is what makes the component
   library swappable in principle and mockable in practice, and it is the reason the framework ships
   `AddCommonUiFacades()` as its own registration
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:289-295`), factored out so a
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:306-312`), factored out so a
   bUnit harness can register exactly these three services (toast, dialog and pending toast) without
   pulling in the whole shared-UI surface (comment at lines 283-286). Every method returns `void`: a
   toast is fire-and-forget by design, and MudBlazor's `ISnackbar.Add` is synchronous. The pinned-toast
   eviction exists because a notification burst is the one case where fire-and-forget silently loses
   the newest message.
 - **Where it's used**: registered by `AddCommonUiFacades` with `TryAddScoped`
-  (`DependencyInjection.cs:291`), which `AddUIShared` calls for every host
-  (`DependencyInjection.cs:193`). Consumers resolve `IToastService`, never this type: the framework's
+  (`DependencyInjection.cs:308`), which `AddUIShared` calls for every host
+  (`DependencyInjection.cs:205`). Consumers resolve `IToastService`, never this type: the framework's
   `NotificationListener` raises an incoming push as a persistent toast
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Notifications/NotificationListener.razor:49`),
   [ResultUiExtensions](#resultuiextensions)`.NotifyOnFailure` turns a failed
@@ -3856,7 +3949,7 @@ lives.
   the same action signs the user out of an `[Authorize]` page, because the re-render disposes the page
   and cancels that token, silently dropping the toast (`IPendingToastService.cs:24-29`).
 - **Where it's used**: registered by `AddCommonUiFacades` with
-  `TryAddScoped<IPendingToastService, PendingToastService>()` (`DependencyInjection.cs:293`). The shared
+  `TryAddScoped<IPendingToastService, PendingToastService>()` (`DependencyInjection.cs:310`). The shared
   layout renders `PendingToastHost` (`Layout/MainLayout.razor:19`), which calls `TakeAsync` on its first
   interactive render (`Components/Notifications/PendingToastHost.razor:18`) and shows the result through
   [IToastService](#itoastservice). ADC's `Profile` page queues through it before a forced reload
@@ -3871,19 +3964,19 @@ lives.
   flags from: one `Sources` list of API route prefixes, in display order (line 12, default empty).
 - **Depends on**: nothing first-party; bound through the BCL options pattern (`IOptions<T>`).
 - **Concept**: no new concept. It is the plain options class the registration call fills, so a
-  multi-service host lists every service's flags in one table (`DependencyInjection.cs:450-452`).
+  multi-service host lists every service's flags in one table (`DependencyInjection.cs:472-474`).
 - **Walkthrough**: `Sources` (line 12) is a settable `IReadOnlyList<string>` initialised to `[]`.
   `AddFeatureFlagAdministrationUI(params string[] sources)` appends to it rather than replacing it
-  (`options.Sources = [.. options.Sources, .. sources]`, `DependencyInjection.cs:462-463`), so two calls
+  (`options.Sources = [.. options.Sources, .. sources]`, `DependencyInjection.cs:484-485`), so two calls
   accumulate their prefixes.
 - **Why it's built this way**: the page reads it as a fallback only: `EffectiveSources` is the page's own
   `Sources` parameter when supplied, else this options value
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/FeatureFlagAdmin.razor.cs:76`),
   and the page shows a source column only when more than one source is in play (line 79).
 - **Where it's used**: configured by [DependencyInjection](#dependencyinjection-2)
-  (`DependencyInjection.cs:462`); injected into [FeatureFlagAdmin](#featureflagadmin)
+  (`DependencyInjection.cs:484`); injected into [FeatureFlagAdmin](#featureflagadmin)
   (`FeatureFlagAdmin.razor.cs:74`); ADC's Conference UI module registers its sources
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:56`); pinned by
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:58`); pinned by
   `FeatureFlagAdminTests.cs`.
 
 ### IFeatureFlagAdminUIService
@@ -3909,9 +4002,9 @@ lives.
   a bare `Result`.
 - **Why it's built this way**: the opt-in UI half of reloadable feature flags
   ([ADR-031](https://ivanball.github.io/docs/adr/031-feature-flag-management.html)); an app that calls
-  no `AddFeatureFlagAdministrationUI` registers nothing (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:448-470`).
+  no `AddFeatureFlagAdministrationUI` registers nothing (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:483-505`).
 - **Where it's used**: registered with [FeatureFlagAdminService](#featureflagadminservice) by
-  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:465`); injected into
+  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:500`); injected into
   [FeatureFlagAdmin](#featureflagadmin) (`FeatureFlagAdmin.razor.cs:70`); mocked in
   `FeatureFlagAdminTests.cs`.
 
@@ -3936,9 +4029,9 @@ lives.
   ...)` (line 27), `PromoteAsync(clientId, ...)` (line 33), `RevokeAsync(clientId, ...)` (line 39).
 - **Why it's built this way**: the UI opt-in of machine clients
   ([ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)),
-  registered only by `AddMachineClientAdministrationUI` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:357-370`).
+  registered only by `AddMachineClientAdministrationUI` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:392-405`).
 - **Where it's used**: registered with [MachineClientAdminService](#machineclientadminservice) by
-  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:367`); injected into
+  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:402`); injected into
   [MachineClientAdmin](#machineclientadmin)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/MachineClientAdmin.razor.cs:50`);
   mocked in `MachineClientAdminTests.cs`.
@@ -4030,7 +4123,7 @@ lives.
 - **Why it's built this way**: opt-in through `AddSupportAccessLogUI`; an app that serves no support
   access log registers nothing (`DependencyInjection.cs:381-397`).
 - **Where it's used**: registered with [ViewAsGrantsService](#viewasgrantsservice) by
-  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:385`); injected into
+  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:420`); injected into
   [SupportAccessLog](#supportaccesslog)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/SupportAccessLog.razor.cs:67`);
   ADC's Identity UI module opts in
@@ -4109,7 +4202,7 @@ lives.
   [FeatureFlagAdminUIOptions](#featureflagadminuioptions)
   ([ADR-031](https://ivanball.github.io/docs/adr/031-feature-flag-management.html)).
 - **Where it's used**: registered against [IFeatureFlagAdminUIService](#ifeatureflagadminuiservice) by
-  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:465`), and reached by
+  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:500`), and reached by
   [FeatureFlagAdmin](#featureflagadmin) through that interface.
 
 ### MachineClientAdminService
@@ -4140,7 +4233,7 @@ lives.
   ([ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)).
 - **Where it's used**: registered against
   [IMachineClientAdminUIService](#imachineclientadminuiservice) by
-  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:367`); ADC's Identity UI module
+  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:402`); ADC's Identity UI module
   opts in (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/DependencyInjection.cs:46`).
 - **Caveats / not-in-source**: unlike `UserAdminService<TUserDto>`, no source comment states why the
   POSTs skip retry; the reasoning above is read from the call shape.
@@ -4192,7 +4285,7 @@ lives.
 
 ### ViewAsGrantsService
 
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Administration` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Administration/ViewAsGrantsService.cs:24` · Level 4 · class (sealed)
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Administration` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Administration/ViewAsGrantsService.cs:24` · Level 5 · class (sealed)
 
 - **What it is**: the HTTP implementation of [IViewAsGrantsUIService](#iviewasgrantsuiservice): one
   paged GET against `Admin/ViewAsGrants`, with the filters encoded as a query string.
@@ -4218,7 +4311,7 @@ lives.
   ([ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html)), so the
   client has one GET and nothing else.
 - **Where it's used**: registered against [IViewAsGrantsUIService](#iviewasgrantsuiservice) by
-  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:385`); `BuildUrl` is pinned by
+  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:420`); `BuildUrl` is pinned by
   `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Administration/ViewAsGrantsServiceTests.cs`.
 
 ### UserAdminService<TUserDto>
@@ -4271,6 +4364,914 @@ lives.
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`); consumed by ADC's
   `UserDetail.razor.cs`.
 
+### ApiFile
+
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ApiFile.cs:17` · Level 0 · record (sealed, positional)
+
+- **What it is**: the value a file download comes back as: the response body's bytes, the file name
+  the server offered and the media type, read whole by [ApiFileFetcher](#apifilefetcher) (record
+  summary, lines 3-5).
+- **Depends on**: nothing first-party. Externals: BCL `byte[]` and `string`.
+- **Concept introduced**: none new; it is the success payload of the `Result<ApiFile>` that
+  [ApiFileFetcher](#apifilefetcher) returns, and that type carries the client contract.
+- **Walkthrough**
+  - `Content` (line 17) is the response body. The `CA1819` suppression (line 16) keeps it a plain
+    array: the bytes are handed straight to a file saver or share sheet that takes an array, and a
+    defensive copy per read would only add allocation.
+  - `FileName` (line 17) is the file name the `Content-Disposition` header carries, `filename*`
+    preferred over `filename` with surrounding quotes removed, or `null` when the header names none
+    (parameter doc, lines 7-11). The doc calls it the server's value, to be sanitized before it is
+    used as a path.
+  - `ContentType` (line 17) is the media type of the `Content-Type` header (for example `text/csv`),
+    or `null` when the response carries none (lines 12-15).
+- **Why it's built this way**: an immutable positional record keeps the three facts a download needs
+  together; the header parsing (which file-name form wins, the quote trimming) lives in the fetcher
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ApiFileFetcher.cs:156-159`), so the
+  record carries only results.
+- **Where it's used**: produced only by [ApiFileFetcher](#apifilefetcher) (`ApiFileFetcher.cs:159`).
+  [ApiFileDownloadButton](#apifiledownloadbutton) keeps only `Content`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/ApiFileDownloadButton.razor.cs:229`),
+  and the ADC [UserService](group-24-identity-module.md#userservice) export maps it to a
+  `(Content, FileName)` pair
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Services/UserService.cs:113`).
+- **Caveats**: neither the record nor the fetcher sanitizes `FileName` (the fetcher only trims
+  quotes, `ApiFileFetcher.cs:157`), so a caller that writes it to disk must sanitize it itself.
+
+### HttpResultExecutor
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/HttpResultExecutor.cs:35` · Level 3 · class (static)
+
+- **What it is**: the wrapper every UI service call runs inside. It converts the faults that survive
+  after a response has been handled, a refused connection, a DNS failure, a broken stream, a client
+  timeout, into failed [Result](group-01-result-error-handling.md#result) values, so a service method
+  typed as returning a `Result` really does return one.
+- **Depends on**: [Result](group-01-result-error-handling.md#result) and its generic sibling
+  `Result<T>`, plus [Error](group-01-result-error-handling.md#error) for the failure it mints
+  (`HttpResultExecutor.cs:2,133,136`); `System.Text.Json` and `System.Net.Http` (BCL) plus `Polly`
+  (`HttpResultExecutor.cs:3`) for the fault set it recognizes. It is `static` and holds no state, so anything can call it, including services that
+  derive from none of this package's bases.
+- **Concept introduced, the two halves of "a client call never throws".**
+  `[Rubric §9, API & Contract Design]` assesses whether the error channel between client and server is
+  explicit and typed. The framework's answer has two pieces and this is the second one. The first,
+  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader), converts a **response**:
+  it reads the server's ProblemDetails body back into errors with the original
+  [ErrorType](group-01-result-error-handling.md#errortype) intact. This class converts the **absence**
+  of a response, and the class comment states the split outright (lines 12-17). Only with both does a
+  page get to branch on a `Result` instead of writing a `catch`, which is what ADR-013 asks for
+  (`Website/docs-src/adr/013-result-pattern.md`) and what ADR-094 records as the client contract
+  (`Website/docs-src/adr/094-client-entity-data-access.md:82-94`).
+  `[Rubric §29, Resilience, Reliability & Business Continuity]` applies because this is the boundary
+  where an infrastructure fault stops being an exception and becomes something the UI can render.
+- **Concept introduced, cancellation is not a failure.** `[Rubric §24, Forms, Validation & UX Safety]`
+  assesses whether the user-facing outcome of an interaction is honest. A page cancels its own work all
+  the time: a disposed component, a grid fetch superseded by the next keystroke. Reporting that back as
+  an error would paint a message for something the user never did. The class therefore distinguishes
+  two identically typed exceptions by inspecting the token, and documents the rule on itself
+  (lines 18-24).
+- **Walkthrough**
+  - Two public constants name the failures it can mint, `TransportErrorCode = "Http.TransportFailure"`
+    (line 38) and `TimeoutErrorCode = "Http.Timeout"` (line 41). They are public because they are the
+    branch a page uses when it needs different wording; the two English messages are `internal`
+    constants (lines 43-47), internal rather than private so that
+    [ResultUiExtensions](#resultuiextensions) can recognize the executor's own sentence
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:411-416`).
+  - `ExecuteAsync(Func<Task<Result>>, CancellationToken)` (line 56) and its generic twin
+    `ExecuteAsync<T>(Func<Task<Result<T>>>, CancellationToken)` (line 91) are the whole public surface.
+    Both are structurally identical, and both start with `ArgumentNullException.ThrowIfNull` (lines 58,
+    93) and `cancellationToken.ThrowIfCancellationRequested()` (lines 63, 98). The pre-check is
+    explained in the source (lines 60-62): an already-abandoned call must never reach the network, and
+    the propagation contract has to hold even for an operation that would complete without ever
+    observing the token.
+  - The `try` simply awaits the caller's operation (lines 67, 102). Everything interesting is in the
+    three catch clauses, and their order is the design.
+  - `catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)` rethrows
+    (lines 69-72, 104-107). This filter is the entire mechanism: the caller's token being cancelled is
+    what identifies the exception as the caller's own.
+  - The unfiltered `catch (OperationCanceledException)` (lines 73, 108) is therefore the other case:
+    `HttpClient` gave up on its own timeout, which raises the same exception type with the token not
+    cancelled. That one becomes a failure carrying `TimeoutError()` (lines 75, 110).
+  - `catch (Exception exception) when (IsTransportFault(exception))` (lines 77, 112) filters rather
+    than catching broadly, so nothing outside the recognized set is swallowed. `IsTransportFault`
+    (line 127) admits four types: `HttpRequestException`, `IOException`, `JsonException` and
+    Polly's `ExecutionRejectedException` (line 128), the base of `TimeoutRejectedException` and
+    `BrokenCircuitException`, so a client resilience pipeline that refuses to run or finish the call
+    also becomes a failure (`HttpResultExecutor.cs:3` imports `Polly`). The comment above it draws the
+    line explicitly (lines 118-126): anything else is a programming fault and keeps travelling as an
+    exception.
+  - `TransportError` (line 130) puts the exception's own text on the error's `Source` rather than its
+    `Message` (lines 131-133), because that text is diagnostic detail: not localizable, and not safe to
+    render verbatim. `TimeoutError` (line 135) carries no detail at all.
+- **Why it's built this way**: the class comment records the third consequence of the split (lines
+  25-33): a transport failure never reached a server, so nothing localized it on the way back, which is
+  why the two messages are English literals and why the codes are public. A page that needs translated
+  wording does not read the synthesized message: `ResultUiExtensions.LocalizedErrorMessage` translates
+  these two by their code, first through the localizer the page passes and then, when that has no such
+  key, through the framework's own `SharedResource` pair for the current UI culture, and a page can
+  also branch on the code or override the translation with the same key in its own resource pair.
+  Keeping the type static and dependency-free is what lets services outside this package's
+  hierarchy, including a consumer app's hand-written client, adopt the same contract with one call.
+- **Where it's used**: it wraps every dispatch in this package,
+  [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype)
+  (through the inherited `SendRequestAsync` overloads,
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:179,209`),
+  [ChildEntityServiceBase](#childentityservicebase)
+  (directly in `DeleteByIdAsync`,
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:75`, and
+  through the same inherited `SendRequestAsync` overloads for both `PostAsync` overloads, `:45,61`),
+  [AuthUIService](#authuiservice)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:234,247,293,307,334,445`)
+  and [NotificationInboxService](#notificationinboxservice)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Notifications/NotificationInboxService.cs:46,64,84,101`).
+  Outside the framework it is called directly by services that sit outside the base hierarchy: Store's
+  cart and lookup services
+  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/ShoppingCarts/CartStateService.cs:93,140,174,206,260,297`,
+  `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/CustomerLookupService.cs:27,73`,
+  `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/ProductVariantLookupService.cs:29,94`)
+  and Helpdesk's single API client
+  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Services/HelpdeskApiClient.cs:30,50,64,84,95,109,122,138,149`).
+  Its own behavior is pinned by
+  [HttpResultExecutorTests](group-29-testing-infrastructure.md#per-project-test-rollup), including the
+  code literals
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Api/HttpResultExecutorTests.cs:29-30`),
+  the timeout-versus-cancellation split (`:150,164,178`) and the rethrow paths
+  (`:192,206,219,230,240`).
+- **Caveats**: a `JsonException` is classified as a transport fault, so a server that answers 200 with
+  a body the client cannot deserialize produces the same generic "check the connection" message as a
+  refused socket; the distinction is available in the error's `Source` but not in its code. The two
+  user-facing messages are hard-coded English at the source; they reach a localized UI only when the
+  page renders them through `LocalizedErrorMessage`, which replaces the sentence only while the error
+  still carries the executor's own text (`ResultUiExtensions.cs:378-381,409-416`), so a page that displays
+  `Error.Message` directly still shows English.
+
+### PagedReadAll
+
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/PagedReadAll.cs:18` · Level 3 · class (static)
+
+- **What it is**: a helper that reads every row of an entity controller's `/paged` endpoint by
+  requesting page after page until the server's reported total is reached, for hand-written services
+  that need the whole set in one list (class summary, lines 7-10).
+- **Depends on**: [Result](group-01-result-error-handling.md#result) and `Result<T>` for the return
+  shape, [Error](group-01-result-error-handling.md#error) for the truncation failure
+  (`Error.Unexpected`, line 100), and
+  [PagedCollectionResult<T>](group-01-result-error-handling.md#pagedcollectionresultt) with its
+  [PaginationMetadata](group-01-result-error-handling.md#paginationmetadata) for each page (all
+  imported through `MMCA.Common.Shared.Abstractions`, line 3). Externals: BCL `CultureInfo`,
+  `string.Create`, `System.Diagnostics.CodeAnalysis` (lines 1-2).
+- **Concept introduced, a single read truncates silently.** `[Rubric §19, State Management & Data
+  Flow]` assesses whether the data a page holds is the data the server has. The remarks (lines 11-17)
+  record the trap: the API clamps any requested page size to its own maximum
+  (`ApplicationSettings.MaxPageSize`, 500 by default), and the GET-all endpoint ignores `pageSize` and
+  always returns that maximum, so rows past it vanish with nothing to say so. Paging until
+  `PaginationMetadata.TotalItemCount` is reached is the only unbounded route. `[Rubric §29, Resilience,
+  Reliability & Business Continuity]` applies to the loop bound: a server that misreports its total
+  cannot make the client spin forever, and when the bound is what stops the read the caller gets a
+  named failure, not a partial list presented as a complete one.
+- **Walkthrough**
+  - `PageSize` (line 21) is a public `const int` of 500, the API's default maximum, so no request is
+    clamped (summary, line 20). `TruncatedCode` (line 27) is a public `const string` of
+    `"PagedReadAll.Truncated"`, the `Error.Code` of the failure the runaway guard produces (summary,
+    lines 23-26). `MaxPages` (line 33) is a private `const` of 40, the guard of 20,000 rows (summary,
+    lines 29-32).
+  - `LookupPageUrl(string entity, int pageNumber)` (line 48) builds
+    `{entity}/paged?pageNumber=...&pageSize=500&sortColumn=Id&sortDirection=asc&includeFKs=false&includeChildren=false`
+    with `string.Create(CultureInfo.InvariantCulture, ...)` (lines 49-51). Sorting by `Id` ascending
+    keeps consecutive pages from skipping or repeating a row, and the doc comment (lines 35-40) makes
+    the exact text part of a contract: a host that warms its output cache by replaying these URLs must
+    replay them byte for byte. The `CA1055` suppression (lines 44-47) keeps the return a string for
+    that reason, since callers both compose it as text and wrap it as a relative `Uri`.
+  - `ReadAllAsync<T>(Func<int, Task<Result<PagedCollectionResult<T>>>> fetchPage, CancellationToken)`
+    (line 66) null-guards the delegate (line 70) and loops `pageNumber` from 1 to `MaxPages`
+    (line 74). Each iteration checks cancellation first (line 76), fetches the page (line 78), and
+    returns the first failure unchanged as `Result.Failure<List<T>>(result.Errors)` (lines 79-82). An
+    empty page returns `Result.Success(accumulated)` (lines 85-88); otherwise the items are
+    accumulated (line 90) and the method returns success once the count reaches `TotalItemCount`
+    (lines 92-95).
+  - Falling out of the loop means 40 pages were read with the total still unreached, so the method
+    returns `Result.Failure<List<T>>(Error.Unexpected(TruncatedCode, ...))` with a message naming the
+    page cap and the rows read (lines 100-104). The comment (lines 98-99) states the reason: a partial
+    list returned as a success is exactly the silent truncation this type exists to prevent.
+- **Why it's built this way**: the fetch is a delegate rather than an `HttpClient`, so each caller
+  keeps its own transport choice (an authenticated `SendRequestAsync`, or an anonymous
+  [IdempotentReadRetry](#idempotentreadretry) GET) and its own filters, while the paging rule lives
+  once. Returning a `Result` rather than throwing keeps it inside the framework's client contract
+  that a page branches on failures instead of catching them, and the public `TruncatedCode` lets a
+  caller (or a test) tell the guard apart from a server error.
+- **Where it's used**: inside the framework,
+  [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype)`.GetAllAsync`
+  falls back to it when the GET-all answer was cut at the page cap
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:83`), and its
+  page URL reuses `PagedReadAll.PageSize` (`EntityServiceBase.cs:265`). ADC UI services
+  `SpeakerLookupService`
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerLookupService.cs:73`),
+  `EventLookupService` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventLookupService.cs:74`),
+  `CategoryItemLookupService` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Categories/CategoryItemLookupService.cs:76`),
+  `OrganizerFeedbackService`
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Feedback/OrganizerFeedbackService.cs:26,68`),
+  and in Engagement `SessionLookupService`
+  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Lookups/SessionLookupService.cs:26`)
+  and `QuestionLookupService`
+  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Lookups/QuestionLookupService.cs:31`).
+  The ADC Conference service's `SelfHttpOutputCacheWarmupTask` replays URLs in the
+  `LookupPageUrl` shape
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/SelfHttpOutputCacheWarmupTask.cs:42`). Pinned
+  by `PagedReadAllTests`
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Api/PagedReadAllTests.cs`).
+  `OrganizerFeedbackService` composes its own filtered `/paged` URLs with `PagedReadAll.PageSize`
+  rather than `LookupPageUrl` (`OrganizerFeedbackService.cs:31,73`), since it needs an `EventId` or
+  `SessionId` filter.
+
+### ScopedMemo<T>
+
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ScopedMemo.cs:33` · Level 3 · class (sealed, generic)
+
+- **What it is**: a per-scope, single-flight memo for one lookup read: the primitive a Scoped UI
+  lookup service (an id-to-name dictionary every grid needs) composes so a user walking several pages
+  pays one round trip per time-to-live instead of one per page (class summary, lines 5-9).
+- **Depends on**: [Result](group-01-result-error-handling.md#result) through its generic sibling
+  `Result<T>`, imported from `MMCA.Common.Shared.Abstractions` (line 1), for the fetch's return shape
+  and its `IsSuccess` test (line 126). Externals: BCL `TimeProvider` (line 37), `System.Threading.Lock`
+  (line 40), `Task` and `DateTimeOffset`.
+- **Concept introduced, memoize the task, not the value.** `[Rubric §19, State Management & Data
+  Flow]` assesses whether the data a page holds is fetched and shared deliberately rather than
+  re-read on every render. The remarks (lines 12-15) make the cached unit the TASK, so concurrent
+  callers within one scope share a single in-flight fetch instead of starting one each, and keep only
+  a successful `Result<T>` for the time-to-live: a faulted task, a canceled one and a failed result
+  all expire at once, so a transient outage heals on the next read rather than being remembered.
+  `[Rubric §14, Testability]` assesses whether time-dependent behavior can be driven
+  deterministically: every timestamp comes from the injected `TimeProvider` (lines 89, 132), so a test
+  advances a fake clock instead of waiting.
+- **Walkthrough**
+  - `ScopedMemo(Func<Task<Result<T>>> fetch, TimeSpan timeToLive, TimeProvider timeProvider)`
+    (line 66) null-guards the fetch and the clock and rejects a time-to-live of zero or less
+    (lines 68-70). The fetch is called with no caller token, since it is shared, and should return a
+    failure rather than throw for a server answer (parameter doc, lines 60-63).
+  - The state is a lock and three fields it guards: `_gate`, a `Lock` (line 40, doc line 39);
+    `_cached`, the shared fetch, in flight or completed (line 43); `_cachedUntil`, left at
+    `DateTimeOffset.MinValue` until a fetch actually succeeds, which is what makes a non-answer expire
+    immediately (lines 45-49); and `_generation`, bumped by `Invalidate` so a fetch started before the
+    bump cannot stamp the expiry of the fetch that replaced it (lines 51-55).
+  - `GetAsync(CancellationToken cancellationToken = default)` (line 83) decides under the gate
+    (lines 87-92): it reuses the entry when there is one that is still in flight or whose clock is
+    still before `_cachedUntil` (line 89), and otherwise calls `StartFetch` (line 91). A fetch still in
+    flight is always reused. The `WaitAsync` wrap runs outside the lock: when the token can be canceled
+    the shared task is wrapped (line 94), so a page disposing mid-load abandons only its own await,
+    never the fetch the other pages share (remarks, lines 17-19).
+  - `Invalidate()` (line 101) takes the gate and bumps the generation, drops the entry and resets the
+    expiry (lines 103-108); its doc (lines 97-100) says it is safe to call from any thread. The remarks
+    (lines 20-23) say to call it from the scope's own write services and from an
+    [IIdentityTransitionParticipant](#iidentitytransitionparticipant), so a sign-in, sign-out or ended
+    session never serves the previous account's lookup.
+  - `StartFetch()` (line 112) is called under the gate (comment, line 111): it resets the expiry,
+    starts `FetchAsync` tagged with the current generation, and stores the task as the entry
+    (lines 114-117).
+  - `FetchAsync(int generation)` (line 120) awaits the fetch outside any lock (line 122), then, only
+    for a success (line 126), takes the gate (line 128) and stamps `_cachedUntil` as now plus the
+    time-to-live if the generation it was started under is still current (lines 130-133). The
+    time-to-live therefore measures the age of the data rather than the age of the attempt (comment,
+    lines 124-125), and a fetch superseded by `Invalidate` completes unobserved without stamping the
+    entry that replaced it.
+- **Why it's built this way**: hold one instance per Scoped service, because a Singleton holder would
+  share one user's lookup with every other user (remarks, lines 26-29). The state is guarded by a
+  short lock because reads and invalidations do not all arrive on one thread: reads run on the
+  renderer's thread, but an identity transition can arrive off it (on MAUI a session ended on the
+  server is raised from a background continuation), so `Invalidate` must be safe from any thread. The
+  lock covers only the field reads and swaps; the fetch itself is awaited outside it.
+- **Where it's used**: three ADC Conference lookup services each hold one memo:
+  [EventLookupService](group-21-conference-ui.md#eventlookupservice)
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventLookupService.cs:43`,
+  with a 5-minute `CacheTtl` at `:41`),
+  [SpeakerLookupService](group-21-conference-ui.md#speakerlookupservice)
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerLookupService.cs:42`)
+  and [CategoryItemLookupService](group-21-conference-ui.md#categoryitemlookupservice)
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Categories/CategoryItemLookupService.cs:28`).
+  `EventLookupService`, for example, drops it from its own `Invalidate` (`EventLookupService.cs:47`)
+  and from `OnIdentityTransitionAsync` on every identity transition (`EventLookupService.cs:58-62`).
+  The `IIdentityTransitionParticipant` contract names it as safe to invalidate from any thread
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Transitions/IIdentityTransitionParticipant.cs:21`).
+  It is pinned by [ScopedMemoTests](group-29-testing-infrastructure.md#per-project-test-rollup)
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Api/ScopedMemoTests.cs:15`), whose
+  summary (lines 8-14) records that it was lifted from the ADC `EventLookupService` and
+  `SpeakerLookupService` copies.
+- **Caveats**: an in-flight fetch never expires (the expiry test applies only to a completed entry,
+  line 89), so a fetch that hangs is shared by every caller in the scope until it completes; each
+  caller can still bail out through its own token.
+
+### AuthenticatedServiceBase
+
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:21` · Level 4 · class (abstract)
+
+- **What it is**: the base class every UI-side HTTP service inherits. It supplies one shared Polly
+  retry policy, two ways to get an `HttpClient` with a bearer token already attached, and the
+  idempotency-key generator that makes those retries safe.
+- **Depends on**: [ITokenStorageService](#itokenstorageservice), imported from the token namespace
+  `MMCA.Common.UI.Services.Auth.Tokens` (`AuthenticatedServiceBase.cs:6`); its documentation also
+  names [AuthDelegatingHandler](#authdelegatinghandler) as the thing it deliberately bypasses and
+  `Auth.Tokens.ITokenRefresher`, that is [ITokenRefresher](#itokenrefresher), as the source of the
+  replay token. From `MMCA.Common.Shared.Resilience` (`AuthenticatedServiceBase.cs:5`) it reads
+  [RetryAfterHeader](group-16-aspire-orchestration.md#retryafterheader) and the
+  `MaxRetryAfterWait` ceiling on
+  [HttpResilienceDefaults](group-16-aspire-orchestration.md#httpresiliencedefaults). It also tests its
+  storage for [ISessionAwareTokenStorage](#isessionawaretokenstorage)
+  (`AuthenticatedServiceBase.cs:106`), tells [AuthDelegatingHandler](#authdelegatinghandler) which
+  storage a bearer came from (`AuthDelegatingHandler.TrackTokenOwner`, `AuthenticatedServiceBase.cs:88`),
+  and reads the header name from [IdempotencyHeaders](group-08-auth.md#idempotencyheaders)
+  (`AuthenticatedServiceBase.cs:242`). From `MMCA.Common.Shared.Http` (`AuthenticatedServiceBase.cs:4`)
+  it also asks [CommitOutcomeUnknown](group-08-auth.md#commitoutcomeunknown) whether a response marks a
+  commit with an unknown outcome (`AuthenticatedServiceBase.cs:285`). Externals: `IHttpClientFactory`, `TimeProvider`, `Polly` and
+  `Polly.Retry`.
+- **Concept introduced, why a base class and not just the handler pipeline.**
+  `[Rubric §29, Resilience & Business Continuity]` assesses whether transient failures are absorbed
+  rather than surfaced; the retry policy is that. The sharper teaching is in the
+  `CreateAuthenticatedClientAsync` doc comment (`AuthenticatedServiceBase.cs:67-72`):
+  `IHttpClientFactory` creates the [AuthDelegatingHandler](#authdelegatinghandler) in a separate DI
+  scope, so the handler's own token storage is not the circuit-scoped one this service was given. The
+  base class therefore reads the token itself, from the storage it was given, and sets the header
+  directly rather than leaving it to the handler's own storage. `[Rubric §9, API & Contract Design]` covers the idempotency half:
+  retrying a POST is only safe if the server can recognize the repeat, which is what
+  [ADR-017](https://ivanball.github.io/docs/adr/017-request-idempotency.html) provides.
+- **Walkthrough**
+  - `RetryPolicy` is a `protected static readonly AsyncRetryPolicy<HttpResponseMessage>` built once from
+    the shipped backoff (`AuthenticatedServiceBase.cs:41`), so one policy instance serves the whole app
+    rather than one per service instance per circuit. `ApiClientName` pins the named client to
+    `"APIClient"` (`AuthenticatedServiceBase.cs:43`), and both constructor arguments are null-checked
+    into private fields (`AuthenticatedServiceBase.cs:45-46`).
+  - `SharedRetryPolicy` (`AuthenticatedServiceBase.cs:52`) is an `internal static` getter that returns
+    that same `RetryPolicy` instance. Its doc comment (`AuthenticatedServiceBase.cs:48-51`) names the
+    only reader, [IdempotentReadRetry](#idempotentreadretry), which reuses the exact policy object
+    without inheriting from this class, so the anonymous read path and the authenticated one cannot
+    drift apart.
+  - `NewIdempotencyKey()` (`AuthenticatedServiceBase.cs:65`) returns a compact
+    `Guid.NewGuid().ToString("N")`, and its remarks (`AuthenticatedServiceBase.cs:57-63`) carry the
+    load-bearing rule: the value is generated once per logical operation and reused across every retry
+    attempt, because the server-side idempotency filter keys its cached response off it. Generating a
+    new key per attempt would defeat the dedup entirely and let a retry create a duplicate record.
+  - `CreateAuthenticatedClientAsync()` (`AuthenticatedServiceBase.cs:73`) resolves the `"APIClient"`
+    (`AuthenticatedServiceBase.cs:75`), reads the token (`AuthenticatedServiceBase.cs:79`), sets
+    `Authorization: Bearer` when non-blank (`AuthenticatedServiceBase.cs:80-83`), and catches
+    `InvalidOperationException` to proceed without a token during SSR prerender, when JS interop is
+    unavailable (`AuthenticatedServiceBase.cs:91-94`). When it attaches a bearer it also calls
+    `AuthDelegatingHandler.TrackTokenOwner(token, _tokenStorageService)`
+    (`AuthenticatedServiceBase.cs:88`): the handler in the client's pipeline holds a different storage
+    instance (its own DI scope), so it is told which instance the bearer came from, and a 401 to it
+    reaches the storage the component's auth state listens to (comment, `:85-87`).
+  - `StorageRenewsRejectedTokens` (`AuthenticatedServiceBase.cs:106`) is a `protected` flag that
+    is true when the storage is an [ISessionAwareTokenStorage](#isessionawaretokenstorage). Its doc
+    comment (`AuthenticatedServiceBase.cs:99-105`) states the contract: such storage has already had the
+    ONE renewal a 401 earns made on it by [AuthDelegatingHandler](#authdelegatinghandler) before the 401
+    reaches the caller, so a caller replaying the request reads the renewed token instead of refreshing
+    a second time. `ReadRenewedAccessTokenAsync(string? rejectedToken)` (`AuthenticatedServiceBase.cs:117`)
+    is that read: it returns `null` when no bearer was sent (`:119-122`), and otherwise re-reads storage
+    (`:124`) and returns the value only when it is non-blank and differs ordinally from the refused token
+    (`:125-127`), so a session the renewal ended, or a storage still holding the refused token, yields
+    nothing to replay with.
+  - `CreateClientWithToken(string accessToken)` (`AuthenticatedServiceBase.cs:138`) is the replay path.
+    Its doc comment (`AuthenticatedServiceBase.cs:130-136`) explains why it exists: after the API answers
+    `401`, the stored token still looks fresh by the client clock, so re-reading storage would just
+    resend the token the server has already rejected. The caller passes the token it acquired straight
+    from [ITokenRefresher](#itokenrefresher); the method rejects a blank one
+    (`AuthenticatedServiceBase.cs:140`) and stamps the header unconditionally
+    (`AuthenticatedServiceBase.cs:143`).
+  - `IsRetryableResponse(HttpResponseMessage, TimeProvider)` (`AuthenticatedServiceBase.cs:278`) is
+    the retry predicate. It first excludes `501 Not Implemented` and `505 HTTP Version Not Supported`
+    (`AuthenticatedServiceBase.cs:280-283`) because, as the remarks say
+    (`AuthenticatedServiceBase.cs:264-277`), those are permanent verdicts and retrying only burns the
+    budget and delays the error the caller needs to see. It then refuses any response
+    `CommitOutcomeUnknown.Is` recognizes (`AuthenticatedServiceBase.cs:285-288`): a response carrying
+    the `X-Commit-Outcome: unknown` header
+    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Http/CommitOutcomeUnknown.cs:34-37`, checked at
+    `CommitOutcomeUnknown.cs:59-62`). The remarks (`AuthenticatedServiceBase.cs:272-276`) give the
+    reason: the write may already be durable, and the server stores no idempotency record for a
+    non-2xx, so a resend under the same key would run it again. This refusal applies whatever the
+    request, so even a keyed POST is not retried. It next refuses any response for which
+    `RetryAfterHeader.ExceedsRetryBudget` is true (`AuthenticatedServiceBase.cs:290-293`;
+    `MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/RetryAfterHeader.cs:78`): a 429 whose
+    `Retry-After` asks for longer than `HttpResilienceDefaults.MaxRetryAfterWait`, 8 seconds
+    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:40`), means the
+    rate-limit window will not reset within any wait worth holding the user for, so the refusal
+    surfaces at once. It then asks `IsReplaySafe` whether the request may be sent again and gives up if not
+    (`AuthenticatedServiceBase.cs:295-298`). Only then does it accept anything `>= 500` plus
+    `408 Request Timeout` and `429 Too Many Requests` (`AuthenticatedServiceBase.cs:300-301`), the two
+    codes where the server is explicitly inviting a later attempt.
+  - `IsReplaySafe(HttpRequestMessage? request)` (`AuthenticatedServiceBase.cs:314`) is the gate that
+    keeps a retry from duplicating a write. Its doc comment (`AuthenticatedServiceBase.cs:304-311`)
+    states the rule: GET, HEAD, PUT, DELETE and the other idempotent verbs are always safe to re-send,
+    while a POST or PATCH is safe only when it carries a non-blank `Idempotency-Key` header, which an
+    `[Idempotent]` endpoint deduplicates on. Without a key, a failed attempt may still have run
+    server-side, and a retry can hit a rate limit and replace the server's real failure with a 429. A
+    response with no request attached is treated as safe (`AuthenticatedServiceBase.cs:316-319`). The
+    method is `internal static` so a test can pin it directly, and the doc comment on `RetryPolicy`
+    (`AuthenticatedServiceBase.cs:25-40`) carries the same POST/PATCH caveat.
+  - The exception arm of the policy sees no response, so it learns replay safety another way.
+    `MarkReplaySafety(HttpRequestException, HttpRequestMessage)` (`AuthenticatedServiceBase.cs:347`)
+    stores `IsReplaySafe(request)` in `exception.Data` under the `internal const ReplaySafeDataKey`
+    (`:336`); [AuthDelegatingHandler](#authdelegatinghandler), the outermost handler `AddUIShared` adds to
+    the API client, calls it (doc comment `:338-344`, which notes that on a host calling
+    `AddServiceDefaults` the service-discovery handler wraps it, and so does the standard resilience
+    handler unless the host removes it, as `AddMmcaBlazorWebHost` does). `IsRetryableException` (`:358`)
+    then retries a transport failure unless it was marked not replay-safe (a POST or PATCH without an
+    `Idempotency-Key`) AND failed after the request may have been sent: only `NameResolutionError`,
+    `ConnectionError` and `SecureConnectionError` (failures before send, the rule the gRPC client
+    applies) still retry (`:359-362`, doc `:350-357`). An unmarked exception keeps the retry
+    (`Data[...] is not false`, `:359`).
+  - `DefaultBackoff(int attempt)` (`AuthenticatedServiceBase.cs:372-374`) is the shipped schedule:
+    `500 * 2^(attempt - 1)` milliseconds (0.5s, 1s, 2s for retries 1, 2 and 3) plus up to 250 ms of
+    random jitter, so a fleet of clients does not re-converge on the same instant. It is `internal` so a
+    test can pin the schedule (doc `:366-371`). The `RetryPolicy` doc comment
+    (`AuthenticatedServiceBase.cs:25-40`) explains why the schedule is short: a read that fails fast
+    spends at most about 4.25 seconds waiting between attempts before it surfaces, a backend that
+    accepts the request and then hangs is cut off by the client's own timeout instead
+    (`HttpResilienceDefaults.TotalRequestTimeout`, which the comment gives as 90 seconds, set where the
+    API client is registered) and that cancellation is not retried, and a 429 that names a
+    `Retry-After` is outside the 4.25-second bound because each such retry can wait up to the cap. The
+    `CA5394` suppression around it (`AuthenticatedServiceBase.cs:364`) documents that the randomness
+    only spaces retries and feeds no security decision.
+  - `RetryDelay(int attempt, HttpResponseMessage? response, Func<int, TimeSpan> backoff, TimeProvider
+    timeProvider)` (`AuthenticatedServiceBase.cs:387-395`, doc `:377-386`) picks the wait before each
+    retry. For a `429 Too Many Requests` whose `Retry-After` parses through
+    `RetryAfterHeader.TryGetDelay`
+    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/RetryAfterHeader.cs:46`) it waits exactly
+    the named delay; everything else, including a 5xx and a transport failure with no response, keeps
+    the backoff. The predicate has already refused a 429 over `MaxRetryAfterWait`, so the delay used
+    here is bounded. The `TimeProvider` is the clock a date-form `Retry-After` is measured against.
+  - `BuildRetryPolicy(Func<int, TimeSpan> backoff, TimeProvider? timeProvider = null)`
+    (`AuthenticatedServiceBase.cs:414-430`) is `internal` and backoff- and clock-injectable so a test
+    can exercise the disposal and `Retry-After` contracts without waiting out the real delays; a null
+    clock falls back to `TimeProvider.System` (`AuthenticatedServiceBase.cs:418`). It retries 3 times
+    (`AuthenticatedServiceBase.cs:422-423`), with `sleepDurationProvider` routed through `RetryDelay`
+    (`AuthenticatedServiceBase.cs:424`). Its `onRetryAsync` disposes the retried attempt's response
+    (`AuthenticatedServiceBase.cs:425-429`); the remarks (`AuthenticatedServiceBase.cs:401-408`) explain
+    that Polly hands the caller only the final outcome (the policy handles `HttpRequestException` through
+    `IsRetryableException`, `:420`, and responses through `IsRetryableResponse`, `:421`), so without
+    this every intermediate 5xx, 408 or
+    429 response leaks its content buffer and keeps its connection out of the handler pool until
+    finalization, exactly under the sustained backend failure the retries exist to survive. A retried
+    `HttpRequestException` carries no result, hence the null-conditional, and the final response is not
+    disposed here because the caller owns it.
+- **Why it's built this way**: the DI scope mismatch is a real Blazor Server constraint, not a
+  preference, so the workaround has to live somewhere every service shares. The retry ceiling and
+  jitter line up with the resilience posture in
+  [ADR-009](https://ivanball.github.io/docs/adr/009-resilience-and-recovery-objectives.html).
+- **Where it's used**: inherited by
+  [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:38`),
+  [ChildEntityServiceBase](#childentityservicebase)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:23`),
+  [AuditHistoryService](#audithistoryservice)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auditing/AuditHistoryService.cs:24`) and
+  [NotificationInboxService](#notificationinboxservice)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Notifications/NotificationInboxService.cs:34`),
+  and through them by every module-level UI service in the consumer apps. The members show up as
+  `NewIdempotencyKey()` on creates and updates (`EntityServiceBase.cs:180` and
+  `EntityServiceBase.cs:204`), `RetryPolicy.ExecuteAsync` around each
+  call inside this class's own `SendRequestAsync` overloads (`AuthenticatedServiceBase.cs:185` and
+  `AuthenticatedServiceBase.cs:213`), which every `EntityServiceBase` request goes through
+  (`EntityServiceBase.cs:177`, `EntityServiceBase.cs:201`, `EntityServiceBase.cs:226` and
+  `EntityServiceBase.cs:252`), and `CreateClientWithToken` on the
+  401 replay (`NotificationInboxService.cs:154`). The policy itself is also reached without
+  inheritance by [IdempotentReadRetry](#idempotentreadretry)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/IdempotentReadRetry.cs:24`), which
+  gives anonymous lookup services the same retries on GETs.
+
+---
+
+### IdempotentReadRetry
+
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/IdempotentReadRetry.cs:18` · Level 2 · class (static)
+
+- **What it is**: the retry that [AuthenticatedServiceBase](#authenticatedservicebase) applies, made
+  reachable without inheriting from it, so a service that makes anonymous reads (a lookup service that
+  creates a plain `APIClient`) gets three retries instead of a single attempt (class summary,
+  lines 5-8).
+- **Depends on**: [AuthenticatedServiceBase](#authenticatedservicebase) for the policy instance, read
+  through its `internal` `SharedRetryPolicy` (line 24,
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:52`).
+  Externals: `Polly.Retry` (`AsyncRetryPolicy<HttpResponseMessage>`, line 1) and BCL `HttpClient`.
+- **Concept introduced, retry is only safe for an idempotent verb.** `[Rubric §29, Resilience,
+  Reliability & Business Continuity]` assesses whether transient failures are absorbed rather than
+  surfaced on every call path, not just the inherited one. `[Rubric §9, API & Contract Design]`
+  covers the limit: the class remarks (lines 9-16) state that the policy re-sends on an
+  `HttpRequestException`, a 5xx other than 501/505, 408 or 429, up to three times with 2s, 4s, 8s
+  backoff plus jitter, and that re-sending is only safe when doing the operation twice is the same as
+  doing it once. That is why the only entry point is a GET; a write that needs retries goes through
+  [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype),
+  whose creates carry an `Idempotency-Key` the server deduplicates on.
+- **Walkthrough**
+  - `Policy` (line 24) is an `internal static` getter returning
+    `AuthenticatedServiceBase.SharedRetryPolicy`. Its doc comment (lines 20-23) stresses that it is the
+    same object, not a copy built from the same settings, so the two paths cannot drift.
+  - `GetAsync(HttpClient httpClient, Uri requestUri, CancellationToken cancellationToken)` (line 35)
+    null-guards both arguments (lines 40-41) and returns
+    `Policy.ExecuteAsync(token => httpClient.GetAsync(requestUri, token), cancellationToken)`
+    (line 43), so the token is honored between attempts and by each send. The doc comment (lines 26-34)
+    sets the ownership rule: every retried response is disposed by the policy, the caller owns and
+    disposes the final one, and `HttpRequestException` escapes only when every attempt failed without a
+    response.
+- **Why it's built this way**: sharing the instance rather than re-declaring the policy keeps one
+  definition of "retryable" and one backoff schedule for the whole UI layer, including the
+  response-disposal behavior of `AuthenticatedServiceBase.BuildRetryPolicy`. Exposing a GET-only
+  surface instead of a general `ExecuteAsync` is the guardrail: the type cannot be used to retry a
+  non-idempotent write by accident.
+- **Where it's used**: ADC lookup services that read anonymously, for example `SpeakerLookupService`
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerLookupService.cs:78`),
+  `EventLookupService` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventLookupService.cs:79`),
+  `CategoryItemLookupService` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Categories/CategoryItemLookupService.cs:93`),
+  `SessionLookupService` (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Lookups/SessionLookupService.cs:66,98`)
+  and `NowNextService` (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/HappeningNow/NowNextService.cs:26`).
+  Several of them pass it as the per-page fetch inside [PagedReadAll](#pagedreadall). Pinned by
+  `IdempotentReadRetryTests`
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Api/IdempotentReadRetryTests.cs`).
+
+### ChildEntityServiceBase
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:20` · Level 5 · class (abstract)
+
+- **What it is**: the two-verb service base for join entities, the many-to-many rows a UI can create
+  and delete but never lists or edits on their own. It offers `PostAsync` (in two shapes) and
+  `DeleteByIdAsync` over the named `"APIClient"`, and nothing else.
+- **Depends on**: [AuthenticatedServiceBase](#authenticatedservicebase) (base class, supplying the
+  authenticated client factory, `ChildEntityServiceBase.cs:23`),
+  [ITokenStorageService](#itokenstorageservice) (constructor parameter, passed straight through,
+  line 22), [HttpResultExecutor](#httpresultexecutor) and
+  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) (both reached only
+  through the inherited `SendRequestAsync` overloads, which all three methods now call, lines 45, 61
+  and 83), [Result](group-01-result-error-handling.md#result) and
+  [ErrorType](group-01-result-error-handling.md#errortype) (line 1; `ErrorType.NotFound` is named in
+  the delete's summary, line 68); `IHttpClientFactory` and
+  `System.Net.Http.Json` (BCL).
+- **Concept introduced, a base class shaped by the resource rather than by convention.**
+  `[Rubric §18, UI Architecture & Component Design]` assesses whether the presentation layer talks to
+  the backend through typed services rather than raw `HttpClient` calls in components. The interesting
+  design choice here is what is absent: a join row like `SessionSpeaker` has no list page, no edit form
+  and no lookup, so this base deliberately does not implement
+  [IEntityService<TEntityDTO, TIdentifierType>](#ientityservicetentitydto-tidentifiertype). Giving join
+  services the full CRUD surface would hand pages six operations of which four have no endpoint behind
+  them. `[Rubric §1, SOLID Principles]` reads this as interface segregation applied at the service-base
+  level: the smaller base cannot promise what the API does not serve.
+- **Walkthrough**
+  - The primary constructor takes `IHttpClientFactory`, `ITokenStorageService` and a `string endpoint`,
+    forwarding the first two to `AuthenticatedServiceBase` (lines 20-23). The endpoint is captured as a
+    primary-constructor parameter rather than exposed as a property, so subclasses cannot rewrite it;
+    contrast
+    [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype),
+    which surfaces `protected string Endpoint { get; }` because its own methods build sub-paths from it.
+  - `PostAsync<TResponse>(object request, CancellationToken)` (line 44) is for an endpoint that answers
+    with the created DTO. It hands a one-line POST-as-JSON lambda to the inherited
+    `AuthenticatedServiceBase.SendRequestAsync<TResponse>` (lines 45-46) together with a freshly minted
+    `idempotencyKey: NewIdempotencyKey()` (line 48), so the call takes the same dispatch as an entity
+    create: the executor outside, `RetryPolicy` in the middle, `ProblemDetailsResultReader` innermost
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:171-189`),
+    with the key set once on the client every attempt shares (`AuthenticatedServiceBase.cs:236-243`).
+    The `request` parameter is typed `object` on purpose, and the doc comment explains why (lines
+    29-33). The three protected methods return a task directly (`protected Task<...>`, not `async`)
+    (lines 44, 60, 80). Join
+    payloads are anonymous objects, `System.Text.Json` serializes the runtime type for an `object`
+    declaration, and a generic request parameter would force a caller to name a type it cannot spell.
+  - `PostAsync(object request, CancellationToken)` (line 60) is the same call for an endpoint that
+    answers 204, routed through the body-less `SendRequestAsync` overload (lines 61-64) with its own
+    fresh key (line 64). The two overloads exist because the reader treats a missing body as a failure
+    on the generic path.
+  - `DeleteByIdAsync(string id, CancellationToken)` (line 80) builds `"{endpoint}/{id}"` (line 82)
+    and hands a one-line DELETE lambda to the body-less inherited `SendRequestAsync` overload (lines
+    83-85) with no `idempotencyKey`, so the removal takes the same dispatch as
+    `EntityServiceBase.DeleteAsync`: the executor outside, `RetryPolicy` in the middle, the reader
+    innermost. The remarks (lines 74-79) give the reason: a DELETE is replay-safe, so a transient
+    failure or a 429 is retried instead of failing the remove, and it carries no `Idempotency-Key`. A
+    join row that is not there answers 404, which arrives as an `ErrorType.NotFound` failure rather
+    than a bare `false`, so a caller can still separate "nothing to remove" from "the remove failed"
+    (documented at lines 67-69).
+  - The id parameter is a `string`, not a typed identifier: subclasses format their own key before
+    calling. ADC's four join services route it through one helper that also appends the parent key as a
+    query parameter, `ChildEntityDeletePath.For`
+    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/ChildEntityServices.cs:62-73`),
+    which is why the whole difference between a removal that works and one the API answers 404 to sits
+    in a single place.
+- **Why it's built this way**: join endpoints sit behind `[Authorize]` exactly like their parent CRUD
+  endpoints, so they need the same bearer plumbing and the same error contract, but none of the paging,
+  filtering or lookup machinery. Deriving from [AuthenticatedServiceBase](#authenticatedservicebase)
+  rather than from
+  [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype) reuses
+  the auth path while keeping the surface honest. The join adds follow the sibling's retry rule: the
+  join creates are `[Idempotent]` endpoints, so each `PostAsync` mints one `Idempotency-Key` per call
+  and holds it across every attempt of `RetryPolicy` (class summary, lines 14-16; remarks, lines
+  37-43). An attempt that landed and only lost its response is then replayed by the server's
+  idempotency filter instead of being refused as a duplicate join row, while a manual retry by the user
+  is a new call with a new key (ADR-017, `Website/docs-src/adr/017-request-idempotency.md`). The
+  removal is retried through the same policy but stays keyless, since a DELETE is replay-safe on its
+  own (lines 74-85). ADR-094's risk list still describes both join POSTs as keyless and every join
+  call as unretried (`Website/docs-src/adr/094-client-entity-data-access.md:473-477`), which the
+  source no longer matches.
+- **Where it's used**: three ADC Conference join services derive from it, all in one file,
+  [SessionSpeakerService](group-21-conference-ui.md#sessionspeakerservice) on `sessionspeakers`,
+  [SessionCategoryItemService](group-21-conference-ui.md#sessioncategoryitemservice) on
+  `sessioncategoryitems` and
+  [SpeakerCategoryItemService](group-21-conference-ui.md#speakercategoryitemservice) on
+  `speakercategoryitems`
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/ChildEntityServices.cs:22,35,48`).
+  Each adds a typed `AddAsync`/`DeleteAsync` pair over the two protected methods and implements its own
+  module interface (for example `:24-28`). The base is pinned by
+  [ChildEntityServiceBaseTests](group-29-testing-infrastructure.md#per-project-test-rollup).
+- **Caveats**: the base's behavior is pinned by tests for a fresh key per call and the same key on a
+  retried attempt for both overloads, for no key on the delete, and for the delete retrying through
+  the shared policy
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Api/ChildEntityServiceBaseTests.cs:109,127,148,165,181`).
+  Neither `PostAsync` overload exposes the response headers, so
+  an endpoint answering `201 Created` with a `Location` header gives the caller no way to read it.
+
+### EntityServiceBase<TEntityDTO, TIdentifierType>
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:35` · Level 4 · class (abstract)
+
+- **What it is**: the CRUD workhorse of the UI layer. It implements
+  [IEntityService<TEntityDTO, TIdentifierType>](#ientityservicetentitydto-tidentifiertype) against a
+  REST endpoint by turning each operation into a URL plus a one-line HTTP lambda, and funnels every one
+  of them through two dispatch methods that own retry, idempotency, conditional writes, error
+  translation and deserialization (class summary, lines 11-28). Reads go straight to the API: there is
+  no client read cache.
+- **Depends on**: [AuthenticatedServiceBase](#authenticatedservicebase) (base class, line 38),
+  [IEntityService<TEntityDTO, TIdentifierType>](#ientityservicetentitydto-tidentifiertype) (implemented
+  interface, line 38),
+  [IBaseDTO<TIdentifierType>](group-12-api-hosting-mapping.md#ibasedtotidentifiertype) (the `TEntityDTO`
+  constraint, line 39),
+  [BaseLookup<TIdentifierType>](group-12-api-hosting-mapping.md#baselookuptidentifiertype) (line 138),
+  [CollectionResult<T>](group-01-result-error-handling.md#collectionresultt) and
+  [PagedCollectionResult<T>](group-01-result-error-handling.md#pagedcollectionresultt) with its
+  [PaginationMetadata](group-01-result-error-handling.md#paginationmetadata) (lines 71, 78, 129, 143),
+  [PagedReadAll](#pagedreadall) (lines 83, 265),
+  [IConcurrencyAware](group-12-api-hosting-mapping.md#iconcurrencyaware) and
+  [ConcurrencyETag](group-08-auth.md#concurrencyetag) (lines 216-218, and
+  `AuthenticatedServiceBase.cs:253` in the inherited dispatch),
+  [IdempotencyHeaders](group-08-auth.md#idempotencyheaders) (`AuthenticatedServiceBase.cs:242`),
+  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader)
+  (`AuthenticatedServiceBase.cs:186,214`),
+  [HttpResultExecutor](#httpresultexecutor) (`AuthenticatedServiceBase.cs:179,209`) and
+  [ITokenStorageService](#itokenstorageservice) (constructor parameter, line 38); Polly through the
+  inherited `RetryPolicy`, and `System.Net.Http.Json` (BCL).
+- **Concept introduced, one dispatch point for every cross-cutting HTTP concern.**
+  `[Rubric §29, Resilience, Reliability & Business Continuity]` assesses whether retry, auth and error handling are applied in
+  one place instead of repeated per call: the six public methods contain only URL construction, and the
+  two `SendRequestAsync` overloads inherited from [AuthenticatedServiceBase](#authenticatedservicebase)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:171,201`),
+  reached directly or through `SendGetAsync<T>`
+  (line 248), contain all of the policy.
+  `[Rubric §19, State Management & Data Flow]` applies because components never touch `HttpClient`:
+  they inject the typed interface and receive DTOs wrapped in a `Result`.
+  `[Rubric §29, Resilience, Reliability & Business Continuity]` applies through the inherited
+  three-retry exponential-backoff-with-jitter policy (class summary, line 15;
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:41`), whose
+  predicate never retries 501 or 505 (`AuthenticatedServiceBase.cs:280`).
+- **Concept introduced, retry safety for a non-idempotent verb.** `[Rubric §9, API & Contract Design]`
+  assesses whether client and server share an explicit protocol for duplicate writes. A retry policy
+  that re-issues a POST is a correctness hazard: if the first attempt reached the server and only the
+  response was lost, the retry creates a second record. `AddAsync` and `UpdateAsync` both pass a key
+  (lines 180 and 204), minted by `AuthenticatedServiceBase.NewIdempotencyKey()` as a compact GUID
+  (`AuthenticatedServiceBase.cs:65`); the class summary states the rule (line 16). The key is set as a
+  **default request header on the client** (`AuthenticatedServiceBase.cs:242`) rather than per
+  request, and that one client instance serves every retry attempt, so all attempts carry the identical
+  value (the comment at `AuthenticatedServiceBase.cs:238-241` says exactly that). The retry predicate enforces the same rule from the other side: a POST
+  or PATCH response is retried only when its request carried a non-blank key
+  (`AuthenticatedServiceBase.IsReplaySafe`, `AuthenticatedServiceBase.cs:295,314`), so a keyless write
+  is sent once. On an update the key does a second job (comment, lines 197-200): a PUT whose first
+  attempt landed and only lost its response is replayed by the server from the stored 204 instead of
+  being re-run against the version it just replaced, which would answer 412 and tell the user someone
+  else changed the item. The server side is the opt-in
+  [IdempotencyFilter](group-12-api-hosting-mapping.md#idempotencyfilter), and both ends read the header
+  name from the shared [IdempotencyHeaders](group-08-auth.md#idempotencyheaders) constant. Reads and
+  `DeleteAsync` (lines 226-229) send no key.
+- **Concept introduced, the conditional write.** `[Rubric §24, Forms, Validation & UX Safety]` assesses
+  whether the UI protects a user from silently overwriting somebody else's work. `UpdateAsync` sends
+  the DTO's concurrency token as an `If-Match` entity tag (line 205), and that header is the only route
+  the token travels (remarks at lines 185-190). A DTO carrying no token sends no header, and the server
+  answers `428 Precondition Required` rather than accepting a blind write. `ConcurrencyTagOf` (line
+  215) is the whole rule: a DTO that implements
+  [IConcurrencyAware](group-12-api-hosting-mapping.md#iconcurrencyaware) with a non-empty `RowVersion`
+  is formatted by `ConcurrencyETag.Format`, anything else yields `null` (lines 216-218). This is
+  ADR-035 (`Website/docs-src/adr/035-optimistic-concurrency.md`) seen from the client.
+- **Concept introduced, "get all" means all.** `[Rubric §19, State Management & Data Flow]` assesses
+  whether the list a page holds is the list the server has. The GET-all endpoint answers with only its
+  first `ApplicationSettings.MaxPageSize` rows (500 by default) and reports the full count in the
+  paging metadata (remarks, lines 52-58). `GetAllAsync` checks that count and, when rows are missing,
+  re-reads the whole set through [PagedReadAll](#pagedreadall), so the list returned is every entity
+  or a failure, never a silent first page.
+- **Walkthrough**
+  - The primary constructor takes `endpoint`, `IHttpClientFactory` and `ITokenStorageService`
+    (lines 35-38); note the parameter order differs from
+    [ChildEntityServiceBase](#childentityservicebase). Both type parameters are constrained,
+    `TEntityDTO : IBaseDTO<TIdentifierType>` and `TIdentifierType : notnull` (lines 39-40). `Endpoint`
+    is republished as a protected property (line 42) because the read methods append sub-paths to it.
+  - `PagedIncludeFKs` (line 49) is a `protected virtual bool` that defaults to `false`, so the paged
+    URL is unchanged by default; a service whose list grid shows a foreign-key name (a product's
+    category) overrides it to `true`, and `GetPagedAsync` then appends `includeFKs=True` (lines
+    110-113). Only the paged read has this hook: `GetAllAsync` takes `includeFKs` as an argument
+    (line 60).
+  - `GetAllAsync(includeFKs, includeChildren, ct)` (line 59) builds a two-parameter query string
+    (lines 64-70) and reads the paged envelope (line 71), passing a failure through unchanged
+    (lines 72-75). When the first answer already holds `TotalItemCount` rows it returns them
+    (lines 77-81), so a set within one page costs one request. Otherwise it calls
+    `PagedReadAll.ReadAllAsync` over the private `AllPagesUrl` (lines 83-86) and maps the list
+    (line 88). `AllPagesUrl` (line 262) targets `{Endpoint}/paged` with `PagedReadAll.PageSize`,
+    `sortColumn=Id&sortDirection=asc` and the caller's include flags (lines 263-265).
+  - `GetPagedAsync(filters, pageNumber, pageSize, sortColumn, sortDirection, includeChildren, ct)`
+    (line 92) formats page numbers with `string.Create(CultureInfo.InvariantCulture, ...)` (lines
+    103-104) so a comma-decimal locale cannot corrupt the query, and every sort value, filter
+    property, operator and value goes through `Uri.EscapeDataString` (lines 105-106, 121, 123).
+    Filters serialize as `filters[Property].operator=` plus an optional `filters[Property].value=`
+    (lines 121-123), and a filter whose operator is blank is skipped entirely (line 119), which is how
+    a grid clears a column filter. It targets `{Endpoint}/paged` (line 128) and maps the envelope to
+    the `(Items, TotalItems)` tuple a server-side data grid binds to (lines 133-134).
+  - `GetAllForLookupAsync(nameProperty, ct)` (line 138) hits `{Endpoint}/lookup` (line 142) and maps a
+    `CollectionResult<BaseLookup<TIdentifierType>>` to its items (lines 143-145), the lightweight
+    id-plus-name shape that feeds dropdowns and autocompletes.
+  - `GetByIdAsync(id, includeChildren, ct)` (line 149) returns `SendGetAsync`'s task directly
+    (line 164). A missing entity is a `NotFound` failure, not a null, so the caller can tell it apart
+    from a transport failure via [ResultUiExtensions](#resultuiextensions)`.IsNotFound` (comment,
+    lines 161-163).
+  - `AddAsync(entity, ct)` (line 168) POSTs with an idempotency key (lines 177-181).
+    `UpdateAsync(entity, ct)` (line 191) PUTs to `{Endpoint}/{GetEntityId(entity)}` (line 195) with
+    both an idempotency key and the `If-Match` tag (lines 201-206). `DeleteAsync(id, ct)` (line 221)
+    DELETEs `{Endpoint}/{id}` (lines 225-229).
+  - `GetEntityId(entity)` (lines 232-233) is `protected virtual` and returns `entity.Id`, the hook a
+    subclass overrides when the route key is not the DTO's own id.
+  - `SendGetAsync<T>(url, ct)` (line 248) is protected so a derived service's own read takes the same
+    path (summary, lines 235-239): it guards the url (line 250) and issues the GET through
+    `SendRequestAsync<T>` (lines 252-254). The `CA1054` suppression (lines 244-247) keeps the url a
+    string, since the read methods already build the exact relative path plus escaped query.
+  - `AsReadOnlyList` (line 271) presents a deserialized `Items` collection without assuming the JSON
+    reader produced a list (lines 272-277).
+  - The dispatch itself is inherited, not declared here: `SendRequestAsync<T>`
+    (`AuthenticatedServiceBase.cs:171`) and `SendRequestAsync` (`AuthenticatedServiceBase.cs:201`) are
+    structurally identical and
+    both return the executor's task directly rather than awaiting it (`protected Task<...>`, no
+    `async`): null-guard the lambda (`AuthenticatedServiceBase.cs:177,207`), wrap everything in
+    [HttpResultExecutor](#httpresultexecutor) (`:179,209`), build a client for this one logical
+    operation (`:184,212`), execute the caller's lambda through `RetryPolicy` with the
+    cancellation token threaded in so a cancelled operation does not sleep out its backoff (`:185,213`),
+    and hand the response to
+    [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) (`:186,214`). The
+    generic overload fails a 2xx with no body via the reader's `EmptyResponseCode`, which is why the
+    body-less overload exists at all (documented at `AuthenticatedServiceBase.cs:166-170`). The client
+    is kept in scope across the read on purpose (comment at `AuthenticatedServiceBase.cs:182-183`).
+  - `CreateRequestClientAsync(idempotencyKey, ifMatch)` (`AuthenticatedServiceBase.cs:232`), also
+    inherited, starts from `CreateAuthenticatedClientAsync` (`AuthenticatedServiceBase.cs:234`) and is
+    where both conditional headers are attached (`AuthenticatedServiceBase.cs:236-254`), each with a
+    comment stating the retry property it preserves: the same key on every attempt (`:238-241`), and
+    the same precondition on every attempt so a write that lost the race fails consistently instead of
+    succeeding on a later attempt against a version the caller never saw (`:247-252`). That comment also ties the two together: when the first attempt landed
+    and only its response was lost, the key sent beside `If-Match` lets the server replay the stored
+    outcome instead of re-checking the precondition against the version that attempt just wrote.
+- **Why it's built this way**: passing the HTTP call as a `Func<HttpClient, Task<HttpResponseMessage>>`
+  lets each verb stay a two-line method while every policy decision lives once. The composition inside
+  the dispatch is the load-bearing part, and ADR-094 records it as the client contract
+  (`Website/docs-src/adr/094-client-entity-data-access.md:172`): the executor outside, the retry
+  policy in the middle, the reader innermost. Nothing here throws for a server answer, so a 404, a
+  validation rejection and a 500 are all failures a page can branch on; the only exception that still
+  escapes is the caller's own cancellation (class comment, lines 23-28). All six public methods are
+  `virtual`, so a module service overrides only the one that needs domain-specific behavior and
+  inherits the rest.
+- **Where it's used**: it is the base of essentially every module CRUD service. ADR-094's inventory as
+  of 2026-11-23 counts twenty production subclasses: eleven in ADC (ten in Conference, including
+  [EventService](group-21-conference-ui.md#eventservice) and
+  [SessionService](group-21-conference-ui.md#sessionservice), plus Identity's
+  [UserListService](group-24-identity-module.md#userlistservice)), eight in Store, and one inside the
+  framework itself, [PushNotificationService](#pushnotificationservice)
+  (`Website/docs-src/adr/094-client-entity-data-access.md:265-284`). The consumer on the page side is
+  [DataGridListPageBase<TDto>](#datagridlistpagebasetdto), which is handed a `GetPagedAsync` call as
+  its fetch delegate. Behavior is pinned by
+  [EntityServiceBaseTests](group-29-testing-infrastructure.md#per-project-test-rollup),
+  [EntityServiceBaseIdempotencyRetryTests](group-29-testing-infrastructure.md#per-project-test-rollup)
+  (the key's presence and its constancy across attempts) and
+  [EntityServiceBaseValueLessFilterTests](group-29-testing-infrastructure.md#per-project-test-rollup).
+- **Caveats**: when the GET-all answer is short, the full set is read again from page 1 through
+  `/paged`, so the first 500 rows are fetched twice; and a set larger than
+  [PagedReadAll](#pagedreadall)'s 40-page guard (20,000 rows) comes back as a `PagedReadAll.Truncated`
+  failure rather than a list. The class holds no client-side read cache: the constructor takes only
+  the endpoint, the client factory and the token store (lines 35-38), and ADR-094 records the cache's
+  removal (`Website/docs-src/adr/094-client-entity-data-access.md:95`). `GetPagedAsync` accepts a
+  `filters` dictionary that the signature does not declare nullable (line 93), yet the body
+  null-checks it (line 115): defensive against a caller the signature says cannot exist.
+
+### AnonymousApiRequest
+
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AnonymousApiRequest.cs:14` · Level 6 · class (internal, static)
+
+- **What it is**: the framework-internal builder for a request to an anonymous API endpoint (sign-in,
+  registration, password reset, email confirmation, the passkey sign-in options) that the
+  `"APIClient"` pipeline sends without a bearer header (class summary, lines 5-13).
+- **Depends on**: [AuthDelegatingHandler](#authdelegatinghandler) for its `SkipBearer` request-option
+  key (imported at line 1, set at line 34; the key is declared at
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:45`).
+  Externals: BCL `HttpRequestMessage`, `HttpMethod` and `JsonContent` (`System.Net.Http.Json`).
+- **Concept introduced**: none new; it applies the per-request bearer opt-out that
+  [AuthDelegatingHandler](#authdelegatinghandler) already honors for the token-refresh POST. The
+  summary (lines 7-12) gives both reasons the opt-out matters on an anonymous call: the handler does
+  not read the token storage, so on WebAssembly and MAUI an expired stored token cannot trigger a
+  refresh round trip before the user has even signed in, and a 401 is not reported to the storage as
+  a rejected session, so a wrong password does not end the session the device may still hold.
+- **Walkthrough**
+  - `PostJson<TBody>(string relativeUrl, TBody body)` (line 21) serializes the payload with
+    `JsonContent.Create(body)` and delegates to `Post` (line 22).
+  - `Post(string relativeUrl, HttpContent? content)` (line 28) creates a `POST`
+    `HttpRequestMessage` against a relative `Uri` (line 30) with the given content, `null` meaning an
+    empty POST (line 32), sets `request.Options.Set(AuthDelegatingHandler.SkipBearer, true)`
+    (line 34) and returns it. The caller sends and disposes the request (returns docs, lines 20
+    and 27).
+- **Why it's built this way**: the opt-out travels on the request rather than through a second named
+  client, so anonymous and authenticated calls share one `"APIClient"` pipeline (base address,
+  culture and the other handlers) and differ only by an option the auth handler reads. Keeping the
+  class `internal` (line 14) leaves it a helper of the framework's own auth clients rather than public
+  surface.
+- **Where it's used**: [AuthUIService](#authuiservice) for forgot-password
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:253`), the
+  sign-in-link request (`AuthUIService.cs:269`), the passkey sign-in options with an empty body
+  (`AuthUIService.cs:414`) and two further anonymous posts (`AuthUIService.cs:297,449`); and
+  [EmailConfirmationUIService](#emailconfirmationuiservice)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/EmailConfirmationUIService.cs:46`).
+
+### ApiFileFetcher
+
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ApiFileFetcher.cs:33` · Level 6 · class (static)
+
+- **What it is**: the one place the UI reads a file an API endpoint produces (an export, a calendar
+  file, a report) into memory as an [ApiFile](#apifile), so the bearer handling, the size cap and the
+  failure mapping live once (class summary, lines 10-14).
+- **Depends on**: [HttpResultExecutor](#httpresultexecutor) (outer wrapper, line 76),
+  [IdempotentReadRetry](#idempotentreadretry) for the shared retry policy (line 93),
+  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) for a non-success answer
+  (line 110, imported from `MMCA.Common.Shared.Http`, line 4),
+  [ITokenStorageService](#itokenstorageservice) (optional parameter, line 68) and
+  [AuthDelegatingHandler](#authdelegatinghandler) (`TrackTokenOwner`, line 132), and
+  [Result](group-01-result-error-handling.md#result) with
+  [Error](group-01-result-error-handling.md#error) (line 3; `Error.Unexpected`, line 188). Externals:
+  BCL `HttpClient`, `HttpCompletionOption`, `AuthenticationHeaderValue` (`System.Net.Http.Headers`,
+  line 2), `MemoryStream` and `CultureInfo` (line 1).
+- **Concept introduced, a bounded download.** `[Rubric §29, Resilience, Reliability & Business
+  Continuity]` assesses whether one oversized or failing call can hurt the host. The whole body is
+  buffered, and on a Blazor Server circuit that is server memory per call, so a body larger than
+  `maxBytes` is refused (summary, lines 22-25): up front from its `Content-Length` before any body
+  byte is read, or as soon as a chunked body, or one whose length header understates it, passes the
+  cap. `[Rubric §9, API & Contract Design]` assesses whether the client error channel is explicit and
+  typed: nothing throws for a server answer or a transport fault (lines 16-19). A non-success
+  response comes back with the API's own error intact, a refused connection or a client timeout
+  becomes a failure through `HttpResultExecutor`, an oversized body becomes `TooLargeErrorCode`, and
+  only the caller's own cancellation propagates. This carries the two-halves contract that
+  [HttpResultExecutor](#httpresultexecutor) introduces over to a response whose success body is a
+  file rather than a JSON DTO.
+- **Walkthrough**
+  - Constants: `DefaultMaxBytes` (line 36) is a public `const long` of 25 MiB
+    (`25L * 1024 * 1024`); `TooLargeErrorCode` (line 39) is the public `"Http.FileTooLarge"`;
+    `TooLargeMessage` (line 41) is an `internal` English sentence, internal so
+    [ResultUiExtensions](#resultuiextensions) can recognize the fetcher's own text
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:418`); `ChunkSize`
+    (line 43) is a private 81,920-byte copy buffer.
+  - `GetAsync(HttpClient httpClient, Uri requestUri, ITokenStorageService? tokenStorage = null, long
+    maxBytes = DefaultMaxBytes, CancellationToken cancellationToken = default)` (line 65) is the only
+    public method. It null-guards the client and the URI and rejects a cap of zero or less
+    (lines 72-74), then hands the private fetch to `HttpResultExecutor.ExecuteAsync` (lines 76-78).
+    The `tokenStorage` doc (lines 55-59) sets the rule: pass the CALLER's storage, because the handler
+    is built in a DI scope of its own, which on a Blazor Server circuit is not the circuit's; `null`
+    leaves the bearer to the client and its handler.
+  - `FetchAsync` (line 81) reads the bearer first (line 88), then sends through
+    `IdempotentReadRetry.Policy.ExecuteAsync` (line 93), building a fresh `HttpRequestMessage` per
+    attempt because a request message is single-use (comment, lines 90-92; lines 96-100). It sends
+    with `HttpCompletionOption.ResponseHeadersRead` (line 102) so the size cap runs before the body is
+    buffered. A non-success status is read through `ProblemDetailsResultReader.ReadAsync` and its
+    errors re-wrapped as `Result.Failure<ApiFile>` (lines 108-112); only a success reaches
+    `ReadFileAsync` (line 114), because a success body is the file itself, not a JSON DTO (comment,
+    lines 106-107).
+  - `ReadBearerAsync` (line 119) returns `null` with no storage or a blank token (lines 121-130);
+    otherwise it calls `AuthDelegatingHandler.TrackTokenOwner(bearer, tokenStorage)` (line 132), so a
+    401 renews (or ends) the session that storage holds.
+  - `ReadFileAsync` (line 136) refuses a declared `ContentLength` over the cap at once
+    (lines 139-142), otherwise copies the stream through `ReadCappedAsync` (line 148) and refuses a
+    `null` result (lines 151-154). The file name is `FileNameStar ?? FileName` with quotes trimmed
+    (lines 156-157), and the success carries the `Content-Type` media type (line 159).
+  - `ReadCappedAsync` (line 168) copies 81,920-byte chunks into a `MemoryStream` and returns `null`
+    the moment the buffered length plus the next chunk would pass the cap (lines 173-178), which
+    covers a chunked body and a length header that understates the body (doc, lines 162-167).
+  - `TooLargeError` (line 186) builds `Error.Unexpected(TooLargeErrorCode, TooLargeMessage, ...)` with
+    the limit on `Source`, not `Message`, as diagnostic detail like the transport errors (comment,
+    line 187; line 188).
+- **Why it's built this way**: the summary (lines 13-14) names the motive: the download button and
+  any UI service with a file-returning endpoint share one implementation of the bearer, the cap and
+  the failure mapping. The optional storage parameter answers the same DI scope split
+  [AuthenticatedServiceBase](#authenticatedservicebase) works around: `IHttpClientFactory` builds
+  `AuthDelegatingHandler` in a scope of its own, so a component that left the bearer to the handler
+  could send the download anonymous
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/ApiFileDownloadButton.razor.cs:203-212`).
+  A client that already carries the bearer as a default header needs no storage (parameter doc,
+  lines 49-51). The retry is the policy every other GET uses, through
+  [IdempotentReadRetry](#idempotentreadretry) (summary, lines 28-30).
+- **Where it's used**: [ApiFileDownloadButton](#apifiledownloadbutton)
+  (`ApiFileDownloadButton.razor.cs:223`), which passes its own scope's token storage only when
+  `RequiresAuthentication` is set (`:221`) and reuses `DefaultMaxBytes` as its own default (`:22`);
+  and the ADC [UserService](group-24-identity-module.md#userservice) export, which calls it with an
+  already-authenticated client and no storage
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Services/UserService.cs:109-111`).
+  [ResultUiExtensions](#resultuiextensions) treats a `TooLargeErrorCode` failure as a synthesized
+  client failure whose sentence it may replace, but only while the message is still
+  `TooLargeMessage` (`ResultUiExtensions.cs:418`). Pinned by
+  [ApiFileFetcherTests](group-29-testing-infrastructure.md#per-project-test-rollup)
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Api/ApiFileFetcherTests.cs:17`).
+- **Caveats**: `ApiFileDownloadButton` collapses every failure to `null` (`ApiFileDownloadButton.razor.cs:229`),
+  so the distinction between a server error, a transport fault and an oversized body is available to
+  a direct caller of `GetAsync` but not to that component's user.
+
 ### ISessionCookieSync
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/ISessionCookieSync.cs:8` · Level 0 · interface
 
@@ -4280,11 +5281,11 @@ lives.
 - **Depends on**: nothing first-party. Implemented by
   [`JsFetchSessionCookieSync`](#jsfetchsessioncookiesync) and, on a Blazor Server host that enabled
   the same-origin proxy, by [`HandoffSessionCookieSync`](#handoffsessioncookiesync)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:53`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:60`);
   consumed by
   [`WasmTokenStorageService`](#wasmtokenstorageservice) and by
   [`ServerTokenStorageService`](#servertokenstorageservice)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:51`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:56`).
 - **Concept introduced, the prerender visibility gap.** A Blazor Web App renders a server-side pass
   before the interactive circuit exists. During that pass there is no `Authorization` header and no
   way to read the interactive client's in-memory access token, so an `[Authorize]` page opened by a
@@ -4302,12 +5303,12 @@ lives.
   `ClearAsync()` removes it (line 20). The two callers treat the answers differently on purpose.
   A failed sync is surfaced: [`WasmTokenStorageService`](#wasmtokenstorageservice) throws
   `InvalidOperationException` when `SyncAsync` returns `false`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/WasmTokenStorageService.cs:141-144`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/WasmTokenStorageService.cs:143-146`),
   so [`AuthUIService`](#authuiservice) reports `Auth.TokenStorageUnavailable` instead of a sign-in
   that silently ends at the first access-token expiry, when no cookie exists to refresh from
   (comment at lines 64-67; [`ServerTokenStorageService`](#servertokenstorageservice) does the same at
-  `ServerTokenStorageService.cs:197`). A failed clear is discarded (`_ = await
-  sessionCookieSync.ClearAsync()`, `WasmTokenStorageService.cs:155`), because sign-out proceeds
+  `ServerTokenStorageService.cs:206`). A failed clear is discarded (`_ = await
+  sessionCookieSync.ClearAsync()`, `WasmTokenStorageService.cs:157`), because sign-out proceeds
   locally whatever the cookie endpoint answered.
 - **Why it's built this way**: the shape is the client half of
   [ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html), which decided
@@ -4319,7 +5320,7 @@ lives.
 - **Where it's used**: registered by the dedicated extension
   `AddClientAuthSessionCookieSync()`, which `TryAddScoped`s
   [`JsFetchSessionCookieSync`](#jsfetchsessioncookiesync)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:303-305`); the doc there
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:320-322`); the doc there
   records that both the Blazor Server host and the WebAssembly client call it (lines 300-301).
 
 ### SameOriginProxyHeaders
@@ -4400,7 +5401,7 @@ lives.
   [ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html).
 - **Where it's used**: `TryAddScoped` behind [`ISessionCookieSync`](#isessioncookiesync) by
   `AddClientAuthSessionCookieSync()`, whose doc states it clears the cookies at logout and writes nothing
-  on sign-in (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:298-301`); consumed by
+  on sign-in (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:315-318`); consumed by
   [`WasmTokenStorageService`](#wasmtokenstorageservice) and
   [`ServerTokenStorageService`](#servertokenstorageservice). Covered by `JsFetchSessionCookieSyncTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Auth/JsFetchSessionCookieSyncTests.cs`).
@@ -4432,10 +5433,10 @@ lives.
   handler and service has had its say, so one place decides what reaches the proxy. It is
   registered only when `Api:SameOriginApiEndpoint` is configured, so every other client (Blazor
   Server, MAUI, a WebAssembly client of a host that did not opt in) keeps its pipeline unchanged
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:150-155`). The proxy design is
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:162-167`). The proxy design is
   [ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html).
 - **Where it's used**: `AddTransient` and `AddHttpMessageHandler` inside `AddUIShared()` behind the
-  `usesSameOriginProxy` check (`DependencyInjection.cs:183-189`), after the auth and culture handlers
+  `usesSameOriginProxy` check (`DependencyInjection.cs:195-201`), after the auth and culture handlers
   (lines 180-181). The proxy side that reads the CSRF header is
   [`SameOriginApiProxyEndpoint`](#sameoriginapiproxyendpoint).
 
@@ -4466,17 +5467,23 @@ lives.
   the defining file.
 
 ### JwtAuthenticationStateProvider
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:24` · Level 2 · class (sealed)
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:33` · Level 3 · class (sealed)
 
 - **What it is**: the custom `AuthenticationStateProvider` that turns the stored JWT into the
   `ClaimsPrincipal` Blazor's `AuthorizeView` and `[Authorize]` read, pushes a new state
   immediately on login and logout, signs the shell out when the token storage reports that the
-  session ended on the server, and forgets the list pages' persisted search and filters on every
-  sign-in and sign-out.
+  session ended on the server, and, on each of those three definitive identity transitions, runs the
+  registered identity-transition participants and forgets the list pages' persisted search and
+  filters.
 - **Depends on**: [`ITokenStorageService`](#itokenstorageservice) (required constructor parameter),
   [`ListPageStateService`](#listpagestateservice) (optional constructor parameter, defaulted to
-  `null`) and [`ISessionAwareTokenStorage`](#isessionawaretokenstorage) (an optional capability it
-  probes the storage for); externals `Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider`,
+  `null`), [`IIdentityTransitionParticipant`](#iidentitytransitionparticipant) (an optional
+  `IEnumerable` constructor parameter, defaulted to `null`), run through
+  [`IdentityTransitionRunner`](#identitytransitionrunner) with the
+  [`IdentityTransition`](#identitytransition) being made, an optional
+  `ILogger<JwtAuthenticationStateProvider>`, and
+  [`ISessionAwareTokenStorage`](#isessionawaretokenstorage) (an optional capability it probes the
+  storage for); externals `Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider`,
   `System.Security.Claims` and `JwtSecurityTokenHandler`.
 - **Concept introduced, Blazor's auth-state contract.** Blazor does not know about JWTs; it asks an
   `AuthenticationStateProvider` for an `AuthenticationState` and re-renders every
@@ -4484,74 +5491,98 @@ lives.
   adapter between "there is a token in storage" and that framework contract.
   - `[Rubric §19, State Management & Data Flow]` assesses how a cross-cutting piece of UI state
     propagates. Notifying rather than reloading is the whole point: a sign-in updates the navbar and
-    every guarded fragment without a page refresh (lines 96-99). The class doc also makes this the
-    one place per-tab list state is forgotten, because every sign-out passes through it
-    (`JwtAuthenticationStateProvider.cs:18-22`).
+    every guarded fragment without a page refresh (doc at lines 117-120). The class doc also makes
+    this the one place per-tab list state is forgotten, because every sign-out passes through it
+    (`JwtAuthenticationStateProvider.cs:20-24`), and for the same reason the one place the
+    identity-transition participants run (lines 25-31). Those run on the three DEFINITIVE
+    transitions only (sign-in, sign-out, a session ended on the server), never on an observed
+    anonymous state: an access token that expires while the device is offline also reads as
+    anonymous, and clearing there would delete offline data exactly when it is needed.
   - `[Rubric §11, Security]` assesses the trust boundary, and the class doc draws it: claims are
     extracted client-side without server validation to keep the UI responsive, and the WebAPI performs
-    full token validation on every request (lines 9-11). The same doc records the second half of
-    that boundary (lines 12-17): a session revoked from another device, or ended by account deletion,
+    full token validation on every request (lines 11-13). The same doc records the second half of
+    that boundary (lines 14-19): a session revoked from another device, or ended by account deletion,
     flips the shell to anonymous instead of leaving it signed in behind 401s (A-34).
 - **Walkthrough**:
   - `AnonymousState`, a single static `AuthenticationState` over an empty `ClaimsIdentity`
-    (`JwtAuthenticationStateProvider.cs:26-27`). Because a `ClaimsIdentity` with no authentication
+    (`JwtAuthenticationStateProvider.cs:35-36`). Because a `ClaimsIdentity` with no authentication
     type reports `IsAuthenticated == false`, this one shared instance is the "signed out" answer.
-  - One constructor, `(ITokenStorageService tokenStorageService, ListPageStateService? listPageState = null)`
-    (line 41). It null-guards the storage (line 45), stores both into `_tokenStorageService` and
-    `_listPageState` (fields at lines 29-30), and, when the storage is an
-    `ISessionAwareTokenStorage`, subscribes `OnSessionEnded` to its `SessionEnded` event
-    (lines 50-53). The comment at line 49 explains why no unsubscribe is needed: the provider shares
-    the storage's DI scope and lifetime, so the subscription never outlives either. The parameter doc
-    gives the reason the list state is taken at all: it is mirrored to `sessionStorage`, which
-    outlives the session in the same tab, so without the clear the next account signing in on that
-    tab saw the previous account's search applied (lines 36-40).
-  - `GetAuthenticationStateAsync()` (line 61) reads the token (line 65) and returns the anonymous
-    state on a blank token (lines 66-69), an unreadable token (lines 72-75), or an expired one
-    (`ValidTo < DateTime.UtcNow`, lines 78-81). On success it builds a `ClaimsIdentity` from the
-    token's claims with the authentication type `"jwt"`, and the comment at line 83 records why that
+  - One constructor, `(ITokenStorageService tokenStorageService, ListPageStateService? listPageState = null,
+    IEnumerable<IIdentityTransitionParticipant>? participants = null, ILogger<JwtAuthenticationStateProvider>? logger = null)`
+    (lines 58-62). It null-guards the storage (line 64), stores the collaborators into the fields at
+    lines 38-41, copying the participants into an array (an empty one for `null`, line 67), and, when
+    the storage is an `ISessionAwareTokenStorage`, subscribes `OnSessionEnded` to its `SessionEnded`
+    event (lines 71-74). The comment at line 70 explains why no unsubscribe is needed: the provider
+    shares the storage's DI scope and lifetime, so the subscription never outlives either. The
+    parameter docs give the reasons for the optional ones (lines 47-57): the list state is mirrored to
+    `sessionStorage`, which outlives the session in the same tab, so without the clear the next
+    account signing in on that tab saw the previous account's search applied; the participants are
+    registered with `TryAddEnumerable` and each runs isolated and bounded; the logger is for a
+    participant that failed.
+  - `GetAuthenticationStateAsync()` (line 82) reads the token (line 86) and returns the anonymous
+    state on a blank token (lines 87-90), an unreadable token (lines 93-96), or an expired one
+    (`ValidTo < DateTime.UtcNow`, lines 99-102). On success it builds a `ClaimsIdentity` from the
+    token's claims with the authentication type `"jwt"`, and the comment at line 104 records why that
     string matters: naming an authentication type is what makes the identity `IsAuthenticated`. A
     bare `catch` under an annotated `CA1031` suppression ("an unreadable token is an anonymous user,
-    never a broken authentication state", lines 88-93) turns any remaining failure, including JS
-    interop being unavailable, into anonymous rather than an exception inside a render.
-  - `NotifyUserAuthentication(token)` (line 100) rebuilds the principal the same way and calls the base
-    `NotifyAuthenticationStateChanged` (line 106). It does not consult storage, because the caller has
+    never a broken authentication state", lines 109-114) turns any remaining failure, including JS
+    interop being unavailable, into anonymous rather than an exception inside a render. This read
+    runs no participant: it observes a state, it does not make a transition.
+  - `NotifyUserAuthentication(token)` (line 121) rebuilds the principal the same way and calls the base
+    `NotifyAuthenticationStateChanged` (line 127). It does not consult storage, because the caller has
     just been handed the token.
-  - `NotifyUserLogout()` (lines 112-113) pushes `AnonymousState` back out.
-  - `SignOutAsync()` (line 121, `internal`) is the sign-out every [`AuthUIService`](#authuiservice)
-    path ends in: it awaits the list-state clear, then calls `NotifyUserLogout()`. It is awaited so the
-    `sessionStorage` removal lands before the caller's `forceLoad` navigation to the sign-in page
-    tears the page down (doc at lines 115-120).
-  - `SignInAsync(token)` (line 139, `internal`) is the sign-in counterpart: it awaits the list-state
-    clear, then calls `NotifyUserAuthentication(token)`. The doc (lines 127-137) records why it clears
-    on EVERY sign-in, the same account's included: in WebAssembly a session revoked from another
-    device while the tab was not running ends without `SessionEnded`, so a different account can sign
-    in over a tab that still looks signed in, and telling accounts apart would need an identity that
-    case no longer has. A token refresh is not a sign-in and keeps the state.
-  - `OnSessionEnded` (lines 145-151), the private event handler, starts the list-state clear without
-    awaiting it (`_ = ForgetListPageStateAsync()`, line 149), because an event handler cannot await
-    and the in-memory state clears synchronously inside the call (comment at lines 147-148), then
-    calls `NotifyUserLogout()` (line 150). Per
+  - `NotifyUserLogout()` (lines 133-134) pushes `AnonymousState` back out.
+  - `ParticipantTimeout` (line 140, `internal`, `init`) is 5 seconds: the longest one participant may
+    hold a transition. Participants clear local state and normally take milliseconds, so the bound
+    only caps a hung store (doc at lines 136-139).
+  - `SignOutAsync()` (line 148, `internal`) is the sign-out every [`AuthUIService`](#authuiservice)
+    path ends in: it awaits the participants with `IdentityTransition.SignedOut` (line 150), then the
+    list-state clear (line 151), then calls `NotifyUserLogout()` (line 152). It is awaited so the
+    removals land before the caller's `forceLoad` navigation to the sign-in page tears the page down
+    (doc at lines 142-147).
+  - `SignInAsync(token)` (line 168, `internal`) is the sign-in counterpart: it awaits the participants
+    with `IdentityTransition.SignedIn` (line 170) and the list-state clear, then calls
+    `NotifyUserAuthentication(token)`. The doc (lines 155-167) records why it clears on EVERY sign-in,
+    the same account's included: in WebAssembly a session revoked from another device while the tab
+    was not running ends without `SessionEnded`, so a different account can sign in over a tab that
+    still looks signed in, and telling accounts apart would need an identity that case no longer
+    has. A token refresh is not a sign-in and keeps the state.
+  - `OnSessionEnded` (lines 175-184), the private event handler, starts the participants with
+    `IdentityTransition.SessionEnded` (line 181) and the list-state clear (line 182) without awaiting
+    either, then calls `NotifyUserLogout()` (line 183). The comment at lines 177-180 gives the
+    reasons: an event handler cannot await, the in-memory list state clears synchronously inside the
+    call, the participant runner never throws, and on MAUI this handler is raised off the renderer's
+    thread, which the participant contract states. Per
     `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/ISessionAwareTokenStorage.cs:3-10,14-18`
     the event fires once, only on a definitive "no session" refresh answer (never on a transient
     failure), and the stored access token is already cleared when it does.
-  - `ForgetListPageStateAsync()` (lines 153-154) is `Task.CompletedTask` when no list state was
+  - `RunParticipantsAsync(transition)` (lines 186-189) is `Task.CompletedTask` when no participant
+    was supplied, otherwise `IdentityTransitionRunner.RunAsync(_participants, transition,
+    ParticipantTimeout, _logger)`.
+  - `ForgetListPageStateAsync()` (lines 191-192) is `Task.CompletedTask` when no list state was
     supplied, otherwise `_listPageState.ClearAsync().AsTask()`.
 - **Why it's built this way**: falling back to anonymous on every failure is the safe direction for a
   UI gate, since the API rejects anything the client wrongly let through. Keeping the notify methods
   public and adding the `internal` `SignInAsync` / `SignOutAsync` pair is what lets
   [`AuthUIService`](#authuiservice) drive the state transition at the exact moment tokens change; it
   does so behind an `is JwtAuthenticationStateProvider` type test
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:201,483,544`),
-  so a host that registered a different provider still works. Putting the list-state clear here
-  rather than in each sign-out path means the server-ended session (driven by the storage event)
-  and the client-driven sign-outs cannot disagree about what is forgotten. Both the list state and
-  the session-aware capability are optional (a defaulted parameter and a type test), so a storage
-  that does not implement `ISessionAwareTokenStorage` behaves exactly as before.
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:503,565`),
+  so a host that registered a different provider still works. Putting the participants and the
+  list-state clear here rather than in each sign-out path means the server-ended session (driven by
+  the storage event) and the client-driven sign-outs cannot disagree about what is wiped. The
+  participant list is the extension point: the framework registers
+  [`LocalCacheIdentityTransitionParticipant`](#localcacheidentitytransitionparticipant), which wipes
+  the device-local document cache (offline snapshots, the offline write queue), and apps add their
+  own the same way
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:210-213`). The list state,
+  the participants and the session-aware capability are all optional (defaulted parameters and a
+  type test), so a storage that does not implement `ISessionAwareTokenStorage` and a host with no
+  participants behave exactly as before.
 - **Where it's used**: registered with `AddScoped<AuthenticationStateProvider, JwtAuthenticationStateProvider>()`
   by the shared Blazor Server host wiring
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:144`) and by
-  the WebAssembly and MAUI heads (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:54`,
-  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:130`,
+  the WebAssembly and MAUI heads (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:50`,
+  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:131`,
   `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web.Client/Program.cs:47`,
   `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:174`). Covered by
   `JwtAuthenticationStateProviderTests`
@@ -4559,12 +5590,18 @@ lives.
   whose `WhenTheStorageReportsTheSessionEnded_NotifiesAnonymous` (line 137) and
   `WhenTheStorageReportsTheSessionEnded_ForgetsTheListPageStateAndNotifiesAnonymous` (line 152)
   drive the session-ended path through a fake session-aware storage (its `EndSession`, line 178).
+  The participant behavior is pinned by `IdentityTransitionParticipantTests`
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Auth/Transitions/IdentityTransitionParticipantTests.cs:24`):
+  each transition runs every participant before the state is announced (lines 32, 46, 59), an
+  observed anonymous state runs none (line 88), and a throwing or hung participant neither stops the
+  others nor the sign-out (lines 106, 127).
   `AuthUIServiceTests` constructs a real one rather than a double, precisely because the type test
   above would not match a mock
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Auth/AuthUIServiceTests.cs:80`, and
-  with a list state at line 609); the shared token-storage tests do the same
-  (`MMCA.Common/Tests/Shared/UI/TokenStorageServiceTestsBase.cs:316`).
-  ADR-051 (client auth token lifecycle) mentions it.
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Auth/AuthUIServiceTests.cs:81`, with
+  the local-cache participant, and with a list state at line 588); the shared token-storage tests do
+  the same (`MMCA.Common/Tests/Shared/UI/TokenStorageServiceTestsBase.cs:316`).
+  ADR-026 (caching strategy), ADR-051 (client auth token lifecycle) and ADR-144 (offline writes and
+  delta reads) mention it.
 
 ### IPasskeyUIService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/IPasskeyUIService.cs:14` · Level 3 · interface
@@ -4600,16 +5637,16 @@ lives.
     password sign-in (lines 50-53).
 - **Why it's built this way**: implementing it on `AuthUIService` means a passkey sign-in stores its
   tokens through the password sign-in's path (lines 11-12, and the registration comment at
-  `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:209-211`). The registration is
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:226-228`). The registration is
   inert until a host offers passkeys (`SignIn:OfferPasskeys`) or renders the passkeys panel. The design
   is [ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html).
 - **Where it's used**: registered `TryAddScoped<IPasskeyUIService, AuthUIService>()` in `AddUIShared()`
-  (`DependencyInjection.cs:212`); injected by [`PasskeySignInButton`](#passkeysigninbutton)
+  (`DependencyInjection.cs:229`); injected by [`PasskeySignInButton`](#passkeysigninbutton)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/PasskeySignInButton.razor.cs:40`)
   and [`PasskeysPanel`](#passkeyspanel)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/PasskeysPanel.razor.cs:39`), and
   probed by [`Login`](#login) to decide whether to offer passkeys
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:203`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:205`).
 
 ### ISignInLinkUIService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/ISignInLinkUIService.cs:16` · Level 3 · interface
@@ -4634,13 +5671,13 @@ lives.
     visitor accepted the Terms of Service on the page (line 33).
 - **Why it's built this way**: implementing it on `AuthUIService` means a redeemed link stores its tokens
   and signals the auth state exactly as a password sign-in does (lines 13-14, and the registration
-  comment at `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:205-206`, which
+  comment at `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:222-223`, which
   ties the flow to ADR-116).
 - **Where it's used**: registered `TryAddScoped<ISignInLinkUIService, AuthUIService>()` in `AddUIShared()`
-  (`DependencyInjection.cs:207`); injected by the landing page [`SignInLink`](#signinlink)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor.cs:77`) and
+  (`DependencyInjection.cs:224`); injected by the landing page [`SignInLink`](#signinlink)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor.cs:79`) and
   resolved optionally by [`Login`](#login) for the "email me a link" request
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:231`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:233`).
 
 ### IEmailConfirmationUIService
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/IEmailConfirmationUIService.cs:22` · Level 3 · interface
@@ -4680,18 +5717,18 @@ lives.
   (`[Rubric §14, Testability]`). The registration comment adds the compatibility reason: a separate
   interface rather than new `IAuthUIService` members keeps a consumer's own `IAuthUIService`
   implementation compiling
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:201-202`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:218-219`).
 - **Where it's used**: implemented by [`EmailConfirmationUIService`](#emailconfirmationuiservice);
   injected by [`ConfirmEmail`](#confirmemail), which calls `ConfirmEmailAsync` and then
   `ConfirmEmailWithPasswordAsync`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor.cs:259,337`), by
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ConfirmEmail.razor.cs:254,332`), by
   [`EmailConfirmationResendPrompt`](#emailconfirmationresendprompt)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/EmailConfirmationResendPrompt.razor.cs`),
   by ADC's `EmailConfirmationReminder`
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Components/EmailConfirmationReminder.razor.cs`)
   and by `MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/ConfirmEmailPageTestsBase.cs`;
   registered `TryAddScoped` in `AddUIShared()`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:203`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:220`).
 
 ### AuthDelegatingHandler
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:37` · Level 5 · class (sealed)
@@ -4803,16 +5840,18 @@ lives.
   scope, not per component, and the map has to bridge the two; holding owners weakly, sweeping on
   age and pacing the sweep to one claimed run per interval keeps that static state bounded without
   making every tracked bearer pay for it. It is registered `AddTransient`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:148`), the lifetime
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:160`), the lifetime
   `AddHttpMessageHandler` expects.
 - **Where it's used**: added to the `"APIClient"` pipeline alongside the culture handler
-  (`DependencyInjection.cs:180-181`). Code that attaches its own bearer registers its owner:
+  (`DependencyInjection.cs:192-193`). Code that attaches its own bearer registers its owner:
   [`AuthenticatedServiceBase`](#authenticatedservicebase)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:88`),
   [`AuthUIService`](#authuiservice)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:597`), the file
-  download button
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/ApiFileDownloadButton.razor.cs:230`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:588`), the file
+  download button, which hands its scope's token storage to `ApiFileFetcher`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/ApiFileDownloadButton.razor.cs:221-223`)
+  where the owner is registered
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ApiFileFetcher.cs:132`),
   and the preference reader and writer
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Preferences/ApiUserPreferenceReader.cs:49`,
   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Preferences/ApiUserPreferenceWriter.cs:114`).
@@ -4826,7 +5865,7 @@ lives.
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AnonymousApiRequest.cs:34`).
   On a WebAssembly client of a host running the same-origin proxy,
   [`SameOriginProxyRequestHandler`](#sameoriginproxyrequesthandler) sits inside this handler and
-  strips whatever header it attached (`DependencyInjection.cs:187-188`). Covered
+  strips whatever header it attached (`DependencyInjection.cs:199-200`). Covered
   by `AuthDelegatingHandlerTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Auth/AuthDelegatingHandlerTests.cs:18`,
   including the sweep pacing at lines 214 and 225),
@@ -4914,7 +5953,7 @@ lives.
   justification is a behavior rule rather than a style preference. The eleven operations stay on one
   contract because they share one consumer set (the shipped auth and devices pages are framework
   types); newer flows were added as separate interfaces instead, so a consumer's own implementation
-  of this one keeps compiling (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:201-202`).
+  of this one keeps compiling (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:218-219`).
   Token renewal is not a member: it lives below this contract, in the token storage services, the
   refreshers ([`ITokenRefresher`](#itokenrefresher)) and the
   [`AuthDelegatingHandler`](#authdelegatinghandler) 401 path.
@@ -4924,7 +5963,7 @@ lives.
   [ADR-036](https://ivanball.github.io/docs/adr/036-external-oauth-login.html) and
   [ADR-043](https://ivanball.github.io/docs/adr/043-mobile-deep-links-and-native-oauth-callback.html).
 - **Where it's used**: registered `TryAddScoped` against [`AuthUIService`](#authuiservice) by
-  `AddUIShared()` (`DependencyInjection.cs:196`, the comment at line 195 noting `TryAdd` prevents
+  `AddUIShared()` (`DependencyInjection.cs:208`, the comment at line 195 noting `TryAdd` prevents
   duplicate registration when several hosts call in); injected by the shipped auth pages, including
   `Login` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor:361`),
   `OAuthComplete`, which passes the stored verifier
@@ -4984,10 +6023,10 @@ lives.
 - **Where it's used**: covered by `EmailConfirmationUIServiceTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Auth/EmailConfirmationUIServiceTests.cs:16`);
   registered against [`IEmailConfirmationUIService`](#iemailconfirmationuiservice) in
-  `AddUIShared()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:203`).
+  `AddUIShared()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:220`).
 
 ### AuthUIService
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:49` · Level 7 · class (sealed)
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:42` · Level 7 · class (sealed)
 
 - **What it is**: the one client-side service that owns a user's session on a Blazor or MAUI head. It
   calls the WebAPI `auth/*` endpoints (sign in, register, OAuth code exchange, sign-in links, passkeys,
@@ -4995,21 +6034,21 @@ lives.
   persists the returned token pair, and tells Blazor's authentication state that something changed, so
   `AuthorizeView` and `[Authorize]` routes react without a page reload. It implements three contracts,
   [IAuthUIService](#iauthuiservice), [ISignInLinkUIService](#isigninlinkuiservice) and
-  [IPasskeyUIService](#ipasskeyuiservice) (`AuthUIService.cs:56`), so every way of signing in stores
+  [IPasskeyUIService](#ipasskeyuiservice) (`AuthUIService.cs:48`), so every way of signing in stores
   its tokens through one path. Every method that talks to the API hands back a
   [Result](group-01-result-error-handling.md#result) carrying the server's own error text, so no page
   has to interpret an `HttpResponseMessage`.
 - **Depends on**: first-party
-  [ITokenStorageService](#itokenstorageservice) (token persistence, `AuthUIService.cs:51`),
+  [ITokenStorageService](#itokenstorageservice) (token persistence, `AuthUIService.cs:44`),
   [JwtAuthenticationStateProvider](#jwtauthenticationstateprovider) (injected as the framework
-  `AuthenticationStateProvider` base type at `AuthUIService.cs:52` and pattern-matched back down),
+  `AuthenticationStateProvider` base type at `AuthUIService.cs:45` and pattern-matched back down; it
+  runs the identity-transition participants on every sign-in and sign-out this service completes),
   [IPushRegistrationService](group-26-device-capability-layer.md#ipushregistrationservice) (native push
-  cleanup, `AuthUIService.cs:53`),
-  [ILocalCacheStore](group-26-device-capability-layer.md#ilocalcachestore) (optional device-local
-  document cache, defaulted to `null`, `AuthUIService.cs:54`, wiped on sign-out),
+  cleanup, `AuthUIService.cs:46`),
   [IDeviceMetadataReporter](#idevicemetadatareporter) (optional per-session device reporter,
-  `AuthUIService.cs:55`) run through [DeviceMetadataReporting](#devicemetadatareporting), an optional
-  `ILogger<AuthUIService>` (`AuthUIService.cs:56`),
+  defaulted to `null`, `AuthUIService.cs:47`) run through
+  [DeviceMetadataReporting](#devicemetadatareporting), an optional `ILogger<AuthUIService>`
+  (`AuthUIService.cs:48`),
   [AuthDelegatingHandler](#authdelegatinghandler) (owner tracking for the bearers it attaches),
   [HttpResultExecutor](#httpresultexecutor) (transport-fault translation),
   [AnonymousApiRequest](#anonymousapirequest) (the bearer-less request for every anonymous endpoint),
@@ -5049,16 +6088,16 @@ lives.
   failure policies. `LogoutAsync` is deliberately **local-first** and ends this device only: the local
   sign-out runs in a `finally`, and every remote step before it (the push unregister, the token read,
   the revoke) is best effort and bounded, so a dropped connection or a throwing refresh can never
-  strand a user inside a session they asked to leave (`AuthUIService.cs:106-140`, `148-160`,
-  `561-578`). `RevokeAllSessionsAsync` is **server-first**: it reports a failed revoke and only signs
+  strand a user inside a session they asked to leave (`AuthUIService.cs:98-133`, `140-153`,
+  `554-569`). `RevokeAllSessionsAsync` is **server-first**: it reports a failed revoke and only signs
   out locally once the server confirmed, so "signed out everywhere" is never claimed when it did not
-  happen (`AuthUIService.cs:214-234`). A view-as token (ADR-137) is never used to revoke a session of
-  the viewed account: sign-out ends the view instead (`AuthUIService.cs:123-134`).
+  happen (`AuthUIService.cs:206-227`). A view-as token (ADR-137) is never used to revoke a session of
+  the viewed account: sign-out ends the view instead (`AuthUIService.cs:115-126`).
   `[Rubric §19, State Management]` assesses who owns mutable client state and when it is invalidated:
-  this service is the single writer of auth state, and every sign-out it performs also wipes the
-  device-local document cache, whose plaintext snapshots survive restarts and are keyed by surface
-  rather than by user (`AuthUIService.cs:36-41`), and, through the provider, the per-tab list-page
-  state.
+  this service is the single writer of auth state, and every sign-out it performs ends in the
+  provider, which runs the identity-transition participants (the framework's
+  [LocalCacheIdentityTransitionParticipant](#localcacheidentitytransitionparticipant) wipes the
+  device-local document cache) and forgets the per-tab list-page state (`AuthUIService.cs:548-553`).
   `[Rubric §18, UI Architecture]` sees the same shape the entity services use, a typed service over the
   named `"APIClient"` returning `Result`, so pages render failures with
   [ResultUiExtensions](#resultuiextensions) instead of catching exceptions.
@@ -5067,159 +6106,160 @@ lives.
   drives the whole class through a stub `HttpMessageHandler`.
 - **Walkthrough**
   - Two public error codes head the class. `TokenStorageUnavailableCode = "Auth.TokenStorageUnavailable"`
-    (`AuthUIService.cs:62`) is reported when authentication succeeded but the tokens could not be written
+    (`AuthUIService.cs:54`) is reported when authentication succeeded but the tokens could not be written
     because JS interop was unavailable (SSR prerender, or a render-mode transition), and
-    `MissingAccessTokenCode = "Auth.MissingAccessToken"` (`AuthUIService.cs:68`) covers a 2xx whose body
+    `MissingAccessTokenCode = "Auth.MissingAccessToken"` (`AuthUIService.cs:60`) covers a 2xx whose body
     carried no access token, which means the response shape drifted. Both are `const string`, so tests
     and pages branch on them without duplicating literals. The private constants `ApiClientName =
     "APIClient"`, `RevokeCurrentPath = "auth/revoke/current"` and `ViewAsEndPath = "auth/view-as/end"`
-    follow (`AuthUIService.cs:70-72`), and the `internal` `LogoutStepTimeout` property (line 78, an
+    follow (`AuthUIService.cs:62-64`), and the `internal` `LogoutStepTimeout` property (line 70, an
     `init` settable by tests only) is 10 seconds: how long each remote step of a sign-out may take
-    before the sign-out moves on without it (doc at lines 74-77).
-  - `LoginAsync` (line 81) and `RegisterAsync` (lines 90-91) are one-liners over the private
+    before the sign-out moves on without it (doc at lines 66-69).
+  - `LoginAsync` (line 73) and `RegisterAsync` (lines 82-83) are one-liners over the private
     `AuthenticateAsync`, differing in the relative URL (`auth/login`, `auth/register`) and in
     `RegisterAsync` passing `allowConfirmationPending: true`: behind the email gate the API answers
     `202 Accepted` (account created, confirmation pending, no session), which comes back as a success
     carrying `RegistrationOutcome.ConfirmationPending` with nothing stored and no sign-in (remarks at
-    lines 85-89).
-  - `ExchangeOAuthCodeAsync(code, codeVerifier, ct)` (`AuthUIService.cs:94`) guards the code
+    lines 77-81).
+  - `ExchangeOAuthCodeAsync(code, codeVerifier, ct)` (`AuthUIService.cs:86`) guards the code
     client-side first: a blank code returns `Error.Validation("Auth.OAuth.MissingCode", ...)` without
-    a round trip (`AuthUIService.cs:96-100`), then it hands an
+    a round trip (`AuthUIService.cs:88-92`), then it hands an
     [OAuthCodeExchangeRequest](group-08-auth.md#oauthcodeexchangerequest) with `CodeVerifier` set to
-    `AuthenticateAsync` against `auth/oauth/exchange` (`AuthUIService.cs:102`). The single-use code
+    `AuthenticateAsync` against `auth/oauth/exchange` (`AuthUIService.cs:94`). The single-use code
     arrives in the redirect URL, which is what keeps the tokens themselves out of the address bar
     (ADR-036, `Website/docs-src/adr/036-external-oauth-login.md`), and the verifier proves the native
     head that started the sign-in is the one finishing it (ADR-043,
     `Website/docs-src/adr/043-mobile-deep-links-and-native-oauth-callback.md`).
-  - `AuthenticateAsync` (`AuthUIService.cs:446`) is the shared body of every sign-in: login, register,
+  - `AuthenticateAsync` (`AuthUIService.cs:438`) is the shared body of every sign-in: login, register,
     OAuth exchange, sign-in-link redemption and passkey sign-in. It builds the credential POST with
-    `AnonymousApiRequest.PostJson(relativeUrl, request)` (line 457), which sets
+    `AnonymousApiRequest.PostJson(relativeUrl, request)` (line 449), which sets
     `AuthDelegatingHandler.SkipBearer` so no stored token rides along and a 401 for a wrong password is
     not reported to the storage as a rejected session
     (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AnonymousApiRequest.cs:5-13`), and
-    sends it with `SendAsync` (line 458) through [HttpResultExecutor](#httpresultexecutor)
-    (lines 453-467); when a 202 is
-    allowed it short-circuits to the confirmation-pending success (lines 459-463), otherwise it reads
-    `ProblemDetailsResultReader.ReadAsync<AuthenticationResponse>` (line 465). It returns early on
-    failure or confirmation-pending (lines 469-472), then checks the access token is actually present
-    and fails with `MissingAccessTokenCode` if it is not (lines 474-479). Only then does it call
-    `tokenStorageService.SetTokensAsync` (line 483) inside a `try` that converts an
+    sends it with `SendAsync` (line 450) through [HttpResultExecutor](#httpresultexecutor)
+    (lines 445-459); when a 202 is
+    allowed it short-circuits to the confirmation-pending success (lines 451-455), otherwise it reads
+    `ProblemDetailsResultReader.ReadAsync<AuthenticationResponse>` (line 457). It returns early on
+    failure or confirmation-pending (lines 461-464), then checks the access token is actually present
+    and fails with `MissingAccessTokenCode` if it is not (lines 466-471). Only then does it call
+    `tokenStorageService.SetTokensAsync` (line 475) inside a `try` that converts an
     `InvalidOperationException` into a `TokenStorageUnavailableCode` failure carrying the exception
-    message as detail (lines 485-507). The point of that branch is that valid credentials nothing can
+    message as detail (lines 477-499). The point of that branch is that valid credentials nothing can
     hold are a failure, not a silent no-op; on browser hosts it also fires when the HttpOnly cookie
     write reports failure, because the token storage services throw on a `false` from
     [ISessionCookieSync](#isessioncookiesync). Before returning that failure it cleans up after itself:
     the server already minted a session and the storage took the access token in memory before the
     cookie write failed, so it revokes the session through
-    `TryRevokeAsync(authentication.AccessToken, ...)` (line 492) and then clears the stored tokens
-    (line 495, swallowing a second `InvalidOperationException`, lines 497-500), or the API client would
-    behave signed in behind a page that reported failure (comment at lines 487-491).
+    `TryRevokeAsync(authentication.AccessToken, ...)` (line 484) and then clears the stored tokens
+    (line 487, swallowing a second `InvalidOperationException`, lines 489-492), or the API client would
+    behave signed in behind a page that reported failure (comment at lines 479-483).
     On success it pattern-matches the injected `AuthenticationStateProvider` down to
     [JwtAuthenticationStateProvider](#jwtauthenticationstateprovider) and awaits its `SignInAsync`
-    (lines 511-514), which forgets the previous account's list-page state before publishing the new
-    identity (comment at lines 509-510). The `is` test rather than a cast is what lets a host register
-    a different provider without breaking sign-in. Last it runs `ReportDeviceAsync` (line 517), after
-    the tokens are stored so the report's bearer names the new session.
-  - `ReportDeviceAsync` (lines 527-533) calls `DeviceMetadataReporting.ReportAsync` (line 531) only
+    (lines 503-506), which runs the identity-transition participants and forgets the previous
+    account's list-page state before publishing the new identity (comment at lines 501-502). The `is`
+    test rather than a cast is what lets a host register a different provider without breaking
+    sign-in. Last it runs `ReportDeviceAsync` (line 509), after the tokens are stored so the report's
+    bearer names the new session.
+  - `ReportDeviceAsync` (lines 519-525) calls `DeviceMetadataReporting.ReportAsync` (line 523) only
     when a reporter was injected. The constructor doc records that the registered default is a no-op,
     the MAUI package replaces it, and its wait is bounded with failures logged and swallowed, so it can
-    never fail or hold up a sign-in (lines 42-47).
-  - `LogoutAsync` (`AuthUIService.cs:106`) puts its remote steps in a `try` and the local sign-out in
-    the `finally` (`SignOutLocallyAsync()`, line 139), so the local half runs whatever the remote half
-    did, a throwing refresh included (comment at lines 112-117). First the private
-    `UnregisterPushAsync()` (line 110). Second it reads the bearer through
-    `ReadAccessTokenForRevokeAsync()` (line 118): that read may refresh a stale token, so the revoke is
-    not refused as a 401, and it is bounded by `LogoutStepTimeout` with a `WaitAsync` (line 153) and
-    answers `null` on any failure or timeout, which skips the revoke (lines 143-160). With a token in
-    hand it opens a `CancellationTokenSource` of `LogoutStepTimeout` (line 121), bounded rather than
+    never fail or hold up a sign-in (lines 35-40).
+  - `LogoutAsync` (`AuthUIService.cs:98`) puts its remote steps in a `try` and the local sign-out in
+    the `finally` (`SignOutLocallyAsync()`, line 131), so the local half runs whatever the remote half
+    did, a throwing refresh included (comment at lines 104-109). First the private
+    `UnregisterPushAsync()` (line 102). Second it reads the bearer through
+    `ReadAccessTokenForRevokeAsync()` (line 110): that read may refresh a stale token, so the revoke is
+    not refused as a 401, and it is bounded by `LogoutStepTimeout` with a `WaitAsync` (line 145) and
+    answers `null` on any failure or timeout, which skips the revoke (lines 135-153). With a token in
+    hand it opens a `CancellationTokenSource` of `LogoutStepTimeout` (line 113), bounded rather than
     left to the client's 90 s `HttpClient.Timeout` so a hung backend cannot hold the sign-out. A
-    view-as token (tested by `IsViewAsToken`, line 127) is refused on `auth/revoke/current` and must
+    view-as token (tested by `IsViewAsToken`, line 119) is refused on `auth/revoke/current` and must
     never revoke a session of the viewed account, so it posts `ViewAsEndPath` instead, ending the view
-    before the local sign-out clears the cookies and the overlay (lines 123-130); any other token goes
-    to `TryRevokeAsync` (line 133).
-  - `TryRevokeAsync` (lines 169-170) is the shared best-effort revoke, a one-line forward to
+    before the local sign-out clears the cookies and the overlay (lines 115-122); any other token goes
+    to `TryRevokeAsync` (line 125).
+  - `TryRevokeAsync` (lines 161-162) is the shared best-effort revoke, a one-line forward to
     `TryPostWithBearerAsync(RevokeCurrentPath, ...)`. It ends only the session that token belongs to,
     so the account stays signed in on its other devices, and it is shared with the login path that
     cannot store the session it was just issued, so the two revokes cannot drift (doc at lines
-    163-168). `TryPostWithBearerAsync` (line 176) creates an APIClient, sets the Bearer header by hand
-    (line 179) and posts a bodiless request to the given path (line 183) inside a bare `catch` that
-    ignores every failure (lines 185-190). `IsViewAsToken` (line 197) reads the JWT with
-    `JwtSecurityTokenHandler` and looks for the `AuthClaimTypes.ViewAsActor` claim (lines 201-203);
-    a token that does not parse is simply not a view-as token (lines 205-210).
-  - `RevokeAllSessionsAsync` (`AuthUIService.cs:214`) posts `auth/revoke` through
+    155-160). `TryPostWithBearerAsync` (line 168) creates an APIClient, sets the Bearer header by hand
+    (line 171) and posts a bodiless request to the given path (line 175) inside a bare `catch` that
+    ignores every failure (lines 177-182). `IsViewAsToken` (line 189) reads the JWT with
+    `JwtSecurityTokenHandler` and looks for the `AuthClaimTypes.ViewAsActor` claim (lines 193-195);
+    a token that does not parse is simply not a view-as token (lines 197-202).
+  - `RevokeAllSessionsAsync` (`AuthUIService.cs:206`) posts `auth/revoke` through
     [HttpResultExecutor](#httpresultexecutor) on an authenticated client, reading it with the
-    non-generic reader (lines 216-224). Only when the result is a success does it run
+    non-generic reader (lines 208-216). Only when the result is a success does it run
     `UnregisterPushAsync()` then `SignOutLocallyAsync()`, in the same order as `LogoutAsync` so the push
-    unregister still holds a valid access token (lines 226-232); either way it returns the server's
-    `Result` (line 234). A failure leaves the local session intact for the caller to report and retry.
+    unregister still holds a valid access token (lines 218-224); either way it returns the server's
+    `Result` (line 226). A failure leaves the local session intact for the caller to report and retry.
   - The password trio all wrap [HttpResultExecutor](#httpresultexecutor).
-    `ChangePasswordAsync` (line 238) is the only one that authenticates: it builds a
+    `ChangePasswordAsync` (line 230) is the only one that authenticates: it builds a
     [ChangePasswordRequest](group-08-auth.md#changepasswordrequest) and `PUT`s it to `auth/password`
-    (lines 247-248). `RequestPasswordResetAsync` (line 254) and `ResetPasswordAsync` (line 296)
+    (lines 239-240). `RequestPasswordResetAsync` (line 246) and `ResetPasswordAsync` (line 288)
     deliberately send no Bearer header, building their POSTs with `AnonymousApiRequest.PostJson`
-    (lines 261 and 305-306), because a reset must not be bound to whatever session happens to be open
-    (comment at lines 258-259). The comment at
-    lines 264-265 records the contract that matters: `auth/forgot-password` answers 202 for every
+    (lines 253 and 297-298), because a reset must not be bound to whatever session happens to be open
+    (comment at lines 250-251). The comment at
+    lines 256-257 records the contract that matters: `auth/forgot-password` answers 202 for every
     well-formed address, so a success never means "this account exists".
   - The sign-in-link pair implements [ISignInLinkUIService](#isigninlinkuiservice).
-    `RequestSignInLinkAsync` (line 271) posts a
+    `RequestSignInLinkAsync` (line 263) posts a
     [SendSignInLinkRequest](group-08-auth.md#sendsigninlinkrequest) to the anonymous `auth/sign-in-link`
-    through `AnonymousApiRequest.PostJson` (line 277) and reads it with the non-generic reader (line 280). `RedeemSignInLinkAsync` (line 285)
+    through `AnonymousApiRequest.PostJson` (line 269) and reads it with the non-generic reader (line 272). `RedeemSignInLinkAsync` (line 277)
     hands a [RedeemSignInLinkRequest](group-08-auth.md#redeemsigninlinkrequest) carrying the email,
     token and `acceptedTerms` flag to `AuthenticateAsync`
-    against `auth/sign-in-link/redeem` (lines 290-293), so a redeemed link is stored and signalled
+    against `auth/sign-in-link/redeem` (lines 282-285), so a redeemed link is stored and signalled
     exactly like a password sign-in.
-  - The session methods back the devices page. `GetSessionsAsync` (line 313) `GET`s `auth/my-sessions`
+  - The session methods back the devices page. `GetSessionsAsync` (line 305) `GET`s `auth/my-sessions`
     and reads it with the **generic** reader into `IReadOnlyList<RefreshSessionSummaryResponse>`
-    (lines 321-322); `GetSignInsAsync` (line 327) does the same for `auth/my-sign-ins` into
-    `IReadOnlyList<SignInSummaryResponse>` (lines 335-336). `RevokeSessionAsync` (line 341) posts
-    `auth/revoke/{sessionId}` and reads it with the **non-generic** reader (lines 350-351), because that
+    (lines 313-314); `GetSignInsAsync` (line 319) does the same for `auth/my-sign-ins` into
+    `IReadOnlyList<SignInSummaryResponse>` (lines 327-328). `RevokeSessionAsync` (line 333) posts
+    `auth/revoke/{sessionId}` and reads it with the **non-generic** reader (lines 342-343), because that
     endpoint answers 204 and
     [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader)'s generic overload would
-    turn an empty 2xx body into an "empty response" failure (comment at lines 348-349). Picking the
+    turn an empty 2xx body into an "empty response" failure (comment at lines 340-341). Picking the
     wrong overload there would turn every successful revoke into an error.
   - The passkey members implement [IPasskeyUIService](#ipasskeyuiservice), each on an authenticated
-    client except the sign-in pair: `BeginRegistrationAsync` (line 356, `auth/passkeys/register/options`),
-    `CompleteRegistrationAsync` (line 368, `auth/passkeys/register`), `ListAsync` (line 380),
-    `RenameAsync` (line 391), `DeleteAsync` (line 403, the non-generic reader again because the
-    endpoint answers 204, comment at line 409), `BeginSignInAsync` (line 416,
+    client except the sign-in pair: `BeginRegistrationAsync` (line 348, `auth/passkeys/register/options`),
+    `CompleteRegistrationAsync` (line 360, `auth/passkeys/register`), `ListAsync` (line 372),
+    `RenameAsync` (line 383), `DeleteAsync` (line 395, the non-generic reader again because the
+    endpoint answers 204, comment at line 401), `BeginSignInAsync` (line 408,
     `auth/passkeys/signin/options`, an empty bearer-less POST built with `AnonymousApiRequest.Post` at
-    line 422, so a stale session cannot ride along, comment at line 420) and `SignInAsync`
-    (lines 429-430), which goes through `AuthenticateAsync` against `auth/passkeys/signin`.
-  - Private helpers close the class. `UnregisterPushAsync` (line 541) calls
+    line 414, so a stale session cannot ride along, comment at line 412) and `SignInAsync`
+    (lines 421-422), which goes through `AuthenticateAsync` against `auth/passkeys/signin`.
+  - Private helpers close the class. `UnregisterPushAsync` (line 533) calls
     `pushRegistration.UnregisterAsync(timeout.Token).WaitAsync(timeout.Token)` under a
-    `LogoutStepTimeout` source (lines 543-546) inside a bare `catch` (lines 548-553): the Devices
+    `LogoutStepTimeout` source (lines 535-538) inside a bare `catch` (lines 540-545): the Devices
     DELETE is authenticated, so it has to happen while the access token is still valid, a hung DELETE
     may not hold the sign-out, and it is a no-op on web heads (ADR-044,
-    `Website/docs-src/adr/044-native-push-delivery.md`, doc at lines 535-540).
-    `SignOutLocallyAsync` (line 561) is the local half of both sign-outs in this class (doc at lines
-    556-560): `tokenStorageService.ClearTokensAsync()` under `catch (InvalidOperationException)` for the
-    interop-unavailable case (lines 563-570), then `ClearLocalCacheAsync()` (line 572), then the
-    provider's `SignOutAsync()` behind the type test (lines 574-577), which forgets the list-page state
-    and notifies logout. The four `#pragma warning disable CA1031` blocks (lines 155-157 in
-    `ReadAccessTokenForRevokeAsync`, 185-187 in `TryPostWithBearerAsync`, 205-207 in `IsViewAsToken`,
-    548-550 in `UnregisterPushAsync`) are deliberate and annotated in place: catching everything is the
-    correct policy for a best-effort step.
-    `CreateAuthenticatedClientAsync` (line 586) creates the APIClient, sets
-    `DefaultRequestHeaders.Authorization` from the stored token (line 593) and registers that token's
-    owner with `AuthDelegatingHandler.TrackTokenOwner` (line 597), so a 401 to it renews or ends the
-    session this page holds rather than the handler's own storage (comment at lines 595-596); its doc
+    `Website/docs-src/adr/044-native-push-delivery.md`, doc at lines 527-532).
+    `SignOutLocallyAsync` (line 554) is the local half of both sign-outs in this class (doc at lines
+    548-553): `tokenStorageService.ClearTokensAsync()` under `catch (InvalidOperationException)` for the
+    interop-unavailable case (lines 556-563), then the provider's `SignOutAsync()` behind the type test
+    (lines 565-568), which runs the identity-transition participants (the framework's wipes the
+    device-local document cache, so an offline snapshot never survives to be read by the next account
+    on the same device), forgets the list-page state and notifies logout. This class does not clear
+    the cache itself and takes no cache store. The four `#pragma warning disable CA1031` blocks
+    (lines 147-149 in `ReadAccessTokenForRevokeAsync`, 177-179 in `TryPostWithBearerAsync`, 197-199 in
+    `IsViewAsToken`, 540-542 in `UnregisterPushAsync`) are deliberate and annotated in place: catching
+    everything is the correct policy for a best-effort step.
+    `CreateAuthenticatedClientAsync` (line 577) creates the APIClient, sets
+    `DefaultRequestHeaders.Authorization` from the stored token (line 584) and registers that token's
+    owner with `AuthDelegatingHandler.TrackTokenOwner` (line 588), so a 401 to it renews or ends the
+    session this page holds rather than the handler's own storage (comment at lines 586-587); its doc
     comment states that it mirrors [AuthenticatedServiceBase](#authenticatedservicebase) and cannot
     inherit it, because this is not an entity service and takes a different dependency set
-    (lines 580-585). `ReadAccessTokenAsync` (line 603) swallows `InvalidOperationException` from the
+    (lines 571-576). `ReadAccessTokenAsync` (line 594) swallows `InvalidOperationException` from the
     store and returns `null`, so an SSR prerender proceeds tokenless and lets the API answer 401 like
-    any other failure (lines 609-614). `ClearLocalCacheAsync` (line 620) no-ops when `localCache` is
-    `null` (lines 622-625), otherwise calls `localCache.ClearAsync()` (line 629) inside a
-    `catch (InvalidOperationException)` for the same JS-interop-gone case the token clear guards
-    against (lines 631-634), so a device-local offline snapshot never survives to be read by the next
-    account on the same device.
+    any other failure (lines 600-605).
 - **Why it's built this way**: ADR-051 (`Website/docs-src/adr/051-client-auth-token-lifecycle.md`) is the
   record behind the split visible in the constructor: storage and orchestration are different
   abstractions because each render mode (SSR prerender, Blazor Server, WebAssembly, MAUI) can hold and
   renew a credential differently, while the orchestration above them stays identical. Renewal is not
   this class's job at all: it happens further down, inside the storage service, the refreshers
   ([ITokenRefresher](#itokenrefresher)) and the [AuthDelegatingHandler](#authdelegatinghandler) 401
-  path, which is why the constructor takes no refresher. The refresh path itself is server-side
+  path, which is why the constructor takes no refresher. Wiping device-local state on an identity
+  change is not this class's job either: it belongs to the participants the provider runs, so a
+  sign-out driven here and a session ended on the server wipe the same things. The refresh path itself is server-side
   rotation with reuse detection (ADR-050,
   `Website/docs-src/adr/050-jwt-refresh-token-rotation.md`), generalized to one row per device by ADR-097
   (`Website/docs-src/adr/097-multi-device-refresh-sessions.md`), which is what gives `GetSessionsAsync`,
@@ -5229,17 +6269,17 @@ lives.
   contracts on this class rather than in their own services means every sign-in shares
   `AuthenticateAsync`, so token storage, the storage-failure revoke, the provider sign-in and the
   device report cannot drift between flows (registration comments at
-  `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:205-211`). Returning `Result`
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:222-228`). Returning `Result`
   instead of throwing keeps every auth failure renderable: the API's Problem Details payload already
   carries the server's own wording and [ErrorType](group-01-result-error-handling.md#errortype), so the
   page shows that rather than a client-invented message.
 - **Where it's used**: registered three times in `AddUIShared()`, as
   `TryAddScoped<IAuthUIService, AuthUIService>()`, `TryAddScoped<ISignInLinkUIService, AuthUIService>()`
   and `TryAddScoped<IPasskeyUIService, AuthUIService>()`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:196,207,212`), so every host
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:208,224,229`), so every host
   that adds the shared UI gets it. Consumers inside the shared UI are the auth pages
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor:361`,
-  `Pages/Auth/Register.razor:250`, `Pages/Auth/OAuthComplete.razor:90`,
+  `Pages/Auth/Register.razor:250`, `Pages/Auth/OAuthComplete.razor:104`,
   `Pages/Auth/ForgotPassword.razor:95`, `Pages/Auth/ResetPassword.razor:157`), the devices page
   [Sessions](#sessions) (`Pages/Auth/Sessions.razor.cs:100`, `132`, `176`, `246`), the sign-in-link and
   passkey surfaces through their own interfaces, and [SignOutNavigator](#signoutnavigator), which calls
@@ -5255,16 +6295,16 @@ lives.
   gallery substitutes
   [NoOpAuthUIService](group-29-testing-infrastructure.md#noopauthuiservice), and
   [AuthUIServiceTests](group-29-testing-infrastructure.md#per-project-test-rollup)
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Auth/AuthUIServiceTests.cs:40`) pins the
-  behavior end to end.
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Auth/AuthUIServiceTests.cs:41`) pins the
+  behavior end to end, over a real provider carrying the local-cache participant (line 81).
 - **Caveats**: `CreateAuthenticatedClientAsync` sets a `DefaultRequestHeaders` Bearer while
   [AuthDelegatingHandler](#authdelegatinghandler) would otherwise attach one to every APIClient request
-  from storage (`DependencyInjection.cs:180`); the handler skips its own lookup when the request already
+  from storage (`DependencyInjection.cs:192`); the handler skips its own lookup when the request already
   carries an `Authorization` header (`Services/Auth/AuthDelegatingHandler.cs:231`), so the stored token
   is read once here and the handler leaves that header alone. Behind the same-origin proxy both are
   then stripped by [SameOriginProxyRequestHandler](#sameoriginproxyrequesthandler). The
   `SignOutLocallyAsync` doc still names "an unrefreshable session" among its callers
-  (`AuthUIService.cs:557-558`), but no such caller remains in this class: only `LogoutAsync` and
+  (`AuthUIService.cs:549-550`), but no such caller remains in this class: only `LogoutAsync` and
   `RevokeAllSessionsAsync` call it.
 
 ### AppUserAgent
@@ -5366,10 +6406,10 @@ lives.
 - **Where it's used**: registered as the no-op default with `TryAddSingleton`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:72`)
   and replaced on MAUI with `AddSingleton`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:102`). Called through
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:108`). Called through
   [`DeviceMetadataReporting`](#devicemetadatareporting) by
   [`AuthUIService`](#authuiservice) after each sign-in
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:531`) and by
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:523`) and by
   [`SecureStoreTokenStorageService`](#securestoretokenstorageservice) after a refresh
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/SecureStoreTokenStorageService.cs:141`).
   Pinned by `AuthUIServiceDeviceReportTests` and `SecureStoreDeviceBackfillTests`
@@ -5466,7 +6506,7 @@ lives.
   the gate by instance is what makes the "register as a singleton" requirement on
   [`IDeviceMetadataReporter`](#idevicemetadatareporter) load-bearing.
 - **Where it's used**: `ReportAsync` from `AuthUIService.ReportDeviceAsync`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:531`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:523`);
   `ReportOncePerProcessAsync` from the native token storage after a refresh, deliberately after the
   hydrate slot is cleared because the report authenticates through the `APIClient` pipeline whose
   bearer read comes back to that storage
@@ -5509,7 +6549,7 @@ lives.
 - **Where it's used**: `AddUIShared()` registers
   [`ConfigurationOAuthUISettings`](#configurationoauthuisettings) as the default with a
   `TryAddSingleton` factory, which offers no provider when no OAuth keys are configured
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:257`, with the override
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:274`, with the override
   instructions in the comment at lines 251-256). The shared login page injects it
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor:16`), guards the Apple,
   Google and GitHub buttons on it (lines 192, 214, 236), renders one button per OIDC provider
@@ -5537,11 +6577,11 @@ lives.
   (line 14).
 - **Where it's used**: registered with `TryAddScoped` to
   [`OidcDiscoveryUIService`](#oidcdiscoveryuiservice)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:216`, comment at 214-215:
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:233`, comment at 214-215:
   inert until the host configures an OIDC provider that declares email domains). The [`Login`](#login)
   page resolves it at the click with `GetService` rather than injecting it, so a host or a component
   test that never offers the step does not have to register it
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:283-289`). Pinned by
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:285-291`). Pinned by
   `LoginOidcTests`.
 
 ### NullDeviceMetadataReporter
@@ -5709,9 +6749,9 @@ lives.
   receive a native head's completion redirect; the server redeems the code only for the holder of the
   verifier (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:86-89`).
 - **Where it's used**: registered in
-  `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:224` (`TryAddScoped`). The
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:241` (`TryAddScoped`). The
   web flow begins on the [`Login`](#login) page
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:378`, `BeginAsync`); the
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:381`, `BeginAsync`); the
   native flow begins in
   `MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:91`
   (`BeginWithCodeVerifierAsync`, the store injected at line 43). Both complete on the `OAuthComplete`
@@ -5775,7 +6815,7 @@ lives.
 - **Where it's used**: it is the framework default, registered by `AddUIShared` with
   `TryAddSingleton<IOAuthUISettings>` through a factory that reads the configuration when first
   resolved, so a configuration source a head adds later still counts
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:257`, comment at `251-256`:
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:274`, comment at `251-256`:
   a head that configures no `OAuth` keys needs no registration of its own, and a head with its own
   rule registers it with `TryAdd` before that call or `AddSingleton` after). MMCA.ADC registers no
   implementation of its own. On the server head,
@@ -5812,8 +6852,44 @@ lives.
   named client from `IHttpClientFactory` reuses the `APIClient` registration other UI services
   already go through, so the call needs no base address of its own (the URI is relative, line 23).
 - **Where it's used**: registered with `TryAddScoped`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:216`) and reached only
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:233`) and reached only
   through [`IOidcDiscoveryUIService`](#ioidcdiscoveryuiservice) from the [`Login`](#login) page.
+
+### IdentityTransition
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Auth.Transitions` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Transitions/IdentityTransition.cs:9` · Level 0 · enum
+
+- **What it is**: the three DEFINITIVE changes of who the shell is signed in as, and the only moments
+  the [`IIdentityTransitionParticipant`](#iidentitytransitionparticipant)s run
+  (`IdentityTransition.cs:3-8`).
+- **Depends on**: nothing. Raised by
+  [`JwtAuthenticationStateProvider`](#jwtauthenticationstateprovider) and passed through
+  [`IdentityTransitionRunner`](#identitytransitionrunner) to every participant.
+- **Concept introduced, a definitive transition is not an observed anonymous state.** The enum doc is
+  explicit about what is missing from it: an access token that expires while the device is offline
+  also reads as anonymous, and wiping per-account state there would delete offline data exactly when
+  it is needed (`IdentityTransition.cs:5-7`). Only events the shell can be sure of count.
+  - `[Rubric §19, State Management & Data Flow]` assesses who owns client state and when it is reset;
+    this enum names the reset points and nothing else.
+- **Walkthrough**:
+  - `SignedIn` (line 16): a sign-in completed (password, sign-in link, passkey, OAuth exchange,
+    registration). A sign-out does not always precede it: a session revoked while a WASM tab was not
+    running ends without `SessionEnded`, so a different account can sign in over the previous one's
+    state (lines 11-15).
+  - `SignedOut` (line 19): the user signed out on this device (Logout, Sign out everywhere, an
+    unrefreshable session).
+  - `SessionEnded` (line 25): the server ended the session this device held (revoked from another
+    device, or the account deleted). It is raised from the token storage, which on MAUI runs off the
+    renderer's thread (lines 21-24).
+- **Why it's built this way**: listing the three cases as values, rather than one "identity changed"
+  signal, lets a participant tell them apart, although the framework's own
+  [`LocalCacheIdentityTransitionParticipant`](#localcacheidentitytransitionparticipant) treats all
+  three the same. The offline-data rationale ties to
+  [ADR-144](https://ivanball.github.io/docs/adr/144-offline-writes-and-delta-reads.html).
+- **Where it's used**: `JwtAuthenticationStateProvider.SignOutAsync` passes `SignedOut`,
+  `SignInAsync` passes `SignedIn`, and the storage's `SessionEnded` handler passes `SessionEnded`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:150,170,181`).
+  Covered by `IdentityTransitionParticipantTests`
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Auth/Transitions/IdentityTransitionParticipantTests.cs:24`).
 
 ### ISecureTokenStore
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Auth.Tokens` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/ISecureTokenStore.cs:16` · Level 0 · interface
@@ -5849,7 +6925,7 @@ lives.
   and the single-flight hydration policy lives once, higher up, in the storage services.
 - **Where it's used**: registered on the MAUI head only,
   `services.AddScoped<ISecureTokenStore, MauiSecureTokenStore>()`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:139`, with the rationale
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:145`, with the rationale
   at lines 113-123). Injected into [`DirectApiTokenRefresher`](#directapitokenrefresher)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/DirectApiTokenRefresher.cs:27`) and
   mocked directly in `DirectApiTokenRefresherTests`
@@ -5928,7 +7004,7 @@ lives.
   and the private constructor keeps the invariant (a token implies not unavailable) unforgeable. Design
   rationale: [ADR-051](https://ivanball.github.io/docs/adr/051-client-auth-token-lifecycle.html).
 - **Where it's used**: returned by `TryAcquireAccessTokenAsync` in both refreshers, and consumed in
-  `WasmTokenStorageService.HydrateAsync` (`WasmTokenStorageService.cs:200-202`) and the handoff session
+  `WasmTokenStorageService.HydrateAsync` (`WasmTokenStorageService.cs:202-205`) and the handoff session
   services (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs`).
   Covered through `WasmTokenStorageServiceTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Auth/WasmTokenStorageServiceTests.cs`).
@@ -6028,7 +7104,7 @@ lives.
   [`SecureStoreTokenStorageService.GetAccessTokenAsync`](#securestoretokenstorageservice)
   (`SecureStoreTokenStorageService.cs:114`),
   [`ServerTokenStorageService`](#servertokenstorageservice)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:96,333`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:101,352`),
   and the two preference calls that read the bearer themselves,
   [`ApiUserPreferenceReader`](#apiuserpreferencereader)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Preferences/ApiUserPreferenceReader.cs:36`)
@@ -6036,6 +7112,62 @@ lives.
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Preferences/ApiUserPreferenceWriter.cs:90`).
   Covered by `JwtTokenInfoTests`, which pins the 30-second value and the nested-`exp` case
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Auth/Tokens/JwtTokenInfoTests.cs:20,72`).
+
+### IIdentityTransitionParticipant
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Auth.Transitions` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Transitions/IIdentityTransitionParticipant.cs:24` · Level 1 · interface
+
+- **What it is**: the extension point for clearing client-side state that belongs to the account the
+  shell was signed in as. [`JwtAuthenticationStateProvider`](#jwtauthenticationstateprovider) runs
+  every registered participant on each [`IdentityTransition`](#identitytransition), and never on an
+  observed anonymous state (`IIdentityTransitionParticipant.cs:3-10`).
+- **Depends on**: [`IdentityTransition`](#identitytransition) (the argument). Implemented by the
+  framework's [`LocalCacheIdentityTransitionParticipant`](#localcacheidentitytransitionparticipant),
+  the MAUI head's
+  [`SensitiveFileStagingTransitionParticipant`](group-26-device-capability-layer.md#sensitivefilestagingtransitionparticipant),
+  and in ADC by [`CategoryItemLookupService`](group-21-conference-ui.md#categoryitemlookupservice),
+  [`EventLookupService`](group-21-conference-ui.md#eventlookupservice),
+  [`SpeakerLookupService`](group-21-conference-ui.md#speakerlookupservice) and
+  [`SessionReminderCoordinator`](group-22-engagement-module.md#sessionremindercoordinator).
+- **Concept introduced, per-account state is cleared by many owners through one contract.** The
+  provider knows when the account changes but not what each module cached for it; each store knows
+  what it holds but not when to forget it. The interface joins the two: the framework registers one
+  participant for what it owns (the device-local document cache), and an app adds one per store of
+  its own, such as memoized lookups, scheduled local notifications or device preferences (lines 8-9).
+  - **Isolation.** A participant that throws, or runs past the provider's bound, is logged and
+    skipped, and the others still run (lines 13-14). See
+    [`IdentityTransitionRunner`](#identitytransitionrunner).
+  - **Awaited versus background.** On sign-in and sign-out the provider awaits the participants before
+    it reports the new state; on `SessionEnded` the event handler cannot await, so they run in the
+    background after the state already reads anonymous (lines 14-16).
+  - **Threading.** A participant may be invoked off the renderer's thread (on MAUI a session ended on
+    the server is raised from a background continuation), so it may touch only thread-safe state or
+    marshal itself; the remarks name [`ScopedMemo<T>`](#scopedmemot)`.Invalidate` as safe from any
+    thread (lines 19-21).
+  - `[Rubric §1, SOLID]` assesses open/closed extension: a new per-account store adds a participant
+    rather than editing the provider.
+  - `[Rubric §30, Compliance, Privacy & Data Governance]` assesses whether one person's data can leak
+    to another; clearing per-account state on every definitive transition is the control for a shared
+    device.
+- **Walkthrough**: a single member,
+  `Task OnIdentityTransitionAsync(IdentityTransition transition, CancellationToken cancellationToken)`
+  (line 30). The token is signalled when the provider's per-participant bound elapses (line 28).
+- **Why it's built this way**: registration goes through
+  `services.TryAddEnumerable(ServiceDescriptor.Scoped<IIdentityTransitionParticipant, T>())` (line 7),
+  so repeated module registration cannot add a participant twice and every implementation is resolved
+  as `IEnumerable<IIdentityTransitionParticipant>` by the provider
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:61`).
+  Background: [ADR-051](https://ivanball.github.io/docs/adr/051-client-auth-token-lifecycle.html),
+  [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) and
+  [ADR-144](https://ivanball.github.io/docs/adr/144-offline-writes-and-delta-reads.html).
+- **Where it's used**: registered by Common
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:213`), by the MAUI head as a
+  singleton (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:65`), and in
+  ADC through a Conference helper that registers one scoped instance under both its service interface
+  and this one (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:82-93`)
+  and by Engagement
+  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/DependencyInjection.cs:52`). Covered by
+  `IdentityTransitionParticipantTests`
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Auth/Transitions/IdentityTransitionParticipantTests.cs:24`).
 
 ### TokenHydrationWarmup
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Auth.Tokens` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/TokenHydrationWarmup.cs:26` · Level 1 · class (static, partial)
@@ -6094,7 +7226,7 @@ lives.
   `Task<string?>` answer cannot separate a definitive "no session" from a transient failure, and a
   caller that caches the absence of a session needs exactly that difference. Rather than break
   every `ITokenRefresher` implementation, the richer method lives on a derived interface that callers
-  probe for at runtime (`WasmTokenStorageService.cs:198`).
+  probe for at runtime (`WasmTokenStorageService.cs:200`).
   - `[Rubric §1, SOLID]` (open for extension, closed for modification): the original contract is
     untouched and implementers opt in.
   - `[Rubric §12, Performance & Scalability]` assesses redundant work: knowing "no session" is
@@ -6106,9 +7238,9 @@ lives.
 - **Why it's built this way**: see
   [ADR-051](https://ivanball.github.io/docs/adr/051-client-auth-token-lifecycle.html). A refresher
   that does not implement it (for example the handoff one) keeps the previous reading, where `null`
-  means "no session" (`WasmTokenStorageService.cs:205-208`).
+  means "no session" (`WasmTokenStorageService.cs:207-210`).
 - **Where it's used**: the two refreshers above implement it, and
-  `WasmTokenStorageService.HydrateAsync` type-tests for it (`WasmTokenStorageService.cs:198`). Covered
+  `WasmTokenStorageService.HydrateAsync` type-tests for it (`WasmTokenStorageService.cs:200`). Covered
   by `DirectApiTokenRefresherTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Auth/DirectApiTokenRefresherTests.cs`).
 
@@ -6124,7 +7256,7 @@ lives.
   [`WasmTokenStorageService`](#wasmtokenstorageservice)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/WasmTokenStorageService.cs:30`),
   [`ServerTokenStorageService`](#servertokenstorageservice)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:53`)
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:58`)
   and the MAUI [`SecureStoreTokenStorageService`](#securestoretokenstorageservice)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/SecureStoreTokenStorageService.cs:59`);
   consumed by [`JwtAuthenticationStateProvider`](#jwtauthenticationstateprovider) (the event) and
@@ -6164,7 +7296,7 @@ lives.
   [ADR-051](https://ivanball.github.io/docs/adr/051-client-auth-token-lifecycle.html) for the client
   token lifecycle this extends.
 - **Where it's used**: `JwtAuthenticationStateProvider` type-tests its injected storage for it in the
-  constructor and subscribes (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:50-53`,
+  constructor and subscribes (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:71-74`,
   same DI scope and lifetime as the storage, per the comment at line 49); its `OnSessionEnded` handler
   forgets the list-page state and calls `NotifyUserLogout` (lines 145-151).
   [`AuthDelegatingHandler`](#authdelegatinghandler) reports a 401 to the storage that owns the bearer:
@@ -6174,8 +7306,8 @@ lives.
   renewal (lines 312-316). [`AuthenticatedServiceBase`](#authenticatedservicebase) reads the same
   capability as `StorageRenewsRejectedTokens`, so a replaying caller does not refresh a second time
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:106`).
-  `SessionEnded` is raised by `WasmTokenStorageService.HydrateAsync` (`WasmTokenStorageService.cs:231`),
-  by `ServerTokenStorageService` (`ServerTokenStorageService.cs:295`) and by
+  `SessionEnded` is raised by `WasmTokenStorageService.HydrateAsync` (`WasmTokenStorageService.cs:233`),
+  by `ServerTokenStorageService` (`ServerTokenStorageService.cs:314`) and by
   `SecureStoreTokenStorageService.RaiseSessionEnded` (`SecureStoreTokenStorageService.cs:236`). Pinned by
   `WhenTheStorageReportsTheSessionEnded_NotifiesAnonymous` and
   `WhenTheStorageReportsTheSessionEnded_ForgetsTheListPageStateAndNotifiesAnonymous`
@@ -6184,6 +7316,87 @@ lives.
   (`MMCA.Common/Tests/Shared/UI/TokenStorageServiceTestsBase.cs:327,347,378`) and end to end by
   `SessionBearerRenewalTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Api/SessionBearerRenewalTests.cs:53`).
+
+### IdentityTransitionRunner
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Auth.Transitions` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Transitions/IdentityTransitionRunner.cs:10` · Level 2 · class (internal, static, partial)
+
+- **What it is**: the loop that runs the registered
+  [`IIdentityTransitionParticipant`](#iidentitytransitionparticipant)s for one
+  [`IdentityTransition`](#identitytransition), each isolated, so a participant that throws, cancels or
+  runs past its bound can neither stop the ones after it nor fail or hold up the sign-in or sign-out
+  it follows (`IdentityTransitionRunner.cs:5-9`).
+- **Depends on**: [`IIdentityTransitionParticipant`](#iidentitytransitionparticipant),
+  [`IdentityTransition`](#identitytransition); externals `Microsoft.Extensions.Logging.ILogger`,
+  `CancellationTokenSource` and `Task.WaitAsync`.
+- **Concept introduced, bounding a callee that may ignore cancellation.** Passing a cancellation token
+  only asks a participant to stop. The runner both hands it a token that cancels at the bound and
+  wraps the call in `WaitAsync(timeout)`, so a participant that never observes the token still cannot
+  hold the transition past the bound (comment, lines 42-43).
+  - `[Rubric §29, Resilience & Business Continuity]` assesses failure isolation; one participant's
+    fault or hang is contained to that participant.
+  - `[Rubric §13, Observability & Operability]` applies to the source-generated warning that names the
+    failed participant and transition instead of swallowing the failure silently.
+- **Walkthrough**:
+  - `RunAsync(participants, transition, timeout, logger)` (line 18) awaits `RunOneAsync` for each
+    participant in order (lines 24-29) and never throws (line 12). It deliberately omits
+    `ConfigureAwait(false)`: each participant resumes on the caller's context, the renderer's on
+    sign-in and sign-out, which is where renderer-bound state can be touched safely (lines 26-27).
+  - `RunOneAsync` (line 32) creates `using var bound = new CancellationTokenSource(timeout)` (line 40)
+    and awaits `participant.OnIdentityTransitionAsync(transition, bound.Token).WaitAsync(timeout)`
+    (line 44).
+  - The `catch (Exception exception)` (line 47, `CA1031` suppressed with the reason "one participant
+    must not stop the others", line 46) logs through `LogParticipantFailed` when a logger was supplied
+    (lines 50-53). That includes the `TimeoutException` from `WaitAsync` and an
+    `OperationCanceledException` from a participant that honoured the token.
+  - `LogParticipantFailed` (lines 57-58) is a `[LoggerMessage]` at `Warning`: "Identity-transition
+    participant {Participant} failed on {Transition}; the other participants still ran." The
+    participant is identified by `GetType().Name` (line 52).
+- **Why it's built this way**: the ConfigureAwait choice is an explicit exception to the library
+  default in [ADR-049](https://ivanball.github.io/docs/adr/049-library-configureawait-policy.html),
+  justified in the comment at lines 26-27. The bound itself is owned by the caller:
+  `JwtAuthenticationStateProvider.ParticipantTimeout` defaults to 5 seconds
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:140`).
+- **Where it's used**: only by
+  [`JwtAuthenticationStateProvider`](#jwtauthenticationstateprovider)'s `RunParticipantsAsync`, which
+  skips the runner entirely when no participant is registered
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:186-189`).
+  The throwing and hung cases are covered by `IdentityTransitionParticipantTests`
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Auth/Transitions/IdentityTransitionParticipantTests.cs:106,127`).
+
+### LocalCacheIdentityTransitionParticipant
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Auth.Transitions` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Transitions/LocalCacheIdentityTransitionParticipant.cs:14` · Level 2 · class (internal, sealed)
+
+- **What it is**: the framework's own
+  [`IIdentityTransitionParticipant`](#iidentitytransitionparticipant). It wipes the device-local
+  document cache on every [`IdentityTransition`](#identitytransition)
+  (`LocalCacheIdentityTransitionParticipant.cs:5-7`).
+- **Depends on**: [`ILocalCacheStore`](group-26-device-capability-layer.md#ilocalcachestore) (the
+  primary-constructor parameter, line 14).
+- **Concept introduced**: see [`IIdentityTransitionParticipant`](#iidentitytransitionparticipant) for
+  the participant contract. What this one adds is the reason the cache must go: offline snapshots are
+  written in plaintext, survive process restarts and are keyed by surface rather than by user, so
+  leaving them would show the previous account's rows to whoever signs in next on the device the first
+  time the network is unavailable. The session-ended path matters as much as sign-out, because a
+  session revoked from another device never reaches a local sign-out (lines 7-11).
+  - `[Rubric §30, Compliance, Privacy & Data Governance]` assesses cross-user data exposure on a
+    shared device; this is the control for the offline cache.
+- **Walkthrough**: `OnIdentityTransitionAsync` (line 17) ignores which transition happened and calls
+  `localCache.ClearAsync(cancellationToken)` (line 21). It catches `InvalidOperationException`
+  (line 23), the JS interop being unavailable (SSR prerender or a disconnected circuit): nothing was
+  readable from that scope either, and an unreachable store must not strand the user (lines 25-26).
+- **Why it's built this way**: the clear is unconditional because none of the three transitions leaves
+  the previous account's cache valid. The DI comment notes the cache holds both the offline snapshots
+  and the offline write queue
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:210-212`); see
+  [ADR-144](https://ivanball.github.io/docs/adr/144-offline-writes-and-delta-reads.html).
+- **Where it's used**: registered with `TryAddEnumerable` in `AddUIShared`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:213`), and named as the
+  primary wipe in [`OfflineFirstPageSnapshot<TItem>`](#offlinefirstpagesnapshottitem)'s doc
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/OfflineFirstPageSnapshot.cs:27`).
+  Covered by `IdentityTransitionParticipantTests`
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Auth/Transitions/IdentityTransitionParticipantTests.cs:146,160,173`):
+  clears on every transition, does not throw when the store is unreachable, and registers once across
+  repeated `AddUIShared` calls.
 
 ### SameOriginProxyTokenRefresher
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Auth.Tokens` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/SameOriginProxyTokenRefresher.cs:17` · Level 2 · class (sealed)
@@ -6203,7 +7416,7 @@ lives.
   server-side, and only the access token comes back over the wire
   (`SameOriginProxyTokenRefresher.cs:6-10`). The server half is
   `SessionCookieEndpoints`, which maps `POST /auth/session/token`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:78`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:79`).
   - `[Rubric §26, Front-End Security]` assesses whether a long-lived credential is reachable from
     scripts. It is not: an XSS on this page can steal an access token that expires in minutes, not the
     refresh token behind it.
@@ -6322,7 +7535,7 @@ lives.
   [ADR-051](https://ivanball.github.io/docs/adr/051-client-auth-token-lifecycle.html).
 - **Where it's used**: registered on the MAUI head,
   `services.AddScoped<ITokenStorageService, SecureStoreTokenStorageService>()`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:140`, documented at
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:146`, documented at
   lines 117-119), on top of
   [`MauiSecureTokenStore`](group-26-device-capability-layer.md#mauisecuretokenstore). Covered by
   `SecureStoreTokenStorageServiceTests`
@@ -6351,7 +7564,7 @@ lives.
   [`ITokenRefresher`](#itokenrefresher) (constructor parameters, `WasmTokenStorageService.cs:27-30`),
   plus [`JwtTokenInfo`](#jwttokeninfo) for the freshness check; optionally
   [`ISessionAwareTokenRefresher`](#isessionawaretokenrefresher) (a runtime type test in
-  `HydrateAsync`, line 198); externals `System.Threading.Lock` and `TimeProvider`.
+  `HydrateAsync`, line 200); externals `System.Threading.Lock` and `TimeProvider`.
 - **Concept introduced, single-flight hydration.** Several callers can ask for a token in the same
   instant: the [`AuthDelegatingHandler`](#authdelegatinghandler) on an outgoing request, the
   [`JwtAuthenticationStateProvider`](#jwtauthenticationstateprovider) during a render, and
@@ -6368,12 +7581,14 @@ lives.
   - **A login or logout wins over a hydrate already in flight (M234).** `_tokenVersion` (line 47) is
     bumped by `SetTokensAsync` and twice by `ClearTokensAsync`. `HydrateAsync` captures it before the
     acquisition and, if it moved by the time the answer arrives, discards that stale answer together
-    with its grace (lines 194, 210-213).
+    with its grace (lines 196, 212-215).
   - **A held session that ends on the server signs the shell out (A-34).** `_sessionHeld` (line 54)
     records whether this client holds a session. When a session-aware refresher answers a definitive
     "no session" while it is set, the service raises `SessionEnded` (line 57) so the auth state goes
-    anonymous (class doc, lines 20-21). A plain refresher's `null` still starts the grace but is not
-    proof enough to sign a held session out (lines 192-193).
+    anonymous (class doc, lines 20-21); the provider then runs the
+    [`IIdentityTransitionParticipant`](#iidentitytransitionparticipant)s with
+    [`IdentityTransition.SessionEnded`](#identitytransition). A plain refresher's `null` still starts
+    the grace but is not proof enough to sign a held session out (lines 194-195).
   - `[Rubric §19, State Management & Data Flow]` assesses ownership of shared per-circuit state; the
     in-memory token and its in-flight hydration are exactly that.
   - `[Rubric §12, Performance & Scalability]` assesses redundant work: a burst of concurrent callers
@@ -6408,44 +7623,48 @@ lives.
     [`ISessionAwareTokenStorage`](#isessionawaretokenstorage) renewal: it throws on a blank token
     (line 108), then under `_hydrateSync` returns the current token when it is not the rejected one
     (lines 113-116); otherwise it drops the token from memory, ends any grace and joins or starts the
-    same in-flight hydrate (lines 118-121). `AwaitHydrateAsync` (line 164) awaits that task and clears
-    the slot with the same `ReferenceEquals` guard (line 176), so concurrent 401s for one token share
+    same in-flight hydrate (lines 118-121). `AwaitHydrateAsync` (line 166) awaits that task and clears
+    the slot with the same `ReferenceEquals` guard (line 178), so concurrent 401s for one token share
     one refresh, and a definitive "no session" raises `SessionEnded` through `HydrateAsync` (remarks,
     lines 101-105).
   - `GetRefreshTokenAsync()` (line 128) returns `null` unconditionally, an honest answer rather than a
     stub: in the browser there is nothing to return.
   - `SetTokensAsync(accessToken, refreshToken)` (line 130) bumps `_tokenVersion` (line 133), resets
     `_anonymousUntil` (line 134), stores the access token in memory (line 135), sets `_sessionHeld`
-    (line 136) and seeds the HttpOnly
-    cookies through [`ISessionCookieSync.SyncAsync`](#isessioncookiesync) (line 141); the comment
-    records that the refresh token transits JS only for that same-origin POST (lines 137-140). A
-    `false` from the cookie write throws `InvalidOperationException` (lines 141-144), after the
-    in-memory token is set, so
-    [`AuthUIService`](#authuiservice) reports `Auth.TokenStorageUnavailable` instead of a login that
-    silently signs out at the first access-token expiry, when no cookie exists to refresh from.
-  - `ClearTokensAsync()` (line 147) bumps `_tokenVersion`, nulls the field and clears `_sessionHeld`
-    (lines 149-151), clears
-    the cookies (line 155), then bumps the version a second time and nulls the field again (lines
-    160-161). The second bump covers a hydrate that started during the clear, captured the first
+    (line 136) and then reports the login to
+    [`ISessionCookieSync.SyncAsync`](#isessioncookiesync) (line 143). The cookies are not written
+    here: the server already wrote them, because the same-origin proxy moves the token pair out of the
+    sign-in response into the HttpOnly cookies, so the browser sync posts nothing and reports success
+    (comment, lines 137-142; [`JsFetchSessionCookieSync`](#jsfetchsessioncookiesync)'s `SyncAsync`
+    is `Task.FromResult(true)`,
+    `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JsFetchSessionCookieSync.cs:24`).
+    A sync that does report `false` (a replacement `ISessionCookieSync`) still throws
+    `InvalidOperationException` (lines 143-146), after the in-memory token is set, so
+    [`AuthUIService`](#authuiservice) reports `Auth.TokenStorageUnavailable` rather than a login it
+    could not record.
+  - `ClearTokensAsync()` (line 149) bumps `_tokenVersion`, nulls the field and clears `_sessionHeld`
+    (lines 151-153), clears
+    the cookies (line 157), then bumps the version a second time and nulls the field again (lines
+    162-163). The second bump covers a hydrate that started during the clear, captured the first
     version and read the session the clear was still removing: its answer is discarded if in flight,
-    and dropped if it already landed (lines 157-159). Clearing is best-effort by contract, so a `false`
+    and dropped if it already landed (lines 159-161). Clearing is best-effort by contract, so a `false`
     from `ClearAsync` is discarded; the comment points a caller that needs proof the session ended at
-    `IAuthUIService.RevokeAllSessionsAsync` (lines 152-154). A logout therefore never raises
+    `IAuthUIService.RevokeAllSessionsAsync` (lines 154-156). A logout therefore never raises
     `SessionEnded`.
-  - `HydrateAsync()` (line 184) captures `_tokenVersion` first (line 194), then branches on the
+  - `HydrateAsync()` (line 186) captures `_tokenVersion` first (line 196), then branches on the
     refresher's capability. When it is an
-    [`ISessionAwareTokenRefresher`](#isessionawaretokenrefresher) (line 198) it calls
+    [`ISessionAwareTokenRefresher`](#isessionawaretokenrefresher) (line 200) it calls
     `TryAcquireAccessTokenAsync`, keeps `AccessToken` in a local, reads `IsUnavailable` and computes
-    `definitiveNoSession` as a null token that is not unavailable (lines 200-203); otherwise it falls
+    `definitiveNoSession` as a null token that is not unavailable (lines 202-205); otherwise it falls
     back to
     [`ITokenRefresher.AcquireAccessTokenAsync`](#itokenrefresher), where a `null` means "no session"
-    for the grace but never counts as definitive (line 207). If the version moved meanwhile it returns
+    for the grace but never counts as definitive (line 209). If the version moved meanwhile it returns
     the current `_accessToken` and publishes
-    nothing (lines 210-213); otherwise it stores the answer (line 215). Only a null token that is not
-    unavailable starts the grace (lines 217-220), so a 429, a 5xx or unavailable interop never makes a
-    signed-in user look anonymous. Finally, an acquired token sets `_sessionHeld` (lines 222-225);
+    nothing (lines 212-215); otherwise it stores the answer (line 217). Only a null token that is not
+    unavailable starts the grace (lines 219-222), so a 429, a 5xx or unavailable interop never makes a
+    signed-in user look anonymous. Finally, an acquired token sets `_sessionHeld` (lines 224-227);
     a definitive "no session" while `_sessionHeld` is set clears it and raises `SessionEnded`, the
-    token already gone from memory (lines 226-232). See [`TokenAcquisition`](#tokenacquisition).
+    token already gone from memory (lines 228-234). See [`TokenAcquisition`](#tokenacquisition).
 - **Why it's built this way**: the class doc records that it was hoisted out of the app WASM clients
   because it carries no app-specific state, and names its Blazor Server sibling
   [`ServerTokenStorageService`](#servertokenstorageservice) in
@@ -6543,7 +7762,7 @@ lives.
   `HttpRequestMessage` rather than `PostAsJsonAsync` is what gives the call an `Options` bag to carry
   `SkipBearer`. The `using var httpClient` (line 62) and the relative `Uri` both lean on the named
   client configured once in `AddUIShared`, which also attaches the delegating handler
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:158,180`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:170,192`).
 - **Where it's used**: registered on the MAUI heads,
   `AddScoped<ITokenRefresher, DirectApiTokenRefresher>()`
   (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:98`,
@@ -6588,8 +7807,8 @@ lives.
   makes multi-locale a whole-stack concern. Registering the behavior as a message handler means the
   culture travels on calls made by code that has never heard of localization. It is registered
   transient in [DependencyInjection](#dependencyinjection-2)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:149`) and appended to the
-  `"APIClient"` pipeline after the auth handler (`DependencyInjection.cs:180-181`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:161`) and appended to the
+  `"APIClient"` pipeline after the auth handler (`DependencyInjection.cs:192-193`).
 - **Where it's used**: every request through the `"APIClient"` named client, which is every call made
   by [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype),
   [ChildEntityServiceBase](#childentityservicebase),
@@ -6655,10 +7874,10 @@ lives.
 - **Depends on**: nothing. It is the return type of `LoginRefusals.Classify`; the mapping from error
   codes lives in [LoginRefusals](#loginrefusals), which introduces the concept.
 - **Where it's used**: `Login.HandleRefusalStep`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:123`) switches on it:
-  both second-factor values show the code step and clear the previous code (`Login.razor.cs:126-131`),
-  only `SecondFactorRequired` counts as fully handled with no message (`Login.razor.cs:131`), and
-  `EmailNotConfirmed` records the trimmed address for the resend prompt (`Login.razor.cs:134-137`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:125`) switches on it:
+  both second-factor values show the code step and clear the previous code (`Login.razor.cs:128-133`),
+  only `SecondFactorRequired` counts as fully handled with no message (`Login.razor.cs:133`), and
+  `EmailNotConfirmed` records the trimmed address for the resend prompt (`Login.razor.cs:136-139`).
   See [Login](#login).
 
 ---
@@ -6701,9 +7920,9 @@ lives.
   not-found page, which is exactly why MAUI heads register their own applier after `AddUIShared`.
 - **Where it's used**: registered as the default with
   `TryAddScoped<ICultureApplier, EndpointCultureApplier>()`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:235`), with the
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:252`), with the
   comment above it
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:231-234`) recording that a hybrid head overrides it
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:248-251`) recording that a hybrid head overrides it
   afterwards. The MAUI replacement is
   [MauiCultureApplier](group-26-device-capability-layer.md#mauicultureapplier).
 
@@ -6762,9 +7981,9 @@ lives.
     `SupportedCultures.IsPseudoLocale` matches when `allowPseudoLocale` is true
     (`MmcaCultureBootstrap.cs:95-96`). So `es-ES` resolves to `es`, but only parents count, never
     siblings: `en-GB` does not resolve to `en-US`, exactly as on the server. The predicate is at
-    `MMCA.Common/Source/Core/MMCA.Common.Shared/Globalization/SupportedCultures.cs:35`, the pseudo-locale
-    check at `SupportedCultures.cs:76`, the `"qps-Ploc"` constant at `SupportedCultures.cs:28`, the
-    allowlist at `SupportedCultures.cs:18`, and the `"en-US"` default at `SupportedCultures.cs:12`.
+    `MMCA.Common/Source/Core/MMCA.Common.Shared/Globalization/SupportedCultures.cs:133`, the pseudo-locale
+    check at `SupportedCultures.cs:175`, the `"qps-Ploc"` constant at `SupportedCultures.cs:36`, the
+    allowlist at `SupportedCultures.cs:18`, and the `"en-US"` default at `SupportedCultures.cs:20`.
   - It then assigns only `CultureInfo.DefaultThreadCurrentCulture` and
     `CultureInfo.DefaultThreadCurrentUICulture` (`MmcaCultureBootstrap.cs:70-71`), never
     `CurrentCulture`/`CurrentUICulture` directly: setting the defaults makes every subsequently created
@@ -6819,40 +8038,43 @@ lives.
 ---
 
 ### ViewerTimeZone
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Culture` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Culture/ViewerTimeZone.cs:22` · Level 1 · class (sealed)
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Culture` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Culture/ViewerTimeZone.cs:23` · Level 1 · class (sealed)
 
 - **What it is**: a scoped service that learns the viewer's browser time zone once and converts the UTC
   instants the API serializes onto the clock the person actually reads. Until the zone is known it
-  reports UTC (`ViewerTimeZone.cs:36`).
+  reports UTC (`ViewerTimeZone.cs:37`).
 - **Depends on**: [LazyJsModule](#lazyjsmodule) (held as `_module`, built over the host's `IJSRuntime` in
-  the constructor, `ViewerTimeZone.cs:30`) and the `time-zone.js` module named at
-  `ViewerTimeZone.cs:24`. Implements `IAsyncDisposable`.
+  the constructor, `ViewerTimeZone.cs:31`) and the `time-zone.js` module named at
+  `ViewerTimeZone.cs:25`. Implements `IAsyncDisposable`.
 - **Concept introduced, rendering instants on the viewer's clock.** `[Rubric §27, Internationalization]`
   assesses whether dates are shown the way the reader expects, not the way the server stores them. A
   server-side `ToLocalTime()` would use the server's zone; this service asks the browser instead.
 - **Walkthrough**
-  - `Zone` (`ViewerTimeZone.cs:36`) defaults to `TimeZoneInfo.Utc`; `IsResolved` (`ViewerTimeZone.cs:42`)
+  - `Zone` (`ViewerTimeZone.cs:37`) defaults to `TimeZoneInfo.Utc`; `IsResolved` (`ViewerTimeZone.cs:43`)
     stays false while JS interop is unavailable, so a later call can retry.
-  - `EnsureResolvedAsync` (`ViewerTimeZone.cs:54`) returns early when already resolved, then imports the
-    module and invokes `getTimeZone` (`ViewerTimeZone.cs:64-65`). JS side:
+  - `EnsureResolvedAsync` (`ViewerTimeZone.cs:55`) returns early when already resolved, then imports the
+    module and invokes `getTimeZone` (`ViewerTimeZone.cs:65-66`). JS side:
     `MMCA.Common/Source/Presentation/MMCA.Common.UI/wwwroot/time-zone.js:6` returns the
     `Intl.DateTimeFormat` zone id, or null when the browser cannot say.
   - Failure handling is split by whether a retry could help. `InvalidOperationException` (SSR
     prerender, no interop yet), `JSDisconnectedException` and `OperationCanceledException` return false
-    without marking resolved (`ViewerTimeZone.cs:67-80`); a `JSException` means the browser answered
-    with an error, so the zone id becomes null and resolution is final (`ViewerTimeZone.cs:81-85`).
+    without marking resolved (`ViewerTimeZone.cs:68-81`); a `JSException` means the browser answered
+    with an error, so the zone id becomes null and resolution is final (`ViewerTimeZone.cs:82-86`).
   - Once the browser has answered (successfully or not) it sets `IsResolved`, assigns `Zone` through
-    the private `ResolveZone`, and returns true (`ViewerTimeZone.cs:87-89`). It returns true even when
+    the private `ResolveZone`, and returns true (`ViewerTimeZone.cs:88-90`). It returns true even when
     the zone stays UTC, because the first resolution is what turns `Format` output from the empty
     placeholder into a time, so the caller always re-renders once. `ResolveZone`
-    (`ViewerTimeZone.cs:128`) falls back to UTC for a missing or unknown id.
-  - `ToViewerTime` (`ViewerTimeZone.cs:100`) reads `Utc` and `Unspecified` kinds as UTC (a deserialized
-    value often arrives unspecified) and normalizes `Local` first, then calls
-    `TimeZoneInfo.ConvertTimeFromUtc`. `Format` (`ViewerTimeZone.cs:118`) returns `string.Empty` while
+    (`ViewerTimeZone.cs:122`) falls back to UTC for a missing or unknown id.
+  - `ToViewerTime` (`ViewerTimeZone.cs:101`) is one expression: it normalizes the instant through
+    [`UtcDateTimeExtensions`](group-08-auth.md#utcdatetimeextensions)`.AsUtc()`
+    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Time/UtcDateTimeExtensions.cs:20`), which keeps a `Utc`
+    value, converts a `Local` one and stamps an `Unspecified` one as UTC (a deserialized value often
+    arrives unspecified), then calls `TimeZoneInfo.ConvertTimeFromUtc` with `Zone`. Sharing that
+    helper keeps the UI on the same UTC rule the persistence layer applies. `Format` (`ViewerTimeZone.cs:112`) returns `string.Empty` while
     `IsResolved` is false (prerender, and the first interactive render before `EnsureResolvedAsync`
     ran); once resolved it formats the converted value with `CultureInfo.CurrentCulture`, default
     format `"g"`.
-  - `DisposeAsync` (`ViewerTimeZone.cs:122`) forwards to the module wrapper.
+  - `DisposeAsync` (`ViewerTimeZone.cs:116`) forwards to the module wrapper.
 - **Why it's built this way**: [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)
   treats locale as a per-viewer concern. Returning a boolean from `EnsureResolvedAsync` keeps the
   service free of render coupling: the page calls it from `OnAfterRenderAsync` on its first render
@@ -6861,9 +8083,10 @@ lives.
   until then, rather than a UTC fallback, means a UTC time never paints only to jump to the viewer's
   clock a moment later.
 - **Where it's used**: registered with `TryAddScoped<ViewerTimeZone>()`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:239`) and injected by
-  `NotificationList.razor.cs:30`, `NotificationInbox.razor.cs:37` and `Sessions.razor.cs:36` under
-  `MMCA.Common.UI/Pages/` and by `Components/Auth/UserSessionsTable.razor.cs:32`, plus ADC pages such
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:256`) and injected by
+  `NotificationList.razor.cs:30`, `NotificationInbox.razor.cs:37`, `Sessions.razor.cs:36` and
+  `SupportAccessLog.razor.cs:71` under `MMCA.Common.UI/Pages/` and by
+  `Components/Auth/UserSessionsTable.razor.cs:32` and `Components/Auth/SignInHistoryTable.razor.cs:33`, plus ADC pages such
   as `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/Points/MyPoints.razor.cs`.
   Covered by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Culture/ViewerTimeZoneTests.cs`.
 
@@ -6987,7 +8210,7 @@ lives.
     message is an English sentence), then the API message localized when it can be, then the fallback
     key (`LoginRefusals.cs:101`).
 - **Where it's used**: [Login](#login) classifies with it
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:125`);
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:127`);
   [TwoFactorAccount](#twofactoraccount) sends both reasons and uses `HasCode`/`Describe`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/TwoFactor/TwoFactorAccount.razor.cs:222`,
   `TwoFactorAccount.razor.cs:302`, `TwoFactorAccount.razor.cs:355`, `TwoFactorAccount.razor.cs:361`);
@@ -7071,9 +8294,9 @@ lives.
     `MauiPublicLinkBuilder.cs:28-32`), and throws `InvalidOperationException` at construction when the
     key is missing, so a misconfigured head fails at startup instead of shipping unusable links.
 - **Why it's built this way**: the default is registered with `TryAddScoped`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:245`) and the comment above it (`DependencyInjection.cs:241-244`) records
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:262`) and the comment above it (`DependencyInjection.cs:258-261`) records
   the override rule: the hybrid head calls `AddCommonMauiPublicLinkBuilder()` after `AddUIShared`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:174-175`, invoked at
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:180-181`, invoked at
   `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:152`) and the last registration wins. That is
   the same head-override composition convention
   [ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html) establishes
@@ -7184,8 +8407,8 @@ lives.
   `existingAccount: true` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Register.razor:268`)
   and sends the pending address to sign-in
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Register.razor.cs:79`); [Login](#login)
-  reads it (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:182`) and hands
-  the typed address to `/forgot-password` (`Login.razor.cs:211`), which reads it back
+  reads it (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor.cs:184`) and hands
+  the typed address to `/forgot-password` (`Login.razor.cs:213`), which reads it back
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/ForgotPassword.razor:82`). bUnit tests
   drive the round trip
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Auth/SignInLinks/LoginSignInLinkTests.cs:47`,
@@ -7217,7 +8440,7 @@ lives.
   read (`:19-22`).
 - **Why it's built this way**: the same head-override composition used across the UI layer.
   `AddUIShared` registers the always-false default with `TryAddSingleton`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:259-262`), and the Blazor Web
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:276-279`), and the Blazor Web
   host's `AddMmcaBlazorWebHost` replaces it with the request-reading one
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:139`), which
   compares `HttpContext.Response.StatusCode` to 403
@@ -7314,12 +8537,12 @@ lives.
     (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Navigation/NavigationPublicLinkBuilderTests.cs:21-25`),
     that a query string survives (`:27-29`), and that a blank path throws (`:31-41`).
 - **Why it's built this way**: `AddUIShared` registers this implementation with `TryAddScoped`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:245`), so every head gets a
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:262`), so every head gets a
   working builder without opting in, and the one head that must differ replaces it afterwards:
   `AddCommonMauiPublicLinkBuilder()` registers
   [MauiPublicLinkBuilder](group-26-device-capability-layer.md#mauipubliclinkbuilder) over the
   configured public site URL
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:175`). The registration
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:181`). The registration
   shape is itself asserted, implementation type and lifetime, so a refactor that changes the default is
   a red test rather than a silently wrong share link (`NavigationPublicLinkBuilderTests.cs:43-62`).
 - **Where it's used**: injected by the framework's share affordances, `SharePageButton` and
@@ -7328,7 +8551,7 @@ lives.
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerQr.razor.cs:26`).
   The bUnit harnesses in both repos register it explicitly so component tests exercise the real builder
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs:43`,
-  `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/BunitTestBase.cs:35`).
+  `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/BunitTestBase.cs:33`).
 - **Caveats**: `BuildAbsolute` performs no allow-list check on `relativePath`, and nothing in the class
   restricts the result to the app's own origin, so a path value that came from user input should be
   sanitized upstream.
@@ -7365,8 +8588,8 @@ lives.
   reference. Collapsing the three JS exception types into one safe default means an unhydrated or
   disconnected circuit never crashes the native back button.
 - **Where it's used**: the MAUI host base page in `MMCA.Common.UI.Maui`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/MainPageBase.cs:255`) calls it from its
-  `OnBackButtonPressed` override (`MainPageBase.cs:216`); the returned [BackNavigationResult](#backnavigationresult) tells the host
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/MainPageBase.cs:304`) calls it from its
+  `OnBackButtonPressed` override (`MainPageBase.cs:265`); the returned [BackNavigationResult](#backnavigationresult) tells the host
   whether to exit the app.
 - **Caveats / not-in-source**: the `nav-interop.js` `tryGoBack()` implementation and the
   `MainPageBase` dispatch logic live outside this unit; only the C# side of the bridge is visible here.
@@ -7401,13 +8624,13 @@ lives.
   state, no constructor.
 - **Why it's built this way**: a constant answer keeps the shared `NotFound` page renderable on every
   head without a server dependency, and registering it with `TryAddSingleton`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:262`) leaves the Blazor Web
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:279`) leaves the Blazor Web
   host free to `Replace` it with
   [HttpContextForbiddenReExecutionDetector](#httpcontextforbiddenreexecutiondetector)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:139`).
 - **Where it's used**: the default on the WebAssembly and MAUI heads; the Common bUnit harness
   registers it explicitly
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs:47`), and a test pins it as
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs:33`), and a test pins it as
   what `AddUIShared` resolves
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/NotFoundTests.cs:66`).
 
@@ -7503,6 +8726,40 @@ lives.
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Diagnostics/DependencyInjection.cs:46`);
   covered by `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Diagnostics/InAppLoggerProviderTests.cs`.
 
+### DependencyInjection
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Diagnostics` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Diagnostics/DependencyInjection.cs:13` · Level 5 · class (static, with one `extension(IServiceCollection)` block)
+
+- **What it is**: the opt-in registration for the in-app diagnostics log, one method,
+  `AddInAppDiagnostics` (`DependencyInjection.cs:27`). This is the `Services.Diagnostics` class of that
+  name, separate from the `MMCA.Common.UI` composition root that holds `AddUIShared`.
+- **Depends on**: [InAppDiagnosticsOptions](#inappdiagnosticsoptions),
+  [InAppDiagnosticsOptionsValidator](#inappdiagnosticsoptionsvalidator),
+  [InAppLogBuffer](#inapplogbuffer), [InAppLoggerProvider](#inapploggerprovider);
+  `Microsoft.Extensions.DependencyInjection.Extensions` and `Microsoft.Extensions.Options`.
+- **Concept introduced**: none new. It uses the `extension(T)` block for DI registration
+  ([primer, C# extension(T) types](00-primer.md#c-extensiont-types-read-this-once)). `[Rubric §33,
+  Developer Experience]` assesses how much a host must write to adopt a capability: here one call with
+  no required configuration.
+- **Walkthrough**: `AddInAppDiagnostics(Action<InAppDiagnosticsOptions>? configure = null)`
+  (`DependencyInjection.cs:27-49`):
+  - `AddOptions<InAppDiagnosticsOptions>()`, applying `configure` when given (`:29-33`).
+  - [InAppDiagnosticsOptionsValidator](#inappdiagnosticsoptionsvalidator) through `TryAddEnumerable`,
+    checked when the options are first read (`:35-38`).
+  - `TryAddSingleton(TimeProvider.System)` (`:40`), so a host or test clock registered earlier wins.
+  - `TryAddSingleton<InAppLogBuffer>()` (`:41`).
+  - [InAppLoggerProvider](#inapploggerprovider) as an `ILoggerProvider` through `TryAddEnumerable`
+    (`:46`). The comment (`:43-45`) explains why no `ILoggingBuilder` is needed: the logger factory
+    takes every `ILoggerProvider` in the container, which is all `AddProvider` does, and the enumerable
+    `TryAdd` keeps a repeated call from recording each entry twice.
+- **Why it's built this way**: the method is idempotent (`:23`), a property the registration tests
+  call twice to prove
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Diagnostics/InAppDiagnosticsRegistrationTests.cs:46-47`).
+  It is opt-in rather than part of `AddUIShared` because it is meant for MAUI store builds, which
+  otherwise log nowhere, though it works on any Blazor head (`:21-23`).
+- **Where it's used**: ADC's MAUI head calls it
+  (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:122`) and renders the log on its device
+  settings page (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Pages/DeviceSettings.razor:50`).
+
 ### SignOutNavigator
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Navigation` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Navigation/SignOutNavigator.cs:30` · Level 6 · class (sealed)
 
@@ -7545,7 +8802,7 @@ lives.
   keeps the auth flip from winning the race in that path too. No ADR records the choice; the rationale
   is the class doc.
 - **Where it's used**: registered with `TryAddScoped` by `AddUIShared`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:199`). The shared layout and
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:216`). The shared layout and
   menu sign-outs call `SignOutAsync("/login")`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/MainLayout.razor:218`,
   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/NavMenu.razor.cs:70`), as do
@@ -7563,40 +8820,6 @@ lives.
   `:55`, `:74`, `:84`).
 - **Caveats**: only a component that checks `IsSigningOut` stands down; any other code that navigates
   on the auth-state flip still races the destination.
-
-### DependencyInjection
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Diagnostics` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Diagnostics/DependencyInjection.cs:13` · Level 5 · class (static, with one `extension(IServiceCollection)` block)
-
-- **What it is**: the opt-in registration for the in-app diagnostics log, one method,
-  `AddInAppDiagnostics` (`DependencyInjection.cs:27`). This is the `Services.Diagnostics` class of that
-  name, separate from the `MMCA.Common.UI` composition root that holds `AddUIShared`.
-- **Depends on**: [InAppDiagnosticsOptions](#inappdiagnosticsoptions),
-  [InAppDiagnosticsOptionsValidator](#inappdiagnosticsoptionsvalidator),
-  [InAppLogBuffer](#inapplogbuffer), [InAppLoggerProvider](#inapploggerprovider);
-  `Microsoft.Extensions.DependencyInjection.Extensions` and `Microsoft.Extensions.Options`.
-- **Concept introduced**: none new. It uses the `extension(T)` block for DI registration
-  ([primer, C# extension(T) types](00-primer.md#c-extensiont-types-read-this-once)). `[Rubric §33,
-  Developer Experience]` assesses how much a host must write to adopt a capability: here one call with
-  no required configuration.
-- **Walkthrough**: `AddInAppDiagnostics(Action<InAppDiagnosticsOptions>? configure = null)`
-  (`DependencyInjection.cs:27-49`):
-  - `AddOptions<InAppDiagnosticsOptions>()`, applying `configure` when given (`:29-33`).
-  - [InAppDiagnosticsOptionsValidator](#inappdiagnosticsoptionsvalidator) through `TryAddEnumerable`,
-    checked when the options are first read (`:35-38`).
-  - `TryAddSingleton(TimeProvider.System)` (`:40`), so a host or test clock registered earlier wins.
-  - `TryAddSingleton<InAppLogBuffer>()` (`:41`).
-  - [InAppLoggerProvider](#inapploggerprovider) as an `ILoggerProvider` through `TryAddEnumerable`
-    (`:46`). The comment (`:43-45`) explains why no `ILoggingBuilder` is needed: the logger factory
-    takes every `ILoggerProvider` in the container, which is all `AddProvider` does, and the enumerable
-    `TryAdd` keeps a repeated call from recording each entry twice.
-- **Why it's built this way**: the method is idempotent (`:23`), a property the registration tests
-  call twice to prove
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Diagnostics/InAppDiagnosticsRegistrationTests.cs:46-47`).
-  It is opt-in rather than part of `AddUIShared` because it is meant for MAUI store builds, which
-  otherwise log nowhere, though it works on any Blazor head (`:21-23`).
-- **Where it's used**: ADC's MAUI head calls it
-  (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MauiProgram.cs:122`) and renders the log on its device
-  settings page (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/Pages/DeviceSettings.razor:50`).
 
 ### ChannelReferenceCounter
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Notifications` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Notifications/ChannelReferenceCounter.cs:25` · Level 0 · class (internal, sealed)
@@ -8501,7 +9724,7 @@ lives.
   the small: the idempotency key is what makes a replayed write safe to send twice.
 - **Walkthrough**
   - `IdempotencyKey` (`OfflineWriteOptions.cs:7`): `null` means the queue generates a new GUID in `"N"`
-    form (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:151`).
+    form (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:153`).
   - `BasedOnRowVersion` (`OfflineWriteOptions.cs:11`), a `byte[]?` carrying the EF rowversion in its wire
     shape, with a `CA1819` suppression justified as the same exemption DTOs get (line 10). The replay
     sends it as `If-Match` through [PendingWrite](#pendingwrite)`.IfMatch`.
@@ -8531,7 +9754,7 @@ lives.
     [OfflineWriteQueueOptions](#offlinewritequeueoptions)`.MaxAge` and was discarded unsent.
   - There is deliberately no "transient" member: a transient failure keeps the write queued, so it never
     settles. The queue's private `Classify` returns `OfflineWriteOutcome?` and uses `null` for that case
-    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:263`).
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:265`).
 - **Why it's built this way**: an `Expired` write has no handler result at all
   ([OfflineWriteSettledEventArgs](#offlinewritesettledeventargs)`.Result` is `null` for it), so a bare
   [Result](group-01-result-error-handling.md#result) could not describe every way a write leaves the
@@ -8562,12 +9785,12 @@ lives.
     [OfflineWriteOutcome](#offlinewriteoutcome)`.Expired`.
   - `MaxPendingWrites` (`OfflineWriteQueueOptions.cs:17`), default `200`: beyond it an enqueue fails with
     `OfflineWrites.QueueFull`
-    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:163,187`).
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:165,189`).
 - **Why it's built this way**: mutable `set` properties so `AddOfflineWriteQueue(configure)` can apply an
   `Action<OfflineWriteQueueOptions>`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:420-429`). See ADR-144.
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:455-464`). See ADR-144.
 - **Where it's used**: injected as `IOptions<OfflineWriteQueueOptions>` into
-  [OfflineWriteQueue](#offlinewritequeue) (`OfflineWriteQueue.cs:96`); configured by
+  [OfflineWriteQueue](#offlinewritequeue) (`OfflineWriteQueue.cs:98`); configured by
   [DependencyInjection](#dependencyinjection-2).
 
 ---
@@ -8680,10 +9903,10 @@ lives.
     `BasedOnRowVersion` via `ConcurrencyETag.Format`, or `null` when no row version was given.
 - **Why it's built this way**: `required` + `init` members keep an entry immutable; the queue changes
   `Attempts` with a `with` expression
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:545-557`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:547-559`).
   Storing the payload as JSON text keeps the list one homogeneous type in the local store whatever the
   payload type. See ADR-144.
-- **Where it's used**: built by `OfflineWriteQueue.EnqueueAsync` (`OfflineWriteQueue.cs:147`), handed to
+- **Where it's used**: built by `OfflineWriteQueue.EnqueueAsync` (`OfflineWriteQueue.cs:149`), handed to
   every [IOfflineWriteHandler](#iofflinewritehandler), and carried by
   [OfflineWriteSettledEventArgs](#offlinewritesettledeventargs). ADC's
   [BookmarkCreateReplayHandler](group-22-engagement-module.md#bookmarkcreatereplayhandler) and
@@ -8693,17 +9916,17 @@ lives.
 
 ### ReplayVerdict
 
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Offline` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:418` · Level 1 · record struct (private, readonly, nested in OfflineWriteQueue)
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Offline` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:420` · Level 1 · record struct (private, readonly, nested in OfflineWriteQueue)
 
 - **What it is**: the private answer to "what does this pass do with this entry now that its handler
   answered". `Classify` returns one per handler result: settle the entry with an outcome, or keep it
   with one more attempt and either stop the pass or go on to the next entry (doc comment,
-  `OfflineWriteQueue.cs:411-417`).
+  `OfflineWriteQueue.cs:413-419`).
 - **Depends on**: [OfflineWriteOutcome](#offlinewriteoutcome).
 - **Concept introduced**: nothing new; the replay pass that consumes it is taught under
   [OfflineWriteQueue](#offlinewritequeue).
 - **Walkthrough**
-  - Two positional members (`OfflineWriteQueue.cs:418`): `Outcome`, an `OfflineWriteOutcome?` whose
+  - Two positional members (`OfflineWriteQueue.cs:420`): `Outcome`, an `OfflineWriteOutcome?` whose
     `null` means "keep the entry", and `StopsPass`, which only matters for a kept entry.
   - Three named constructors carry every legal combination: `KeepAndStop` (line 421, `null` outcome,
     stops the pass), `KeepAndContinue` (line 424, `null` outcome, the pass goes on) and
@@ -8714,7 +9937,7 @@ lives.
   `readonly record struct` adds the second bit without an allocation per entry, and the factories keep a
   settled verdict from ever claiming to stop the pass.
 - **Where it's used**: only inside [OfflineWriteQueue](#offlinewritequeue): `Classify` builds it
-  (`OfflineWriteQueue.cs:276-301`) and `ReplayPassAsync` acts on it (lines 391-405). Nothing outside the
+  (`OfflineWriteQueue.cs:278-303`) and `ReplayPassAsync` acts on it (lines 391-405). Nothing outside the
   defining file sees it.
 
 ---
@@ -8741,15 +9964,15 @@ lives.
     discards it.
 - **Why it's built this way**: returning a `Result` rather than an outcome lets a handler reuse the
   normal HTTP-to-`Result` path, and the queue alone decides what is kept, what stops the pass and what
-  settles (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:276-310`).
+  settles (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:278-312`).
 - **Where it's used**: registered with `AddOfflineWriteHandler<THandler>()` as a scoped
   `TryAddEnumerable` entry
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:440-443`); implemented in ADC by
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:475-478`); implemented in ADC by
   [BookmarkCreateReplayHandler](group-22-engagement-module.md#bookmarkcreatereplayhandler)
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Bookmarks/BookmarkCreateReplayHandler.cs:24`)
   and [BookmarkDeleteReplayHandler](group-22-engagement-module.md#bookmarkdeletereplayhandler)
   (`BookmarkDeleteReplayHandler.cs:19`).
-- **Caveats**: when two handlers share a `Kind`, the first one registered wins (`OfflineWriteQueue.cs:111`
+- **Caveats**: when two handlers share a `Kind`, the first one registered wins (`OfflineWriteQueue.cs:113`
   uses `TryAdd`).
 
 ---
@@ -8768,7 +9991,7 @@ lives.
   [OfflineWriteOutcome](#offlinewriteoutcome)`.Expired` because an expired write is never sent.
 - **Why it's built this way**: the standard `EventHandler<TEventArgs>` shape, raised by
   `OfflineWriteQueue.SettleAsync` only after the store no longer holds the write
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:499-543`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:501-545`).
 - **Where it's used**: Common's `OfflineWriteNotifier`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Capabilities/OfflineWriteNotifier.razor:46`)
   and ADC's `SessionBookmarkReplayTests`.
@@ -8806,7 +10029,7 @@ lives.
   Failures a caller can act on (no store, queue full) come back as a `Result`; replay outcomes, which
   arrive later, come back as events.
 - **Where it's used**: registered scoped by `AddOfflineWriteQueue`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:422`), which no framework code
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:457`), which no framework code
   calls (doc comment, line 425); injected into ADC's
   [SessionBookmarkUIService](group-22-engagement-module.md#sessionbookmarkuiservice)
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Bookmarks/SessionBookmarkUIService.cs:40`)
@@ -8817,7 +10040,7 @@ lives.
 
 ### OfflineWriteQueue
 
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Offline` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:58` · Level 5 · class (sealed, partial)
+> MMCA.Common.UI · `MMCA.Common.UI.Services.Offline` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:60` · Level 5 · class (sealed, partial)
 
 - **What it is**: the default [IOfflineWriteQueue](#iofflinewritequeue). It keeps the whole queue as one
   `List<PendingWrite>` under one key of the device's
@@ -8840,9 +10063,9 @@ lives.
   network becomes a delayed write rather than a failed one. `[Rubric §19, State Management & Data Flow]`
   applies because the queue's state is the device store, re-read on every change rather than cached.
   `[Rubric §13, Observability & Operability]` applies through the four `[LoggerMessage]` warnings
-  (`OfflineWriteQueue.cs:664-674`).
+  (`OfflineWriteQueue.cs:666-676`).
 - **Walkthrough**
-  - Retry timing constants: `InitialRetryDelay` 5 seconds (`OfflineWriteQueue.cs:61`) and `MaxRetryDelay`
+  - Retry timing constants: `InitialRetryDelay` 5 seconds (`OfflineWriteQueue.cs:63`) and `MaxRetryDelay`
     5 minutes (line 64). Fields include an ordinal handler dictionary (line 68), a `SemaphoreSlim(1, 1)`
     `_gate` (line 73) for store edits, and a `Lock` `_scheduleSync` (line 74) for the timer.
   - The constructor (line 90) indexes handlers by `Kind` with `TryAdd`, so the first registered wins
@@ -8904,13 +10127,13 @@ lives.
   (remarks, line 55).
 - **Where it's used**: registered scoped, together with `TimeProvider.System` and the options, by
   `AddOfflineWriteQueue`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:420-429`); exercised by
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:455-464`); exercised by
   `OfflineWriteQueueTests` and `OfflineWriteQueueRetryTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Offline/`) and by ADC's bookmark tests.
   ADC's [SessionBookmarkUIService](group-22-engagement-module.md#sessionbookmarkuiservice) is the one
   consumer.
 - **Caveats**: the scope is "scoped" because the browser connectivity service and store it reads are
-  scoped (`DependencyInjection.cs:410-411`), so each Blazor Server circuit has its own queue instance over
+  scoped (`DependencyInjection.cs:445-446`), so each Blazor Server circuit has its own queue instance over
   the same browser store, which is exactly the uncoordinated two-instances case the remarks name.
 
 ---
@@ -8949,7 +10172,7 @@ lives.
     `IsFresh` also covers the anonymous (null) case. Both return `Empty` (line 38).
   - The request is built by hand: resolve the named `"APIClient"` (line 43), which already carries
     the culture and auth handlers
-    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:180-181`), then
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:192-193`), then
     an `HttpRequestMessage` GET to the relative URI `auth/preferences` with the token it already read set as the `Authorization: Bearer` header on that request (lines 44-45). The reader sets it itself because in Blazor Server `AuthDelegatingHandler` resolves in a separate DI scope whose token store is empty, which would send the read anonymous; the handler leaves an existing header alone, so WASM and MAUI see no change (class doc comment). Before sending it calls `AuthDelegatingHandler.TrackTokenOwner(token!, tokenStorageService)` (line 49, the helper at `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:82`); the comment (lines 47-48) explains that the handler's own storage is another instance, so it is told which storage this bearer came from and a 401 renews (or ends) this session. `SendAsync` (line 50) is followed by a non-success short-circuit to `Empty` (lines 51-54), and only then `ReadFromJsonAsync<UserPreferences>` (line 56).
   - Null-coalescing on the deserialized value (line 57) means a body of literal `null` is the same as
     no preference.
@@ -8962,9 +10185,9 @@ lives.
   returning a shared empty record is what makes the reconciliation safe to await unconditionally in the
   login flow. It is the read half of a pair: [ApiUserPreferenceWriter](#apiuserpreferencewriter) is the
   write half, and the two are registered together
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:248-249`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:265-266`).
 - **Where it's used**: registered by `AddUIShared` with `TryAddScoped`
-  (`DependencyInjection.cs:249`) and injected by exactly one page, the framework's login page
+  (`DependencyInjection.cs:266`) and injected by exactly one page, the framework's login page
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor:19`). Its
   `ApplyStoredPreferencesAndNavigateAsync` (`Login.razor:387`) calls `GetAsync`, applies a stored theme
   through [ThemeService](#themeservice), and, when the stored culture differs from the current one, hands
@@ -9052,7 +10275,7 @@ lives.
   boolean latch is the deliberate detail (`ApiUserPreferenceWriter.cs:38-43`): a fresh sign-in produces
   a different token, so writing resumes with no reset step and no staleness of its own.
 - **Where it's used**: registered with `TryAddScoped` in [DependencyInjection](#dependencyinjection-2)
-  (`MMCA.Common.UI/DependencyInjection.cs:248`); resolved optionally by the theme toggle
+  (`MMCA.Common.UI/DependencyInjection.cs:265`); resolved optionally by the theme toggle
   (`ThemeToggle.razor:23-27`) and the culture switcher (`CultureSwitcher.razor:38-42`). Pinned by
   `ApiUserPreferenceWriterTests`, including the ordering and the bounded wait
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Preferences/ApiUserPreferenceWriterTests.cs:146,173`).
@@ -9082,7 +10305,7 @@ lives.
 - **Depends on**: nothing.
 - **Concept introduced, an optional capability probed with `GetService`.** `[Rubric §20, Design System, Theming & UI Consistency]` covers theming that works from the first paint. The provider asks the container for the interface and treats absence and `null` identically (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Theme/MmcaThemeProviders.razor:43-50`), so web heads register nothing and still behave as before, while the JS path in `OnAfterRenderAsync` stays the source of truth for them.
 - **Why it's built this way**: the MAUI head can read its stored mode synchronously from device preferences, which a Blazor circuit cannot do with a cookie before the first render. A nullable bool keeps "unknown" distinct from "light".
-- **Where it's used**: implemented by `MauiInitialThemeModeSource` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Theme/MauiInitialThemeModeSource.cs:12`) and registered as a singleton (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:91`); consumed by `MmcaThemeProviders.razor:47`; pinned by `MmcaThemeProvidersInitialModeTests`.
+- **Where it's used**: implemented by `MauiInitialThemeModeSource` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Theme/MauiInitialThemeModeSource.cs:12`) and registered as a singleton (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/DependencyInjection.cs:97`); consumed by `MmcaThemeProviders.razor:47`; pinned by `MmcaThemeProvidersInitialModeTests`.
 
 ---
 
@@ -9109,7 +10332,7 @@ lives.
   an anonymous visitor of a host without the feature to sign-in for a page that will then 404. Letting
   the request through to the router hands the answer to [TwoFactorPageGate](#twofactorpagegate).
 - **Where it's used**: `AddUIShared` registers the policy unconditionally, so the page's attribute
-  resolves in every host (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:95-101`);
+  resolves in every host (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:102-108`);
   the [TwoFactorAccount](#twofactoraccount) page references it with
   `[Authorize(Policy = TwoFactorPageRequirement.PolicyName)]`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/TwoFactor/TwoFactorAccount.razor:4`).
@@ -9195,7 +10418,7 @@ lives.
   prerender test uses the `get` invocation as proof that the first render ran at all
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Theme/MmcaThemeProvidersPrerenderTests.cs:29-33`).
 - **Where it's used**: registered by `AddUIShared` as scoped
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:229`) and consumed by
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:246`) and consumed by
   `MmcaThemeProviders`, which subscribes in `OnInitialized`, initializes on first render and
   unsubscribes on dispose
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Theme/MmcaThemeProviders.razor:56,69,147`), by
@@ -9337,48 +10560,6 @@ lives.
 
 ---
 
-### DependencyInjection
-> MMCA.Common.UI · `MMCA.Common.UI.TwoFactor` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/TwoFactor/DependencyInjection.cs:13` · Level 5 · class (static, with one `extension(IServiceCollection)` block)
-
-- **What it is**: the two-factor UI opt-in ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)).
-  One method, `AddTwoFactorUI()`, registers the account page at `TwoFactorUIModule.AccountPath`, its
-  navigation item and the listener; a host that does not call it gets none of them (doc comment,
-  `DependencyInjection.cs:8-12`). This is the `MMCA.Common.UI.TwoFactor` class of that name, not the
-  shared-UI composition root `AddUIShared` lives in.
-- **Depends on**: [ITwoFactorUIService](#itwofactoruiservice) / [TwoFactorUIService](#twofactoruiservice),
-  [IUIModule](#iuimodule) / [TwoFactorUIModule](#twofactoruimodule); externals
-  `Microsoft.Extensions.DependencyInjection` and its `Extensions` namespace (`TryAddScoped`,
-  `TryAddEnumerable`).
-- **Concept introduced**: none new; it uses the `extension(IServiceCollection services)` block
-  (`DependencyInjection.cs:15`) taught in the [primer](00-primer.md#c-extensiont-types-read-this-once).
-  `[Rubric §33, Developer Experience]` assesses how few calls a host needs to adopt a feature: here one
-  call, placed next to `AddUIShared` in every UI head (web server, WebAssembly client, MAUI) whose API
-  hosts the `auth/two-factor` endpoints (doc comment, `DependencyInjection.cs:17-21`).
-- **Walkthrough**: `AddTwoFactorUI()` (`DependencyInjection.cs:24`) does two things and returns the
-  collection for chaining (line 33).
-  - `TryAddScoped<ITwoFactorUIService, TwoFactorUIService>()` (line 27): `TryAdd`, so an app (or the
-    gallery) that registered its own client keeps it (comment, line 26).
-  - `TryAddEnumerable(ServiceDescriptor.Singleton<IUIModule, TwoFactorUIModule>())` (line 31):
-    calling the method from two places still registers the module once, because a second module would
-    render the nav item and the listener twice (comment, lines 29-30).
-- **Why it's built this way**: the authorization pieces (the policy and
-  [TwoFactorPageAuthorizationHandler](#twofactorpageauthorizationhandler)) are registered by `AddUIShared`
-  unconditionally (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:95-106`), so the
-  page attribute resolves in every host; this method only adds what makes the page reachable. The
-  module's presence is then the single fact the router gate and the handler both read.
-- **Where it's used**: the three Store UI heads
-  (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:71`,
-  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:43`,
-  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:65`); no ADC host calls it. In Common the
-  component gallery calls it over a canned client
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/GalleryHost.cs:130`), and the opt-in is pinned
-  by `TwoFactorOptInRenderTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/TwoFactor/TwoFactorOptInRenderTests.cs:39,61`).
-- **Caveats**: the group already has a `### DependencyInjection` section for the shared-UI root
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`), so the two headings share
-  one anchor in the assembled chapter and `#dependencyinjection` resolves to whichever comes first.
-
----
-
 ### TwoFactorPageGate
 > MMCA.Common.UI · `MMCA.Common.UI.TwoFactor` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/TwoFactor/TwoFactorPageGate.cs:12` · Level 7 · class (internal static)
 
@@ -9431,10 +10612,52 @@ lives.
   than only the primary identity matches what `[Authorize]` accepts, so the policy is `[Authorize]` plus
   exactly one exception.
 - **Where it's used**: registered transient through `TryAddEnumerable` by `AddUIShared`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:105-106`); pinned by
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:112-113`); pinned by
   `TwoFactorRoutesTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/TwoFactor/TwoFactorRoutesTests.cs:26`)
   and `TwoFactorPageAuthorizationTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/TwoFactor/TwoFactorPageAuthorizationTests.cs:64`).
+
+---
+
+### DependencyInjection
+> MMCA.Common.UI · `MMCA.Common.UI.TwoFactor` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/TwoFactor/DependencyInjection.cs:13` · Level 5 · class (static, with one `extension(IServiceCollection)` block)
+
+- **What it is**: the two-factor UI opt-in ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)).
+  One method, `AddTwoFactorUI()`, registers the account page at `TwoFactorUIModule.AccountPath`, its
+  navigation item and the listener; a host that does not call it gets none of them (doc comment,
+  `DependencyInjection.cs:8-12`). This is the `MMCA.Common.UI.TwoFactor` class of that name, not the
+  shared-UI composition root `AddUIShared` lives in.
+- **Depends on**: [ITwoFactorUIService](#itwofactoruiservice) / [TwoFactorUIService](#twofactoruiservice),
+  [IUIModule](#iuimodule) / [TwoFactorUIModule](#twofactoruimodule); externals
+  `Microsoft.Extensions.DependencyInjection` and its `Extensions` namespace (`TryAddScoped`,
+  `TryAddEnumerable`).
+- **Concept introduced**: none new; it uses the `extension(IServiceCollection services)` block
+  (`DependencyInjection.cs:15`) taught in the [primer](00-primer.md#c-extensiont-types-read-this-once).
+  `[Rubric §33, Developer Experience]` assesses how few calls a host needs to adopt a feature: here one
+  call, placed next to `AddUIShared` in every UI head (web server, WebAssembly client, MAUI) whose API
+  hosts the `auth/two-factor` endpoints (doc comment, `DependencyInjection.cs:17-21`).
+- **Walkthrough**: `AddTwoFactorUI()` (`DependencyInjection.cs:24`) does two things and returns the
+  collection for chaining (line 33).
+  - `TryAddScoped<ITwoFactorUIService, TwoFactorUIService>()` (line 27): `TryAdd`, so an app (or the
+    gallery) that registered its own client keeps it (comment, line 26).
+  - `TryAddEnumerable(ServiceDescriptor.Singleton<IUIModule, TwoFactorUIModule>())` (line 31):
+    calling the method from two places still registers the module once, because a second module would
+    render the nav item and the listener twice (comment, lines 29-30).
+- **Why it's built this way**: the authorization pieces (the policy and
+  [TwoFactorPageAuthorizationHandler](#twofactorpageauthorizationhandler)) are registered by `AddUIShared`
+  unconditionally (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:102-113`), so the
+  page attribute resolves in every host; this method only adds what makes the page reachable. The
+  module's presence is then the single fact the router gate and the handler both read.
+- **Where it's used**: the three Store UI heads
+  (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:71`,
+  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web.Client/Program.cs:43`,
+  `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiProgram.cs:65`); no ADC host calls it. In Common the
+  component gallery calls it over a canned client
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/GalleryHost.cs:129`), and the opt-in is pinned
+  by `TwoFactorOptInRenderTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/TwoFactor/TwoFactorOptInRenderTests.cs:39,61`).
+- **Caveats**: the group already has a `### DependencyInjection` section for the shared-UI root
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`), so the two headings share
+  one anchor in the assembled chapter and `#dependencyinjection` resolves to whichever comes first.
 
 ---
 
@@ -9895,10 +11118,10 @@ lives.
 
 ### UiRateLimitingSettings
 
-> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.Hardening` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:33` · Level 0 · class (sealed)
+> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.Hardening` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:34` · Level 0 · class (sealed)
 
 - **What it is**: the bound options type for a Blazor Web host's own edge rate limiting, under the `UiRateLimiting` configuration section: an on/off switch, a per-client-IP request budget and window, and a replica-wide concurrency ceiling.
-- **Depends on**: nothing first-party; `RangeAttribute` on `PermitLimit`, `WindowSeconds`, and `GlobalConcurrencyLimit` (`UiRateLimitingSettings.cs:57`, `:61`, `:75`).
+- **Depends on**: nothing first-party; `RangeAttribute` on `PermitLimit`, `WindowSeconds`, and `GlobalConcurrencyLimit` (`UiRateLimitingSettings.cs:58`, `:61`, `:75`).
 - **Concept introduced, a Blazor host's own edge limiter because it is a separate origin from the Gateway.** The class doc (`:9-32`) states why a UI host needs one at all: the Blazor UI is a separate externally reachable origin from the Gateway (its own FQDN), so the ADR-088 Gateway edge limiter never sees a request to it, and every page load on this origin opens an interactive Server circuit against a typically 0.25 vCPU / 0.5 GiB container. It is shaped like the Gateway's limiter (same per-IP-plus-global-concurrency pairing, anonymous traffic included) but shipped as a distinct kit rather than referenced from `MMCA.Common.Gateway`, because a Blazor host is not a reverse proxy and its exemptions differ (it serves `/_framework` and `/_content` itself). Both counts are per replica, in memory, the same deliberate trade the Gateway kit makes: an edge limiter answers in microseconds on every request, and a shared counter would put a network round trip in front of the whole site. [Rubric §29, Resilience & Business Continuity] and [Rubric §11, Validation] apply as with [BlazorCircuitLimitSettings](#blazorcircuitlimitsettings): a documented, traffic-shape-derived number behind `[Range]` validation.
 - **Walkthrough**
   - `SectionName => "UiRateLimiting"` (`:36`).
@@ -9972,7 +11195,7 @@ lives.
   - `MapCommonServiceWorker()` (`:60-70`), an `IEndpointRouteBuilder` extension (the `extension(IEndpointRouteBuilder)` block at `:32`): maps `GET` on `ServiceWorkerPath`, sets `Cache-Control: no-cache` so the browser revalidates the worker on every update check (`:63`), reads `EnabledKey` with a default of `true` on every request and picks the active or retired script (`:64-66`), and returns it as `text/javascript` in UTF-8 (`:67`). The endpoint is `.AllowAnonymous()` (`:69`), so a host with a fallback authorization policy still serves it to a signed-out visitor, and `.ExcludeFromDescription()` (`:70`), so it does not appear in the OpenAPI description. It returns the `RouteHandlerBuilder` for further conventions.
   - `ReadScript(string)` (`:73-84`): opens the embedded resource `MMCA.Common.UI.Web.Pwa.{fileName}` and throws `InvalidOperationException` naming the file and assembly when it is missing (`:76-77`); resolves the version from `AssemblyInformationalVersionAttribute`, then `AssemblyName.Version`, then `"0"` (`:80-82`); and replaces the token ordinally (`:83`).
 - **Why it's built this way**: serving the script from an endpoint rather than as a static file is what lets the version be stamped in and the kill switch be read from configuration at request time. Because the setting is read per request rather than at startup, flipping it in configuration retires the worker without rebuilding the image. See [ADR-136](https://ivanball.github.io/docs/adr/136-installable-web-app-service-worker.html) for the installable-web-app decision and [ADR-106](https://ivanball.github.io/docs/adr/106-extension-members-as-public-di-surface.html) for the `extension(T)` block as the public surface.
-- **Where it's used**: MMCA.ADC.UI.Web maps it right after `MapStaticAssets()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:216`), and the UI gallery host does the same (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/GalleryHost.cs:177`). `ServiceWorkerEndpointTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Pwa/ServiceWorkerEndpointTests.cs`) pins the content type, the no-cache header, the retired script under `EnabledKey=false` and the route.
+- **Where it's used**: MMCA.ADC.UI.Web maps it right after `MapStaticAssets()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:216`), and the UI gallery host does the same (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/GalleryHost.cs:176`). `ServiceWorkerEndpointTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Pwa/ServiceWorkerEndpointTests.cs`) pins the content type, the no-cache header, the retired script under `EnabledKey=false` and the route.
 - **Caveats / not-in-source**: the fetch-handler and cache-deletion behavior lives in the two embedded `.js` files, which this section describes from the C# doc comment rather than from the scripts themselves.
 
 ### BoundedCircuitHandler
@@ -10029,7 +11252,7 @@ lives.
 - **What it is**: the registration and pipeline wiring for a Blazor Web host's edge rate limiter, an `IServiceCollection` extension that builds a chained per-IP-and-global limiter from [UiRateLimitingSettings](#uiratelimitingsettings), and an `IApplicationBuilder` extension that adds it to the pipeline. Every rejection is a 429, carrying a `Retry-After` header whenever the rejecting limiter can say when to come back.
 - **Depends on**: [UiRateLimitingSettings](#uiratelimitingsettings); [SameOriginApiProxySettings](#sameoriginapiproxysettings) (its `PathPrefix`, read through the proxy's own options); [RetryAfterRejection](group-12-api-hosting-mapping.md#retryafterrejection) from `MMCA.Common.RateLimiting` (the shared `OnRejected` wrapper that writes `Retry-After`, `:215`); [ClientAddressKey](group-12-api-hosting-mapping.md#clientaddresskey) from `MMCA.Common.RateLimiting` (the per-IP partition key, `:135`); [RemainingWindowFixedWindowRateLimiter](group-12-api-hosting-mapping.md#remainingwindowfixedwindowratelimiter) from `MMCA.Common.RateLimiting` (the per-IP window, `:146-154`). Externals: `System.Threading.RateLimiting` (`RateLimitPartition`, `FixedWindowRateLimiterOptions`, `ConcurrencyLimiterOptions`, `PartitionedRateLimiter`, `MetadataName`); ASP.NET Core's `AddRateLimiter`/`RateLimiterOptions`/`OnRejectedContext` and `UseRateLimiter`; `StaticAssetDescriptor` from `Microsoft.AspNetCore.StaticAssets` (`:6`, read off the matched endpoint). The class carries a `[SuppressMessage("Naming", "CA1708", ...)]` attribute (`:23-26`) whose justification records why: with multiple `extension(T)` blocks in one static class, CA1708 flags the compiler-generated grouping members as case-colliding even though no user-visible identifier differs only by case.
 - **Concept introduced, exempting probes and static assets from a per-IP window, and long-lived connections from the concurrency ceiling.** The exemption rule has two overloads. `IsExempt(PathString, PathString proxyPathPrefix)` (`:80-82`) is the prefix rule alone: a fixed prefix list (`/health`, `/alive`, `/_framework`, `/_content`, `/hubs`, `:58`) plus the proxied hub path `{proxyPathPrefix}/hubs` (`:82`), all matched on whole segments so `/healthz` is not caught by `/health`. `IsExempt(HttpContext, PathString proxyPathPrefix)` (`:100-106`) adds the static-asset rule: a request is also exempt when the endpoint routing matched carries a `StaticAssetDescriptor` in its metadata (`:105`), that is, a real asset mapped by `MapStaticAssets`. A file extension alone exempts nothing: the doc comment (`:66-74`) notes that a path such as `/missing.png` that maps to no asset renders the not-found page and is counted like any page route. The second overload's remarks (`:92-99`) explain why the limiter can see the endpoint at all: a `WebApplication` inserts `UseRouting` ahead of the whole user pipeline. The ExemptPrefixes doc comment (`:46-57`) explains the `/hubs` entry mirrors the Gateway's own `GatewayRateLimiting:BypassPathPrefixes` bypass for long-lived SignalR traffic, so a host that ever fronts a hub on this origin is covered by declaration rather than by accident, and that the same hub traffic arriving through the same-origin API proxy ([SameOriginApiProxyEndpoint](#sameoriginapiproxyendpoint)) is exempt at whatever prefix the host configured, not a hard-coded `/api/hubs`: without it every open hub WebSocket would hold a concurrency lease for its whole lifetime and exhaust the ceiling. `/_blazor` is treated differently on each limiter (`:71-74`): it has no exemption from the per-IP window, because the negotiate endpoint is exactly what opens a circuit, but `BlazorTransportPrefix` (`:38-44`) keeps it out of the concurrency ceiling, because the same prefix carries the circuit WebSocket, whose lease would otherwise be held for the whole circuit lifetime; open circuits are bounded by [BlazorCircuitLimitSettings](#blazorcircuitlimitsettings) and [BoundedCircuitHandler](#boundedcircuithandler) instead. [Rubric §29, Resilience & Business Continuity] applies to the chained limiter design; [Rubric §1, SOLID] applies to `IsExempt(HttpContext, PathString)` being the single decision both partitions delegate to (`:129`, `:177`), so the shared exemption rule cannot drift between the two limiters, with the concurrency partition adding only the transport prefix on top.
-  - **A rejection tells the client when to retry.** `AddUiRateLimiting` assigns `RateLimiterOptions.OnRejected` through the shared [RetryAfterRejection](group-12-api-hosting-mapping.md#retryafterrejection)`.WithRetryAfterHeader` (`:215`; `MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:42-52`), so a 429 carries `Retry-After` in whole seconds rounded up (`RetryAfterRejection.cs:27-31`) whenever the rejecting lease exposes a `MetadataName.RetryAfter` hint (`RetryAfterRejection.cs:46-49`). The per-IP window supplies one; a concurrency rejection does not, so it sends no header (`RetryAfterRejection.cs:36-37`). That wrapper is one source file compiled as an internal type into each package that registers a limiter (`MMCA.Common.API`, `MMCA.Common.Aspire`, `MMCA.Common.UI.Web` and `MMCA.Common.Gateway`, `RetryAfterRejection.cs:12-18`), so this host and the API and Gateway limiters answer a 429 the same way. The per-IP window is a [RemainingWindowFixedWindowRateLimiter](group-12-api-hosting-mapping.md#remainingwindowfixedwindowratelimiter) rather than the framework's `RateLimitPartition.GetFixedWindowLimiter`, because, as the comment at `:143-145` records, the framework limiter's hint is always the whole window, while the wrapper reports the time actually left in it. [Rubric §9, API & Contract Design] assesses whether error responses give a client enough to react correctly; the header turns a bare 429 into a back-off instruction a well-behaved client can follow.
+  - **A rejection tells the client when to retry.** `AddUiRateLimiting` assigns `RateLimiterOptions.OnRejected` through the shared [RetryAfterRejection](group-12-api-hosting-mapping.md#retryafterrejection)`.WithRetryAfterHeader` (`:215`; `MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:60-78`), so a 429 carries `Retry-After` in whole seconds rounded up (`RetryAfterRejection.cs:45-49`) whenever the rejecting lease exposes a `MetadataName.RetryAfter` hint (`RetryAfterRejection.cs:64-67`). The per-IP window supplies one; a concurrency rejection does not, so it sends no header (`RetryAfterRejection.cs:54-55`). That wrapper is one source file compiled as an internal type into each package that registers a limiter (`MMCA.Common.API`, `MMCA.Common.Aspire`, `MMCA.Common.UI.Web` and `MMCA.Common.Gateway`, `RetryAfterRejection.cs:16-22`), so this host and the API and Gateway limiters answer a 429 the same way. The per-IP window is a [RemainingWindowFixedWindowRateLimiter](group-12-api-hosting-mapping.md#remainingwindowfixedwindowratelimiter) rather than the framework's `RateLimitPartition.GetFixedWindowLimiter`, because, as the comment at `:143-145` records, the framework limiter's hint is always the whole window, while the wrapper reports the time actually left in it. [Rubric §9, API & Contract Design] assesses whether error responses give a client enough to react correctly; the header turns a bare 429 into a back-off instruction a well-behaved client can follow.
 - **Walkthrough**
   - `ExemptPartitionKey`, `UnknownIpPartitionKey`, `ConcurrencyPartitionKey` (`:30`, `:33`, `:36`): the three partition keys the limiter buckets requests into.
   - `BlazorTransportPrefix` (`:44`): `"/_blazor"`, the Blazor circuit transport (negotiate, the circuit WebSocket and its long-polling fallback), excluded from the concurrency ceiling only.
@@ -10068,21 +11291,21 @@ lives.
   - Auth and session (`:123-130`): the server and client session-cookie pair, the trusted-caller header, session-cookie authentication as the default scheme ([ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html)) and the authorization policies with the head's fallback callback.
   - Token flow (`:134-142`): server token storage, then `AddHttpContextAccessor` and a `Replace` of `IForbiddenReExecutionDetector` with the request-reading `HttpContextForbiddenReExecutionDetector` (only this server host can see a 403 re-executed to `/not-found`, `:136-139`), then `ITokenRefresher` as `SameOriginProxyTokenRefresher` and the same-origin API proxy. The proxy is registered after token storage because it replaces the circuit's `ITokenRefresher` and `ISessionCookieSync` (`:132-133`); the summary (`:63-66`) warns a head not to register either afterward, since `MapCommonSameOriginApiProxy` fails the boot when displaced ([ADR-051](https://ivanball.github.io/docs/adr/051-client-auth-token-lifecycle.html)).
   - Tail (`:144-157`): `JwtAuthenticationStateProvider`, cascading auth state, the distributed memory cache, antiforgery with `CookieSecurePolicy.SameAsRequest` (`:153`; the comment at `:148-152` explains why not `Always`: it would refuse tokens on any request seen as http, such as a local container or a probe), then the dynamic Blazor CSP before the security headers whose static default is a TryAdd (`:156-157`, [ADR-023](https://ivanball.github.io/docs/adr/023-security-response-headers.html)).
-  - `UseMmcaBlazorWebPipeline(MmcaBlazorWebPipelineOptions? = null)` (`:181`), in `extension(WebApplication app)` (`:163`): forwarded headers, security headers, the UI rate limiter (ahead of the exception handler so a throttled request answers 429 without re-rendering a page, `:166-168`) (`:185-187`); the Development callback or `UseExceptionHandler("/Error", createScopeForErrors: true)` (`:189-196`); `UseStatusCodePagesWithReExecute("/not-found")` (`:198`); `MapDefaultEndpoints`, HTTPS redirection, request localization, `UseAuthenticatedNoStore`, cookie session refresh, authentication, authorization (`:199-205`), then antiforgery (`:209`), placed after authentication because an antiforgery token is bound to the signed-in user, so validating it before the principal is established would refuse every form a signed-in user posts (`:207-208`); then the client-config endpoint with the head's extras, session-cookie endpoints, the same-origin proxy, the culture endpoint, `MapStaticAssets().AllowAnonymous()` and the service worker (`:211-216`).
+  - `UseMmcaBlazorWebPipeline(MmcaBlazorWebPipelineOptions? = null)` (`:181`), in `extension(WebApplication app)` (`:163`): forwarded headers, security headers, the UI rate limiter (ahead of the exception handler so a throttled request answers 429 without re-rendering a page, `:166-168`) (`:185-187`); the Development callback or `UseExceptionHandler("/Error", createScopeForErrors: true)` (`:189-196`); `UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true)` (`:198`); `MapDefaultEndpoints`, HTTPS redirection, request localization, `UseAuthenticatedNoStore`, cookie session refresh, authentication, authorization (`:199-205`), then antiforgery (`:209`), placed after authentication because an antiforgery token is bound to the signed-in user, so validating it before the principal is established would refuse every form a signed-in user posts (`:207-208`); then the client-config endpoint with the head's extras, session-cookie endpoints, the same-origin proxy, the culture endpoint, `MapStaticAssets().AllowAnonymous()` and the service worker (`:211-216`).
   - `GetMmcaRazorComponentAssemblies(Assembly clientAssembly)` (`:228`): MMCA.Common.UI, MMCA.Common.UI.Web (the shared SSR error page) and the client assembly (`:233-238`), concatenated with the `Assembly` of every registered `IUIModule` and de-duplicated keeping the first occurrence (`:243-244`).
   - `RemoveApiClientResilienceHandler` (`:263`, private): walks the `"APIClient"` handler list backward through `ConfigureAdditionalHttpMessageHandlers` and removes every `ResilienceHandler` (`:267-272`). The remarks (`:255-262`) give the reason: the standard handler's 30 s attempt timeout with POST never retried cut large uploads off in Server mode, where the body streams from the browser over the circuit; removing it leaves one `HttpClient.Timeout` of `HttpResilienceDefaults.TotalRequestTimeout` (90 s, set by `AddUIShared`) as in WebAssembly and MAUI. `RemoveAllResilienceHandlers()` is avoided because it is still EXTEXP0001 (experimental).
 - **Why it's built this way**: the order comments in the body are the reason the call exists: each "X before Y" rule is enforced once in the framework instead of in every head. Callbacks rather than overridable registrations keep a head from reordering. The `CA1708` suppression on the class (`:40-43`) is a documented false positive from having two `extension(T)` blocks in one static class ([ADR-106](https://ivanball.github.io/docs/adr/106-extension-members-as-public-di-surface.html)).
 - **Where it's used**: MMCA.ADC.UI.Web's `Program.cs` is the three calls: `builder.AddMmcaBlazorWebHost(new() { ... })` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:27`), `app.UseMmcaBlazorWebPipeline(...)` (`:120`, `:122`) and `.AddAdditionalAssemblies(app.GetMmcaRazorComponentAssemblies(...))` on its own `MapRazorComponents<App>()` chain (`:157`), with its app-association endpoints mapped in between as the pipeline summary prescribes (`BlazorWebHostExtensions.cs:174-177`). Tests: `BlazorWebHostExtensionsTests`, `BlazorWebPipelineTests` and `BlazorWebHostHarness` under `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Hosting/`.
-- **Caveats / not-in-source**: whether MMCA.Store's head also uses the composed calls is not determinable from this unit's evidence (only MMCA.Common and MMCA.ADC were searched; the `LogFilePath` doc example names a Store log file). The `AddMmcaBlazorWebHost` summary still lists "the web form factor" among the registrations (`:60`), but the body registers none and no `AddCommonWebFormFactor` remains in MMCA.Common's source; the registration list above follows the body.
+- **Caveats / not-in-source**: whether MMCA.Store's head also uses the composed calls is not determinable from this unit's evidence (only MMCA.Common and MMCA.ADC were searched; the `LogFilePath` doc example names a Store log file). The `AddMmcaBlazorWebHost` summary (`:50-67`) now matches the body: it names no form-factor registration, and the registration list above follows the same order.
 
 ### HandoffBody
-> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.SameOriginProxy` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:92` · Level 0 · record
+> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.SameOriginProxy` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:129` · Level 0 · record
 
-- **What it is**: the JSON body both session-handoff endpoints exchange, `{ "handoff": "..." }`: a single nullable `Handoff` string (`SessionHandoffEndpoints.cs:91-92`). It is a nested `internal sealed record` of [`SessionHandoffEndpoints`](#sessionhandoffendpoints).
+- **What it is**: the JSON body both session-handoff endpoints exchange, `{ "handoff": "..." }`: a single nullable `Handoff` string (`SessionHandoffEndpoints.cs:128-129`). It is a nested `internal sealed record` of [`SessionHandoffEndpoints`](#sessionhandoffendpoints).
 - **Depends on**: nothing first-party.
 - **Concept**: a wire DTO for an opaque, Data-Protection-sealed token; the sealing is taught on [`SessionHandoffProtector`](#sessionhandoffprotector).
-- **Walkthrough**: the token endpoint returns it with a protected access token (`SessionHandoffEndpoints.cs:48`); the cookie endpoint binds it from the request body and unprotects `body.Handoff` (`SessionHandoffEndpoints.cs:55,62`).
-- **Why it's built this way**: the property is nullable so a missing or empty body binds instead of failing model binding; the protector then treats null or whitespace as "no handoff" (`SessionHandoffProtector.cs:59-62`) and the endpoint answers 400 `invalid_handoff` (`SessionHandoffEndpoints.cs:68-71`).
+- **Walkthrough**: the token endpoint returns it with a protected access token (`SessionHandoffEndpoints.cs:48`); the cookie endpoint binds it from the request body and unprotects `body.Handoff` (`SessionHandoffEndpoints.cs:62,69`).
+- **Why it's built this way**: the property is nullable so a missing or empty body binds instead of failing model binding; the protector then treats null or whitespace as "no handoff" (`SessionHandoffProtector.cs:59-62`) and the endpoint answers 400 `invalid_handoff` (`SessionHandoffEndpoints.cs:75-78`).
 - **Where it's used**: only inside `SessionHandoffEndpoints.cs`.
 
 ### ProxyResponseMode
@@ -10190,9 +11413,9 @@ lives.
 - **Caveats / not-in-source**: whether the host's Data Protection key ring is persisted and shared across replicas is host configuration; `AddDataProtection()` here (`SameOriginApiProxyServiceExtensions.cs:73`) adds no persistence. Not determinable from this source.
 
 ### HandoffSessionCookieSync
-> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.SameOriginProxy` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:53` · Level 2 · class
+> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.SameOriginProxy` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:60` · Level 2 · class
 
-- **What it is**: the proxy-mode [`ISessionCookieSync`](#isessioncookiesync) for the Blazor Server circuit: after a sign-in it hands the browser a protected token pair to post back, instead of the raw tokens (`HandoffSessionServices.cs:53`).
+- **What it is**: the proxy-mode [`ISessionCookieSync`](#isessioncookiesync) for the Blazor Server circuit: after a sign-in it hands the browser a protected token pair to post back, instead of the raw tokens (`HandoffSessionServices.cs:60`).
 - **Depends on**: `IJSRuntime`, [`SessionHandoffProtector`](#sessionhandoffprotector).
 - **Concept**: cross-reference [`SessionHandoffProtector`](#sessionhandoffprotector); it replaces the default sync (compare [`JsFetchSessionCookieSync`](#jsfetchsessioncookiesync)).
 - **Walkthrough**: `SyncAsync` calls `mmcaAuthHandoff.setCookie` with `ProtectTokenPair(...)` (`:55-65`); the script posts it to `/auth/session-cookie/handoff` (see [`SessionHandoffEndpoints`](#sessionhandoffendpoints)). `ClearAsync` calls `mmcaAuthCookie.clear` (`:67-77`). Both return `false` when interop is unavailable, as decided by the shared [`JsInteropFailure`](#jsinteropfailure)`.IsUnavailable` filter (`:61,73`; the set is `InvalidOperationException`, `JSDisconnectedException`, `JSException`, `OperationCanceledException`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/JsInteropFailure.cs:27-30`).
@@ -10200,14 +11423,15 @@ lives.
 - **Caveats / not-in-source**: the `mmcaAuthHandoff` / `mmcaAuthCookie` JavaScript is not in this C# source and was not read.
 
 ### HandoffTokenRefresher
-> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.SameOriginProxy` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:15` · Level 2 · class
+> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.SameOriginProxy` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:16` · Level 3 · class
 
-- **What it is**: the proxy-mode [`ISessionAwareTokenRefresher`](#isessionawaretokenrefresher) (an [`ITokenRefresher`](#itokenrefresher)) for the Blazor Server circuit: it gets an access token from the cookie session through a protected handoff (`HandoffSessionServices.cs:15`).
+- **What it is**: the proxy-mode [`IForcedRefreshTokenRefresher`](#iforcedrefreshtokenrefresher) (an [`ISessionAwareTokenRefresher`](#isessionawaretokenrefresher), and so an [`ITokenRefresher`](#itokenrefresher)) for the Blazor Server circuit: it gets an access token from the cookie session through a protected handoff, and can force a real refresh when an API has refused the current token (`HandoffSessionServices.cs:16`; `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/IForcedRefreshTokenRefresher.cs:12`).
 - **Depends on**: `IJSRuntime`, [`SessionHandoffProtector`](#sessionhandoffprotector).
 - **Concept**: cross-reference [`SessionHandoffProtector`](#sessionhandoffprotector); it replaces the default refresher (compare [`DirectApiTokenRefresher`](#directapitokenrefresher)).
-- **Walkthrough**: `AcquireAccessTokenAsync` is a thin wrapper that returns the `AccessToken` of `TryAcquireAccessTokenAsync` (`:17-18`). The latter calls `mmcaAuthHandoff.getToken` (`:25`), whose script calls `/auth/session/handoff` and answers null only for the endpoint's 401. A null handoff yields [`TokenAcquisition`](#tokenacquisition)`.NoSession` (`:26-29`). Otherwise the blob is unprotected server-side (`:33`): a non-empty token yields `Acquired`, while an empty result (expired handoff, or a key this host does not hold) yields `Unavailable` because it says nothing about the session itself (`:33-35`). Any failure the shared [`JsInteropFailure`](#jsinteropfailure)`.IsUnavailable` filter accepts (SSR prerender, a disconnected circuit, a cancelled call, or a transient endpoint failure surfacing as a `JSException`) also yields `Unavailable` (`:37-42`).
-- **Where it's used**: registered with `Replace` as scoped (`SameOriginApiProxyServiceExtensions.cs:80`); tested in `SessionHandoffServicesTests.cs`.
-- **Caveats / not-in-source**: the JavaScript side is not in this C# source.
+- **Walkthrough**: `AcquireAccessTokenAsync` is a thin wrapper that returns the `AccessToken` of `TryAcquireAccessTokenAsync` (`:18-19`). `TryAcquireAccessTokenAsync` and `TryRefreshAccessTokenAsync` both call the private `AcquireAsync`, with `forceRefresh` false and true respectively (`:21-25`). `AcquireAsync` calls `mmcaAuthHandoff.getToken` passing `forceRefresh` (`:32`), whose script calls `/auth/session/handoff` (with `?refresh=1` on a forced refresh, see [`SessionHandoffEndpoints`](#sessionhandoffendpoints)) and answers null only for the endpoint's 401. A null handoff yields [`TokenAcquisition`](#tokenacquisition)`.NoSession` (`:33-36`). Otherwise the blob is unprotected server-side (`:40`): a non-empty token yields `Acquired`, while an empty result (expired handoff, or a key this host does not hold) yields `Unavailable` because it says nothing about the session itself (`:38-42`). Any failure the shared [`JsInteropFailure`](#jsinteropfailure)`.IsUnavailable` filter accepts (SSR prerender, a disconnected circuit, a cancelled call, or a transient endpoint failure surfacing as a `JSException`) also yields `Unavailable` (`:44-49`).
+- **Why it's built this way**: the circuit's API calls go server to server, never through the same-origin proxy's own forced refresh, and the access cookie still holds the refused but unexpired token, so validate-or-refresh would hand it straight back; only a forced refresh lets a locked or revoked account's session end (`IForcedRefreshTokenRefresher.cs:5-11`).
+- **Where it's used**: registered with `Replace` as scoped (`SameOriginApiProxyServiceExtensions.cs:79`) and verified at map time (`SameOriginApiProxyEndpointExtensions.cs:67`); [`ServerTokenStorageService`](#servertokenstorageservice) calls `TryRefreshAccessTokenAsync` when it renews a refused token and the refresher supports it, `TryAcquireAccessTokenAsync` otherwise (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:266-268`); tested in `SessionHandoffServicesTests.cs`.
+- **Caveats / not-in-source**: the JavaScript side is not in this C# source, including how `forceRefresh` becomes the `?refresh=1` query that the endpoint documents as the circuit's flag (`SessionHandoffEndpoints.cs:98-99`).
 
 ### SameOriginProxyTransformer
 > MMCA.Common.UI.Web · `MMCA.Common.UI.Web.SameOriginProxy` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginProxyTransformer.cs:51` · Level 4 · class
@@ -10220,7 +11444,7 @@ lives.
   - `TransformResponseAsync` (`:90-127`): when `captureUnauthorized` is on and upstream answered 401, sets `UnauthorizedCaptured` and copies nothing so the endpoint can replay (`:95-99`); deletes the overlay cookie when `ShouldDeleteOverlay` says so (`:103-106`); in `Revoke` clears the session cookies whatever upstream said (`:108-113`); in `TokenIssuing` on success hands off to `CompleteTokenIssuingAsync` (`:115-118`); in `ViewAsGrant` on success rewrites the body into the overlay (`:120-124`).
   - `CompleteTokenIssuingAsync` / `IssuedSession` (`:135-157`): only a 200 or 201 opened a session and has its body rewritten; any other success (a 202 for a registration that awaits confirmation) is copied through with `no-store` and no cookie written (`:147-149`).
   - `ShouldDeleteOverlay` (`:164-169`): only when an overlay is present, and then when the endpoint marked it for deletion (expired, or a value that does not unprotect), on `ViewAsEnd` or `Revoke`, on a sign-in that opened a session, or on an upstream 401 to the overlay's bearer. A view-as token is never refreshed or replayed.
-  - `RewriteViewAsResponseAsync` / `TryMoveViewAsTokenToOverlay` (`:177-215`): writes the token to the overlay cookie through the Data Protection provider with its JWT expiry and the current instant from `TimeProvider.System` (`:212`), so the cookie lives for the time the token has left and is not written at all when that is zero or less (`ViewAsOverlayCookie.cs:131-143`), and replaces `accessToken` with its claims-only form, leaving the session cookies alone so the staff user's own session survives the view. `TryReadViewAsExpiry` (`:269-288`) accepts only a readable JWT carrying both the view-as actor and grant claims; anything else passes through with no cookie written.
+  - `RewriteViewAsResponseAsync` / `TryMoveViewAsTokenToOverlay` (`:177-215`): writes the token to the overlay cookie through the Data Protection provider with its JWT expiry and the current instant from `TimeProvider.System` (`:212`), so the cookie lives for the time the token has left and is not written at all when that is zero or less (`ViewAsOverlayCookie.cs:133-145`), and replaces `accessToken` with its claims-only form, leaving the session cookies alone so the staff user's own session survives the view. `TryReadViewAsExpiry` (`:269-288`) accepts only a readable JWT carrying both the view-as actor and grant claims; anything else passes through with no cookie written.
   - `RewriteTokenResponseAsync` / `TryMoveTokensToCookies` (`:223-262`): parses the JSON case-insensitively, writes both tokens to the cookie store (`:258`), replaces `accessToken` with its claims-only form and empties `refreshToken` (`:259-260`), and sets `no-store` (`:230-234`). A body without a token pair passes through unchanged.
   - `RemoveSessionCookies` (`:299-317`): filters only the access, refresh and overlay cookie pairs (`:60-61`) from the `Cookie` header; other cookies pass.
 - **Why it's built this way**: the browser-facing JSON keeps its shape, so a client written for the non-proxy mode still parses a well-formed response (`:218-221`).
@@ -10246,7 +11470,7 @@ lives.
   - `RefreshLocallyAsync` (`:444-479`): under a live view-as overlay (one that unprotects and has not expired) answers with the overlay's claims-only token and expiry and rotates nothing, since the overlay is never renewed (`:449-461`); otherwise rotates from the refresh cookie and answers the sign-in shape with a claims-only access token, empty refresh token and the expiry, `no-store`.
   - Four `[LoggerMessage]` warnings (`:481-491`); `ForwardAsync` logs a forward error only if the client did not abort (`:427-437`).
 - **Why it's built this way**: [ADR-131](https://ivanball.github.io/docs/adr/131-same-origin-api-proxy.html) records the decision; the gateway stays the API edge and authorizes the forwarded bearer.
-- **Where it's used**: mapped by [`SameOriginApiProxyEndpointExtensions`](#sameoriginapiproxyendpointextensions); its `HasCsrfHeader` is reused by [`SessionHandoffEndpoints`](#sessionhandoffendpoints) (`SessionHandoffEndpoints.cs:32,62`); registered as a singleton at `SameOriginApiProxyServiceExtensions.cs:76`.
+- **Where it's used**: mapped by [`SameOriginApiProxyEndpointExtensions`](#sameoriginapiproxyendpointextensions); its `HasCsrfHeader` is reused by [`SessionHandoffEndpoints`](#sessionhandoffendpoints) (`SessionHandoffEndpoints.cs:34,69`); registered as a singleton at `SameOriginApiProxyServiceExtensions.cs:76`.
 
 ### SameOriginApiProxyServiceExtensions
 > MMCA.Common.UI.Web · `MMCA.Common.UI.Web.SameOriginProxy` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs:37` · Level 6 · class
@@ -10263,14 +11487,17 @@ lives.
 - **Caveats / not-in-source**: which consumer hosts call it is not determinable from this source (no call site under `MMCA.Common/Source` other than its own pairing).
 
 ### SessionHandoffEndpoints
-> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.SameOriginProxy` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:17` · Level 6 · class
+> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.SameOriginProxy` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:18` · Level 6 · class
 
-- **What it is**: maps the two Blazor Server circuit handoff endpoints, `POST /auth/session/handoff` and `POST /auth/session-cookie/handoff` (`SessionHandoffEndpoints.cs:19-20,22`).
-- **Depends on**: [`ICookieSessionRefresher`](group-08-auth.md#icookiesessionrefresher), [`ISessionCookieStore`](group-08-auth.md#isessioncookiestore), [`ViewAsOverlayCookie`](group-08-auth.md#viewasoverlaycookie), [`SessionHandoffProtector`](#sessionhandoffprotector), [`SameOriginApiProxyEndpoint`](#sameoriginapiproxyendpoint) (`HasCsrfHeader`), [`HandoffBody`](#handoffbody), [`SessionCookieSettings`](group-08-auth.md#sessioncookiesettings) (the `SameSite` mode the overlay is deleted with); ASP.NET Core Data Protection `IDataProtectionProvider`, injected into the token handoff handler (`:29`), and `IOptions<SessionCookieSettings>`, injected into the cookie handoff handler (`:60`).
+- **What it is**: maps the two Blazor Server circuit handoff endpoints, `POST /auth/session/handoff` and `POST /auth/session-cookie/handoff` (`SessionHandoffEndpoints.cs:20-21,23`).
+- **Depends on**: [`ICookieSessionRefresher`](group-08-auth.md#icookiesessionrefresher) with [`SessionRefreshOutcome`](group-08-auth.md#sessionrefreshoutcome) / [`SessionRefreshStatus`](group-08-auth.md#sessionrefreshstatus), [`ISessionCookieStore`](group-08-auth.md#isessioncookiestore), [`ViewAsOverlayCookie`](group-08-auth.md#viewasoverlaycookie), [`SessionHandoffProtector`](#sessionhandoffprotector), [`SameOriginApiProxyEndpoint`](#sameoriginapiproxyendpoint) (`HasCsrfHeader`), [`HandoffBody`](#handoffbody), [`SessionCookieSettings`](group-08-auth.md#sessioncookiesettings) (the `SameSite` mode the overlay is deleted with); ASP.NET Core Data Protection `IDataProtectionProvider`, injected into the token handoff handler (`:31`), and `IOptions<SessionCookieSettings>`, injected into the cookie handoff handler (`:67`).
+- **Concept**: `[Rubric §29, Resilience & Business Continuity]` (graceful degradation): an identity endpoint that cannot decide answers 503 with `Retry-After`, which the script throws on, so the circuit keeps the session; only a session that is over answers 401 (`:106-110`).
 - **Walkthrough**:
-  - Token handoff (`:24-52`): requires the CSRF header (else 403, `:32-35`); while a live view-as overlay (ADR-137) is present, answers a `HandoffBody` with the overlay's protected token so the circuit holds what the page is viewing as, never refreshed (`:37-43`); otherwise calls `GetOrRefreshAsync` on the cookie session and answers 401 `no_session` or a `HandoffBody` with a protected access token (`:45-48`). An overlay that has expired, or whose value does not unprotect with the Data Protection provider, falls through to the session (`:40`).
-  - Cookie handoff (`:54-88`): requires the CSRF header (`:62-65`), unprotects the token pair (400 `invalid_handoff` on failure, `:67-71`), writes the cookies (`:73`), deletes a view-as overlay cookie when one is present (`:79-82`), and answers 204 (`:84`). The new session replaces the one the overlay was taken under, as the proxy's token-issuing responses do: an overlay left in place would still win for prerender, `session/token` and the token handoff, and open the new session on the viewed account (`:75-78`).
-  - Both are `ExcludeFromDescription`, `AllowAnonymous`, `DisableAntiforgery`; the CSRF header is the gate.
+  - Token handoff (`:25-59`): requires the CSRF header (else 403, `:34-37`); while a live view-as overlay (ADR-137) is present, answers a `HandoffBody` with the overlay's protected token so the circuit holds what the page is viewing as, never refreshed (`:39-45`). An overlay that has expired, or whose value does not unprotect with the Data Protection provider, falls through to the session (`:42`). Otherwise it calls `RefreshAsync` when the request carries `?refresh=1` and `ValidateOrRefreshAsync` when it does not (`:51-53`), and maps the outcome through `ToHandoffResult` (`:55`). The forced path exists because the circuit renews a token an API refused (a locked or revoked account, a rotated key) while the access cookie still holds that same unexpired token, and the circuit's API calls do not pass through the proxy's own forced refresh (`:47-50`).
+  - `ForceRefreshQueryKey` = `refresh`; `IsForcedRefresh` matches the value `1` ordinally (`:99,103-104`).
+  - `ToHandoffResult` (`:111-119`): `Refreshed` with a session answers a `HandoffBody` with the protected access token (`:114-115`); `Unavailable` answers 503 `session_refresh_unavailable` with a `Retry-After` header in whole seconds (rounded up), taken from the outcome or `DefaultRetryAfter` 5 s (`:101,116,121-126`); `Rejected`, a `Refreshed` with no session, or anything else answers 401 `no_session` (`:117-118`).
+  - Cookie handoff (`:61-95`): requires the CSRF header (`:69-72`), unprotects the token pair (400 `invalid_handoff` on failure, `:74-78`), writes the cookies (`:80`), deletes a view-as overlay cookie when one is present (`:86-89`), and answers 204 (`:91`). The new session replaces the one the overlay was taken under, as the proxy's token-issuing responses do: an overlay left in place would still win for prerender, `session/token` and the token handoff, and open the new session on the viewed account (`:82-85`).
+  - Both are `ExcludeFromDescription`, `AllowAnonymous`, `DisableAntiforgery`; the CSRF header is the gate (`:57-59,93-95`).
 - **Where it's used**: called from `MapCommonSameOriginApiProxy` (`SameOriginApiProxyEndpointExtensions.cs:54`); reached from the browser by [`HandoffTokenRefresher`](#handofftokenrefresher) and [`HandoffSessionCookieSync`](#handoffsessioncookiesync) through their JS interop.
 
 ### SameOriginApiProxyEndpointExtensions
@@ -10352,7 +11579,7 @@ lives.
 
 ### BrowserOriginHandler
 
-> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.Services` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/BrowserOriginHandler.cs:32` · Level 0 · class (internal sealed, `DelegatingHandler`)
+> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.Services` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/BrowserOriginHandler.cs:33` · Level 0 · class (internal sealed, `DelegatingHandler`)
 
 - **What it is**: an outgoing `HttpClient` handler that stamps the visitor's browser origin (`X-Forwarded-For` with its address, `User-Agent` with its user-agent) on the server-side `"APIClient"` calls a Blazor Server host makes for that visitor (`BrowserOriginHandler.cs:5-11`). Without it the API would see this host's own address for every visitor, and the host's HTTP client sends no user-agent at all.
 - **Depends on**: nothing first-party. Externals: `Microsoft.AspNetCore.Http` (`IHttpContextAccessor`, `ConnectionInfo.RemoteIpAddress`), `System.Net.Http` (`DelegatingHandler`, `HttpRequestMessage`).
@@ -10362,7 +11589,19 @@ lives.
   - `SendAsync` (lines 41-55) null-guards the request, reads `httpContextAccessor.HttpContext` (line 47) and, only when a request is in scope, calls `Replace` for the connection's remote address (line 50) and the request's `User-Agent` (line 51), then calls `base.SendAsync` unconditionally (line 54). With no visitor behind the call (a background job) nothing is sent.
   - `Replace` (lines 57-68) returns early on a null or blank value (lines 59-62), so a blank user-agent is not forwarded; otherwise it removes any existing header (line 66) and adds exactly one value via `TryAddWithoutValidation` (line 67). The comment (lines 64-65) gives the reason for skipping validation: a real browser user-agent does not always parse as a strict product-token list, and neither value needs parsing on this side.
 - **Why it's built this way**: a `DelegatingHandler` composes into the named client's pipeline without any call site remembering to add the headers, and replace-not-append keeps each header single-valued so a caller cannot smuggle a second value in. It is the same shape as [TrustedCallerHandler](#trustedcallerhandler), but unconditional on origin because the target is always this app's own API.
-- **Where it's used**: registered transient and attached to the `"APIClient"` named client by `AddCommonServerTokenStorage()` in the `MMCA.Common.UI.Web` [DependencyInjection](#dependencyinjection-1) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:46-47`); only a Blazor Server host calls that, because the WebAssembly client reaches the API through the same-origin proxy, which forwards the browser's own headers (`BrowserOriginHandler.cs:23-28`). Pinned by `BrowserOriginHandlerTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/BrowserOriginHandlerTests.cs`).
+- **Where it's used**: registered transient and attached to the `"APIClient"` named client by `AddCommonServerTokenStorage()` in the `MMCA.Common.UI.Web` [DependencyInjection](#dependencyinjection-1) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:46-47`); only a Blazor Server host calls that, because the WebAssembly client reaches the API through the same-origin proxy, which forwards the browser's own headers (`BrowserOriginHandler.cs:23-29`). Pinned by `BrowserOriginHandlerTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/BrowserOriginHandlerTests.cs`).
+
+### CircuitServicesAccessor
+
+> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.Services` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/CircuitServicesAccessor.cs:15` · Level 0 · class (internal, static)
+
+- **What it is**: an ambient slot holding the service provider of the Blazor Server circuit whose inbound activity (circuit start, a UI event, a JS-to-.NET call, a navigation) is running on the current async flow, or `null` outside one, such as an SSR prerender or a background service (class doc, `CircuitServicesAccessor.cs:3-8`).
+- **Depends on**: nothing first-party. Externals: BCL `AsyncLocal<T>`, `IServiceProvider`.
+- **Concept introduced, reaching a circuit's scoped services from another DI scope.** A Blazor Server circuit is one DI scope, but `IHttpClientFactory` builds its message handlers in a separate handler scope it shares across circuits, so a service resolved inside an `HttpClient` handler cannot see the calling circuit's scoped instances through constructor injection. The fix Microsoft documents for this case is to publish the circuit's provider on the async flow while the circuit is doing work (class doc, lines 10-12). `CurrentServices` is a `static readonly AsyncLocal<IServiceProvider?>` (line 17), so the value flows with the execution context: the awaits and timers a component starts keep it, and two circuits never see each other's (lines 7-8). [CircuitServicesAccessorHandler](#circuitservicesaccessorhandler) is the only writer and [CircuitRoutedTokenStorage](#circuitroutedtokenstorage) the one reader (lines 6-7, 12).
+  - `[Rubric §11, Security]` assesses whether per-user state stays bound to its user. An `AsyncLocal` keeps the published provider scoped to the async flow of one circuit's activity, which is what lets the shared handler scope act for the right user without holding any per-user state itself.
+- **Walkthrough**: one `internal static` property, `Current` (lines 20-24), whose getter and setter read and write `CurrentServices.Value`.
+- **Why it's built this way**: an `AsyncLocal` is the narrowest ambient mechanism that crosses the DI-scope boundary without a static per-user field, and `internal` keeps it out of host code: only the framework's own handler sets it, so a host cannot publish a provider for the wrong circuit.
+- **Where it's used**: set and cleared by [CircuitServicesAccessorHandler](#circuitservicesaccessorhandler) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/CircuitServicesAccessorHandler.cs:18`, `:25`); read by [CircuitRoutedTokenStorage](#circuitroutedtokenstorage)'s `Target` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/CircuitRoutedTokenStorage.cs:54`). Exercised by `CircuitRoutedTokenStorageTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/CircuitRoutedTokenStorageTests.cs`).
 
 ### BlazorCspSettingsValidator
 
@@ -10386,13 +11625,26 @@ lives.
 
 - **What it is**: the Blazor Web host's [IForbiddenReExecutionDetector](#iforbiddenreexecutiondetector). It reads the status code of the request being rendered, so the shared not-found page can tell a 403 that status-code-pages re-executed to `/not-found` from a genuine missing page and render the Access Denied view instead of "Page Not Found" (class doc, `HttpContextForbiddenReExecutionDetector.cs:6-10`).
 - **Depends on**: first-party: [IForbiddenReExecutionDetector](#iforbiddenreexecutiondetector) (the contract, line 18, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Navigation/IForbiddenReExecutionDetector.cs:17`). Externals: `Microsoft.AspNetCore.Http` (`IHttpContextAccessor`, `StatusCodes`).
-- **Concept introduced, a status only the server render can see.** Status-code-pages re-execution keeps the original status on the response, so a 403 re-executed to `/not-found` is still 403 while that page renders (lines 8-9). Only a host with a live request can read it, which is why the shared UI package registers an always-false default ([NoForbiddenReExecutionDetector](#noforbiddenreexecutiondetector), `TryAddSingleton` at `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:262`) and this server-side reader replaces it. During static server rendering `IHttpContextAccessor` returns the request being rendered; with no request in scope the answer is `false`, and an interactive circuit's connection request never carries a 403 (a refused connection opens no circuit), so an interactive render keeps rendering Page Not Found (lines 11-16).
+- **Concept introduced, a status only the server render can see.** Status-code-pages re-execution keeps the original status on the response, so a 403 re-executed to `/not-found` is still 403 while that page renders (lines 8-9). Only a host with a live request can read it, which is why the shared UI package registers an always-false default ([NoForbiddenReExecutionDetector](#noforbiddenreexecutiondetector), `TryAddSingleton` at `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:279`) and this server-side reader replaces it. During static server rendering `IHttpContextAccessor` returns the request being rendered; with no request in scope the answer is `false`, and an interactive circuit's connection request never carries a 403 (a refused connection opens no circuit), so an interactive render keeps rendering Page Not Found (lines 11-16).
   - `[Rubric §11, Security]` assesses whether an authorization refusal is reported honestly: a user denied a page sees that access was denied rather than being told the page does not exist.
 - **Walkthrough**
   - The constructor (lines 24-28) null-guards and stores the `IHttpContextAccessor`.
   - `IsForbiddenReExecution` (lines 31-32) is `_httpContextAccessor.HttpContext?.Response.StatusCode == StatusCodes.Status403Forbidden`: a null context compares as `false`.
 - **Why it's built this way**: the page lives in `MMCA.Common.UI`, which depends on Shared only and must run under WebAssembly and MAUI, so it cannot touch `HttpContext`; an interface with a false default there and an `HttpContext` reader in the server host keeps the page head-agnostic.
 - **Where it's used**: registered by [BlazorWebHostExtensions](#blazorwebhostextensions) with `services.Replace(ServiceDescriptor.Singleton<IForbiddenReExecutionDetector, HttpContextForbiddenReExecutionDetector>())` right after `AddHttpContextAccessor()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:136-139`); read by the shared not-found page (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/NotFound.razor:6`, `:55`). Pinned by `HttpContextForbiddenReExecutionDetectorTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/HttpContextForbiddenReExecutionDetectorTests.cs`).
+
+### CircuitServicesAccessorHandler
+
+> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.Services` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/CircuitServicesAccessorHandler.cs:11` · Level 1 · class (internal, sealed, `CircuitHandler`)
+
+- **What it is**: the Blazor Server `CircuitHandler` that publishes the circuit's scoped service provider through [CircuitServicesAccessor](#circuitservicesaccessor) for the length of each inbound activity, and clears it afterwards (class doc, `CircuitServicesAccessorHandler.cs:5-9`).
+- **Depends on**: first-party: [CircuitServicesAccessor](#circuitservicesaccessor) (the slot it writes). Externals: `Microsoft.AspNetCore.Components.Server.Circuits` (`CircuitHandler`, `CircuitInboundActivityContext`), BCL `IServiceProvider`, `Func<T, TResult>`, `Task`.
+- **Concept introduced**: the ambient circuit provider is taught at [CircuitServicesAccessor](#circuitservicesaccessor). This handler is the writer side, built on the inbound-activity extension point of `CircuitHandler`: Blazor Server wraps every piece of inbound work on a circuit in the delegate chain returned by `CreateInboundActivityHandler`, so one override covers circuit start, UI events, JS interop calls and navigations without touching any component.
+- **Walkthrough**
+  - The primary constructor (line 11) takes `IServiceProvider services`; because the handler is registered scoped, that provider is the circuit's own scope (parameter doc, line 10).
+  - `CreateInboundActivityHandler(next)` (lines 14-27) returns an async delegate that sets `CircuitServicesAccessor.Current = services` (line 18), awaits `next(context)` (line 21), and in a `finally` resets `Current` to `null` (line 25), so the provider is visible only while the activity runs, even when it throws.
+- **Why it's built this way**: setting the value inside the activity delegate, rather than once at circuit open, means the `AsyncLocal` is captured by exactly the async flows that activity starts; the `finally` guarantees no flow outside an activity inherits a stale provider. Registering it with `TryAddEnumerable` lets it coexist with other circuit handlers (such as [BoundedCircuitHandler](#boundedcircuithandler)) and keeps a repeated registration call idempotent. See [ADR-051](https://ivanball.github.io/docs/adr/051-client-auth-token-lifecycle.html).
+- **Where it's used**: registered by `AddCommonServerTokenStorage()` in the `MMCA.Common.UI.Web` [DependencyInjection](#dependencyinjection-1) with `services.TryAddEnumerable(ServiceDescriptor.Scoped<CircuitHandler, CircuitServicesAccessorHandler>())` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:56`); the value it publishes is read by [CircuitRoutedTokenStorage](#circuitroutedtokenstorage). Pinned by `AccessorHandler_PublishesTheCircuitServicesOnlyForTheActivity` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/CircuitRoutedTokenStorageTests.cs:123`) and the registration test in `WebRegistrationExtensionsTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/WebRegistrationExtensionsTests.cs:16`).
 
 ### BlazorCspPolicyProvider
 
@@ -10412,36 +11664,66 @@ lives.
   - `BuildFrameSrc(BlazorCspSettings settings)` (lines 82-94) returns `null` on an empty `FrameSources` (lines 84-87), so the directive is omitted entirely rather than emitted empty; otherwise it maps every entry through [BlazorCspSettingsValidator](#blazorcspsettingsvalidator)`.ToOrigin`, de-duplicates with `StringComparer.OrdinalIgnoreCase` (lines 89-91), and joins the result into `"frame-src 'self' {origins}"` (line 93). The comment (lines 79-81) notes every entry already passed the startup validator, so canonicalization here cannot fail.
   - `BuildPolicy` (lines 100-110) takes `frameSrc` as a parameter and assembles the directive list: `default-src 'self'`, the `script-src` above plus `'unsafe-inline'` **in Development only** (line 102, for the injected Hot Reload bootstrap), `style-src 'self' 'unsafe-inline'`, `img-src 'self' data: https:` (line 104, deliberately open because profile pictures and content images come from arbitrary external hosts, per the comment on lines 96-99), `font-src 'self'`, the computed `connect-src`, the `frame-src` directive when non-null (line 107, spliced in with its own trailing `"; "` so a null value leaves the rest of the policy unchanged), `base-uri 'self'`, `form-action 'self'`, and `frame-ancestors 'none'` (line 110, clickjacking protection).
 - **Why it's built this way**: computing once and caching keeps the hot path free, and returning a [CspPolicy](group-16-aspire-orchestration.md#csppolicy) record rather than writing a header directly keeps the provider testable and lets one middleware own header emission. Registering it with `AddSingleton` (not `TryAdd`) is what makes it *replace* the default static provider, which is why the ordering rule in the class doc (lines 25-26) matters: call `AddCommonBlazorCsp()` before `AddCommonSecurityHeaders`. `frame-src` is threaded through as a plain `string?` parameter rather than read a second time inside `BuildPolicy`, so the policy string is built from one pass over its inputs. Delegating the endpoint test to [ApiEndpointUrl](#apiendpointurl) means the CSP cannot accept a value the host registration or `/client-config` would refuse.
-- **Where it's used**: registered by `AddCommonBlazorCsp()` in the `MMCA.Common.UI.Web` [DependencyInjection](#dependencyinjection-1) with `AddSingleton<ICspPolicyProvider, BlazorCspPolicyProvider>` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:66-76`, whose XML doc, lines 53-58, describes the enforced `connect-src 'self'` fallback); the policy it returns is emitted by [SecurityHeadersMiddleware](group-16-aspire-orchestration.md#securityheadersmiddleware). The class doc notes it was hoisted out of the app Blazor Web hosts where it had been byte-identical (line 25). Pinned by `BlazorCspPolicyProviderTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Security/BlazorCspPolicyProviderTests.cs`).
+- **Where it's used**: registered by `AddCommonBlazorCsp()` in the `MMCA.Common.UI.Web` [DependencyInjection](#dependencyinjection-1) with `AddSingleton<ICspPolicyProvider, BlazorCspPolicyProvider>` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:75-85`, whose XML doc, lines 53-58, describes the enforced `connect-src 'self'` fallback); the policy it returns is emitted by [SecurityHeadersMiddleware](group-16-aspire-orchestration.md#securityheadersmiddleware). The class doc notes it was hoisted out of the app Blazor Web hosts where it had been byte-identical (line 25). Pinned by `BlazorCspPolicyProviderTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Security/BlazorCspPolicyProviderTests.cs`).
+
+### IForcedRefreshTokenRefresher
+
+> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.Services` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/IForcedRefreshTokenRefresher.cs:12` · Level 2 · interface (internal)
+
+- **What it is**: a Blazor Server token refresher that can skip validate-or-refresh and make the identity endpoint decide. [ServerTokenStorageService](#servertokenstorageservice) uses it when it renews a token an API refused (interface doc, `IForcedRefreshTokenRefresher.cs:5-11`).
+- **Depends on**: first-party: [ISessionAwareTokenRefresher](#isessionawaretokenrefresher) (the base contract, line 12) and its [TokenAcquisition](#tokenacquisition) result. Externals: BCL `Task<T>`, `CancellationToken`.
+- **Concept introduced, validate-or-refresh versus a forced refresh.** The ordinary acquisition returns the session cookie's access token when it is still unexpired and only refreshes when it is not. After an API refuses that token (a locked or revoked account), validate-or-refresh would hand back the same refused token, because the cookie still holds it unexpired; only a real refresh can tell a locked or revoked account from a transient refusal. The circuit's API calls go server to server, never through the same-origin proxy's own forced refresh, so without this capability a refused session on the circuit would never end (lines 7-10).
+  - `[Rubric §11, Security]` assesses whether revocation takes effect promptly. The forced refresh is what turns a server-side lock or revoke into a signed-out circuit at the next refused call instead of at token expiry.
+- **Walkthrough**: one member, `TryRefreshAccessTokenAsync(CancellationToken cancellationToken = default)` (line 17), returning a [TokenAcquisition](#tokenacquisition) that carries the new access token, a definitive "no session", or unavailable (return doc, line 16).
+- **Why it's built this way**: an optional capability interface layered on [ISessionAwareTokenRefresher](#isessionawaretokenrefresher) lets the storage test for it at runtime (`tokenRefresher is IForcedRefreshTokenRefresher forced`, `ServerTokenStorageService.cs:266`) and fall back to validate-or-refresh for any refresher without it, so no existing refresher has to change. It is `internal` because only the framework's own Blazor Server refreshers implement it.
+- **Where it's used**: implemented by [HandoffTokenRefresher](#handofftokenrefresher), whose `TryRefreshAccessTokenAsync` runs its acquisition with `forceRefresh: true` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:16`, `:24-25`, passed to the browser's `mmcaAuthHandoff.getToken` at line 32); called by [ServerTokenStorageService](#servertokenstorageservice)'s `AcquireAsync` on the renewal path (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:266-267`). Pinned by the `ForcedRefreshFake` cases in `ServerTokenStorageServiceTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/ServerTokenStorageServiceTests.cs:229`, `:243`, `:258`).
 
 ### ServerTokenStorageService
 
-> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.Services` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:48` · Level 5 · class (sealed)
+> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.Services` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:53` · Level 5 · class (sealed)
 
-- **What it is**: the Blazor **Server** implementation of [ISessionAwareTokenStorage](#isessionawaretokenstorage), the [ITokenStorageService](#itokenstorageservice) that can also report a held session ending and renew a token the API rejected: a cookie-only token store with no `localStorage`. During SSR prerender it reads the access token from the HttpOnly session cookie; on the live interactive circuit it holds the access token in memory only and re-acquires it from those cookies through the registered refresher (the same-origin `/auth/session/token` endpoint, or the protected `/auth/session/handoff` when the same-origin API proxy is enabled, class doc lines 14-15). The refresh token is never readable from JavaScript.
-- **Depends on**: first-party: [ISessionAwareTokenStorage](#isessionawaretokenstorage) (the contract, line 53; it extends [ITokenStorageService](#itokenstorageservice) with the `SessionEnded` event and the defaulted `RenewRejectedAccessTokenAsync`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/ISessionAwareTokenStorage.cs:12-37`), [CookieTokenReader](group-08-auth.md#cookietokenreader) (reads the access and refresh cookies off the request), [ISessionCookieSync](#isessioncookiesync) (seeds and clears the HttpOnly cookies, and reports whether the write succeeded), [ITokenRefresher](#itokenrefresher) (acquires a fresh access token from the session cookies), [JwtTokenInfo](#jwttokeninfo) (client-side freshness check, and the shared 30-second `DefaultExpirySkew`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/JwtTokenInfo.cs:24`), and [ISessionAwareTokenRefresher](#isessionawaretokenrefresher) with its [TokenAcquisition](#tokenacquisition) result (`AccessToken`, `IsUnavailable`), the optional refresher capability that tells a definitive "no session" from an unavailable one (`ServerTokenStorageService.cs:260-270`). Its WASM sibling is [WasmTokenStorageService](#wasmtokenstorageservice) (named in the class doc, line 17). Externals: `Microsoft.AspNetCore.Http` (`IHttpContextAccessor`, `HttpContext`), `Microsoft.AspNetCore.SignalR` (`HubMetadata`), BCL `Lock`, `TimeProvider`, `Interlocked`, `Volatile`, `Task`, `TimeSpan`, `EventHandler`, `InvalidOperationException`.
-- **Concept introduced, the two-world token store (SSR request versus interactive circuit).** A Blazor Web page runs twice: first as a server-side prerender inside a live HTTP request, where an `HttpContext` exists and JS interop does not, and then as a stateful circuit whose `HttpContext` is not null but is only the request that opened the hub connection, sent before any sign-in on that circuit and never updated, so its cookie is stale by construction (class doc, lines 29-41). One store has to serve both worlds, and this class decides which source of truth applies in `TryAnswerFromCookie` (lines 306-334, called at line 90), which looks at whether an `HttpContext` exists and whether memory has yet become authoritative.
-  - **Cookie-first answer** (`TryAnswerFromCookie`, lines 306-334): when an `HttpContext` exists and memory is not yet authoritative, the request's HttpOnly cookie is read via `cookieTokenReader.ReadAccessToken()` (line 315). On a page request being prerendered (not `IsHubConnection`, line 319) the cookie wins outright, because the middleware may have just refreshed it in place on this navigation. On the request that opened the Blazor Server hub connection (`IsHubConnection`, lines 341-343, recognized by SignalR `HubMetadata` or a WebSocket request) the cookie is only the session the circuit started with: a cookie token there marks the session as held (lines 328-331), and the cookie answers only when absent or still fresh (`JwtTokenInfo.IsFresh` with `JwtTokenInfo.DefaultExpirySkew`, line 333); an expired one is never handed back, since it would 401 every call for the life of the circuit, and the refresher re-acquires instead.
-  - **Interactive circuit** (lines 95-133): the token lives in the `_accessToken` field (line 61). If `JwtTokenInfo.IsFresh(_accessToken, JwtTokenInfo.DefaultExpirySkew)` (line 96) says it survives the 30-second skew (the one shared value, `JwtTokenInfo.cs:24`, so the storages and the preference calls that read the bearer themselves never disagree), it is returned as is; otherwise it is re-acquired, unless a recent definitive "no session" answer is still remembered (the anonymous grace, below).
-  - `[Rubric §26, Front-End Security]` assesses how credentials are held in the browser. This is a deliberate XSS-hardening design: the long-lived refresh token stays in an HttpOnly cookie unreachable from script, the access token exists only in circuit memory and is never persisted, and the refresh token transits JS exactly once, for the same-origin POST that seeds the cookies at login, as protected handoff ciphertext when the same-origin API proxy is enabled (`SetTokensAsync`, comment lines 192-196).
+- **What it is**: the Blazor **Server** implementation of [ISessionAwareTokenStorage](#isessionawaretokenstorage), the [ITokenStorageService](#itokenstorageservice) that can also report a held session ending and renew a token the API rejected: a cookie-only token store with no `localStorage`. During SSR prerender it reads the access token from the HttpOnly session cookie; on the live interactive circuit it holds the access token in memory only and re-acquires it from those cookies through the registered refresher (the same-origin `/auth/session/token` endpoint, or the protected `/auth/session/handoff` when the same-origin API proxy is enabled, class doc lines 14-15). The refresh token is never readable from JavaScript. Hosts do not resolve it directly: the scoped `ITokenStorageService` is [CircuitRoutedTokenStorage](#circuitroutedtokenstorage), which forwards a call made in another DI scope to the calling circuit's own instance of this class (class doc, lines 42-46).
+- **Depends on**: first-party: [ISessionAwareTokenStorage](#isessionawaretokenstorage) (the contract, line 58; it extends [ITokenStorageService](#itokenstorageservice) with the `SessionEnded` event and the defaulted `RenewRejectedAccessTokenAsync`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/ISessionAwareTokenStorage.cs:12-37`), [CookieTokenReader](group-08-auth.md#cookietokenreader) (reads the access and refresh cookies off the request), [ISessionCookieSync](#isessioncookiesync) (seeds and clears the HttpOnly cookies, and reports whether the write succeeded), [ITokenRefresher](#itokenrefresher) (acquires a fresh access token from the session cookies), [JwtTokenInfo](#jwttokeninfo) (client-side freshness check, and the shared 30-second `DefaultExpirySkew`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/JwtTokenInfo.cs:24`), [ISessionAwareTokenRefresher](#isessionawaretokenrefresher) with its [TokenAcquisition](#tokenacquisition) result (`AccessToken`, `IsUnavailable`), the optional refresher capability that tells a definitive "no session" from an unavailable one, and [IForcedRefreshTokenRefresher](#iforcedrefreshtokenrefresher), the further capability that skips validate-or-refresh when a refused token is renewed (both tested in `AcquireAsync`, `ServerTokenStorageService.cs:259-271`). Its WASM sibling is [WasmTokenStorageService](#wasmtokenstorageservice) (named in the class doc, line 17). Externals: `Microsoft.AspNetCore.Http` (`IHttpContextAccessor`, `HttpContext`), `Microsoft.AspNetCore.SignalR` (`HubMetadata`), BCL `Lock`, `TimeProvider`, `Interlocked`, `Volatile`, `Task`, `TimeSpan`, `EventHandler`, `InvalidOperationException`.
+- **Concept introduced, the two-world token store (SSR request versus interactive circuit).** A Blazor Web page runs twice: first as a server-side prerender inside a live HTTP request, where an `HttpContext` exists and JS interop does not, and then as a stateful circuit whose `HttpContext` is not null but is only the request that opened the hub connection, sent before any sign-in on that circuit and never updated, so its cookie is stale by construction (class doc, lines 29-41). One store has to serve both worlds, and this class decides which source of truth applies in `TryAnswerFromCookie` (lines 325-353, called at line 95), which looks at whether an `HttpContext` exists and whether memory has yet become authoritative.
+  - **Cookie-first answer** (`TryAnswerFromCookie`, lines 325-353): when an `HttpContext` exists and memory is not yet authoritative, the request's HttpOnly cookie is read via `cookieTokenReader.ReadAccessToken()` (line 334). On a page request being prerendered (not `IsHubConnection`, line 338) the cookie wins outright, because the middleware may have just refreshed it in place on this navigation. On the request that opened the Blazor Server hub connection (`IsHubConnection`, lines 360-362, recognized by SignalR `HubMetadata` or a WebSocket request) the cookie is only the session the circuit started with: a cookie token there marks the session as held (lines 347-350), and the cookie answers only when absent or still fresh (`JwtTokenInfo.IsFresh` with `JwtTokenInfo.DefaultExpirySkew`, line 352); an expired one is never handed back, since it would 401 every call for the life of the circuit, and the refresher re-acquires instead.
+  - **Interactive circuit** (lines 100-138): the token lives in the `_accessToken` field (line 66). If `JwtTokenInfo.IsFresh(_accessToken, JwtTokenInfo.DefaultExpirySkew)` (line 101) says it survives the 30-second skew (the one shared value, `JwtTokenInfo.cs:24`, so the storages and the preference calls that read the bearer themselves never disagree), it is returned as is; otherwise it is re-acquired, unless a recent definitive "no session" answer is still remembered (the anonymous grace, below).
+  - `[Rubric §26, Front-End Security]` assesses how credentials are held in the browser. This is a deliberate XSS-hardening design: the long-lived refresh token stays in an HttpOnly cookie unreachable from script, the access token exists only in circuit memory and is never persisted, and the refresh token transits JS exactly once, for the same-origin POST that seeds the cookies at login, as protected handoff ciphertext when the same-origin API proxy is enabled (`SetTokensAsync`, comment lines 201-205).
   - `[Rubric §11, Security]` assesses the wider auth model; this store is one edge of the browser session-cookie design ([ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html)) and of the client token lifecycle ([ADR-051](https://ivanball.github.io/docs/adr/051-client-auth-token-lifecycle.html)), the piece that decides *where* a bearer token is read on each side of the prerender boundary.
-  - **Login fails loudly, logout stays best-effort.** The two cookie writes are deliberately asymmetric. `SetTokensAsync` throws `InvalidOperationException("The session cookie could not be written.")` when `SyncAsync` returns `false` (lines 197-200), after the in-memory token is already set, so [AuthUIService](#authuiservice) reports `Auth.TokenStorageUnavailable` instead of a login that looks successful and then silently signs out at the first access-token expiry, when no cookie exists to refresh from (comment above the sync call). `ClearTokensAsync` discards the boolean (`_ = await sessionCookieSync.ClearAsync()`, line 214), because logout is best-effort by contract (`IAuthUIService.LogoutAsync` never fails); a caller that needs proof the session ended uses `IAuthUIService.RevokeAllSessionsAsync` (comment above it).
-  - **Anonymous grace, so a signed-out visitor costs one token round trip, not one per API call.** `AnonymousGrace` is a 15-second `static readonly TimeSpan` (line 56). When a hydrate returns no token and the refresher did not report itself unavailable, `HydrateAsync` sets `_anonymousUntil = now + AnonymousGrace` (line 283); `GetAccessTokenAsync` then answers null from memory while `_accessToken is null` and the clock is before `_anonymousUntil` (line 101). `SetTokensAsync` resets `_anonymousUntil` (line 188) so a login right after anonymous browsing does not wait out the grace, and a session created in another tab is seen within the window (class doc, lines 19-28). Only a DEFINITIVE answer starts it: a refresher implementing `ISessionAwareTokenRefresher` reports a 429, a 5xx, a dropped connection or unavailable interop as unavailable (comment, lines 248-251), so the next read hydrates again instead of treating a signed-in user as anonymous; a refresher without that capability keeps the earlier reading, where null means "no session" (lines 267-270).
-  - **Session ended on the server, so the circuit signs out (A-34).** The `volatile` `_sessionHeld` flag (line 83) records whether the circuit holds a session: it is set by a login (line 191), by a hydrate that acquired a token (lines 286-289), by a hub-connection cookie that carried one (lines 328-331) and by a rejected-token renewal (line 167), and cleared by a logout (line 210). When a hydrate gets a definitive "no session" (`definitiveNoSession`, line 265, only possible from an `ISessionAwareTokenRefresher` whose answer is null and not unavailable) while `_sessionHeld` is true, it clears the flag and raises `SessionEnded` (lines 290-296, event declared at line 86). A plain refresher's null still starts the grace but is not proof enough to sign a held session out (comment, lines 254-255), and a transient failure leaves the flag alone (field doc, lines 78-82).
-  - **A 401 renews the rejected token once.** A still-fresh token can be refused by the API (a locked account, a revoked session), and without a renewal path the circuit would stay signed in behind 401s until the token expired (`ISessionAwareTokenStorage.cs:31-36`). [AuthDelegatingHandler](#authdelegatinghandler) reports the rejected token to `RenewRejectedAccessTokenAsync` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:391`); this store drops it and runs one hydrate through the same single-flight a stale token takes, so a definitive "no session" ends the session exactly as an expired token's refresh does (remarks, lines 136-143).
+  - **Login fails loudly, logout stays best-effort.** The two cookie writes are deliberately asymmetric. `SetTokensAsync` throws `InvalidOperationException("The session cookie could not be written.")` when `SyncAsync` returns `false` (lines 206-209), after the in-memory token is already set, so [AuthUIService](#authuiservice) reports `Auth.TokenStorageUnavailable` instead of a login that looks successful and then silently signs out at the first access-token expiry, when no cookie exists to refresh from (comment above the sync call). `ClearTokensAsync` discards the boolean (`_ = await sessionCookieSync.ClearAsync()`, line 223), because logout is best-effort by contract (`IAuthUIService.LogoutAsync` never fails); a caller that needs proof the session ended uses `IAuthUIService.RevokeAllSessionsAsync` (comment above it).
+  - **Anonymous grace, so a signed-out visitor costs one token round trip, not one per API call.** `AnonymousGrace` is a 15-second `static readonly TimeSpan` (line 61). When a hydrate returns no token and the refresher did not report itself unavailable, `HydrateAsync` sets `_anonymousUntil = now + AnonymousGrace` (line 301); `GetAccessTokenAsync` then answers null from memory while `_accessToken is null` and the clock is before `_anonymousUntil` (line 106). `SetTokensAsync` resets `_anonymousUntil` (line 197) so a login right after anonymous browsing does not wait out the grace, and a session created in another tab is seen within the window (class doc, lines 19-28). Only a DEFINITIVE answer starts it: a refresher implementing `ISessionAwareTokenRefresher` reports a 429, a 5xx, a dropped connection or unavailable interop as unavailable, so the next read hydrates again instead of treating a signed-in user as anonymous; a refresher without that capability keeps the earlier reading, where null means "no session" (comment, lines 275-278; the plain path returns its token with both flags `false`, line 263).
+  - **An unavailable answer proves nothing.** A hydrate whose answer could not be had (no JS interop, a 429, a 5xx) neither starts the grace nor marks memory authoritative: only a non-unavailable answer sets `_memoryIsAuthoritative` (lines 296-303, comment lines 293-295), so the next read starts from the connection request's cookie again instead of from an empty memory for the rest of the instance's life.
+  - **Session ended on the server, so the circuit signs out (A-34).** The `volatile` `_sessionHeld` flag (line 88) records whether the circuit holds a session: it is set by a login (line 200), by a hydrate that acquired a token (lines 305-308), by a hub-connection cookie that carried one (lines 347-350) and by a rejected-token renewal (line 172), and cleared by a logout (line 219). When a hydrate gets a definitive "no session" (`DefinitiveNoSession`, computed at line 270, only possible from an `ISessionAwareTokenRefresher` whose answer is null and not unavailable) while `_sessionHeld` is true, it clears the flag and raises `SessionEnded` (lines 309-315, event declared at line 91). A plain refresher's null still starts the grace but is not proof enough to sign a held session out (comment, lines 281-282), and a transient failure leaves the flag alone (field doc, lines 83-87).
+  - **A 401 renews the rejected token with a forced refresh.** A still-fresh token can be refused by the API (a locked account, a revoked session), and without a renewal path the circuit would stay signed in behind 401s until the token expired (`ISessionAwareTokenStorage.cs:31-36`). [AuthDelegatingHandler](#authdelegatinghandler) reports the rejected token to `RenewRejectedAccessTokenAsync` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:391`); this store drops it and runs one hydrate through the same single-flight a stale token takes, so a definitive "no session" ends the session exactly as an expired token's refresh does (remarks, lines 141-148). That hydrate is started with `forceRefresh: true` (line 177): the session cookie still holds the refused, unexpired token, so validate-or-refresh would hand it back unchanged, and a refresher that implements [IForcedRefreshTokenRefresher](#iforcedrefreshtokenrefresher) is asked for `TryRefreshAccessTokenAsync` instead (lines 266-267). A plain hydrate already in flight is joined rather than replaced; if it brings the same token back, the next refusal forces (comment, lines 174-176).
 - **Walkthrough**
-  - The primary constructor (lines 48-53) takes `IHttpContextAccessor`, [CookieTokenReader](group-08-auth.md#cookietokenreader), [ISessionCookieSync](#isessioncookiesync), and [ITokenRefresher](#itokenrefresher), and a nullable `TimeProvider` with no default value (a null falls back to `TimeProvider.System`, line 59). It is the type's only constructor. The type is `sealed` and carries no app-specific state, which is why it could be hoisted out of the app Blazor Web hosts (class doc, lines 16-17).
-  - Fields: `AnonymousGrace` (line 56, a `static readonly TimeSpan` of 15 seconds), the `Lock _hydrateSync` (line 58, the .NET 9+ dedicated lock object), `_timeProvider` (line 59, `timeProvider ?? TimeProvider.System`), the in-memory `_accessToken` (line 61), `_hydrateInFlight` (line 62, the shared acquisition task), `_anonymousUntil` (line 63, the end of the remembered "no session" answer), `_tokenVersion` (line 70, bumped by every login and logout so a stale hydrate can be recognized), the `volatile` `_memoryIsAuthoritative` (line 76, set once this instance has stored, cleared or hydrated a token, which only happens on the circuit, so from then on memory wins over the connection request's stale cookie) and the `volatile` `_sessionHeld` (line 83). The class holds no expiry-skew field of its own: both freshness checks (lines 96 and 333) pass the shared `JwtTokenInfo.DefaultExpirySkew` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/JwtTokenInfo.cs:24`). The public `SessionEnded` event (line 86) implements the [ISessionAwareTokenStorage](#isessionawaretokenstorage) member.
-  - `GetAccessTokenAsync` (lines 88-133): the cookie-first branch (`TryAnswerFromCookie`, line 90), the freshness check (line 96), the anonymous-grace short-circuit (line 101), then the **single-flight** guard. `_hydrateInFlight ??= HydrateAsync()` executes *inside* `lock (_hydrateSync)` (lines 111-115) and the resulting task is copied to a local before the lock is released, because two callers could otherwise each start a hydrate and the later completion would overwrite the other's token; `HydrateAsync` reaches its first await immediately, so nothing slow runs under the lock. The `finally` (from line 121) clears `_hydrateInFlight` **only when it is still reference-equal to the task this caller awaited** (line 127), so a newer hydrate started after this one completed is not dropped, which would split the next set of callers again.
-  - `RenewRejectedAccessTokenAsync(string rejectedAccessToken)` (lines 144-173): throws on a null or blank argument (line 146), then, under `_hydrateSync` (lines 149-170), works out which token the store holds: the cookie's while an `HttpContext` exists and memory is not authoritative, otherwise `_accessToken` (lines 152-153). A held token that differs from the rejected one (already replaced, or never held here) is returned unchanged (lines 154-157), and so is a rejection during the SSR prerender, where no JS interop exists to refresh with (lines 159-162). Otherwise it nulls the token, clears `_anonymousUntil`, marks memory authoritative so the stale cookie never answers again, marks the session held (lines 164-167), joins or starts the shared hydrate (lines 168-169), and awaits it through `AwaitHydrateAsync` (line 172).
-  - `GetRefreshTokenAsync` (lines 175-182): returns `cookieTokenReader.ReadRefreshToken()` (line 180) whenever an `HttpContext` exists, the live request during SSR and, on the circuit, the hub-connection request whose cookie can be as stale as the class remarks describe; otherwise `null`. The refresh token is never held in memory. It wraps the value in `Task.FromResult` rather than being `async`.
-  - `SetTokensAsync` (lines 184-201): bumps `_tokenVersion` (line 187), resets `_anonymousUntil` (line 188), caches the access token in memory, marks memory authoritative (line 190) and the session held (line 191), then awaits `sessionCookieSync.SyncAsync(accessToken, refreshToken)` and throws when it reports failure (lines 197-200).
-  - `ClearTokensAsync` (lines 203-221): bumps `_tokenVersion` (line 205), nulls the in-memory token, marks memory authoritative (line 209) so a logout is not undone by the connection request's cookie, clears `_sessionHeld` (line 210) so the logout itself never raises `SessionEnded`, awaits `sessionCookieSync.ClearAsync()` with its result explicitly discarded (line 214), then bumps the version a second time (line 219) and nulls the token again, so a hydrate that started during the clear and read the session being removed has its answer discarded, or dropped if it already landed.
-  - `AwaitHydrateAsync(Task<string?> inFlight)` (lines 228-244): the renewal path's copy of the guarded await, clearing `_hydrateInFlight` under the lock only when it is still reference-equal to the awaited task (line 238).
-  - `HydrateAsync` (lines 246-299): snapshots `_tokenVersion` (line 256), then, when the refresher is an `ISessionAwareTokenRefresher`, calls `TryAcquireAccessTokenAsync()` (line 262) and keeps the token, the `IsUnavailable` flag and the derived `definitiveNoSession` (line 265); otherwise it calls `AcquireAccessTokenAsync()` (line 269). If the version moved while the acquisition was in flight (a login or logout landed), the stale answer and its grace are discarded and the current `_accessToken` is returned (lines 272-275). Otherwise the token is cached, memory is marked authoritative (line 279), a null token with `unavailable` false starts the grace (lines 281-284), and the session-held bookkeeping runs (lines 286-296): a token marks the session held, a definitive "no session" for a held session raises `SessionEnded`. Every await on the hydrate path uses `ConfigureAwait(false)` (lines 119, 232, 262, 269), the library posture the cookie-write awaits do not take.
-- **Why it's built this way**: Blazor Server's split lifecycle breaks the naive "read a token from storage" store, which would either fail during prerender (no JS) or leak the refresh token to script if it used `localStorage`. Branching on `HttpContext` presence and keeping the refresh token cookie-only resolves both. The locked single-flight is the correction of a real concurrency defect in the simpler `??=` version, and it is worth reading as a small case study in why "good enough" atomicity on a circuit is not good enough; the 401 renewal reuses that same single-flight rather than opening a second refresh path. Surfacing a failed cookie write at login, while tolerating one at logout, puts the failure where the user can still act on it. The 15-second anonymous grace trades a short staleness window for not paying a token round trip on every API call of a signed-out visitor, and it never remembers a transient failure. `SessionEnded` exists so a session that ended on the server does not leave the circuit rendering as signed in; only a definitive answer for a session the circuit actually held raises it, so neither an anonymous visitor nor a transient outage signs anyone out. See [ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html).
-- **Where it's used**: registered as the scoped [ITokenStorageService](#itokenstorageservice) by `AddCommonServerTokenStorage()` in the `MMCA.Common.UI.Web` [DependencyInjection](#dependencyinjection-1) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:40-49`); consumer hosts call that instead of shipping their own copy, and [BlazorWebHostExtensions](#blazorwebhostextensions) calls it for every host built with `AddMmcaBlazorWebHost` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:134`). The same call registers [BrowserOriginHandler](#browseroriginhandler) on the `"APIClient"` pipeline (lines 47-48). [JwtAuthenticationStateProvider](#jwtauthenticationstateprovider) subscribes to `SessionEnded` when the registered storage is session-aware (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:52`, handler `OnSessionEnded` at line 145) to sign the circuit out. Pinned by `ServerTokenStorageServiceTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/ServerTokenStorageServiceTests.cs`).
-- **Caveats / not-in-source**: the cookie names, lifetimes, and the `/auth/session/token` and `/auth/session/handoff` endpoints themselves are not in this file; they live in the `MMCA.Common.API` session-cookie plumbing and the same-origin proxy referenced by the doc comment (lines 9-47).
+  - The primary constructor (lines 53-58) takes `IHttpContextAccessor`, [CookieTokenReader](group-08-auth.md#cookietokenreader), [ISessionCookieSync](#isessioncookiesync), and [ITokenRefresher](#itokenrefresher), and a nullable `TimeProvider` with no default value (a null falls back to `TimeProvider.System`, line 64). It is the type's only constructor. The type is `sealed` and carries no app-specific state, which is why it could be hoisted out of the app Blazor Web hosts (class doc, lines 16-17).
+  - Fields: `AnonymousGrace` (line 61, a `static readonly TimeSpan` of 15 seconds), the `Lock _hydrateSync` (line 63, the .NET 9+ dedicated lock object), `_timeProvider` (line 64, `timeProvider ?? TimeProvider.System`), the in-memory `_accessToken` (line 66), `_hydrateInFlight` (line 67, the shared acquisition task), `_anonymousUntil` (line 68, the end of the remembered "no session" answer), `_tokenVersion` (line 75, bumped by every login and logout so a stale hydrate can be recognized), the `volatile` `_memoryIsAuthoritative` (line 81, set once this instance has stored, cleared or hydrated a token with a usable answer, which only happens on the circuit, so from then on memory wins over the connection request's stale cookie) and the `volatile` `_sessionHeld` (line 88). The class holds no expiry-skew field of its own: both freshness checks (lines 101 and 352) pass the shared `JwtTokenInfo.DefaultExpirySkew` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/JwtTokenInfo.cs:24`). The public `SessionEnded` event (line 91) implements the [ISessionAwareTokenStorage](#isessionawaretokenstorage) member.
+  - `GetAccessTokenAsync` (lines 93-138): the cookie-first branch (`TryAnswerFromCookie`, line 95), the freshness check (line 101), the anonymous-grace short-circuit (line 106), then the **single-flight** guard. `_hydrateInFlight ??= HydrateAsync()` executes *inside* `lock (_hydrateSync)` (lines 116-120) and the resulting task is copied to a local before the lock is released, because two callers could otherwise each start a hydrate and the later completion would overwrite the other's token; `HydrateAsync` reaches its first await immediately, so nothing slow runs under the lock. The `finally` (from line 126) clears `_hydrateInFlight` **only when it is still reference-equal to the task this caller awaited** (line 132), so a newer hydrate started after this one completed is not dropped, which would split the next set of callers again.
+  - `RenewRejectedAccessTokenAsync(string rejectedAccessToken)` (lines 149-182): throws on a null or blank argument (line 151), then, under `_hydrateSync` (lines 154-179), works out which token the store holds: the cookie's while an `HttpContext` exists and memory is not authoritative, otherwise `_accessToken` (lines 157-158). A held token that differs from the rejected one (already replaced, or never held here) is returned unchanged (lines 159-162), and so is a rejection during the SSR prerender, where no JS interop exists to refresh with (lines 164-167). Otherwise it nulls the token, clears `_anonymousUntil`, marks memory authoritative so the stale cookie never answers again, marks the session held (lines 169-172), joins the hydrate in flight or starts a forced one (`HydrateAsync(forceRefresh: true)`, lines 177-178), and awaits it through `AwaitHydrateAsync` (line 181).
+  - `GetRefreshTokenAsync` (lines 184-191): returns `cookieTokenReader.ReadRefreshToken()` (line 189) whenever an `HttpContext` exists, the live request during SSR and, on the circuit, the hub-connection request whose cookie can be as stale as the class remarks describe; otherwise `null`. The refresh token is never held in memory. It wraps the value in `Task.FromResult` rather than being `async`.
+  - `SetTokensAsync` (lines 193-210): bumps `_tokenVersion` (line 196), resets `_anonymousUntil` (line 197), caches the access token in memory, marks memory authoritative (line 199) and the session held (line 200), then awaits `sessionCookieSync.SyncAsync(accessToken, refreshToken)` and throws when it reports failure (lines 206-209).
+  - `ClearTokensAsync` (lines 212-230): bumps `_tokenVersion` (line 214), nulls the in-memory token, marks memory authoritative (line 218) so a logout is not undone by the connection request's cookie, clears `_sessionHeld` (line 219) so the logout itself never raises `SessionEnded`, awaits `sessionCookieSync.ClearAsync()` with its result explicitly discarded (line 223), then bumps the version a second time (line 228) and nulls the token again, so a hydrate that started during the clear and read the session being removed has its answer discarded, or dropped if it already landed.
+  - `AwaitHydrateAsync(Task<string?> inFlight)` (lines 237-253): the renewal path's copy of the guarded await, clearing `_hydrateInFlight` under the lock only when it is still reference-equal to the awaited task (line 247).
+  - `AcquireAsync(bool forceRefresh)` (lines 259-271): one acquisition, returned as an `(Acquired, Unavailable, DefinitiveNoSession)` tuple. A refresher that is not an `ISessionAwareTokenRefresher` calls `AcquireAccessTokenAsync()` and reports both flags `false` (lines 261-264); otherwise `forceRefresh` with an `IForcedRefreshTokenRefresher` calls `TryRefreshAccessTokenAsync()` and anything else calls `TryAcquireAccessTokenAsync()` (lines 266-268), and a null token that is not unavailable is the definitive "no session" (line 270).
+  - `HydrateAsync(bool forceRefresh = false)` (lines 273-318): snapshots `_tokenVersion` (line 283) and calls `AcquireAsync(forceRefresh)` (line 284). If the version moved while the acquisition was in flight (a login or logout landed), the stale answer and its grace are discarded and the current `_accessToken` is returned (lines 286-289). Otherwise the token is cached (line 291); an answer that is not unavailable marks memory authoritative and, when null, starts the grace (lines 296-303); and the session-held bookkeeping runs (lines 305-315): a token marks the session held, a definitive "no session" for a held session raises `SessionEnded`. Every await on the hydrate path uses `ConfigureAwait(false)` (lines 124, 241, 263, 267-268, 284), the library posture the cookie-write awaits do not take.
+- **Why it's built this way**: Blazor Server's split lifecycle breaks the naive "read a token from storage" store, which would either fail during prerender (no JS) or leak the refresh token to script if it used `localStorage`. Branching on `HttpContext` presence and keeping the refresh token cookie-only resolves both. The locked single-flight is the correction of a real concurrency defect in the simpler `??=` version, and it is worth reading as a small case study in why "good enough" atomicity on a circuit is not good enough; the 401 renewal reuses that same single-flight rather than opening a second refresh path, and forces the refresh because only the identity endpoint can tell a locked or revoked account from a transient refusal while the cookie still holds an unexpired token. Surfacing a failed cookie write at login, while tolerating one at logout, puts the failure where the user can still act on it. The 15-second anonymous grace trades a short staleness window for not paying a token round trip on every API call of a signed-out visitor, and it never remembers a transient failure. `SessionEnded` exists so a session that ended on the server does not leave the circuit rendering as signed in; only a definitive answer for a session the circuit actually held raises it, so neither an anonymous visitor nor a transient outage signs anyone out. See [ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html).
+- **Where it's used**: registered scoped as itself by `AddCommonServerTokenStorage()` in the `MMCA.Common.UI.Web` [DependencyInjection](#dependencyinjection-1) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:57`), behind the scoped [ITokenStorageService](#itokenstorageservice), which is [CircuitRoutedTokenStorage](#circuitroutedtokenstorage) (line 58), with [CircuitServicesAccessorHandler](#circuitservicesaccessorhandler) registered as a scoped `CircuitHandler` beside it (line 56); consumer hosts call that method instead of shipping their own copy, and [BlazorWebHostExtensions](#blazorwebhostextensions) calls it for every host built with `AddMmcaBlazorWebHost` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:134`). The same call registers [BrowserOriginHandler](#browseroriginhandler) on the `"APIClient"` pipeline (`AddHttpClient("APIClient").AddBrowserOriginForwarding()`, line 51). [JwtAuthenticationStateProvider](#jwtauthenticationstateprovider) subscribes to `SessionEnded` when the registered storage is session-aware (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:73`, handler `OnSessionEnded` at line 175) to sign the circuit out. Pinned by `ServerTokenStorageServiceTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/ServerTokenStorageServiceTests.cs`, the forced-refresh renewal cases at lines 229, 243 and 258).
+- **Caveats / not-in-source**: the cookie names, lifetimes, and the `/auth/session/token` and `/auth/session/handoff` endpoints themselves are not in this file; they live in the `MMCA.Common.API` session-cookie plumbing and the same-origin proxy referenced by the doc comment (lines 9-52).
+
+### CircuitRoutedTokenStorage
+
+> MMCA.Common.UI.Web · `MMCA.Common.UI.Web.Services` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/CircuitRoutedTokenStorage.cs:19` · Level 6 · class (internal, sealed)
+
+- **What it is**: the Blazor Server [ITokenStorageService](#itokenstorageservice) hosts actually resolve. It answers from its own scope's [ServerTokenStorageService](#servertokenstorageservice), except when it was resolved in a different DI scope from the circuit that is calling it, in which case every member forwards to that circuit's own storage (class doc, `CircuitRoutedTokenStorage.cs:6-16`).
+- **Depends on**: first-party: [ISessionAwareTokenStorage](#isessionawaretokenstorage) (the contract, line 21), [ServerTokenStorageService](#servertokenstorageservice) (the `own` constructor parameter and the forwarding target), [CircuitServicesAccessor](#circuitservicesaccessor) (the calling circuit's provider, line 54). Externals: `Microsoft.Extensions.DependencyInjection` (`GetRequiredService`), BCL `IServiceProvider`, `ReferenceEquals`, `EventHandler`.
+- **Concept introduced**: reaching a circuit's scoped services from another DI scope is taught at [CircuitServicesAccessor](#circuitservicesaccessor); this is its one reader. The problem it solves is specific to `IHttpClientFactory`: the `"APIClient"` handlers are built in a handler scope shared by every circuit for the handler's lifetime, so the storage [AuthDelegatingHandler](#authdelegatinghandler) resolves there would otherwise be one instance answering for every user, never refreshed and unable to hydrate, since it has no circuit JS interop (class doc, lines 9-12).
+  - `[Rubric §11, Security]` assesses whether credentials stay bound to the principal they belong to. Routing by the calling circuit's provider is what keeps one user's bearer token from being attached to another user's API call through the shared handler scope, and it is pinned by `HandlerScopeStorage_AnswersEachCircuitWithItsOwnToken` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/CircuitRoutedTokenStorageTests.cs:57`).
+- **Walkthrough**
+  - The primary constructor (lines 19-21) takes `scopeServices`, the provider of the scope this instance was resolved in, and `own`, that scope's [ServerTokenStorageService](#servertokenstorageservice) (parameter docs, lines 17-18).
+  - `SessionEnded` (lines 25-29) adds and removes handlers on `own` only, never on the routed target: the circuit's own components (the auth-state provider) subscribe in the circuit scope, where `own` is the circuit's storage (remarks, line 24).
+  - `GetAccessTokenAsync`, `GetRefreshTokenAsync`, `SetTokensAsync`, `ClearTokensAsync` and `RenewRejectedAccessTokenAsync` (lines 32-46) are one-line forwards to `Target`.
+  - `Target` (lines 53-56): when [CircuitServicesAccessor](#circuitservicesaccessor)`.Current` is set and is not reference-equal to `scopeServices`, it resolves `ServerTokenStorageService` from the calling circuit's provider (line 55); otherwise it returns `own` (line 56). Inside the circuit scope the two providers are the same object, so the circuit's own components always get their own instance (summary, lines 48-52), and outside a circuit (the SSR prerender) `Current` is null and `own` answers from the request's cookie.
+- **Why it's built this way**: a decorator that picks its target per call keeps [ServerTokenStorageService](#servertokenstorageservice) unaware of DI scopes and leaves every consumer on the plain `ITokenStorageService` contract. Implementing [ISessionAwareTokenStorage](#isessionawaretokenstorage) rather than the base interface keeps the session-aware checks working through it: the 401 renewal from [AuthDelegatingHandler](#authdelegatinghandler) reaches the calling circuit's storage (`HandlerScopeStorage_RejectedTokenIsRenewedByTheCallingCircuitsStorage`, `CircuitRoutedTokenStorageTests.cs:107`), and [JwtAuthenticationStateProvider](#jwtauthenticationstateprovider) still sees a session-aware storage to subscribe to. See [ADR-051](https://ivanball.github.io/docs/adr/051-client-auth-token-lifecycle.html).
+- **Where it's used**: registered as the scoped `ITokenStorageService` by `AddCommonServerTokenStorage()` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:58`), asserted by `AddCommonServerTokenStorage_RegistersTheCircuitRoutedCookieBackedStorageAndTheContextAccessor` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/WebRegistrationExtensionsTests.cs:16`). Pinned by `CircuitRoutedTokenStorageTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/CircuitRoutedTokenStorageTests.cs:42-147`).
 
 ### AppLockInertBackground
 
@@ -10462,7 +11744,7 @@ lives.
 > MMCA.Common.UI · `MMCA.Common.UI.Components.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/ViewAsBanner.razor.cs:23` · Level 1 · class (partial component)
 
 - **What it is**: the banner the shared layout shows while a support user is viewing the app as another account (ADR-137, `Website/docs-src/adr/137-read-only-view-as-support-access.md`). It names the viewed account, counts down the time left on the view-as token, and ends the session when the countdown reaches zero. `MainLayout.razor:87` renders it unconditionally; it renders its content only when the principal is a view-as principal.
-- **Depends on**: the cascading `Task<AuthenticationState>` (`ViewAsBanner.razor.cs:36`), `IStringLocalizer<SharedResource>` ([SharedResource](#sharedresource), `:38`), `IJSRuntime` (`:39`), the `IsViewAs` extension on [ClaimsPrincipalExtensions](group-08-auth.md#claimsprincipalextensions) (`ClaimsPrincipalExtensions.cs:170`), and [ComponentLifetimeExtensions](#componentlifetimeextensions) for `LifetimeToken()` (`ViewAsBanner.razor.cs:104`, `:134`). Externals: `PeriodicTimer`, `CancellationTokenSource`.
+- **Depends on**: the cascading `Task<AuthenticationState>` (`ViewAsBanner.razor.cs:36`), `IStringLocalizer<SharedResource>` ([SharedResource](#sharedresource), `:38`), `IJSRuntime` (`:39`), the `IsViewAs` extension on [ClaimsPrincipalExtensions](group-08-auth.md#claimsprincipalextensions) (`ClaimsPrincipalExtensions.cs:200`), and [ComponentLifetimeExtensions](#componentlifetimeextensions) for `LifetimeToken()` (`ViewAsBanner.razor.cs:104`, `:134`). Externals: `PeriodicTimer`, `CancellationTokenSource`.
 - **Concept introduced, a time-boxed elevated session that ends itself.** `[Rubric §11, Security]` assesses whether delegated or impersonated access is visible to the person using it and bounded in time. The banner reads the remaining lifetime straight from the token's `exp` claim, so the countdown shows the same deadline the server enforces, and it calls the end endpoint itself once that deadline passes rather than waiting for the next refused request.
 - **Walkthrough**
   - `ApiPathPrefix` (`ViewAsBanner.razor.cs:34`) is the same-origin proxy prefix, `/api` when unset (`:134`).
@@ -10481,7 +11763,7 @@ lives.
 > MMCA.Common.UI · `MMCA.Common.UI.Components.Auth` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/ViewAsButton.razor.cs:24` · Level 1 · class (partial component)
 
 - **What it is**: the admin control that starts a read-only view-as session for one account (ADR-137, `Website/docs-src/adr/137-read-only-view-as-support-access.md`). It shows only to a caller holding the view-as permission, asks for a written reason, and posts the start request through a small script that reloads the app on success.
-- **Depends on**: the cascading `Task<AuthenticationState>` (`ViewAsButton.razor.cs:48`), `IStringLocalizer<SharedResource>` ([SharedResource](#sharedresource), `:50`), `IJSRuntime` (`:51`), [AdministrationPermissions](group-08-auth.md#administrationpermissions)`.ViewAsUsers` and the `HasPermissionClaim` and `IsViewAs` extensions on [ClaimsPrincipalExtensions](group-08-auth.md#claimsprincipalextensions) (`ViewAsButton.razor.cs:59`; `ClaimsPrincipalExtensions.cs:128`, `:137`), and [JsInteropFailure](#jsinteropfailure) for the interop-failure filter (`ViewAsButton.razor.cs:97`). The default route names the app's [UsersAdminControllerBase<TUserDto>](group-12-api-hosting-mapping.md#usersadmincontrollerbasetuserdto) subclass (doc comment, `ViewAsButton.razor.cs:41-44`).
+- **Depends on**: the cascading `Task<AuthenticationState>` (`ViewAsButton.razor.cs:48`), `IStringLocalizer<SharedResource>` ([SharedResource](#sharedresource), `:50`), `IJSRuntime` (`:51`), [AdministrationPermissions](group-08-auth.md#administrationpermissions)`.ViewAsUsers` and the `HasPermissionClaim` and `IsViewAs` extensions on [ClaimsPrincipalExtensions](group-08-auth.md#claimsprincipalextensions) (`ViewAsButton.razor.cs:59`; `ClaimsPrincipalExtensions.cs:129`, `:137`), and [JsInteropFailure](#jsinteropfailure) for the interop-failure filter (`ViewAsButton.razor.cs:97`). The default route names the app's [UsersAdminControllerBase<TUserDto>](group-12-api-hosting-mapping.md#usersadmincontrollerbasetuserdto) subclass (doc comment, `ViewAsButton.razor.cs:41-44`).
 - **Concept introduced, an elevated action that must state its purpose.** `[Rubric §11, Security]` assesses whether privileged support access is gated by a permission and leaves an accountable trail. The button is hidden from anyone without `ViewAsUsers` and from a caller already in a view-as session (`:59`), so view-as cannot be chained; and the request carries a reason of 10 to 500 characters after trimming (`ReasonIsValid`, `:53`), which the start call refuses to send otherwise (`:77-80`).
 - **Walkthrough**
   - Parameters: `UserId` is `[EditorRequired]` and typed through the `UserIdentifierType` alias (`:32-35`); `ApiPathPrefix` defaults to `/api` and `UsersRoute` to `Admin/Users` when unset (`:39`, `:46`, applied at `:86-88`).
@@ -10715,9 +11997,9 @@ lives.
   - `OnInitialized` (lines 49-55) records the starting path from `Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath` (line 51), subscribes to `Navigation.LocationChanged` and `Snackbar.OnSnackbarsUpdated`, then calls `OnSnackbarsUpdated()` once (line 54) so toasts already on screen when the layout renders get a first-seen time.
   - `OnSnackbarsUpdated` (lines 58-75) stamps every currently shown toast with `TryAdd(snackbar, now)` (line 67), which keeps the first stamp, and drops entries for toasts no longer shown (lines 70-73). The comment at line 57 records why the lock exists: snackbar updates arrive on timer threads when a toast expires.
   - `OnLocationChanged` (lines 77-104) first compares the new absolute path with `_currentPath`, case-insensitively, and returns when they match (lines 79-83), so a query-string-only change sweeps nothing. Otherwise it records the new path (line 85), computes `cutoff = now - Grace` (line 86), collects and forgets, under the lock, every entry stamped at or before the cutoff that is not pinned (lines 89-98, the filter at lines 91-93), and then calls `Snackbar.Remove` on each outside the lock (lines 100-103), so the MudBlazor callback never runs while the sweeper holds its own lock.
-  - `IsPinned` (lines 111-112) answers true only when the injected `IToastService` is a `MudToastService` and that service reports the snackbar as pinned (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/MudToastService.cs:182`). The comment (lines 106-110) explains the indirection: MudBlazor keeps a snackbar's options internal, so the facade that raised the toast is the only place that knows it is pinned.
+  - `IsPinned` (lines 111-112) answers true only when the injected `IToastService` is a `MudToastService` and that service reports the snackbar as pinned (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/MudToastService.cs:184`). The comment (lines 106-110) explains the indirection: MudBlazor keeps a snackbar's options internal, so the facade that raised the toast is the only place that knows it is pinned.
   - `Dispose` (lines 42-46) unsubscribes both handlers.
-- **Why it's built this way**: tracking first-seen time from the snackbar's own update event, rather than wrapping the toast service, means the sweeper sees every toast regardless of which service raised it ([`MudToastService`](#mudtoastservice) or a direct `ISnackbar` call). It is a layout component rather than a behavior of the toast service, and `AddCommonUiFacades` documents it as the one framework type outside the Mud-backed facades that names MudBlazor's `ISnackbar` directly, asking `MudToastService` which toasts are pinned (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:277-279`). Comparing paths rather than full URLs keeps the sweeper from erasing the toast a list page raises while it mirrors its grid state into the query string.
+- **Why it's built this way**: tracking first-seen time from the snackbar's own update event, rather than wrapping the toast service, means the sweeper sees every toast regardless of which service raised it ([`MudToastService`](#mudtoastservice) or a direct `ISnackbar` call). It is a layout component rather than a behavior of the toast service, and `AddCommonUiFacades` documents it as the one framework type outside the Mud-backed facades that names MudBlazor's `ISnackbar` directly, asking `MudToastService` which toasts are pinned (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:294-296`). Comparing paths rather than full URLs keeps the sweeper from erasing the toast a list page raises while it mirrors its grid state into the query string.
 - **Where it's used**: rendered unconditionally by `MainLayout`, so it runs on every head (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Layout/MainLayout.razor:151-152`; the shell composition is [ADR-067](https://ivanball.github.io/docs/adr/067-ui-module-shell-composition.html)). Covered by [`StaleToastSweeperTests`](group-29-testing-infrastructure.md#per-project-test-rollup).
 - **Caveats / not-in-source**: there is no setting to turn it off; a host that wants toasts to follow the user across pages has no switch in this source. A host that registers its own `IToastService` in place of `MudToastService` loses pin recognition, so its persistent toasts are swept like any other (comment, lines 109-110).
 
@@ -11057,246 +12339,6 @@ lives.
   Its place in the UI module shell is described in ADR-067
   (`Website/docs-src/adr/067-ui-module-shell-composition.md`).
 
-### HttpResultExecutor
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/HttpResultExecutor.cs:35` · Level 3 · class (static)
-
-- **What it is**: the wrapper every UI service call runs inside. It converts the faults that survive
-  after a response has been handled, a refused connection, a DNS failure, a broken stream, a client
-  timeout, into failed [Result](group-01-result-error-handling.md#result) values, so a service method
-  typed as returning a `Result` really does return one.
-- **Depends on**: [Result](group-01-result-error-handling.md#result) and its generic sibling
-  `Result<T>`, plus [Error](group-01-result-error-handling.md#error) for the failure it mints
-  (`HttpResultExecutor.cs:2,133,136`); `System.Text.Json` and `System.Net.Http` (BCL) plus `Polly`
-  (`HttpResultExecutor.cs:3`) for the fault set it recognizes. It is `static` and holds no state, so anything can call it, including services that
-  derive from none of this package's bases.
-- **Concept introduced, the two halves of "a client call never throws".**
-  `[Rubric §9, API & Contract Design]` assesses whether the error channel between client and server is
-  explicit and typed. The framework's answer has two pieces and this is the second one. The first,
-  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader), converts a **response**:
-  it reads the server's ProblemDetails body back into errors with the original
-  [ErrorType](group-01-result-error-handling.md#errortype) intact. This class converts the **absence**
-  of a response, and the class comment states the split outright (lines 12-17). Only with both does a
-  page get to branch on a `Result` instead of writing a `catch`, which is what ADR-013 asks for
-  (`Website/docs-src/adr/013-result-pattern.md`) and what ADR-094 records as the client contract
-  (`Website/docs-src/adr/094-client-entity-data-access.md:82-94`).
-  `[Rubric §29, Resilience, Reliability & Business Continuity]` applies because this is the boundary
-  where an infrastructure fault stops being an exception and becomes something the UI can render.
-- **Concept introduced, cancellation is not a failure.** `[Rubric §24, Forms, Validation & UX Safety]`
-  assesses whether the user-facing outcome of an interaction is honest. A page cancels its own work all
-  the time: a disposed component, a grid fetch superseded by the next keystroke. Reporting that back as
-  an error would paint a message for something the user never did. The class therefore distinguishes
-  two identically typed exceptions by inspecting the token, and documents the rule on itself
-  (lines 18-24).
-- **Walkthrough**
-  - Two public constants name the failures it can mint, `TransportErrorCode = "Http.TransportFailure"`
-    (line 38) and `TimeoutErrorCode = "Http.Timeout"` (line 41). They are public because they are the
-    branch a page uses when it needs different wording; the two English messages are `internal`
-    constants (lines 43-47), internal rather than private so that
-    [ResultUiExtensions](#resultuiextensions) can recognize the executor's own sentence
-    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/ResultUiExtensions.cs:411-416`).
-  - `ExecuteAsync(Func<Task<Result>>, CancellationToken)` (line 56) and its generic twin
-    `ExecuteAsync<T>(Func<Task<Result<T>>>, CancellationToken)` (line 91) are the whole public surface.
-    Both are structurally identical, and both start with `ArgumentNullException.ThrowIfNull` (lines 58,
-    93) and `cancellationToken.ThrowIfCancellationRequested()` (lines 63, 98). The pre-check is
-    explained in the source (lines 60-62): an already-abandoned call must never reach the network, and
-    the propagation contract has to hold even for an operation that would complete without ever
-    observing the token.
-  - The `try` simply awaits the caller's operation (lines 67, 102). Everything interesting is in the
-    three catch clauses, and their order is the design.
-  - `catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)` rethrows
-    (lines 69-72, 104-107). This filter is the entire mechanism: the caller's token being cancelled is
-    what identifies the exception as the caller's own.
-  - The unfiltered `catch (OperationCanceledException)` (lines 73, 108) is therefore the other case:
-    `HttpClient` gave up on its own timeout, which raises the same exception type with the token not
-    cancelled. That one becomes a failure carrying `TimeoutError()` (lines 75, 110).
-  - `catch (Exception exception) when (IsTransportFault(exception))` (lines 77, 112) filters rather
-    than catching broadly, so nothing outside the recognized set is swallowed. `IsTransportFault`
-    (line 127) admits four types: `HttpRequestException`, `IOException`, `JsonException` and
-    Polly's `ExecutionRejectedException` (line 128), the base of `TimeoutRejectedException` and
-    `BrokenCircuitException`, so a client resilience pipeline that refuses to run or finish the call
-    also becomes a failure (`HttpResultExecutor.cs:3` imports `Polly`). The comment above it draws the
-    line explicitly (lines 118-126): anything else is a programming fault and keeps travelling as an
-    exception.
-  - `TransportError` (line 130) puts the exception's own text on the error's `Source` rather than its
-    `Message` (lines 131-133), because that text is diagnostic detail: not localizable, and not safe to
-    render verbatim. `TimeoutError` (line 135) carries no detail at all.
-- **Why it's built this way**: the class comment records the third consequence of the split (lines
-  25-33): a transport failure never reached a server, so nothing localized it on the way back, which is
-  why the two messages are English literals and why the codes are public. A page that needs translated
-  wording does not read the synthesized message: `ResultUiExtensions.LocalizedErrorMessage` translates
-  these two by their code, first through the localizer the page passes and then, when that has no such
-  key, through the framework's own `SharedResource` pair for the current UI culture, and a page can
-  also branch on the code or override the translation with the same key in its own resource pair.
-  Keeping the type static and dependency-free is what lets services outside this package's
-  hierarchy, including a consumer app's hand-written client, adopt the same contract with one call.
-- **Where it's used**: it wraps every dispatch in this package,
-  [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype)
-  (through the inherited `SendRequestAsync` overloads,
-  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:179,209`),
-  [ChildEntityServiceBase](#childentityservicebase)
-  (directly in `DeleteByIdAsync`,
-  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:75`, and
-  through the same inherited `SendRequestAsync` overloads for both `PostAsync` overloads, `:45,61`),
-  [AuthUIService](#authuiservice)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:242,255,301,315,342,453`)
-  and [NotificationInboxService](#notificationinboxservice)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Notifications/NotificationInboxService.cs:46,64,84,101`).
-  Outside the framework it is called directly by services that sit outside the base hierarchy: Store's
-  cart and lookup services
-  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/ShoppingCarts/CartStateService.cs:93,140,174,206,260,297`,
-  `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/CustomerLookupService.cs:27,73`,
-  `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/ProductVariantLookupService.cs:29,94`)
-  and Helpdesk's single API client
-  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Services/HelpdeskApiClient.cs:30,50,64,84,95,109,122,138,149`).
-  Its own behavior is pinned by
-  [HttpResultExecutorTests](group-29-testing-infrastructure.md#per-project-test-rollup), including the
-  code literals
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Api/HttpResultExecutorTests.cs:29-30`),
-  the timeout-versus-cancellation split (`:150,164,178`) and the rethrow paths
-  (`:192,206,219,230,240`).
-- **Caveats**: a `JsonException` is classified as a transport fault, so a server that answers 200 with
-  a body the client cannot deserialize produces the same generic "check the connection" message as a
-  refused socket; the distinction is available in the error's `Source` but not in its code. The two
-  user-facing messages are hard-coded English at the source; they reach a localized UI only when the
-  page renders them through `LocalizedErrorMessage`, which replaces the sentence only while the error
-  still carries the executor's own text (`ResultUiExtensions.cs:378-381,409-416`), so a page that displays
-  `Error.Message` directly still shows English.
-
-### PagedReadAll
-
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/PagedReadAll.cs:18` · Level 3 · class (static)
-
-- **What it is**: a helper that reads every row of an entity controller's `/paged` endpoint by
-  requesting page after page until the server's reported total is reached, for hand-written services
-  that need the whole set in one list (class summary, lines 7-10).
-- **Depends on**: [Result](group-01-result-error-handling.md#result) and `Result<T>` for the return
-  shape, [Error](group-01-result-error-handling.md#error) for the truncation failure
-  (`Error.Unexpected`, line 100), and
-  [PagedCollectionResult<T>](group-01-result-error-handling.md#pagedcollectionresultt) with its
-  [PaginationMetadata](group-01-result-error-handling.md#paginationmetadata) for each page (all
-  imported through `MMCA.Common.Shared.Abstractions`, line 3). Externals: BCL `CultureInfo`,
-  `string.Create`, `System.Diagnostics.CodeAnalysis` (lines 1-2).
-- **Concept introduced, a single read truncates silently.** `[Rubric §19, State Management & Data
-  Flow]` assesses whether the data a page holds is the data the server has. The remarks (lines 11-17)
-  record the trap: the API clamps any requested page size to its own maximum
-  (`ApplicationSettings.MaxPageSize`, 500 by default), and the GET-all endpoint ignores `pageSize` and
-  always returns that maximum, so rows past it vanish with nothing to say so. Paging until
-  `PaginationMetadata.TotalItemCount` is reached is the only unbounded route. `[Rubric §29, Resilience,
-  Reliability & Business Continuity]` applies to the loop bound: a server that misreports its total
-  cannot make the client spin forever, and when the bound is what stops the read the caller gets a
-  named failure, not a partial list presented as a complete one.
-- **Walkthrough**
-  - `PageSize` (line 21) is a public `const int` of 500, the API's default maximum, so no request is
-    clamped (summary, line 20). `TruncatedCode` (line 27) is a public `const string` of
-    `"PagedReadAll.Truncated"`, the `Error.Code` of the failure the runaway guard produces (summary,
-    lines 23-26). `MaxPages` (line 33) is a private `const` of 40, the guard of 20,000 rows (summary,
-    lines 29-32).
-  - `LookupPageUrl(string entity, int pageNumber)` (line 48) builds
-    `{entity}/paged?pageNumber=...&pageSize=500&sortColumn=Id&sortDirection=asc&includeFKs=false&includeChildren=false`
-    with `string.Create(CultureInfo.InvariantCulture, ...)` (lines 49-51). Sorting by `Id` ascending
-    keeps consecutive pages from skipping or repeating a row, and the doc comment (lines 35-40) makes
-    the exact text part of a contract: a host that warms its output cache by replaying these URLs must
-    replay them byte for byte. The `CA1055` suppression (lines 44-47) keeps the return a string for
-    that reason, since callers both compose it as text and wrap it as a relative `Uri`.
-  - `ReadAllAsync<T>(Func<int, Task<Result<PagedCollectionResult<T>>>> fetchPage, CancellationToken)`
-    (line 66) null-guards the delegate (line 70) and loops `pageNumber` from 1 to `MaxPages`
-    (line 74). Each iteration checks cancellation first (line 76), fetches the page (line 78), and
-    returns the first failure unchanged as `Result.Failure<List<T>>(result.Errors)` (lines 79-82). An
-    empty page returns `Result.Success(accumulated)` (lines 85-88); otherwise the items are
-    accumulated (line 90) and the method returns success once the count reaches `TotalItemCount`
-    (lines 92-95).
-  - Falling out of the loop means 40 pages were read with the total still unreached, so the method
-    returns `Result.Failure<List<T>>(Error.Unexpected(TruncatedCode, ...))` with a message naming the
-    page cap and the rows read (lines 100-104). The comment (lines 98-99) states the reason: a partial
-    list returned as a success is exactly the silent truncation this type exists to prevent.
-- **Why it's built this way**: the fetch is a delegate rather than an `HttpClient`, so each caller
-  keeps its own transport choice (an authenticated `SendRequestAsync`, or an anonymous
-  [IdempotentReadRetry](#idempotentreadretry) GET) and its own filters, while the paging rule lives
-  once. Returning a `Result` rather than throwing keeps it inside the framework's client contract
-  that a page branches on failures instead of catching them, and the public `TruncatedCode` lets a
-  caller (or a test) tell the guard apart from a server error.
-- **Where it's used**: inside the framework,
-  [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype)`.GetAllAsync`
-  falls back to it when the GET-all answer was cut at the page cap
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:83`), and its
-  page URL reuses `PagedReadAll.PageSize` (`EntityServiceBase.cs:265`). ADC UI services
-  `SpeakerLookupService`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerLookupService.cs:57`),
-  `EventLookupService` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventLookupService.cs:58`),
-  `CategoryItemLookupService` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Categories/CategoryItemLookupService.cs:60`),
-  `OrganizerFeedbackService`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Feedback/OrganizerFeedbackService.cs:26,68`),
-  and in Engagement `SessionLookupService`
-  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Lookups/SessionLookupService.cs:26`)
-  and `QuestionLookupService`
-  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Lookups/QuestionLookupService.cs:31`).
-  The ADC Conference service's `SelfHttpOutputCacheWarmupTask` replays URLs in the
-  `LookupPageUrl` shape
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/SelfHttpOutputCacheWarmupTask.cs:42`). Pinned
-  by `PagedReadAllTests`
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Api/PagedReadAllTests.cs`).
-  `OrganizerFeedbackService` composes its own filtered `/paged` URLs with `PagedReadAll.PageSize`
-  rather than `LookupPageUrl` (`OrganizerFeedbackService.cs:31,73`), since it needs an `EventId` or
-  `SessionId` filter.
-
-### ScopedMemo<T>
-
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ScopedMemo.cs:31` · Level 3 · class (sealed, generic)
-
-- **What it is**: a per-scope, single-flight memo for one lookup read: the primitive a Scoped UI
-  lookup service (an id-to-name dictionary every grid needs) composes so a user walking several pages
-  pays one round trip per time-to-live instead of one per page (class summary, lines 5-9).
-- **Depends on**: [Result](group-01-result-error-handling.md#result) through its generic sibling
-  `Result<T>`, imported from `MMCA.Common.Shared.Abstractions` (line 1), for the fetch's return shape
-  and its `IsSuccess` test (line 110). Externals: BCL `TimeProvider` (line 35), `Task` and
-  `DateTimeOffset`.
-- **Concept introduced, memoize the task, not the value.** `[Rubric §19, State Management & Data
-  Flow]` assesses whether the data a page holds is fetched and shared deliberately rather than
-  re-read on every render. The remarks (lines 12-15) make the cached unit the TASK, so concurrent
-  callers within one scope share a single in-flight fetch instead of starting one each, and keep only
-  a successful `Result<T>` for the time-to-live: a faulted task, a canceled one and a failed result
-  all expire at once, so a transient outage heals on the next read rather than being remembered.
-  `[Rubric §14, Testability]` assesses whether time-dependent behavior can be driven
-  deterministically: every timestamp comes from the injected `TimeProvider` (lines 82, 112), so a test
-  advances a fake clock instead of waiting.
-- **Walkthrough**
-  - `ScopedMemo(Func<Task<Result<T>>> fetch, TimeSpan timeToLive, TimeProvider timeProvider)`
-    (line 61) null-guards the fetch and the clock and rejects a time-to-live of zero or less
-    (lines 63-65). The fetch is called with no caller token, since it is shared, and should return a
-    failure rather than throw for a server answer (parameter doc, lines 55-58).
-  - The state is three fields: `_cached`, the shared fetch, in flight or completed (line 38);
-    `_cachedUntil`, left at `DateTimeOffset.MinValue` until a fetch actually succeeds, which is what
-    makes a non-answer expire immediately (lines 40-44); and `_generation`, bumped by `Invalidate`
-    (lines 46-50).
-  - `GetAsync(CancellationToken cancellationToken = default)` (line 78) reuses the entry unless there
-    is none, or it has completed and the clock has reached `_cachedUntil` (line 82); only then does it
-    reset the expiry and start a new fetch (lines 84-86). A fetch still in flight is always reused.
-    When the token can be canceled the shared task is wrapped in `WaitAsync` (line 89), so a page
-    disposing mid-load abandons only its own await, never the fetch the other pages share (remarks,
-    lines 18-19).
-  - `Invalidate()` (line 96) bumps the generation, drops the entry and resets the expiry
-    (lines 98-100); the remarks (lines 20-21) say to call it from the scope's own write services.
-  - `FetchAsync()` (line 103) captures the generation (line 105), awaits the fetch (line 106), and
-    stamps `_cachedUntil` as now plus the time-to-live only when the result is a success and the
-    generation is unchanged (lines 110-113). The time-to-live therefore measures the age of the data
-    rather than the age of the attempt (comment, lines 108-109), and a fetch superseded by
-    `Invalidate` completes unobserved without stamping the entry that replaced it.
-- **Why it's built this way**: no lock guards the state (remarks, lines 24-27). The rule is one
-  instance per Scoped service: Blazor's renderer dispatches every component callback for one scope (a
-  server circuit, or the WASM app) on a single logical thread, so the read-modify-write never
-  interleaves with itself. A Singleton holder would share one user's lookup with every other user and
-  would need its own synchronization.
-- **Where it's used**: no production code in Common, ADC or Store constructs it at the documented
-  commits. It is pinned by [ScopedMemoTests](group-29-testing-infrastructure.md#per-project-test-rollup)
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Api/ScopedMemoTests.cs:15`), whose
-  summary (lines 8-14) records that it was lifted from the ADC `EventLookupService` and
-  `SpeakerLookupService` copies. Those ADC services still carry their own inline memo fields
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventLookupService.cs:46,53`,
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerLookupService.cs:42`).
-- **Caveats**: an in-flight fetch never expires (the expiry test applies only to a completed entry,
-  line 82), so a fetch that hangs is shared by every caller in the scope until it completes; each
-  caller can still bail out through its own token.
-
 ### IAuditHistoryUIService
 
 > MMCA.Common.UI · `MMCA.Common.UI.Services.Auditing` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auditing/IAuditHistoryUIService.cs:11` · Level 3 · interface
@@ -11320,7 +12362,7 @@ lives.
   page binds the first three arguments.
 - **Where it's used**: implemented by [AuditHistoryService](#audithistoryservice) and registered by
   `AddAuditHistoryUI` with `TryAddScoped`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:402-404`); resolved by ADC's
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:437-439`); resolved by ADC's
   [EventDetail](group-21-conference-ui.md#eventdetail) (route prefix `Admin/Conference/AuditHistory`,
   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/EventDetail.razor.cs:37,44`)
   and [SessionDetail](group-21-conference-ui.md#sessiondetail).
@@ -11345,236 +12387,11 @@ lives.
   `POST Users/me/legal-acceptance` and returns the standing after acceptance (`:27`).
 - **Why it's built this way**: an interface keeps the gate component testable and lets a host swap the
   transport. The framework registers the default with `TryAddScoped`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:220`), so a consumer's own
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:237`), so a consumer's own
   registration wins.
 - **Where it's used**: implemented by [LegalAcceptanceUIService](#legalacceptanceuiservice); consumed
   by [TermsAcceptanceGate](#termsacceptancegate) and by ADC's `LegalAndDataCard`
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/LegalAndDataCard.razor.cs`).
-
-### AuthenticatedServiceBase
-
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:21` · Level 4 · class (abstract)
-
-- **What it is**: the base class every UI-side HTTP service inherits. It supplies one shared Polly
-  retry policy, two ways to get an `HttpClient` with a bearer token already attached, and the
-  idempotency-key generator that makes those retries safe.
-- **Depends on**: [ITokenStorageService](#itokenstorageservice), imported from the token namespace
-  `MMCA.Common.UI.Services.Auth.Tokens` (`AuthenticatedServiceBase.cs:6`); its documentation also
-  names [AuthDelegatingHandler](#authdelegatinghandler) as the thing it deliberately bypasses and
-  `Auth.Tokens.ITokenRefresher`, that is [ITokenRefresher](#itokenrefresher), as the source of the
-  replay token. From `MMCA.Common.Shared.Resilience` (`AuthenticatedServiceBase.cs:5`) it reads
-  [RetryAfterHeader](group-16-aspire-orchestration.md#retryafterheader) and the
-  `MaxRetryAfterWait` ceiling on
-  [HttpResilienceDefaults](group-16-aspire-orchestration.md#httpresiliencedefaults). It also tests its
-  storage for [ISessionAwareTokenStorage](#isessionawaretokenstorage)
-  (`AuthenticatedServiceBase.cs:106`), tells [AuthDelegatingHandler](#authdelegatinghandler) which
-  storage a bearer came from (`AuthDelegatingHandler.TrackTokenOwner`, `AuthenticatedServiceBase.cs:88`),
-  and reads the header name from [IdempotencyHeaders](group-08-auth.md#idempotencyheaders)
-  (`AuthenticatedServiceBase.cs:242`). From `MMCA.Common.Shared.Http` (`AuthenticatedServiceBase.cs:4`)
-  it also asks [CommitOutcomeUnknown](group-08-auth.md#commitoutcomeunknown) whether a response marks a
-  commit with an unknown outcome (`AuthenticatedServiceBase.cs:285`). Externals: `IHttpClientFactory`, `TimeProvider`, `Polly` and
-  `Polly.Retry`.
-- **Concept introduced, why a base class and not just the handler pipeline.**
-  `[Rubric §29, Resilience & Business Continuity]` assesses whether transient failures are absorbed
-  rather than surfaced; the retry policy is that. The sharper teaching is in the
-  `CreateAuthenticatedClientAsync` doc comment (`AuthenticatedServiceBase.cs:67-72`):
-  `IHttpClientFactory` creates its handlers in a separate DI scope from the Blazor circuit, so a
-  `DelegatingHandler` cannot reach the circuit's `IJSRuntime` to read the in-memory access token. The
-  base class works around that by reading the token from the circuit-scoped storage service itself and
-  setting the header directly. `[Rubric §9, API & Contract Design]` covers the idempotency half:
-  retrying a POST is only safe if the server can recognize the repeat, which is what
-  [ADR-017](https://ivanball.github.io/docs/adr/017-request-idempotency.html) provides.
-- **Walkthrough**
-  - `RetryPolicy` is a `protected static readonly AsyncRetryPolicy<HttpResponseMessage>` built once from
-    the shipped backoff (`AuthenticatedServiceBase.cs:41`), so one policy instance serves the whole app
-    rather than one per service instance per circuit. `ApiClientName` pins the named client to
-    `"APIClient"` (`AuthenticatedServiceBase.cs:43`), and both constructor arguments are null-checked
-    into private fields (`AuthenticatedServiceBase.cs:45-46`).
-  - `SharedRetryPolicy` (`AuthenticatedServiceBase.cs:52`) is an `internal static` getter that returns
-    that same `RetryPolicy` instance. Its doc comment (`AuthenticatedServiceBase.cs:48-51`) names the
-    only reader, [IdempotentReadRetry](#idempotentreadretry), which reuses the exact policy object
-    without inheriting from this class, so the anonymous read path and the authenticated one cannot
-    drift apart.
-  - `NewIdempotencyKey()` (`AuthenticatedServiceBase.cs:65`) returns a compact
-    `Guid.NewGuid().ToString("N")`, and its remarks (`AuthenticatedServiceBase.cs:57-63`) carry the
-    load-bearing rule: the value is generated once per logical operation and reused across every retry
-    attempt, because the server-side idempotency filter keys its cached response off it. Generating a
-    new key per attempt would defeat the dedup entirely and let a retry create a duplicate record.
-  - `CreateAuthenticatedClientAsync()` (`AuthenticatedServiceBase.cs:73`) resolves the `"APIClient"`
-    (`AuthenticatedServiceBase.cs:75`), reads the token (`AuthenticatedServiceBase.cs:79`), sets
-    `Authorization: Bearer` when non-blank (`AuthenticatedServiceBase.cs:80-83`), and catches
-    `InvalidOperationException` to proceed without a token during SSR prerender, when JS interop is
-    unavailable (`AuthenticatedServiceBase.cs:91-94`). When it attaches a bearer it also calls
-    `AuthDelegatingHandler.TrackTokenOwner(token, _tokenStorageService)`
-    (`AuthenticatedServiceBase.cs:88`): the handler in the client's pipeline holds a different storage
-    instance (its own DI scope), so it is told which instance the bearer came from, and a 401 to it
-    reaches the storage the component's auth state listens to (comment, `:85-87`).
-  - `StorageRenewsRejectedTokens` (`AuthenticatedServiceBase.cs:106`) is a `protected` flag that
-    is true when the storage is an [ISessionAwareTokenStorage](#isessionawaretokenstorage). Its doc
-    comment (`AuthenticatedServiceBase.cs:99-105`) states the contract: such storage has already had the
-    ONE renewal a 401 earns made on it by [AuthDelegatingHandler](#authdelegatinghandler) before the 401
-    reaches the caller, so a caller replaying the request reads the renewed token instead of refreshing
-    a second time. `ReadRenewedAccessTokenAsync(string? rejectedToken)` (`AuthenticatedServiceBase.cs:117`)
-    is that read: it returns `null` when no bearer was sent (`:119-122`), and otherwise re-reads storage
-    (`:124`) and returns the value only when it is non-blank and differs ordinally from the refused token
-    (`:125-127`), so a session the renewal ended, or a storage still holding the refused token, yields
-    nothing to replay with.
-  - `CreateClientWithToken(string accessToken)` (`AuthenticatedServiceBase.cs:138`) is the replay path.
-    Its doc comment (`AuthenticatedServiceBase.cs:130-136`) explains why it exists: after the API answers
-    `401`, the stored token still looks fresh by the client clock, so re-reading storage would just
-    resend the token the server has already rejected. The caller passes the token it acquired straight
-    from [ITokenRefresher](#itokenrefresher); the method rejects a blank one
-    (`AuthenticatedServiceBase.cs:140`) and stamps the header unconditionally
-    (`AuthenticatedServiceBase.cs:143`).
-  - `IsRetryableResponse(HttpResponseMessage, TimeProvider)` (`AuthenticatedServiceBase.cs:278`) is
-    the retry predicate. It first excludes `501 Not Implemented` and `505 HTTP Version Not Supported`
-    (`AuthenticatedServiceBase.cs:280-283`) because, as the remarks say
-    (`AuthenticatedServiceBase.cs:264-277`), those are permanent verdicts and retrying only burns the
-    budget and delays the error the caller needs to see. It then refuses any response
-    `CommitOutcomeUnknown.Is` recognizes (`AuthenticatedServiceBase.cs:285-288`): a response carrying
-    the `X-Commit-Outcome: unknown` header
-    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Http/CommitOutcomeUnknown.cs:34-37`, checked at
-    `CommitOutcomeUnknown.cs:59-62`). The remarks (`AuthenticatedServiceBase.cs:272-276`) give the
-    reason: the write may already be durable, and the server stores no idempotency record for a
-    non-2xx, so a resend under the same key would run it again. This refusal applies whatever the
-    request, so even a keyed POST is not retried. It next refuses any response for which
-    `RetryAfterHeader.ExceedsRetryBudget` is true (`AuthenticatedServiceBase.cs:290-293`;
-    `MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/RetryAfterHeader.cs:75`): a 429 whose
-    `Retry-After` asks for longer than `HttpResilienceDefaults.MaxRetryAfterWait`, 8 seconds
-    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:40`), means the
-    rate-limit window will not reset within any wait worth holding the user for, so the refusal
-    surfaces at once. It then asks `IsReplaySafe` whether the request may be sent again and gives up if not
-    (`AuthenticatedServiceBase.cs:295-298`). Only then does it accept anything `>= 500` plus
-    `408 Request Timeout` and `429 Too Many Requests` (`AuthenticatedServiceBase.cs:300-301`), the two
-    codes where the server is explicitly inviting a later attempt.
-  - `IsReplaySafe(HttpRequestMessage? request)` (`AuthenticatedServiceBase.cs:314`) is the gate that
-    keeps a retry from duplicating a write. Its doc comment (`AuthenticatedServiceBase.cs:304-311`)
-    states the rule: GET, HEAD, PUT, DELETE and the other idempotent verbs are always safe to re-send,
-    while a POST or PATCH is safe only when it carries a non-blank `Idempotency-Key` header, which an
-    `[Idempotent]` endpoint deduplicates on. Without a key, a failed attempt may still have run
-    server-side, and a retry can hit a rate limit and replace the server's real failure with a 429. A
-    response with no request attached is treated as safe (`AuthenticatedServiceBase.cs:316-319`). The
-    method is `internal static` so a test can pin it directly, and the doc comment on `RetryPolicy`
-    (`AuthenticatedServiceBase.cs:25-40`) carries the same POST/PATCH caveat.
-  - The exception arm of the policy sees no response, so it learns replay safety another way.
-    `MarkReplaySafety(HttpRequestException, HttpRequestMessage)` (`AuthenticatedServiceBase.cs:347`)
-    stores `IsReplaySafe(request)` in `exception.Data` under the `internal const ReplaySafeDataKey`
-    (`:336`); [AuthDelegatingHandler](#authdelegatinghandler), the outermost handler `AddUIShared` adds to
-    the API client, calls it (doc comment `:338-344`, which notes that on a host calling
-    `AddServiceDefaults` the service-discovery handler wraps it, and so does the standard resilience
-    handler unless the host removes it, as `AddMmcaBlazorWebHost` does). `IsRetryableException` (`:358`)
-    then retries a transport failure unless it was marked not replay-safe (a POST or PATCH without an
-    `Idempotency-Key`) AND failed after the request may have been sent: only `NameResolutionError`,
-    `ConnectionError` and `SecureConnectionError` (failures before send, the rule the gRPC client
-    applies) still retry (`:359-362`, doc `:350-357`). An unmarked exception keeps the retry
-    (`Data[...] is not false`, `:359`).
-  - `DefaultBackoff(int attempt)` (`AuthenticatedServiceBase.cs:372-374`) is the shipped schedule:
-    `500 * 2^(attempt - 1)` milliseconds (0.5s, 1s, 2s for retries 1, 2 and 3) plus up to 250 ms of
-    random jitter, so a fleet of clients does not re-converge on the same instant. It is `internal` so a
-    test can pin the schedule (doc `:366-371`). The `RetryPolicy` doc comment
-    (`AuthenticatedServiceBase.cs:25-40`) explains why the schedule is short: a read that fails fast
-    spends at most about 4.25 seconds waiting between attempts before it surfaces, a backend that
-    accepts the request and then hangs is cut off by the client's own timeout instead
-    (`HttpResilienceDefaults.TotalRequestTimeout`, which the comment gives as 90 seconds, set where the
-    API client is registered) and that cancellation is not retried, and a 429 that names a
-    `Retry-After` is outside the 4.25-second bound because each such retry can wait up to the cap. The
-    `CA5394` suppression around it (`AuthenticatedServiceBase.cs:364`) documents that the randomness
-    only spaces retries and feeds no security decision.
-  - `RetryDelay(int attempt, HttpResponseMessage? response, Func<int, TimeSpan> backoff, TimeProvider
-    timeProvider)` (`AuthenticatedServiceBase.cs:387-395`, doc `:377-386`) picks the wait before each
-    retry. For a `429 Too Many Requests` whose `Retry-After` parses through
-    `RetryAfterHeader.TryGetDelay`
-    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/RetryAfterHeader.cs:43`) it waits exactly
-    the named delay; everything else, including a 5xx and a transport failure with no response, keeps
-    the backoff. The predicate has already refused a 429 over `MaxRetryAfterWait`, so the delay used
-    here is bounded. The `TimeProvider` is the clock a date-form `Retry-After` is measured against.
-  - `BuildRetryPolicy(Func<int, TimeSpan> backoff, TimeProvider? timeProvider = null)`
-    (`AuthenticatedServiceBase.cs:414-430`) is `internal` and backoff- and clock-injectable so a test
-    can exercise the disposal and `Retry-After` contracts without waiting out the real delays; a null
-    clock falls back to `TimeProvider.System` (`AuthenticatedServiceBase.cs:418`). It retries 3 times
-    (`AuthenticatedServiceBase.cs:422-423`), with `sleepDurationProvider` routed through `RetryDelay`
-    (`AuthenticatedServiceBase.cs:424`). Its `onRetryAsync` disposes the retried attempt's response
-    (`AuthenticatedServiceBase.cs:425-429`); the remarks (`AuthenticatedServiceBase.cs:401-408`) explain
-    that Polly hands the caller only the final outcome (the policy handles `HttpRequestException` through
-    `IsRetryableException`, `:420`, and responses through `IsRetryableResponse`, `:421`), so without
-    this every intermediate 5xx, 408 or
-    429 response leaks its content buffer and keeps its connection out of the handler pool until
-    finalization, exactly under the sustained backend failure the retries exist to survive. A retried
-    `HttpRequestException` carries no result, hence the null-conditional, and the final response is not
-    disposed here because the caller owns it.
-- **Why it's built this way**: the DI scope mismatch is a real Blazor Server constraint, not a
-  preference, so the workaround has to live somewhere every service shares. The retry ceiling and
-  jitter line up with the resilience posture in
-  [ADR-009](https://ivanball.github.io/docs/adr/009-resilience-and-recovery-objectives.html).
-- **Where it's used**: inherited by
-  [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:38`),
-  [ChildEntityServiceBase](#childentityservicebase)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:23`),
-  [AuditHistoryService](#audithistoryservice)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auditing/AuditHistoryService.cs:24`) and
-  [NotificationInboxService](#notificationinboxservice)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Notifications/NotificationInboxService.cs:34`),
-  and through them by every module-level UI service in the consumer apps. The members show up as
-  `NewIdempotencyKey()` on creates and updates (`EntityServiceBase.cs:180` and
-  `EntityServiceBase.cs:204`), `RetryPolicy.ExecuteAsync` around each
-  call inside this class's own `SendRequestAsync` overloads (`AuthenticatedServiceBase.cs:185` and
-  `AuthenticatedServiceBase.cs:213`), which every `EntityServiceBase` request goes through
-  (`EntityServiceBase.cs:177`, `EntityServiceBase.cs:201`, `EntityServiceBase.cs:226` and
-  `EntityServiceBase.cs:252`), and `CreateClientWithToken` on the
-  401 replay (`NotificationInboxService.cs:154`). The policy itself is also reached without
-  inheritance by [IdempotentReadRetry](#idempotentreadretry)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/IdempotentReadRetry.cs:24`), which
-  gives anonymous lookup services the same retries on GETs.
-
----
-
-### IdempotentReadRetry
-
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/IdempotentReadRetry.cs:18` · Level 2 · class (static)
-
-- **What it is**: the retry that [AuthenticatedServiceBase](#authenticatedservicebase) applies, made
-  reachable without inheriting from it, so a service that makes anonymous reads (a lookup service that
-  creates a plain `APIClient`) gets three retries instead of a single attempt (class summary,
-  lines 5-8).
-- **Depends on**: [AuthenticatedServiceBase](#authenticatedservicebase) for the policy instance, read
-  through its `internal` `SharedRetryPolicy` (line 24,
-  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:52`).
-  Externals: `Polly.Retry` (`AsyncRetryPolicy<HttpResponseMessage>`, line 1) and BCL `HttpClient`.
-- **Concept introduced, retry is only safe for an idempotent verb.** `[Rubric §29, Resilience,
-  Reliability & Business Continuity]` assesses whether transient failures are absorbed rather than
-  surfaced on every call path, not just the inherited one. `[Rubric §9, API & Contract Design]`
-  covers the limit: the class remarks (lines 9-16) state that the policy re-sends on an
-  `HttpRequestException`, a 5xx other than 501/505, 408 or 429, up to three times with 2s, 4s, 8s
-  backoff plus jitter, and that re-sending is only safe when doing the operation twice is the same as
-  doing it once. That is why the only entry point is a GET; a write that needs retries goes through
-  [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype),
-  whose creates carry an `Idempotency-Key` the server deduplicates on.
-- **Walkthrough**
-  - `Policy` (line 24) is an `internal static` getter returning
-    `AuthenticatedServiceBase.SharedRetryPolicy`. Its doc comment (lines 20-23) stresses that it is the
-    same object, not a copy built from the same settings, so the two paths cannot drift.
-  - `GetAsync(HttpClient httpClient, Uri requestUri, CancellationToken cancellationToken)` (line 35)
-    null-guards both arguments (lines 40-41) and returns
-    `Policy.ExecuteAsync(token => httpClient.GetAsync(requestUri, token), cancellationToken)`
-    (line 43), so the token is honored between attempts and by each send. The doc comment (lines 26-34)
-    sets the ownership rule: every retried response is disposed by the policy, the caller owns and
-    disposes the final one, and `HttpRequestException` escapes only when every attempt failed without a
-    response.
-- **Why it's built this way**: sharing the instance rather than re-declaring the policy keeps one
-  definition of "retryable" and one backoff schedule for the whole UI layer, including the
-  response-disposal behavior of `AuthenticatedServiceBase.BuildRetryPolicy`. Exposing a GET-only
-  surface instead of a general `ExecuteAsync` is the guardrail: the type cannot be used to retry a
-  non-idempotent write by accident.
-- **Where it's used**: ADC lookup services that read anonymously, for example `SpeakerLookupService`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Speakers/SpeakerLookupService.cs:62`),
-  `EventLookupService` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Events/EventLookupService.cs:63`),
-  `CategoryItemLookupService` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Categories/CategoryItemLookupService.cs:77`),
-  `SessionLookupService` (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Lookups/SessionLookupService.cs:27,58`)
-  and `NowNextService` (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/HappeningNow/NowNextService.cs:26`).
-  Several of them pass it as the per-page fetch inside [PagedReadAll](#pagedreadall). Pinned by
-  `IdempotentReadRetryTests`
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Api/IdempotentReadRetryTests.cs`).
 
 ### AuditHistoryService
 
@@ -11599,7 +12416,7 @@ lives.
   `IReadOnlyList<AuditHistoryEntryDTO>` (lines 51-52).
 - **Why it's built this way**: the audit trail is opt-in (ADR-075), so the client is registered only
   when a host calls `AddAuditHistoryUI`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:402-404`), and it reuses the
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:437-439`), and it reuses the
   client data-access conventions of ADR-094
   (`Website/docs-src/adr/094-client-entity-data-access.md`) rather than inventing its own error
   handling.
@@ -11607,272 +12424,6 @@ lives.
   pages that host an [AuditHistoryPanel](#audithistorypanel). Pinned by
   [AuditHistoryServiceTests](group-29-testing-infrastructure.md#per-project-test-rollup) and
   `ApiClientRegistrationTests`.
-
-### ChildEntityServiceBase
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:20` · Level 5 · class (abstract)
-
-- **What it is**: the two-verb service base for join entities, the many-to-many rows a UI can create
-  and delete but never lists or edits on their own. It offers `PostAsync` (in two shapes) and
-  `DeleteByIdAsync` over the named `"APIClient"`, and nothing else.
-- **Depends on**: [AuthenticatedServiceBase](#authenticatedservicebase) (base class, supplying the
-  authenticated client factory, `ChildEntityServiceBase.cs:23`),
-  [ITokenStorageService](#itokenstorageservice) (constructor parameter, passed straight through,
-  line 22), [HttpResultExecutor](#httpresultexecutor) and
-  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) (both reached only
-  through the inherited `SendRequestAsync` overloads, which all three methods now call, lines 45, 61
-  and 83), [Result](group-01-result-error-handling.md#result) and
-  [ErrorType](group-01-result-error-handling.md#errortype) (line 1; `ErrorType.NotFound` is named in
-  the delete's summary, line 68); `IHttpClientFactory` and
-  `System.Net.Http.Json` (BCL).
-- **Concept introduced, a base class shaped by the resource rather than by convention.**
-  `[Rubric §18, UI Architecture & Component Design]` assesses whether the presentation layer talks to
-  the backend through typed services rather than raw `HttpClient` calls in components. The interesting
-  design choice here is what is absent: a join row like `SessionSpeaker` has no list page, no edit form
-  and no lookup, so this base deliberately does not implement
-  [IEntityService<TEntityDTO, TIdentifierType>](#ientityservicetentitydto-tidentifiertype). Giving join
-  services the full CRUD surface would hand pages six operations of which four have no endpoint behind
-  them. `[Rubric §1, SOLID Principles]` reads this as interface segregation applied at the service-base
-  level: the smaller base cannot promise what the API does not serve.
-- **Walkthrough**
-  - The primary constructor takes `IHttpClientFactory`, `ITokenStorageService` and a `string endpoint`,
-    forwarding the first two to `AuthenticatedServiceBase` (lines 20-23). The endpoint is captured as a
-    primary-constructor parameter rather than exposed as a property, so subclasses cannot rewrite it;
-    contrast
-    [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype),
-    which surfaces `protected string Endpoint { get; }` because its own methods build sub-paths from it.
-  - `PostAsync<TResponse>(object request, CancellationToken)` (line 44) is for an endpoint that answers
-    with the created DTO. It hands a one-line POST-as-JSON lambda to the inherited
-    `AuthenticatedServiceBase.SendRequestAsync<TResponse>` (lines 45-46) together with a freshly minted
-    `idempotencyKey: NewIdempotencyKey()` (line 48), so the call takes the same dispatch as an entity
-    create: the executor outside, `RetryPolicy` in the middle, `ProblemDetailsResultReader` innermost
-    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:171-189`),
-    with the key set once on the client every attempt shares (`AuthenticatedServiceBase.cs:236-243`).
-    The `request` parameter is typed `object` on purpose, and the doc comment explains why (lines
-    29-33). The three protected methods return a task directly (`protected Task<...>`, not `async`)
-    (lines 44, 60, 80). Join
-    payloads are anonymous objects, `System.Text.Json` serializes the runtime type for an `object`
-    declaration, and a generic request parameter would force a caller to name a type it cannot spell.
-  - `PostAsync(object request, CancellationToken)` (line 60) is the same call for an endpoint that
-    answers 204, routed through the body-less `SendRequestAsync` overload (lines 61-64) with its own
-    fresh key (line 64). The two overloads exist because the reader treats a missing body as a failure
-    on the generic path.
-  - `DeleteByIdAsync(string id, CancellationToken)` (line 80) builds `"{endpoint}/{id}"` (line 82)
-    and hands a one-line DELETE lambda to the body-less inherited `SendRequestAsync` overload (lines
-    83-85) with no `idempotencyKey`, so the removal takes the same dispatch as
-    `EntityServiceBase.DeleteAsync`: the executor outside, `RetryPolicy` in the middle, the reader
-    innermost. The remarks (lines 74-79) give the reason: a DELETE is replay-safe, so a transient
-    failure or a 429 is retried instead of failing the remove, and it carries no `Idempotency-Key`. A
-    join row that is not there answers 404, which arrives as an `ErrorType.NotFound` failure rather
-    than a bare `false`, so a caller can still separate "nothing to remove" from "the remove failed"
-    (documented at lines 67-69).
-  - The id parameter is a `string`, not a typed identifier: subclasses format their own key before
-    calling. ADC's four join services route it through one helper that also appends the parent key as a
-    query parameter, `ChildEntityDeletePath.For`
-    (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/ChildEntityServices.cs:62-73`),
-    which is why the whole difference between a removal that works and one the API answers 404 to sits
-    in a single place.
-- **Why it's built this way**: join endpoints sit behind `[Authorize]` exactly like their parent CRUD
-  endpoints, so they need the same bearer plumbing and the same error contract, but none of the paging,
-  filtering or lookup machinery. Deriving from [AuthenticatedServiceBase](#authenticatedservicebase)
-  rather than from
-  [EntityServiceBase<TEntityDTO, TIdentifierType>](#entityservicebasetentitydto-tidentifiertype) reuses
-  the auth path while keeping the surface honest. The join adds follow the sibling's retry rule: the
-  join creates are `[Idempotent]` endpoints, so each `PostAsync` mints one `Idempotency-Key` per call
-  and holds it across every attempt of `RetryPolicy` (class summary, lines 14-16; remarks, lines
-  37-43). An attempt that landed and only lost its response is then replayed by the server's
-  idempotency filter instead of being refused as a duplicate join row, while a manual retry by the user
-  is a new call with a new key (ADR-017, `Website/docs-src/adr/017-request-idempotency.md`). The
-  removal is retried through the same policy but stays keyless, since a DELETE is replay-safe on its
-  own (lines 74-85). ADR-094's risk list still describes both join POSTs as keyless and every join
-  call as unretried (`Website/docs-src/adr/094-client-entity-data-access.md:473-477`), which the
-  source no longer matches.
-- **Where it's used**: three ADC Conference join services derive from it, all in one file,
-  [SessionSpeakerService](group-21-conference-ui.md#sessionspeakerservice) on `sessionspeakers`,
-  [SessionCategoryItemService](group-21-conference-ui.md#sessioncategoryitemservice) on
-  `sessioncategoryitems` and
-  [SpeakerCategoryItemService](group-21-conference-ui.md#speakercategoryitemservice) on
-  `speakercategoryitems`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/Common/ChildEntityServices.cs:22,35,48`).
-  Each adds a typed `AddAsync`/`DeleteAsync` pair over the two protected methods and implements its own
-  module interface (for example `:24-28`). The base is pinned by
-  [ChildEntityServiceBaseTests](group-29-testing-infrastructure.md#per-project-test-rollup).
-- **Caveats**: the base's behavior is pinned by tests for a fresh key per call and the same key on a
-  retried attempt for both overloads, for no key on the delete, and for the delete retrying through
-  the shared policy
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Api/ChildEntityServiceBaseTests.cs:109,127,148,165,181`).
-  Neither `PostAsync` overload exposes the response headers, so
-  an endpoint answering `201 Created` with a `Location` header gives the caller no way to read it.
-
-### EntityServiceBase<TEntityDTO, TIdentifierType>
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/EntityServiceBase.cs:35` · Level 4 · class (abstract)
-
-- **What it is**: the CRUD workhorse of the UI layer. It implements
-  [IEntityService<TEntityDTO, TIdentifierType>](#ientityservicetentitydto-tidentifiertype) against a
-  REST endpoint by turning each operation into a URL plus a one-line HTTP lambda, and funnels every one
-  of them through two dispatch methods that own retry, idempotency, conditional writes, error
-  translation and deserialization (class summary, lines 11-28). Reads go straight to the API: there is
-  no client read cache.
-- **Depends on**: [AuthenticatedServiceBase](#authenticatedservicebase) (base class, line 38),
-  [IEntityService<TEntityDTO, TIdentifierType>](#ientityservicetentitydto-tidentifiertype) (implemented
-  interface, line 38),
-  [IBaseDTO<TIdentifierType>](group-12-api-hosting-mapping.md#ibasedtotidentifiertype) (the `TEntityDTO`
-  constraint, line 39),
-  [BaseLookup<TIdentifierType>](group-12-api-hosting-mapping.md#baselookuptidentifiertype) (line 138),
-  [CollectionResult<T>](group-01-result-error-handling.md#collectionresultt) and
-  [PagedCollectionResult<T>](group-01-result-error-handling.md#pagedcollectionresultt) with its
-  [PaginationMetadata](group-01-result-error-handling.md#paginationmetadata) (lines 71, 78, 129, 143),
-  [PagedReadAll](#pagedreadall) (lines 83, 265),
-  [IConcurrencyAware](group-12-api-hosting-mapping.md#iconcurrencyaware) and
-  [ConcurrencyETag](group-08-auth.md#concurrencyetag) (lines 216-218, and
-  `AuthenticatedServiceBase.cs:253` in the inherited dispatch),
-  [IdempotencyHeaders](group-08-auth.md#idempotencyheaders) (`AuthenticatedServiceBase.cs:242`),
-  [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader)
-  (`AuthenticatedServiceBase.cs:186,214`),
-  [HttpResultExecutor](#httpresultexecutor) (`AuthenticatedServiceBase.cs:179,209`) and
-  [ITokenStorageService](#itokenstorageservice) (constructor parameter, line 38); Polly through the
-  inherited `RetryPolicy`, and `System.Net.Http.Json` (BCL).
-- **Concept introduced, one dispatch point for every cross-cutting HTTP concern.**
-  `[Rubric §29, Resilience, Reliability & Business Continuity]` assesses whether retry, auth and error handling are applied in
-  one place instead of repeated per call: the six public methods contain only URL construction, and the
-  two `SendRequestAsync` overloads inherited from [AuthenticatedServiceBase](#authenticatedservicebase)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:171,201`),
-  reached directly or through `SendGetAsync<T>`
-  (line 248), contain all of the policy.
-  `[Rubric §19, State Management & Data Flow]` applies because components never touch `HttpClient`:
-  they inject the typed interface and receive DTOs wrapped in a `Result`.
-  `[Rubric §29, Resilience, Reliability & Business Continuity]` applies through the inherited
-  three-retry exponential-backoff-with-jitter policy (class summary, line 15;
-  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:41`), whose
-  predicate never retries 501 or 505 (`AuthenticatedServiceBase.cs:280`).
-- **Concept introduced, retry safety for a non-idempotent verb.** `[Rubric §9, API & Contract Design]`
-  assesses whether client and server share an explicit protocol for duplicate writes. A retry policy
-  that re-issues a POST is a correctness hazard: if the first attempt reached the server and only the
-  response was lost, the retry creates a second record. `AddAsync` and `UpdateAsync` both pass a key
-  (lines 180 and 204), minted by `AuthenticatedServiceBase.NewIdempotencyKey()` as a compact GUID
-  (`AuthenticatedServiceBase.cs:65`); the class summary states the rule (line 16). The key is set as a
-  **default request header on the client** (`AuthenticatedServiceBase.cs:242`) rather than per
-  request, and that one client instance serves every retry attempt, so all attempts carry the identical
-  value (the comment at `AuthenticatedServiceBase.cs:238-241` says exactly that). The retry predicate enforces the same rule from the other side: a POST
-  or PATCH response is retried only when its request carried a non-blank key
-  (`AuthenticatedServiceBase.IsReplaySafe`, `AuthenticatedServiceBase.cs:295,314`), so a keyless write
-  is sent once. On an update the key does a second job (comment, lines 197-200): a PUT whose first
-  attempt landed and only lost its response is replayed by the server from the stored 204 instead of
-  being re-run against the version it just replaced, which would answer 412 and tell the user someone
-  else changed the item. The server side is the opt-in
-  [IdempotencyFilter](group-12-api-hosting-mapping.md#idempotencyfilter), and both ends read the header
-  name from the shared [IdempotencyHeaders](group-08-auth.md#idempotencyheaders) constant. Reads and
-  `DeleteAsync` (lines 226-229) send no key.
-- **Concept introduced, the conditional write.** `[Rubric §24, Forms, Validation & UX Safety]` assesses
-  whether the UI protects a user from silently overwriting somebody else's work. `UpdateAsync` sends
-  the DTO's concurrency token as an `If-Match` entity tag (line 205), and that header is the only route
-  the token travels (remarks at lines 185-190). A DTO carrying no token sends no header, and the server
-  answers `428 Precondition Required` rather than accepting a blind write. `ConcurrencyTagOf` (line
-  215) is the whole rule: a DTO that implements
-  [IConcurrencyAware](group-12-api-hosting-mapping.md#iconcurrencyaware) with a non-empty `RowVersion`
-  is formatted by `ConcurrencyETag.Format`, anything else yields `null` (lines 216-218). This is
-  ADR-035 (`Website/docs-src/adr/035-optimistic-concurrency.md`) seen from the client.
-- **Concept introduced, "get all" means all.** `[Rubric §19, State Management & Data Flow]` assesses
-  whether the list a page holds is the list the server has. The GET-all endpoint answers with only its
-  first `ApplicationSettings.MaxPageSize` rows (500 by default) and reports the full count in the
-  paging metadata (remarks, lines 52-58). `GetAllAsync` checks that count and, when rows are missing,
-  re-reads the whole set through [PagedReadAll](#pagedreadall), so the list returned is every entity
-  or a failure, never a silent first page.
-- **Walkthrough**
-  - The primary constructor takes `endpoint`, `IHttpClientFactory` and `ITokenStorageService`
-    (lines 35-38); note the parameter order differs from
-    [ChildEntityServiceBase](#childentityservicebase). Both type parameters are constrained,
-    `TEntityDTO : IBaseDTO<TIdentifierType>` and `TIdentifierType : notnull` (lines 39-40). `Endpoint`
-    is republished as a protected property (line 42) because the read methods append sub-paths to it.
-  - `PagedIncludeFKs` (line 49) is a `protected virtual bool` that defaults to `false`, so the paged
-    URL is unchanged by default; a service whose list grid shows a foreign-key name (a product's
-    category) overrides it to `true`, and `GetPagedAsync` then appends `includeFKs=True` (lines
-    110-113). Only the paged read has this hook: `GetAllAsync` takes `includeFKs` as an argument
-    (line 60).
-  - `GetAllAsync(includeFKs, includeChildren, ct)` (line 59) builds a two-parameter query string
-    (lines 64-70) and reads the paged envelope (line 71), passing a failure through unchanged
-    (lines 72-75). When the first answer already holds `TotalItemCount` rows it returns them
-    (lines 77-81), so a set within one page costs one request. Otherwise it calls
-    `PagedReadAll.ReadAllAsync` over the private `AllPagesUrl` (lines 83-86) and maps the list
-    (line 88). `AllPagesUrl` (line 262) targets `{Endpoint}/paged` with `PagedReadAll.PageSize`,
-    `sortColumn=Id&sortDirection=asc` and the caller's include flags (lines 263-265).
-  - `GetPagedAsync(filters, pageNumber, pageSize, sortColumn, sortDirection, includeChildren, ct)`
-    (line 92) formats page numbers with `string.Create(CultureInfo.InvariantCulture, ...)` (lines
-    103-104) so a comma-decimal locale cannot corrupt the query, and every sort value, filter
-    property, operator and value goes through `Uri.EscapeDataString` (lines 105-106, 121, 123).
-    Filters serialize as `filters[Property].operator=` plus an optional `filters[Property].value=`
-    (lines 121-123), and a filter whose operator is blank is skipped entirely (line 119), which is how
-    a grid clears a column filter. It targets `{Endpoint}/paged` (line 128) and maps the envelope to
-    the `(Items, TotalItems)` tuple a server-side data grid binds to (lines 133-134).
-  - `GetAllForLookupAsync(nameProperty, ct)` (line 138) hits `{Endpoint}/lookup` (line 142) and maps a
-    `CollectionResult<BaseLookup<TIdentifierType>>` to its items (lines 143-145), the lightweight
-    id-plus-name shape that feeds dropdowns and autocompletes.
-  - `GetByIdAsync(id, includeChildren, ct)` (line 149) returns `SendGetAsync`'s task directly
-    (line 164). A missing entity is a `NotFound` failure, not a null, so the caller can tell it apart
-    from a transport failure via [ResultUiExtensions](#resultuiextensions)`.IsNotFound` (comment,
-    lines 161-163).
-  - `AddAsync(entity, ct)` (line 168) POSTs with an idempotency key (lines 177-181).
-    `UpdateAsync(entity, ct)` (line 191) PUTs to `{Endpoint}/{GetEntityId(entity)}` (line 195) with
-    both an idempotency key and the `If-Match` tag (lines 201-206). `DeleteAsync(id, ct)` (line 221)
-    DELETEs `{Endpoint}/{id}` (lines 225-229).
-  - `GetEntityId(entity)` (lines 232-233) is `protected virtual` and returns `entity.Id`, the hook a
-    subclass overrides when the route key is not the DTO's own id.
-  - `SendGetAsync<T>(url, ct)` (line 248) is protected so a derived service's own read takes the same
-    path (summary, lines 235-239): it guards the url (line 250) and issues the GET through
-    `SendRequestAsync<T>` (lines 252-254). The `CA1054` suppression (lines 244-247) keeps the url a
-    string, since the read methods already build the exact relative path plus escaped query.
-  - `AsReadOnlyList` (line 271) presents a deserialized `Items` collection without assuming the JSON
-    reader produced a list (lines 272-277).
-  - The dispatch itself is inherited, not declared here: `SendRequestAsync<T>`
-    (`AuthenticatedServiceBase.cs:171`) and `SendRequestAsync` (`AuthenticatedServiceBase.cs:201`) are
-    structurally identical and
-    both return the executor's task directly rather than awaiting it (`protected Task<...>`, no
-    `async`): null-guard the lambda (`AuthenticatedServiceBase.cs:177,207`), wrap everything in
-    [HttpResultExecutor](#httpresultexecutor) (`:179,209`), build a client for this one logical
-    operation (`:184,212`), execute the caller's lambda through `RetryPolicy` with the
-    cancellation token threaded in so a cancelled operation does not sleep out its backoff (`:185,213`),
-    and hand the response to
-    [ProblemDetailsResultReader](group-08-auth.md#problemdetailsresultreader) (`:186,214`). The
-    generic overload fails a 2xx with no body via the reader's `EmptyResponseCode`, which is why the
-    body-less overload exists at all (documented at `AuthenticatedServiceBase.cs:166-170`). The client
-    is kept in scope across the read on purpose (comment at `AuthenticatedServiceBase.cs:182-183`).
-  - `CreateRequestClientAsync(idempotencyKey, ifMatch)` (`AuthenticatedServiceBase.cs:232`), also
-    inherited, starts from `CreateAuthenticatedClientAsync` (`AuthenticatedServiceBase.cs:234`) and is
-    where both conditional headers are attached (`AuthenticatedServiceBase.cs:236-254`), each with a
-    comment stating the retry property it preserves: the same key on every attempt (`:238-241`), and
-    the same precondition on every attempt so a write that lost the race fails consistently instead of
-    succeeding on a later attempt against a version the caller never saw (`:247-252`). That comment also ties the two together: when the first attempt landed
-    and only its response was lost, the key sent beside `If-Match` lets the server replay the stored
-    outcome instead of re-checking the precondition against the version that attempt just wrote.
-- **Why it's built this way**: passing the HTTP call as a `Func<HttpClient, Task<HttpResponseMessage>>`
-  lets each verb stay a two-line method while every policy decision lives once. The composition inside
-  the dispatch is the load-bearing part, and ADR-094 records it as the client contract
-  (`Website/docs-src/adr/094-client-entity-data-access.md:172`): the executor outside, the retry
-  policy in the middle, the reader innermost. Nothing here throws for a server answer, so a 404, a
-  validation rejection and a 500 are all failures a page can branch on; the only exception that still
-  escapes is the caller's own cancellation (class comment, lines 23-28). All six public methods are
-  `virtual`, so a module service overrides only the one that needs domain-specific behavior and
-  inherits the rest.
-- **Where it's used**: it is the base of essentially every module CRUD service. ADR-094's inventory as
-  of 2026-11-23 counts twenty production subclasses: eleven in ADC (ten in Conference, including
-  [EventService](group-21-conference-ui.md#eventservice) and
-  [SessionService](group-21-conference-ui.md#sessionservice), plus Identity's
-  [UserListService](group-24-identity-module.md#userlistservice)), eight in Store, and one inside the
-  framework itself, [PushNotificationService](#pushnotificationservice)
-  (`Website/docs-src/adr/094-client-entity-data-access.md:265-284`). The consumer on the page side is
-  [DataGridListPageBase<TDto>](#datagridlistpagebasetdto), which is handed a `GetPagedAsync` call as
-  its fetch delegate. Behavior is pinned by
-  [EntityServiceBaseTests](group-29-testing-infrastructure.md#per-project-test-rollup),
-  [EntityServiceBaseIdempotencyRetryTests](group-29-testing-infrastructure.md#per-project-test-rollup)
-  (the key's presence and its constancy across attempts) and
-  [EntityServiceBaseValueLessFilterTests](group-29-testing-infrastructure.md#per-project-test-rollup).
-- **Caveats**: when the GET-all answer is short, the full set is read again from page 1 through
-  `/paged`, so the first 500 rows are fetched twice; and a set larger than
-  [PagedReadAll](#pagedreadall)'s 40-page guard (20,000 rows) comes back as a `PagedReadAll.Truncated`
-  failure rather than a list. The class holds no client-side read cache: the constructor takes only
-  the endpoint, the client factory and the token store (lines 35-38), and ADR-094 records the cache's
-  removal (`Website/docs-src/adr/094-client-entity-data-access.md:95`). `GetPagedAsync` accepts a
-  `filters` dictionary that the signature does not declare nullable (line 93), yet the body
-  null-checks it (line 115): defensive against a caller the signature says cannot exist.
 
 ### LegalAcceptanceUIService
 
@@ -11904,7 +12455,7 @@ lives.
   mockable interface, and the executor guarantees the "any failure means do not block" contract the
   interface documents.
 - **Where it's used**: registered as the scoped default for the interface
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:220`) and exercised by
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:237`) and exercised by
   `LegalAcceptanceUIServiceTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Legal/LegalAcceptanceUIServiceTests.cs`).
 
@@ -11919,56 +12470,54 @@ lives.
   - The class carries a file-level `[SuppressMessage("Naming", "CA1708")]` (lines 10-13): with two or more `extension(T)` blocks in one static class, CA1708 flags the compiler-generated grouping members as case-colliding. The justification records that no user-visible identifier differs only by case, a known analyzer trap of the preview syntax.
   - `extension(Money price)` (lines 16-31) exposes `ToDisplayString(CultureInfo? culture = null)` (lines 29-30), which delegates to `FormatGroup(price.Amount, price.Amount, price.Currency.Code, culture)`: passing the same value as both bounds is what makes the shared helper render a single price rather than a degenerate range. Left unset, `culture` resolves inside `FormatGroup` to `CultureInfo.CurrentCulture`, the request's culture as already set by its culture provider; a caller passes one explicitly only when rendering off the reader's thread (a background job, an export, a test).
   - `extension(IReadOnlyCollection<Money> prices)` (lines 33-64) exposes `ToDisplayRange(CultureInfo? culture = null)` (lines 47-63): returns `string.Empty` for an empty collection (lines 49-52), resolves `culture ?? CultureInfo.CurrentCulture` once into `resolved` (line 54, ahead of the grouping), then groups by `Currency.Code` with `StringComparer.Ordinal` and formats each group from its own min and max under `resolved` (lines 58-60), joining the groups with `", "` (line 62). Grouping is the load-bearing detail: a mixed-currency collection renders one range per currency, each with its own symbol, instead of collapsing unrelated amounts under whichever currency appeared first. The inline comment notes `GroupBy` preserves first-appearance order, so the single-currency case (every collection in practice today) is unchanged. Resolving the culture once outside the `Select` and passing it into every `FormatGroup` call is what keeps a one-element range and the single price it holds reading identically: the two paths must not drift.
-  - `Symbol(string code)` (lines 71-76), a private switch mapping `"USD"` to `$` and `"EUR"` to the escaped euro sign (line 74, escaped to keep the source file ASCII-only). Every other code, **including the empty code of the `Currency.None` sentinel behind `Money.Zero()`** (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Currency.cs:25`, `Money.cs:186`), renders with no symbol rather than falsely claiming dollars.
+  - `Symbol(string code)` (lines 71-76), a private switch mapping `"USD"` to `$` and `"EUR"` to the escaped euro sign (line 74, escaped to keep the source file ASCII-only). Every other code, **including the empty code of the `Currency.None` sentinel behind `Money.Zero()`** (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Currency.cs:25`, `Money.cs:210`), renders with no symbol rather than falsely claiming dollars.
   - `FormatGroup(decimal min, decimal max, string code, CultureInfo? culture)` (lines 88-97), the single formatting path: resolves `culture ?? CultureInfo.CurrentCulture` (line 90), then renders a single price when `min == max` and a hyphen-separated range otherwise, each bound through `FormatAmount` (lines 92-94), and appends the trailing code only when it is non-empty (line 96). Only the digit grouping and decimal separator follow the culture; the currency symbol and the trailing ISO code always come from the money itself, so a USD price stays USD in every locale.
   - `FormatAmount(decimal amount, string symbol, CultureInfo culture)` (lines 103-106) formats one amount with `"N2"` under the resolved culture, so an English reader gets `$1,234.56` and a Spanish reader gets `$1.234,56`. A negative amount puts the sign before the symbol (`-$5.00`, not `$-5.00`) by formatting `Math.Abs(amount)` behind a leading `-`, which keeps the culture's digit grouping intact (lines 99-102).
 - **Why it's built this way**: presentational formatting belongs above the domain, so `Money` stays display-agnostic and the same value can be rendered differently by a different head. The move from a hardcoded `CultureInfo.InvariantCulture` to a caller-optional, request-defaulted `CultureInfo.CurrentCulture` lets the number format follow the reader's culture (a Spanish reader's thousands and decimal separators) while the currency symbol and ISO code stay tied to the money's own currency, so the price never implies a currency the data does not carry. The optional parameter keeps every existing call site source-compatible while opening a path for a background job, an export, or a test to format under an explicit culture instead of the ambient one.
 - **Where it's used**: Store's Sales and Catalog UIs. `ToDisplayString()` renders order totals and line amounts (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/Orders/OrderLinesPanel.razor:63`, `:39`, `:51`; `Pages/Order/OrderSummaryPanel.razor:54`; `Pages/Order/OrderList.razor:36`, `:102`) and the cart's order-created snackbar (`Pages/ShoppingCart/ShoppingCartDetail.razor.cs:354`); `ToDisplayRange()` renders the price span across a product's variants in catalog browse (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Catalog/CatalogBrowse.CardFormatting.razor.cs:38`, with the single-price helper alongside it at `:41`) and on the catalog product detail page (`Pages/Catalog/CatalogProductDetail.razor.cs:266`, `:269`). None of these call sites pass a `culture` argument, so all of them format under the ambient `CultureInfo.CurrentCulture`. Covered by [`MoneyExtensionsTests`](group-29-testing-infrastructure.md#per-project-test-rollup).
 - **Caveats / not-in-source**: only `USD` and `EUR` have symbols; adding a currency means editing `Symbol`, there is no configuration-driven table. The `"N2"` format assumes a two-minor-unit currency, so a zero-decimal currency (JPY) would render two spurious decimals; no code guards that today.
 
-### AnonymousApiRequest
+### DependencyInjection
 
-> MMCA.Common.UI · `MMCA.Common.UI.Services.Api` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AnonymousApiRequest.cs:14` · Level 4 · class (internal, static)
+> MMCA.Common.UI.Web · `MMCA.Common.UI.Web` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:20` · Level 7 · class (static)
 
-- **What it is**: the framework-internal builder for a request to an anonymous API endpoint (sign-in,
-  registration, password reset, email confirmation, the passkey sign-in options) that the
-  `"APIClient"` pipeline sends without a bearer header (class summary, lines 5-13).
-- **Depends on**: [AuthDelegatingHandler](#authdelegatinghandler) for its `SkipBearer` request-option
-  key (imported at line 1, set at line 34; the key is declared at
-  `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:45`).
-  Externals: BCL `HttpRequestMessage`, `HttpMethod` and `JsonContent` (`System.Net.Http.Json`).
-- **Concept introduced**: none new; it applies the per-request bearer opt-out that
-  [AuthDelegatingHandler](#authdelegatinghandler) already honors for the token-refresh POST. The
-  summary (lines 7-12) gives both reasons the opt-out matters on an anonymous call: the handler does
-  not read the token storage, so on WebAssembly and MAUI an expired stored token cannot trigger a
-  refresh round trip before the user has even signed in, and a 401 is not reported to the storage as
-  a rejected session, so a wrong password does not end the session the device may still hold.
+- **What it is**: the registration extensions for the server-side Blazor Web host pieces this package ships: three `IServiceCollection` methods that register the token store (which also routes each circuit's token to the factory-built `"APIClient"` handlers and forwards the visitor's origin on server-side API calls), the CSP provider (including its options and their startup validation), and the trusted-caller rate-limit exemption, plus one `IHttpClientBuilder` method, `AddBrowserOriginForwarding()`, that adds the same origin forwarding to any other server-side client.
+- **Depends on**: first-party: [ServerTokenStorageService](#servertokenstorageservice) (the per-scope storage) + [CircuitRoutedTokenStorage](#circuitroutedtokenstorage) (the registered [ITokenStorageService](#itokenstorageservice)) + [CircuitServicesAccessorHandler](#circuitservicesaccessorhandler) (the scoped `CircuitHandler` that publishes the circuit's services), [BrowserOriginHandler](#browseroriginhandler) (the origin-forwarding message handler), [BlazorCspPolicyProvider](#blazorcsppolicyprovider) + [ICspPolicyProvider](group-16-aspire-orchestration.md#icsppolicyprovider), [BlazorCspSettings](#blazorcspsettings) (the bound `"BlazorCsp"` options) + [BlazorCspSettingsValidator](#blazorcspsettingsvalidator) (its `IValidateOptions<BlazorCspSettings>`), [TrustedCallerHandler](#trustedcallerhandler) (the delegating handler `AddTrustedCallerHeader` composes), [GatewayRateLimitingSettings](group-16-aspire-orchestration.md#gatewayratelimitingsettings) (the shared configuration section for both ends) and [ApiSettings](#apisettings) (the server-side endpoint the origin gate is built from). Externals: `Microsoft.Extensions.DependencyInjection` (`IServiceCollection`, `IHttpClientBuilder`, `AddScoped`, `AddSingleton`, `AddHttpContextAccessor`, `AddHttpClient`, `AddHttpMessageHandler`, `ConfigureAll<HttpClientFactoryOptions>`), `Microsoft.Extensions.DependencyInjection.Extensions` (`TryAddEnumerable`, `TryAddTransient`), `Microsoft.AspNetCore.Components.Server.Circuits` (`CircuitHandler`), `Microsoft.Extensions.Options` (`AddOptions`, `BindConfiguration`, `ValidateOnStart`), `Microsoft.Extensions.Configuration` (`IConfiguration`).
+- **Concept**: the same `extension(IServiceCollection services)` block idiom used package-wide (line 22, see [primer](00-primer.md#c-extensiont-types-read-this-once)), here joined by a second `extension(IHttpClientBuilder builder)` block (line 162) so the forwarding chains onto a client builder like any framework handler. What is worth studying here is that the XML docs carry **operational rules the compiler cannot enforce**, and they are the only place those rules are written down next to the code.
+  - `[Rubric §15, Best Practices and Code Quality]` assesses idiom consistency; every `MMCA.Common.*` package registers services through the same extension shape, so a reader who has seen one registrar has seen them all.
+  - `[Rubric §26, Front-End Security]` assesses browser hardening wiring; `AddCommonBlazorCsp()` is what actually puts [BlazorCspPolicyProvider](#blazorcsppolicyprovider) in front of the default static provider, and its doc (lines 64-66) encodes the ordering rule: call it **before** `AddCommonSecurityHeaders`, because the default is registered with `TryAdd` and would otherwise win.
+  - `[Rubric §22, Configuration and Secrets Management]` assesses whether a bad configuration value is caught before it can silently degrade a live host; `ValidateOnStart()` (line 79) is what turns a bad `BlazorCsp:FrameSources` entry into a boot failure instead of a policy that quietly omits the frame source.
+  - `[Rubric §19, Rate Limiting and Throttling]` assesses whether a legitimate internal caller can be told apart from the anonymous crowd it is partitioned with; `AddTrustedCallerHeader` is that opt-in exemption for this host's own server-to-server calls, and the remarks on `AddBrowserOriginForwarding()` (lines 174-182) state that forwarding alone changes nothing at the API: only paired with the trusted-caller secret (`GatewayRateLimiting:TrustedCallerSecret` here, `RateLimiting:TrustedCallerSecret` at the API) does the API key its anonymous window on the forwarded visitor.
 - **Walkthrough**
-  - `PostJson<TBody>(string relativeUrl, TBody body)` (line 21) serializes the payload with
-    `JsonContent.Create(body)` and delegates to `Post` (line 22).
-  - `Post(string relativeUrl, HttpContent? content)` (line 28) creates a `POST`
-    `HttpRequestMessage` against a relative `Uri` (line 30) with the given content, `null` meaning an
-    empty POST (line 32), sets `request.Options.Set(AuthDelegatingHandler.SkipBearer, true)`
-    (line 34) and returns it. The caller sends and disposes the request (returns docs, lines 20
-    and 27).
-- **Why it's built this way**: the opt-out travels on the request rather than through a second named
-  client, so anonymous and authenticated calls share one `"APIClient"` pipeline (base address,
-  culture and the other handlers) and differ only by an option the auth handler reads. Keeping the
-  class `internal` (line 14) leaves it a helper of the framework's own auth clients rather than public
-  surface.
-- **Where it's used**: [AuthUIService](#authuiservice) for forgot-password
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:261`), the
-  sign-in-link request (`AuthUIService.cs:277`), the passkey sign-in options with an empty body
-  (`AuthUIService.cs:422`) and two further anonymous posts (`AuthUIService.cs:305,457`); and
-  [EmailConfirmationUIService](#emailconfirmationuiservice)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/EmailConfirmationUIService.cs:46`).
+  - `AddCommonServerTokenStorage()` (lines 45-59): calls `services.AddHttpContextAccessor()` (line 47), the accessor [ServerTokenStorageService](#servertokenstorageservice) needs to tell SSR from circuit. It then appends origin forwarding to the named `"APIClient"` client with `AddHttpClient("APIClient").AddBrowserOriginForwarding()` (line 51), the builder method described below. The doc (lines 34-43) says each server-side request then carries `X-Forwarded-For` set to the remote IP and `User-Agent` set to the browser's user-agent of the HTTP request behind the render (the page request during prerender, the circuit's connection afterwards), so per-client limits such as the registration rate limit key on the visitor rather than on this host, and a sign-in records the visitor's device; nothing is sent when no request is in scope, and a host with its own server-side client adds the same forwarding with `AddBrowserOriginForwarding()` (lines 41-42). The comment (lines 49-50) notes a second `AddHttpClient` with the same name appends to the client registered by `AddUIShared`, whichever runs first. The token registration is three lines, explained by the comment at lines 53-55: the `"APIClient"` handlers live in an `IHttpClientFactory` handler scope shared by every circuit, so the storage the auth handler resolves there must forward to the calling circuit's own storage. It registers [CircuitServicesAccessorHandler](#circuitservicesaccessorhandler) as a scoped `CircuitHandler` through `TryAddEnumerable` (line 56), which publishes the circuit's scoped service provider for the length of each inbound activity (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/CircuitServicesAccessorHandler.cs:5-11`); [ServerTokenStorageService](#servertokenstorageservice) as its own **scoped** concrete service (line 57); and [CircuitRoutedTokenStorage](#circuitroutedtokenstorage) as the **scoped** [ITokenStorageService](#itokenstorageservice) (line 58). That wrapper answers from its own scope's `ServerTokenStorageService`, except when it was resolved in a scope other than the calling circuit's, where every member forwards to that circuit's storage; outside a circuit (the SSR prerender) its own storage answers from the request's cookie (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/CircuitRoutedTokenStorage.cs:7-15`). The doc states the effect (lines 30-33): a call that leaves the bearer to the `"APIClient"` auth handler carries the circuit's current token. Scoped remains the right lifetime: a circuit is a DI scope, so the in-memory access token is per-session state. The doc (lines 29-30) names the two companions this registration assumes, `AddServerAuthSessionCookie` and `UseCookieSessionRefresh` from `MMCA.Common.API`, plus a registered [ITokenRefresher](#itokenrefresher).
+  - `AddCommonBlazorCsp()` (lines 75-86) does three things. It binds [BlazorCspSettings](#blazorcspsettings) from the `"BlazorCsp"` configuration section and calls `ValidateOnStart()` (lines 77-79); it registers [BlazorCspSettingsValidator](#blazorcspsettingsvalidator) as an `IValidateOptions<BlazorCspSettings>` through `TryAddEnumerable`, so calling this method twice never runs the same validation twice (comment at line 81, registration lines 82-83); and it registers [BlazorCspPolicyProvider](#blazorcsppolicyprovider) as a **singleton** [ICspPolicyProvider](group-16-aspire-orchestration.md#icsppolicyprovider) (line 85), matching the provider's compute-once constructor. `AddSingleton` (not `TryAdd`) is what makes the replacement deterministic. The doc (lines 68-72) states the configuration contract: `BlazorCsp:FrameSources` lists the https origins the host's pages may frame, emitted as `frame-src 'self' <origins>`; an absent or empty list leaves the policy unchanged, and an invalid entry fails the boot rather than being silently dropped.
+  - `AddTrustedCallerHeader(IConfiguration configuration)` (lines 121-159) is opt-in: it reads
+    [GatewayRateLimitingSettings](group-16-aspire-orchestration.md#gatewayratelimitingsettings) and, when
+    `TrustedCallerSecret` is blank (the local/CI default), or `TrustedCallerHeaderName` is blank, or the
+    server-side `ApiSettings.ApiEndpoint` (not `WasmApiEndpoint`, comment lines 128-129) is missing or not
+    an absolute URI, registers nothing at all (lines 133-138). The remarks (lines 95-118) give three
+    reasons in full: **opt in**, no secret means every call stays rate limited exactly as today, and the
+    gateway must read the *same* `GatewayRateLimiting` section so one section configures both ends;
+    **server only**, the secret must reach this SSR host alone (`GatewayRateLimiting__TrustedCallerSecret`)
+    and never the WebAssembly client or a rendered page; and **why every client**, the cookie-session
+    token-refresh client is created under a name a host cannot reach, so the composition targets every
+    `HttpClient` this host builds via `services.ConfigureAll<HttpClientFactoryOptions>(...)` (lines 152-156)
+    rather than one named client. When it does register, it inserts [TrustedCallerHandler](#trustedcallerhandler) at
+    `AdditionalHandlers.Insert(0, ...)` (lines 154-156), not `Add`: the comment (lines 143-151) explains
+    that index 0 is the outermost handler, so the origin gate judges the authority the caller configured
+    rather than the authority Aspire's service-discovery handler rewrites mid-pipeline, and that ordering
+    holds regardless of whether a host calls `AddServiceDefaults` before or after this method.
+  - `AddBrowserOriginForwarding()` (lines 191-198), on the `IHttpClientBuilder` block: guards the builder (line 193), calls `AddHttpContextAccessor()` (line 195), registers [BrowserOriginHandler](#browseroriginhandler) with `TryAddTransient` (line 196), so chaining it onto several clients registers the handler once, and returns `builder.AddHttpMessageHandler<BrowserOriginHandler>()` (line 197) for further chaining. The summary (lines 164-172) scopes it to a typed or named client a Blazor Server host calls its API with when that client is not the framework's `"APIClient"`, which `AddCommonServerTokenStorage()` already covers. The remarks add two rules: pair it with the trusted-caller secret (lines 174-182, see the rate-limiting bullet above), and **server only** (lines 183-188), because the handler reads the request in scope through `IHttpContextAccessor`, which only a server host has, while a WebAssembly client's calls already carry the browser's own headers.
+- **Why it's built this way**: all of these pieces are host-level infrastructure that carry no app-specific state, so they were hoisted into `MMCA.Common.UI.Web` and exposed as one-line registrations. Registering a circuit-routing wrapper as the [ITokenStorageService](#itokenstorageservice), rather than the plain [ServerTokenStorageService](#servertokenstorageservice), exists because `IHttpClientFactory` builds the `"APIClient"` handlers in a handler scope shared by every circuit: without it, [AuthDelegatingHandler](#authdelegatinghandler)'s storage would be one instance answering for every user, never refreshed and unable to hydrate (`CircuitRoutedTokenStorage.cs:9-12`). Exposing the forwarding as a builder method keeps a host-owned client from re-registering the handler by hand. Binding and validating [BlazorCspSettings](#blazorcspsettings) inside `AddCommonBlazorCsp()` itself, rather than leaving it to the host, means a host that opts into `frame-src` gets the fail-fast contract for free instead of having to know to add its own `ValidateOnStart()`. `AddTrustedCallerHeader` follows the deployment's gateway rate-limiting policy: a per-client-IP partition that a trusted internal caller would otherwise collapse into, exempted only when the deployment explicitly configures a shared secret. That keeps every consumer's `Program.cs` free of duplicated token-store, CSP and rate-limit-exemption wiring, which is the reusable-building-blocks charter of this group. See [ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html) for the session design the first method plugs into (cited in its doc at line 28), and [ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html) for the fail-fast-on-boot posture `ValidateOnStart()` follows.
+- **Where it's used**: consumer `Program.cs` files do not call these methods directly. [BlazorWebHostExtensions](#blazorwebhostextensions)'s `AddMmcaBlazorWebHost` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:75`) calls `AddTrustedCallerHeader(configuration)` (line 126), `AddCommonServerTokenStorage()` (line 134, then registers `SameOriginProxyTokenRefresher` as the `ITokenRefresher` companion at line 141), and `AddCommonBlazorCsp()` immediately before `AddCommonSecurityHeaders` (lines 156-157). The ADC and Store web hosts call `AddMmcaBlazorWebHost` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:27`, `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30`). `AddBrowserOriginForwarding()` has no caller in `MMCA.Common/Source`, `MMCA.ADC/Source` or `MMCA.Store/Source` other than line 51 of this file.
+- **Caveats / not-in-source**: the doc comment and the provider's fail-closed `connect-src 'self'` fallback now agree (`BlazorCspPolicyProvider.cs:57-59`); which host binds a `BlazorCsp:FrameSources` list, if any, is not visible from this file.
 
 ### TermsAcceptanceGate
 
 > MMCA.Common.UI · `MMCA.Common.UI.Components.Legal` · `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Legal/TermsAcceptanceGate.razor.cs:29` · Level 7 · class (partial, component)
 
 - **What it is**: the code-behind for the blocking consent dialog a signed-in user sees when the current terms version is one they have not accepted. It listens to the authentication state, reads the user's standing once per identity, and shows a modal whose only exits are accepting or signing out.
-- **Depends on**: first-party: [ILegalAcceptanceUIService](#ilegalacceptanceuiservice) (`GetAsync` and `AcceptAsync`), [SignOutNavigator](#signoutnavigator) (`SignOutAsync(destination)` for the sign-out exit), [LegalSettings](#legalsettings) (the bound options the dialog body reads), [LegalAcceptanceDTO](group-08-auth.md#legalacceptancedto) (the standing: `CurrentVersion`, `AcceptedVersion`, `IsCurrent`), [SharedResource](#sharedresource) (the localizer anchor), and [ClaimsPrincipalExtensions](group-08-auth.md#claimsprincipalextensions) (`IsViewAs()`, `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:170`, read at `TermsAcceptanceGate.razor.cs:139`). Externals: `Microsoft.AspNetCore.Components.Authorization` (`AuthenticationStateProvider`), `MudBlazor` (`DialogOptions`, `MaxWidth`), `Microsoft.Extensions.Options`, `Microsoft.Extensions.Localization`, `Microsoft.Extensions.Logging` (`ILogger<T>`), `System.Security.Claims` (`ClaimsPrincipal`), BCL `CancellationTokenSource`, `IDisposable`.
+- **Depends on**: first-party: [ILegalAcceptanceUIService](#ilegalacceptanceuiservice) (`GetAsync` and `AcceptAsync`), [SignOutNavigator](#signoutnavigator) (`SignOutAsync(destination)` for the sign-out exit), [LegalSettings](#legalsettings) (the bound options the dialog body reads), [LegalAcceptanceDTO](group-08-auth.md#legalacceptancedto) (the standing: `CurrentVersion`, `AcceptedVersion`, `IsCurrent`), [SharedResource](#sharedresource) (the localizer anchor), and [ClaimsPrincipalExtensions](group-08-auth.md#claimsprincipalextensions) (`IsViewAs()`, `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:200`, read at `TermsAcceptanceGate.razor.cs:139`). Externals: `Microsoft.AspNetCore.Components.Authorization` (`AuthenticationStateProvider`), `MudBlazor` (`DialogOptions`, `MaxWidth`), `Microsoft.Extensions.Options`, `Microsoft.Extensions.Localization`, `Microsoft.Extensions.Logging` (`ILogger<T>`), `System.Security.Claims` (`ClaimsPrincipal`), BCL `CancellationTokenSource`, `IDisposable`.
 - **Concept introduced, a gate that cannot be dismissed by the framework and re-asks only when the identity or the version changes.** `[Rubric §19, State Management & Data Flow]` assesses how per-user UI state is coordinated across navigation and authentication changes. Three pieces of state keep this honest, all private fields (lines 47-55): the cached `_standing`, the `_checkedUserKey` it belongs to, and the `_visible` flag.
   - **Not dismissible, on purpose.** `DialogOptions` (lines 37-45) turns off `BackdropClick`, `CloseOnEscapeKey`, `CloseOnNavigation` and `CloseButton`. The summary (lines 31-36) records the real failure behind `CloseOnNavigation = false`: the dialog provider dismisses every open dialog on `LocationChanged`, and a list page rewrites its own URL (page, sort, filter) right after loading, which closed the gate for the rest of the session while consent was still owed.
   - **Identity-keyed evaluation.** `UserKey` (lines 131-132) is the user-id claim, else the identity name, else empty. `EvaluateAsync` (lines 134-184) returns early when the key equals `_checkedUserKey` (lines 147-151), so a token refresh that re-raises the authentication event does not re-read the standing; only a change of key (sign-in, account switch) does. An unauthenticated principal clears the key and hides the dialog (lines 139-145).
@@ -11983,41 +12532,7 @@ lives.
   - `OnAuthenticationStateChanged` (line 250) discards into `ReevaluateAsync` (lines 252-275), which awaits the new state, marshals `EvaluateAsync` through `InvokeAsync`, and catches `ObjectDisposedException`, `InvalidOperationException`, and finally a bare `Exception` that is logged (lines 259-274); the last tier exists because the event handler discards the task, so nothing else would observe a fault.
   - `Dispose(bool)` (lines 106-125) unsubscribes only if subscribed, cancels `_disposalCts` once, and disposes it; the token source is passed to both service calls (lines 158, 198), so teardown mid-request ends through the cancellation path.
 - **Why it's built this way**: consent is owed, so the gate must survive everything that normally closes a dialog (navigation, Escape, backdrop) and must not nag when nothing changed (token refresh) or when it cannot know (failed read). Keying the cache on identity and re-reading on a version-conflict code keeps it correct across account switches and mid-dialog version bumps. Routing the sign-out exit through one navigator guarantees the user lands on `/login` rather than on whatever redirect the page underneath would issue. See [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html) for the identity-completions context.
-- **Where it's used**: contributed as a layout component by the ADC `IdentityUIModule` (`LayoutComponentTypes = [typeof(TermsAcceptanceGate)]`, `MMCA.ADC.Identity.UI/IdentityUIModule.cs:49`); the client it calls, [ILegalAcceptanceUIService](#ilegalacceptanceuiservice), is registered for every host (`MMCA.Common.UI/DependencyInjection.cs:220`), as is [SignOutNavigator](#signoutnavigator) (`MMCA.Common.UI/DependencyInjection.cs:199`).
-
-### DependencyInjection
-
-> MMCA.Common.UI.Web · `MMCA.Common.UI.Web` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:19` · Level 6 · class (static)
-
-- **What it is**: the registration extensions for the server-side Blazor Web host pieces this package ships: three `IServiceCollection` methods a host calls from `Program.cs` instead of registering app-local copies of the token store (which also forwards the visitor's origin on server-side API calls), the CSP provider (including its options and their startup validation), and the trusted-caller rate-limit exemption.
-- **Depends on**: first-party: [ServerTokenStorageService](#servertokenstorageservice) + [ITokenStorageService](#itokenstorageservice), [BrowserOriginHandler](#browseroriginhandler) (the `"APIClient"` message handler), [BlazorCspPolicyProvider](#blazorcsppolicyprovider) + [ICspPolicyProvider](group-16-aspire-orchestration.md#icsppolicyprovider), [BlazorCspSettings](#blazorcspsettings) (the bound `"BlazorCsp"` options) + [BlazorCspSettingsValidator](#blazorcspsettingsvalidator) (its `IValidateOptions<BlazorCspSettings>`), [TrustedCallerHandler](#trustedcallerhandler) (the delegating handler `AddTrustedCallerHeader` composes), [GatewayRateLimitingSettings](group-16-aspire-orchestration.md#gatewayratelimitingsettings) (the shared configuration section for both ends) and [ApiSettings](#apisettings) (the server-side endpoint the origin gate is built from). Externals: `Microsoft.Extensions.DependencyInjection` (`IServiceCollection`, `AddScoped`, `AddSingleton`, `AddHttpContextAccessor`, `ConfigureAll<HttpClientFactoryOptions>`), `Microsoft.Extensions.DependencyInjection.Extensions` (`TryAddEnumerable`), `Microsoft.Extensions.Options` (`AddOptions`, `BindConfiguration`, `ValidateOnStart`), `Microsoft.Extensions.Configuration` (`IConfiguration`).
-- **Concept**: the same `extension(IServiceCollection services)` block idiom used package-wide (line 21, see [primer](00-primer.md#c-extensiont-types-read-this-once)). What is worth studying here is that the XML docs carry **operational rules the compiler cannot enforce**, and they are the only place those rules are written down next to the code.
-  - `[Rubric §15, Best Practices and Code Quality]` assesses idiom consistency; every `MMCA.Common.*` package registers services through the same extension shape, so a reader who has seen one registrar has seen them all.
-  - `[Rubric §26, Front-End Security]` assesses browser hardening wiring; `AddCommonBlazorCsp()` is what actually puts [BlazorCspPolicyProvider](#blazorcsppolicyprovider) in front of the default static provider, and its doc (lines 55-57) encodes the ordering rule: call it **before** `AddCommonSecurityHeaders`, because the default is registered with `TryAdd` and would otherwise win.
-  - `[Rubric §22, Configuration and Secrets Management]` assesses whether a bad configuration value is caught before it can silently degrade a live host; `ValidateOnStart()` (line 70) is what turns a bad `BlazorCsp:FrameSources` entry into a boot failure instead of a policy that quietly omits the frame source.
-  - `[Rubric §19, Rate Limiting and Throttling]` assesses whether a legitimate internal caller can be told apart from the anonymous crowd it is partitioned with; `AddTrustedCallerHeader` is that opt-in exemption for this host's own server-to-server calls.
-- **Walkthrough**
-  - `AddCommonServerTokenStorage()` (lines 40-50): calls `services.AddHttpContextAccessor()` (line 42), the accessor [ServerTokenStorageService](#servertokenstorageservice) needs to tell SSR from circuit. It then registers [BrowserOriginHandler](#browseroriginhandler) as a transient and appends it to the named `"APIClient"` client with `AddHttpClient("APIClient").AddHttpMessageHandler<BrowserOriginHandler>()` (lines 46-47). The doc (lines 30-38) says each server-side request then carries `X-Forwarded-For` set to the remote IP and `User-Agent` set to the browser's user-agent of the HTTP request behind the render (the page request during prerender, the circuit's connection afterwards), so per-client limits such as the registration rate limit key on the visitor rather than on this host, and a sign-in records the visitor's device; nothing is sent when no request is in scope. The comment (lines 44-45) notes a second `AddHttpClient` with the same name appends to the client registered by `AddUIShared`, whichever runs first. Finally it registers [ServerTokenStorageService](#servertokenstorageservice) as the **scoped** [ITokenStorageService](#itokenstorageservice) (line 49). Scoped is the right lifetime: a circuit is a DI scope, so the in-memory access token is per-session state. The doc (lines 23-29) names the two companions this registration assumes, `AddServerAuthSessionCookie` and `UseCookieSessionRefresh` from `MMCA.Common.API`, plus a registered [ITokenRefresher](#itokenrefresher).
-  - `AddCommonBlazorCsp()` (lines 66-77) does three things. It binds [BlazorCspSettings](#blazorcspsettings) from the `"BlazorCsp"` configuration section and calls `ValidateOnStart()` (lines 68-70); it registers [BlazorCspSettingsValidator](#blazorcspsettingsvalidator) as an `IValidateOptions<BlazorCspSettings>` through `TryAddEnumerable`, so calling this method twice never runs the same validation twice (comment at line 72, registration lines 73-74); and it registers [BlazorCspPolicyProvider](#blazorcsppolicyprovider) as a **singleton** [ICspPolicyProvider](group-16-aspire-orchestration.md#icsppolicyprovider) (line 76), matching the provider's compute-once constructor. `AddSingleton` (not `TryAdd`) is what makes the replacement deterministic. The doc (lines 59-63) states the configuration contract: `BlazorCsp:FrameSources` lists the https origins the host's pages may frame, emitted as `frame-src 'self' <origins>`; an absent or empty list leaves the policy unchanged, and an invalid entry fails the boot rather than being silently dropped.
-  - `AddTrustedCallerHeader(IConfiguration configuration)` (lines 112-150) is opt-in: it reads
-    [GatewayRateLimitingSettings](group-16-aspire-orchestration.md#gatewayratelimitingsettings) and, when
-    `TrustedCallerSecret` is blank (the local/CI default), or `TrustedCallerHeaderName` is blank, or the
-    server-side `ApiSettings.ApiEndpoint` is missing or not an absolute URI, registers nothing at all
-    (lines 124-129). The remarks (lines 86-109) give three reasons in full: **opt in**, no secret means
-    every call stays rate limited exactly as today, and the gateway must read the *same*
-    `GatewayRateLimiting` section so one section configures both ends; **server only**, the secret must
-    reach this SSR host alone (`GatewayRateLimiting__TrustedCallerSecret`) and never the WebAssembly
-    client or a rendered page; and **why every client**, the cookie-session token-refresh client is
-    created under a name a host cannot reach, so the composition targets every `HttpClient` this host
-    builds via `services.ConfigureAll<HttpClientFactoryOptions>(...)` (lines 143-147) rather than one
-    named client. When it does register, it inserts [TrustedCallerHandler](#trustedcallerhandler) at
-    `AdditionalHandlers.Insert(0, ...)` (lines 145-147), not `Add`: the comment (lines 134-142) explains
-    that index 0 is the outermost handler, so the origin gate judges the authority the caller configured
-    rather than the authority Aspire's service-discovery handler rewrites mid-pipeline, and that ordering
-    holds regardless of whether a host calls `AddServiceDefaults` before or after this method.
-- **Why it's built this way**: all three pieces are host-level infrastructure that carry no app-specific state, so they were hoisted into `MMCA.Common.UI.Web` and exposed as one-line registrations. Binding and validating [BlazorCspSettings](#blazorcspsettings) inside `AddCommonBlazorCsp()` itself, rather than leaving it to the host, means a host that opts into `frame-src` gets the fail-fast contract for free instead of having to know to add its own `ValidateOnStart()`. `AddTrustedCallerHeader` follows the deployment's gateway rate-limiting policy: a per-client-IP partition that a trusted internal caller would otherwise collapse into, exempted only when the deployment explicitly configures a shared secret. That keeps every consumer's `Program.cs` free of duplicated token-store, CSP and rate-limit-exemption wiring, which is the reusable-building-blocks charter of this group. See [ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html) for the session design the first method plugs into, and [ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.md) for the fail-fast-on-boot posture `ValidateOnStart()` follows.
-- **Where it's used**: called from the `Program.cs` of the server-interactive Blazor Web hosts in the consumer apps (MMCA.ADC, MMCA.Store).
-- **Caveats / not-in-source**: the doc comment and the provider's fail-closed `connect-src 'self'` fallback now agree (`BlazorCspPolicyProvider.cs:57-59`); which host binds a `BlazorCsp:FrameSources` list, if any, is not visible from this file.
+- **Where it's used**: contributed as a layout component by the ADC `IdentityUIModule` (`LayoutComponentTypes = [typeof(TermsAcceptanceGate)]`, `MMCA.ADC.Identity.UI/IdentityUIModule.cs:49`); the client it calls, [ILegalAcceptanceUIService](#ilegalacceptanceuiservice), is registered for every host (`MMCA.Common.UI/DependencyInjection.cs:237`), as is [SignOutNavigator](#signoutnavigator) (`MMCA.Common.UI/DependencyInjection.cs:216`).
 
 
 ---

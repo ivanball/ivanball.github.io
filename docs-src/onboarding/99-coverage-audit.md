@@ -1526,6 +1526,58 @@ double-counted (each type maps to exactly one group).
 > - **Verification:** `verify.ps1` against the pinned trees: **0 missing**, rubric **34/34**, 0 rollup, 0 citation (14,020 full-path cites), 0 anchor (36,420 links), 0 short-cite (23,565). The first post-author run reported 11 citation, 56 anchor and 12 short-cite failures (mostly prose still naming types this window removed, such as the `Disabled*` module stubs, `UserDTO` and `IFormFactor`); a follow-up pass re-authored those sentences from source rather than unlinking them.
 > - **Governance events:** classifier rules approved by the maintainer 2026-12-04, no new group. Two more `Source/Build/` linked files map by prefix: `MMCA.Common.Auth` to G08 and `MMCA.Common.Text` to G28. ADR-149 was added to the primer's ADR table.
 
+> **Regeneration note (re-verified against current source, 2026-12-11 full drift sweep).** Regenerated
+> at MMCA.Common `3e329abf` + MMCA.ADC `28fca7509` (both clean; prior pass `08d52064` /
+> `56d8787bc`, with Common releases v1.334.0 to v1.344.0 in between: the 26-29 and DevOps second-pass
+> onboarding carrier (#857), the levers wave and Run 22 fixes of v1.339.0 (#868), the 2026-12-08 NuGet audit (#876),
+> the STRIDE remediation and .NET December patch (#886) and the owner items of v1.344.0, adopted by ADC in #400 to #417).
+> Net change: **+236** distinct nodes (8,627 to **8,863**),
+> 271 added and 35 removed by name, **405** relocated (same type, new `file:line`),
+> 796 body-only, 0 regrouped; `classify.ps1` reports 0 unmapped and the per-group counts
+> sum to 8,863. Individually-sectioned types 4,248 to **4,383**, roll-ups 4,366 to **4,480**,
+> `###` sections 4,158 to **4,295**, cycles 81 to **83**,
+> edges 33,322 by namespace / 1,420 by unique-name fallback / 284 dropped.
+> - **Per-group movement** (29 of 29 groups moved):
+>   - **G01 Result & Error Handling** (members 19): `Result.cs` body changed, no membership change.
+>   - **G02 Domain Building Blocks** (members 33): `[Pii]` and the address/common invariants, `Email` and `Money` reworked; no membership change.
+>   - **G03 Querying** (members 46): `EntityQueryService`, `FilterValueParser` and the filter-strategy contract changed; no membership change.
+>   - **G04 Events + Outbox** (members 100): `OutboxProcessor` split into `Fetch`/`Claim`/`Dispatch`/`Retry`/`Outcomes`/`Log` partials and `ApplicationDbContext` into `Model`/`QueryFilters`/`FrameworkTables` partials, which moved most of the chapter's cites; broker bus bodies changed.
+>   - **G05 CQRS pipeline** (members 75): `AuthorizationNotRequiredAttribute` and the entity-scope trio (`EntityScope`, `IEntityScopeProvider<TEntity, TIdentifierType>`, `IEntityScopeSource`) added; `AuthorizationGate` and the child-entity handler bases changed.
+>   - **G06 Validation** (members 23): address and common rule bodies changed, no membership change.
+>   - **G07 Persistence** (members 207): `OriginSigningSaveChangesInterceptor` and `StagedCapture` added; audit-trail, domain-event interceptor and tenancy settings bodies changed.
+>   - **G08 Auth** (members 286): `AuthUserCredentialExtensions`, `HttpsUrl`, `LockoutScope` and `UtcDateTimeExtensions` added; `AuthenticationServiceBase` split into `Login`/`Registration`/`Sessions`/`SignInGates`/`AlternateSignIn` partials; request validators and `AccountClaimService` changed.
+>   - **G09 Caching** (members 16): `CacheKeyPrefix` and `ICacheService` bodies changed.
+>   - **G10 Notifications** (members 63): `DeviceInstallationId` added; device registration and push-page delivery changed.
+>   - **G11 Navigation populators** (members 15): `NavigationLoader` body changed.
+>   - **G12 API hosting** (members 165): `ClientAddressPartitionKey`, `EntityReadScope` and `RegisteredRateLimitingSettings` added; anonymous rate limiting moved into `WebApplicationBuilderExtensions.AnonymousRateLimiting.cs`; admin controller bases changed.
+>   - **G13 gRPC** (members 20): `GrpcResultExceptionInterceptor` body changed.
+>   - **G14 Module system** (members 170): the origin-signing family (`OriginSigner`, `OriginEnvelope`, `OriginHop`, `OriginClaims`, `OriginVerdict`, its settings, validator, metrics and notice service) and the key-ring persistence notice added (15 types); `ModuleLoader` and `PeriodicBackgroundService` changed.
+>   - **G15 Common UI** (members 330): the identity-transition family, circuit-routed token storage, `ApiFile`/`ApiFileFetcher` and the translation-overlay localizer added (13 types); `DataGridListPageBase` split into partials (`Fetch`, `PagedLoad`, `StatePersistence`, `Restore`, `FirstRender`, `Navigation`, `Layout`, `FetchParameters`).
+>   - **G16 Aspire** (members 92): `BackgroundHopSettings`, `GatewayTenantHeaderTransformProvider` and `LogRedactionExtensions` added; gateway extensions changed.
+>   - **G17 Conference domain** (members 118): `UserConferenceLinkedSpeakerExportDTO` added; `Event`, `CurrentEventSelector` and the invariants changed.
+>   - **G18 Conference application** (members 360): the six single-answer `Add{Event,Session}QuestionAnswer*` command/validator/handler types removed (the `BatchAdd*` commands are now the only create path, `EventQuestionAnswersController.cs:244-249`); `CategoryItemAssignments` and `GetSessionBookmarkCountsQueryValidator` added.
+>   - **G19 Conference infrastructure** (members 28): seeder, room/asset configurations and scoring service bodies changed.
+>   - **G20 Conference API** (members 72): `McpSessionList`/`McpSpeakerList` added; the two `Add*QuestionAnswerRequest` records removed with their use cases.
+>   - **G21 Conference UI** (members 172): speaker detail/dashboard services and the activity form changed, no membership change.
+>   - **G22 Engagement** (members 372): ticket reassignment (`ReassignTicketCommand`/`Handler`/`Request`/`Validator`, `TicketReassign`), `SendTicketInvitesCommand`, `TicketClaimRateLimitPolicy` and the check-in commands added; the ticket query family now spans two units (`GetMyTicketsQuery` with the roster queries, which gained `IRequiresPermission`).
+>   - **G26 Engagement live layer** (members 83): poll queries, `HappeningNow`, `PresenterView` and moderation bodies changed.
+>   - **G23 Identity** (members 145): `RoleDisplayNames` (one localized display name per role, `RoleDisplayNames.cs:7-12`) and `UserDataExportLinkedSpeakerDTO` added; `AuthenticationService` and the attendee gRPC service changed.
+>   - **G24 ADC host** (members 18): MAUI shell and now-next widget bodies changed.
+>   - **G27 Device capabilities** (members 128): `IStagedFileViewer`/`MauiStagedFileViewer`, `LinkLocationSubscription`, `SameRouteDeepLinkNotifier` and `SensitiveFileStagingTransitionParticipant` added.
+>   - **G28 Common AI** (members 56): `IAiTokenEstimator` removed (estimation is the static `BoundedChatClient.EstimateInputTokens`, `BoundedChatClient.cs:168`); the response-scorer family (`IResponseScorer`, `ResponseScore`, `ResponseScorers`, `TextScorer`, `ScoredCorpusTestsBase`), `JsonStringValues` and `McpToolAudit` added.
+>   - **G29 Cloud adapters** (members 123): `AwsCallFailure` and `EndpointResult` added; SNS, SQS, Blob, FCM and Azure Monitor adapters changed.
+>   - **G25 Testing & Quality** (members 5,528): added 196, removed 26, body 290, relocate 5; most new types are in `MMCA.Common.Architecture.Tests` (51), `UI.Tests` (24), `Infrastructure.Tests` (23) and `AI.Tests` (11). Removed doubles include `NullTokenRefresher`, `RecordingDomainEventDispatcher`, `FixedTokenEstimator` and the `IFakeExportService` pair. The relocations are the `FolderWidthTests` family moving under `Governance/Layout/` and two login-protection doubles moving under `Auth/LoginProtection/`. The per-project rollup and `devops-testing` counts (25 rows drifted) were reconciled to the inventory.
+> - **Handled mechanically (no re-authoring):** citation remaps 7,729 over 329 part files, 997 flagged for an author (handed over as per-part repair lists, 19 resolved by the residual text match); repack moves 2,054, 14 flagged (13 orphan headings of removed types, deleted by their authors, and the G22 ticket-query family split). `_delta.json` counts 5 relocated types; 2 section blockquotes needed rewriting (`_citation-remap.json`).
+> - **Authoring pass:** 337 units re-authored on opus (298 delta units: 19 overview, 278 sections, 1 rollup; 34 citation-repair-only units; 5 devops) across 29 groups, all against real source
+>   with `path:line` citations. Adversarial spot-check: 6 units, 4 CONFIRMED and 2 DRIFTED (a `FallbackAuthorizationHandler.cs:48-55` range in the G08 overview, now `:50-56`, fixed in the follow-up pass; and the G07 overview's length, 1,491 lines against a 4-12 paragraph spec, a standing shape not introduced this window).
+> - **Outside the type pipeline:** 5 of 5 `devops-*` chapters refreshed (devops-aspire, devops-cicd, devops-iac, devops-runbooks, devops-testing),
+>   each because a file it cites has newer commits than the chapter: ADC `deploy.yml`, `e2e.yml`, `infra/main.bicep` and the two Dockerfiles (#407, #412, #413, #415, #417); Common `ci.yml`, `release.yml` and `samples/deployment/main.bicep` (#857, #868, #886); plus the per-project test-count drift.
+>   - Coverage gaps: the five `.bicep` fixtures under `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Fixtures/` are test inputs, not operational files, and stay out of the devops chapters (same decision as 2026-12-04).
+> - **CONCEPT-MAPS.md:** unchanged; 314 mechanical checks, 0 mismatches, and no regroup or new group in this window to move a relationship.
+> - **Verification:** `verify.ps1` against the pinned trees: **0 missing**, rubric **34/34**, 0 rollup, 0 citation, 0 anchor, 0 short-cite. The first post-author run reported 26 citation, 25 anchor and 63 short-cite failures, almost all cites into the four files split into partials this window (`OutboxProcessor`, `ApplicationDbContext`, `DataGridListPageBase`, `AuthenticationServiceBase`) and links to the removed question-answer types; a follow-up pass re-anchored each cite against the partial it now lives in and re-authored the sentences naming removed types from source rather than unlinking them.
+> - **Out-of-scope drift pass:** authors flagged 82 sentences in 72 parts, outside the sections they were scoped to, as possibly stale. A second pass checked each against source: **45** were stale and were rewritten (for example the `ITenantEntity` claim that a null tenant sees every tenant's rows, now "fails closed" per `ApplicationDbContext.QueryFilters.cs:57-65`; `FrameworkMeterNames` now lists thirteen meters, `Extensions.Telemetry.cs:59-74`; the Store runbook cites in `devops-runbooks`), **36** already matched the code, and **1** section header level was corrected from `_typemap.tsv`. Two leftovers are cosmetic: two Level 5 sections in the G15 admin-services part sit out of name order, and some Level 6 sections in a G25 architecture-tests part do too.
+> - **Governance events:** none (no new group, no classifier rule).
+
 ---
 
 ## 2. Exceptions log (every deliberate omission, with reason)

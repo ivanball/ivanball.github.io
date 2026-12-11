@@ -96,7 +96,7 @@ versioned contract like any API surface.
 An event in memory is a CLR type; an event in a table is a *string*. Which string it is decides
 whether a row survives a refactoring, and [`EventNameResolver`](#eventnameresolver) is the single
 cached lookup that answers it for both storage sites
-(`MMCA.Common.Infrastructure/Persistence/Outbox/Processing/EventNameResolver.cs:19`). An event that declares
+(`MMCA.Common.Infrastructure/Persistence/Outbox/Processing/EventNameResolver.cs:18`). An event that declares
 [`EventNameAttribute`](group-02-domain-building-blocks.md#eventnameattribute) is stored under that
 declared name, which no rename, namespace move, or assembly move changes. An event without one keeps
 exactly the identity it had before this type existed: `GetStorageName` falls back to the
@@ -123,7 +123,7 @@ the current W3C trace and span IDs, and copying the caller's ambient
 (`MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:180-222`). Those
 [`OutboxMessage`](#outboxmessage) rows are `Add`ed to the *same* `DbContext`, so the outbox row and the
 aggregate change land in **one atomic transaction**
-(`MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:288-307`).
+(`MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:294-313`).
 This is the single most important guarantee in the chapter: if the business data committed, the event
 is durably recorded; if the transaction rolled back, neither exists. There is no window where they
 disagree. `[Rubric §8, Data Architecture]` (transactional integrity) and `[Rubric §6]` both hinge on
@@ -131,8 +131,8 @@ this atomicity. Crucially, the rows go to the same physical database as the aggr
 relational source owns its own `OutboxMessages` table, never a shared one
 ([ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html); the table, its origin
 columns, and its three filtered indexes, pending, processed, and ordering, are configured in
-`MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:903-970`, with the inbox's
-table and its unique (message, consumer) index at `ApplicationDbContext.cs:759-786`; see the
+`MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:63-131`, with the inbox's
+table and its unique (message, consumer) index at `ApplicationDbContext.FrameworkTables.cs:138-165`; see the
 [primer on database-per-service](00-primer.md#2-architectural-styles-this-codebase-commits-to)).
 
 Two details of the capture exist to stop *duplicate* rows. The interceptor snapshots exactly the events
@@ -262,23 +262,23 @@ a caller with nothing to capture keeps the single-argument call it always made
 Capture is one read per save, not one per event. The interceptor is a singleton and cannot reach a
 scoped service, so [`DbContextFactory`](group-07-persistence-ef-core.md#dbcontextfactory) attaches a
 live accessor to the scoped context (`DbContextFactory.cs:157-159`) and the interceptor reads it once
-through `CurrentOutboxOrigin` (`ApplicationDbContext.cs:176,182`,
+through `CurrentOutboxOrigin` (`ApplicationDbContext.cs:168,174`,
 `DomainEventSaveChangesInterceptor.cs:268-273`); the two event buses do the same once per batch
 (`InProcessEventBus.cs:132`, `BrokerEventBus.cs:82`). One save is one scope's work, so every row
 of that save carries the same origin by construction. The values land on five nullable columns of the
 row (`OutboxMessage.cs:135-162`): tenant, roles, and correlation id are mapped with explicit widths, while
 the permissions column is unbounded and never truncated (`OutboxMessage.cs:155`,
-`ApplicationDbContext.cs:714-716`).
+`ApplicationDbContext.FrameworkTables.cs:97-100`).
 
 Restore is per row, immediately before delivery, and on a scope of the row's own. The processor creates
 a FRESH DI scope for each row, for the batch's target, and hands the row's five values to the shared
 [`AmbientOrigin`](group-14-module-system-composition.md#ambientorigin) helper, which writes them onto
 that scope before the payload is even deserialized, stamping the rebuilt identity with an `Outbox`
-authentication type (`OutboxProcessor.cs:84,675-689`). A fresh scope is what lets the tenant change
+authentication type (`OutboxProcessor.cs:77`, `OutboxProcessor.Dispatch.cs:121-139`). A fresh scope is what lets the tenant change
 between rows of one shared-target batch, since the tenant context refuses a change once resolved, and it
 means one row's identity can never answer for another's; the cycle scope's context still holds the
 claimed rows and writes the lease renewals and the outcomes, so only delivery moves to the row scope
-(`OutboxProcessor.cs:575-584`). The
+(`OutboxProcessor.Dispatch.cs:117-121,168-174`). The
 in-process path then gets the right ambient context for free, and on the broker path
 [`BrokerMessageBus`](#brokermessagebus) reads those same scoped services back out to stamp tenant,
 user, roles, permissions, and correlation headers on the outgoing message, collecting only values that are actually
@@ -310,10 +310,10 @@ that the *same* event may be delivered more than once, so **handlers must be ide
 a wart; it is the documented contract and a healthy discipline regardless.
 
 The processor never blindly polls on a fixed clock. Its loop is the shared `PollingLoop`
-(`MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:136-148`): after a five second startup delay
+(`MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:130-144`): after a five second startup delay
 (`MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs:18,59`) it drains every outbox
 **target** once per cycle and aggregates the per-target results into an
-[`OutboxCycleResult`](#outboxcycleresult) (`OutboxProcessor.cs:171`), then waits on
+[`OutboxCycleResult`](#outboxcycleresult) (`OutboxProcessor.cs:162-179`), then waits on
 [`IOutboxSignal`](#ioutboxsignal) for whichever comes first: a **signal** (a writer called `Signal()`
 after persisting a row; [`OutboxSignal`](#outboxsignal) is a thin wrapper over the shared `WakeUpSignal`,
 a `SemaphoreSlim(0, 1)` whose single-permit cap deliberately absorbs a burst of surplus signals, since
@@ -326,7 +326,7 @@ pending-but-not-yet-eligible row *becomes* eligible (the **smart wait**), or the
 `PollingLoop.cs:21`). A target is one owned relational source against the shared database, plus one
 extra unit per tenant that keeps its own copy of a source, because a tenant database has its own
 `OutboxMessages` table that nothing else would ever open; the processor asks the injected
-`FrameworkTableTargets` for that list (`OutboxProcessor.cs:66,161`). Each target is visited in its
+`FrameworkTableTargets` for that list (`OutboxProcessor.cs:59,153-154`). Each target is visited in its
 own DI scope with the tenant set before the context is asked for, since the tenant is what routes the
 factory to the right database (the same per-target scoping the admin surface documents,
 `OutboxAdministration.cs:22-24`).
@@ -334,8 +334,8 @@ factory to the right database (the same per-target scoping the admin surface doc
 Rows are eligible `ProcessingDelaySeconds` after creation, and that delay defaults to `0` (range 0 to
 600), so an integration event is published as soon as the post-save signal wakes the processor, tens of
 milliseconds after the save ([`OutboxSettings`](#outboxsettings), `OutboxSettings.cs:38-50`). The fetched
-batch is split against a cutoff computed once per cycle (`OutboxProcessor.cs:206,213-217`, fetch at
-`OutboxProcessor.cs:340,374-377`). That delay sets eligibility only; the property's own remarks are explicit
+batch is split against a cutoff computed once per cycle (`OutboxProcessor.cs:198-212`, fetch at
+`OutboxProcessor.Fetch.cs:79-91,122-125`). That delay sets eligibility only; the property's own remarks are explicit
 that it does *not* bound the duplicate-dispatch window, because local rows of an asynchronous save are
 inserted under the `LeaseSeconds` lease, so the in-process pipeline (save, dispatch, mark processed)
 races the processor only once that lease expires, and handlers must be idempotent regardless. A host
@@ -347,51 +347,51 @@ event still goes out promptly and a held-back row goes out as soon as its delay 
 rows (`OutboxSettings.cs:17`). One
 unreachable database cannot starve the others: the targets are drained through the shared
 `PollingLoop.DrainAllAsync` with a per-source error callback, and a failing target simply contributes
-nothing (and zero backlog) to this cycle (`OutboxProcessor.cs:171`).
+nothing (and zero backlog) to this cycle (`OutboxProcessor.cs:164-177`).
 
 ## Claiming, scale-out, and ordered delivery
 
 Because a deployment may run more than one replica, each cycle **claims** its eligible prefix with a
 lease (`LockedUntil` plus `LockToken`,
 `MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:62-75`) via a conditional
-`ExecuteUpdate` before dispatching (`OutboxProcessor.cs:494-497`), and the poll query skips rows under
-an unexpired lease (`OutboxProcessor.cs:374-377`). Two replicas therefore can never double-dispatch the
+`ExecuteUpdate` before dispatching (`OutboxProcessor.Claim.cs:59-63`), and the poll query skips rows under
+an unexpired lease (`OutboxProcessor.Fetch.cs:122-125`). Two replicas therefore can never double-dispatch the
 same row, and a replica that dies mid-batch releases its rows when the lease expires (`LeaseSeconds`,
 default 300, `OutboxSettings.cs:100`). When the claim comes back partial, the processor works only the
-ids that carry *its own* token (`OutboxProcessor.cs:506-514`). That is scale-out
+ids that carry *its own* token (`OutboxProcessor.Claim.cs:71-79`). That is scale-out
 safety by construction, not merely by the `minReplicas: 1` deployment convention. The claim is not the
 end of it, because one lease covers the whole batch and a slow batch could outlive it: before each row
 the remaining lease is checked against the clock, and once less than half of `LeaseSeconds` is left the
 processor flushes its buffered stamps and renews every not-yet-dispatched row of the batch in ONE
 statement guarded on the batch's lock token; a row that renewal finds under another token is skipped
-(`OutboxProcessor.cs:661-665,823-836,958-996`). Outcomes are written two ways. A failed row's retry or
-dead-letter state is written, token-guarded, as soon as that row is done (`OutboxProcessor.cs:873-884,1118-1140`).
+(`OutboxProcessor.Dispatch.cs:107-111`, `OutboxProcessor.Claim.cs:140-203`). Outcomes are written two ways. A failed row's retry or
+dead-letter state is written, token-guarded, as soon as that row is done (`OutboxProcessor.Dispatch.cs:168-174`, `OutboxProcessor.Outcomes.cs:42-63,209-231`).
 Delivered rows are buffered and stamped processed together, by one guarded set-based update per flush:
 at the end of the batch, before a lease renewal, and on every early exit (a shutdown, a failed write)
-(`OutboxProcessor.cs:38-41,1011-1049`), in chunks of at most 500 ids, well under SQL Server's parameter
-limit (`OutboxProcessor.cs:89-93`). A replica that lost a row mid-dispatch therefore drops its stale stamp
+(`OutboxProcessor.cs:31-34`, `OutboxProcessor.Dispatch.cs:67-80`, `OutboxProcessor.Claim.cs:149`, `OutboxProcessor.Outcomes.cs:102-142`), in chunks of at most 500 ids, well under SQL Server's parameter
+limit (`OutboxProcessor.cs:82-86`). A replica that lost a row mid-dispatch therefore drops its stale stamp
 instead of overwriting the new owner's. A shutdown signalled while a row is in flight still records the
 outcomes of the rows already done, under a five second budget of its own
-(`OutboxProcessor.cs:107-114,900-918,1053-1060`); what a crash (or a failed exit flush) costs is the rows
-delivered since the last flush, which are redelivered once their lease expires (`OutboxProcessor.cs:44-48`).
+(`OutboxProcessor.cs:100-107`, `OutboxProcessor.Outcomes.cs:69-88,151-169`); what a crash (or a failed exit flush) costs is the rows
+delivered since the last flush, which are redelivered once their lease expires (`OutboxProcessor.cs:39-41`).
 
 The claim is also where **ordered delivery** is enforced. An event that opts in by implementing
 [`IHasOrderingKey`](group-02-domain-building-blocks.md#ihasorderingkey) has its key copied onto the
 outbox row at capture (`OutboxMessage.cs:128,203`), and the claim predicate then refuses that row while
 any earlier unprocessed, non-dead-lettered row shares the key, expressed as a correlated `NOT EXISTS`
 inside the update itself so a racing replica loses on the row rather than on a check made before the
-race (`OutboxProcessor.cs:406-416,555-566`). The fetch applies the same guard before the window is cut,
+race (`OutboxProcessor.Claim.cs:120-131`, `OutboxProcessor.Fetch.cs:154-164`). The fetch applies the same guard before the window is cut,
 but only when the plain fetch returned a keyed row: the window is then fetched again without the rows
 their key blocks, so a blocked or bursty key occupies at most one of the `BatchSize` slots instead of
-the whole window (`OutboxProcessor.cs:260-289,379-401`). Within one cycle, `SelectOrderedCandidates`
-keeps at most the first row per key (`OutboxProcessor.cs:476,524-540`), and a cycle that deferred such
+the whole window (`OutboxProcessor.Fetch.cs:32-36,127-149`). Within one cycle, `SelectOrderedCandidates`
+keeps at most the first row per key (`OutboxProcessor.Claim.cs:41,82-105`), and a cycle that deferred such
 key-mates, or whose key-aware fetch hid them, asks for an immediate re-poll once it delivers anything,
-rather than serializing a key at one row per polling interval (`OutboxProcessor.cs:246-255,418-442`). A
+rather than serializing a key at one row per polling interval (`OutboxProcessor.Claim.cs:43-45`, `OutboxProcessor.cs:239-248`, `OutboxProcessor.Fetch.cs:166-190`). A
 batch containing no keyed row skips that predicate entirely, so hosts that never declare a key pay
-nothing for the feature (`OutboxProcessor.cs:284-285,487-492`). The cost is head-of-line blocking,
+nothing for the feature (`OutboxProcessor.Fetch.cs:32-33`, `OutboxProcessor.Claim.cs:52-57`). The cost is head-of-line blocking,
 documented on the interface itself: a retrying keyed row blocks its successors until it succeeds or is
 dead-lettered, at which point it stops blocking so a poison event cannot freeze its key
-(`OutboxProcessor.cs:456-458`); keys must therefore be as narrow as the requirement really is (one per
+(`OutboxProcessor.Claim.cs:21-23`); keys must therefore be as narrow as the requirement really is (one per
 aggregate, never a constant).
 
 ## Failures, dead-letters, and keeping the table (and telemetry) bounded
@@ -399,16 +399,16 @@ aggregate, never a constant).
 Delivery failures split into outcomes worth keeping straight. A *transient* failure (a handler or
 broker publish throwing) increments the row's `RetryCount`, records `LastError`, and **re-leases** the
 row for an explicit exponential backoff rather than leaving this cycle's claim on it
-(`OutboxProcessor.cs:764-775`). The backoff is `RetryBackoffBaseSeconds * 2^(n-1)` (base 10s,
+(`OutboxProcessor.Retry.cs:43-54`). The backoff is `RetryBackoffBaseSeconds * 2^(n-1)` (base 10s,
 `OutboxSettings.cs:117`) multiplied by a random jitter factor in `[0.8, 1.2]` and capped at the lease
-(`OutboxProcessor.cs:1244-1245`, delegating to `PollingLoop.cs:197`); the jitter is what stops fifty rows that failed together on one
+(`OutboxProcessor.Retry.cs:160-161`, delegating to `PollingLoop.cs:197`); the jitter is what stops fifty rows that failed together on one
 dependency outage from retrying in lockstep against that same dependency. Abandonment is an explicit
 state on the row rather than a reading of `RetryCount` against the setting: once a failure brings
 `RetryCount` to `MaxRetries` (5 by default, `OutboxSettings.cs:26`) the row is **dead-lettered**, which
 stamps `DeadLetteredOn` from the processor's clock, records a `DeadLetterReason`, and clears the lease,
 counts it on the `outbox.dead_letter.count` counter with `reason=retries_exhausted`, and writes one loud
-`Error` log line at the moment of exhaustion (`OutboxProcessor.cs:795-806,1232-1237,1334`). Every poll,
-claim and pending count filters on `DeadLetteredOn` being null (`OutboxProcessor.cs:316,376,552`), so a
+`Error` log line at the moment of exhaustion (`OutboxProcessor.Retry.cs:74-86,148-153`, `OutboxProcessor.Log.cs:37-38`). Every poll,
+claim and pending count filters on `DeadLetteredOn` being null (`OutboxProcessor.Fetch.cs:124`, `OutboxProcessor.Claim.cs:117`, `OutboxProcessor.Fetch.cs:64`), so a
 dead letter leaves the poll whatever `MaxRetries` is later changed to: raising the setting no longer
 silently replays old dead letters, and lowering it no longer silently abandons rows still pending
 (`OutboxMessage.cs:80-101`). A row whose stored `EventType` resolves to nothing is treated more
@@ -416,49 +416,49 @@ gently: the FIRST such attempt is retried through the normal backoff with a `War
 naming the fix (give the event an `[EventName]`), because the declaring assembly may simply not be
 loaded yet; only the second attempt is terminal, and it dead-letters the row the same way (`ProcessedOn`
 left null, `DeadLetteredOn` and the reason stamped), counting it with `reason=type_unresolvable`
-(`OutboxProcessor.cs:1196-1221,1328`). The row therefore leaves the poll, so an undeliverable payload
+(`OutboxProcessor.Retry.cs:112-137`, `OutboxProcessor.Log.cs:25-32`). The row therefore leaves the poll, so an undeliverable payload
 cannot block the queue behind it, yet stays a dead letter an operator can find and replay. A host
-configured with `MaxRetries` of 1 gets no retry here either (`OutboxProcessor.cs:1200-1202`). Bus
+configured with `MaxRetries` of 1 gets no retry here either (`OutboxProcessor.Retry.cs:116-118`). Bus
 publishes additionally run inside a **circuit breaker** built from
 [`BrokerResilienceDefaults`](group-16-aspire-orchestration.md#brokerresiliencedefaults) and carrying no
 retry strategy of its own, since the outbox already owns retry; a host shutdown's
 `OperationCanceledException` does not count toward its failure ratio
-(`OutboxProcessor.cs:118-133,1247-1266`). The breaker wraps *only* the `IMessageBus` publish of an
+(`OutboxProcessor.cs:111-126,253-272`). The breaker wraps *only* the `IMessageBus` publish of an
 integration event: that is the broker hop on a host with broker messaging, but on a monolith the default
 `InProcessMessageBus` runs the integration-event handlers inside the breaker, so failing handlers can
 open it too. The pure domain-event branch and every database call stay outside it, since a breaker on
 those would open exactly when the processor most needs to persist retry state
-(`OutboxProcessor.cs:926-948`). An open circuit is a rejection, not a delivery attempt: the row does not
+(`OutboxProcessor.Dispatch.cs:189-211`). An open circuit is a rejection, not a delivery attempt: the row does not
 spend a retry and cannot be dead-lettered by it, so a long outage cannot walk every undelivered row
-through its whole budget without one real attempt (`OutboxProcessor.cs:750-759`). It is reported
+through its whole budget without one real attempt (`OutboxProcessor.Retry.cs:29-38`). It is reported
 as its own fact: one `BrokerMetrics.CircuitOpenCounter` increment per row and one `Warning` per batch
-rather than fifty identical lines (`OutboxProcessor.cs:652-655,779-793`), and the rejected row is
+rather than fifty identical lines (`OutboxProcessor.Dispatch.cs:98-101`, `OutboxProcessor.Retry.cs:58-72`), and the rejected row is
 re-leased for a backoff derived from the breaker's break duration, capped at the lease,
-instead of the per-attempt exponential one (`OutboxProcessor.cs:772-775`, `PollingLoop.cs:219`).
+instead of the per-attempt exponential one (`OutboxProcessor.Retry.cs:51-53`, `PollingLoop.cs:219`).
 
 The instruments themselves live in [`OutboxMetrics`](#outboxmetrics), a single OpenTelemetry meter
 named `MMCA.Common.Outbox` (`MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxMetrics.cs:19`)
 carrying the dead-letter counter (`OutboxMetrics.cs:41-44`), a success counter
 (`OutboxMetrics.cs:47-50`), an end-to-end **delivery lag** histogram in seconds, the number that
 answers "how far behind is eventual consistency right now" (`OutboxMetrics.cs:57-60`, recorded at
-`OutboxProcessor.cs:1103-1108`), an observable **backlog depth** gauge
+`OutboxProcessor.Outcomes.cs:194-199`), an observable **backlog depth** gauge
 (`OutboxMetrics.cs:75-79`), and an **oldest-pending age** gauge per data source, which is what an alert
 on a wedged outbox fires on (`OutboxMetrics.cs:98-102`). Both gauges are per instance, not fleet-wide,
 and both are derived from the fetch wherever they can be: the poll is already ordered by `OccurredOn`,
-so its first row *is* the oldest (`OutboxProcessor.cs:278-282`), and a short batch *is* the whole
-backlog, so only a saturated batch pays for a `COUNT` (`OutboxProcessor.cs:291-319`). This is dense
+so its first row *is* the oldest (`OutboxProcessor.Fetch.cs:26-30`), and a short batch *is* the whole
+backlog, so only a saturated batch pays for a `COUNT` (`OutboxProcessor.Fetch.cs:39-68`). This is dense
 `[Rubric §13, Observability & Operability]` and `[Rubric §31, Cost/FinOps]` territory: the poll, the
 key-aware re-fetch and that count each run inside a named `OutboxPoll` activity
-(`OutboxProcessor.cs:78,311,337,357`) which
+(`OutboxProcessor.cs:71`, `OutboxProcessor.Fetch.cs:85,105,59`) which
 [`OutboxPollFilterProcessor`](group-16-aspire-orchestration.md#outboxpollfilterprocessor) (G16)
 suppresses from telemetry export, so a fleet of idle services polling around the clock does not flood
 Application Insights, and the per-message success line is `Debug` for the same reason
-(`OutboxProcessor.cs:1319`). Each dispatched message also re-parents an `OutboxProcess` consumer
+(`OutboxProcessor.Log.cs:19-23`). Each dispatched message also re-parents an `OutboxProcess` consumer
 activity onto the trace context stored on its row, so the broker hop stays linked to the request that
 raised the event. The parent is rebuilt with the row's stored W3C trace flags, the request's sampling
 decision, so a parent-based sampler exports the delivery span only when the request itself was sampled,
 and a row with no stored flags reads as not sampled (`OutboxMessage.cs:109-116`,
-`OutboxProcessor.cs:1268-1295`).
+`OutboxProcessor.Dispatch.cs:213-247`).
 
 A sibling [`OutboxCleanupService`](#outboxcleanupservice) keeps the tables bounded. It runs three
 sweeps, each on its OWN retention window, so turning one off never silently turns another off with it
@@ -480,7 +480,7 @@ rows forever, and the service does not run at all only when all three windows ar
 (`AddInfrastructure` always registers one) it runs on one replica per interval rather than on every
 replica (`OutboxCleanupService.cs:80-85`). Because payloads may contain personal data, this sweep is also part of
 the privacy posture of [ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html).
-Both background services take an injected `TimeProvider` (`OutboxProcessor.cs:59-67`,
+Both background services take an injected `TimeProvider` (`OutboxProcessor.cs:52-63`,
 `OutboxCleanupService.cs:44-45,56`) so tests can drive an hour-scale loop deterministically instead of
 waiting on wall-clock time, a small but real `[Rubric §14, Testability]` win.
 
@@ -511,7 +511,7 @@ that wants to publish an integration event depends on [`IEventBus`](#ieventbus) 
 [`IMessageBus`](#imessagebus), both defined in `Application`, so neither ever sees a broker client).
 Infrastructure supplies two interchangeable implementations of each, selected by registration:
 
-- **Monolith mode** (the defaults, `MMCA.Common.Infrastructure/DependencyInjection.cs:408,414`).
+- **Monolith mode** (the defaults, `MMCA.Common.Infrastructure/DependencyInjection.cs:418,424`).
   [`InProcessEventBus`](#inprocesseventbus) writes the events to the outbox in one save under a lease,
   dispatches them in-process, and marks them processed through the same [`OutboxFinalizer`](#outboxfinalizer) path as
   the interceptor (`MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:130-194`), settling each event on its own
@@ -524,13 +524,13 @@ Infrastructure supplies two interchangeable implementations of each, selected by
 - **Broker mode** (`AddBrokerMessaging`, which *replaces* both registrations,
   `DependencyInjection.Messaging.cs:128,134`). [`BrokerEventBus`](#brokereventbus) writes the whole batch to the
   outbox in ONE save and then **signals the processor without dispatching in-process**
-  (`MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:58-108`), because the consumers live in other
+  (`MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:57-107`), because the consumers live in other
   processes, so an in-process dispatch would be wrong; a data source with no outbox support throws
   loudly here rather than silently dropping events (`BrokerEventBus.cs:71-78`). The `OutboxProcessor`
   then drains the row and publishes it through [`BrokerMessageBus`](#brokermessagebus), which serializes
   the event as its **runtime** type and publishes it on that type's topic, so routing binds to the
   concrete event class rather than the `IIntegrationEvent` base interface
-  (`MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs:58-62,83-87`). The bytes go out through the
+  (`MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs:64-68,89-100`). The bytes go out through the
   `IBrokerPublisher` of whichever transport `MessageBus:Provider` selects: RabbitMQ and PostgreSQL are
   built in, and a vendor adapter such as `MMCA.Common.Azure` or `MMCA.Common.Aws` registers its own
   (`BrokerMessageBus.cs:14-18,46-51`). The bus starts a Producer span and writes its W3C `traceparent`
@@ -540,7 +540,7 @@ Infrastructure supplies two interchangeable implementations of each, selected by
 Whether the outbox exists at all is itself configuration, and it resolves from the transport.
 [`MessageBusSettings`](group-14-module-system-composition.md#messagebussettings) exposes
 `IsOutboxEnabled` and `IsInboxEnabled`, each defaulting to ON for a broker provider and OFF for
-`InProcess` (`MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:140,176`). A single-process
+`InProcess` (`MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:141,177`). A single-process
 application dispatches every event inside the process that raised it, so store-and-forward buys it two
 background services, a table and a poll loop and nothing else; a broker deployment cannot deliver at all
 without it. An explicit value wins in both directions for the in-process transport, so a monolith that
@@ -605,7 +605,7 @@ is no per-consumer endpoint configuration; no separate fault consumer is registe
 message that exhausts its in-process retries and its redeliveries is dead-lettered by
 [`BrokerReceivePipeline`](group-14-module-system-composition.md#brokerreceivepipeline), which logs it once
 at Error and adds one to the `broker.fault.count` counter (`IBrokerConsumerBuilder.cs:9-14`,
-`BrokerReceivePipeline.cs:177-201`). Two siblings sit beside it:
+`BrokerReceivePipeline.cs:206-230`). Two siblings sit beside it:
 `RegisterUpcastedIntegrationEventConsumer<TEvent>()` drains a retired contract through
 [`UpcastingIntegrationEventConsumer<TEvent>`](group-14-module-system-composition.md#upcastingintegrationeventconsumertevent)
 into the handlers of its successor (`IBrokerConsumerBuilder.cs:29-40`,
@@ -676,17 +676,17 @@ the (`MessageId`, `Consumer`) index whatever the number of handlers
 writes only when the handler staged its own row during this consume, the one case where the handler's
 save may already have committed it, and then writes nothing if the row is there; every other handler is
 recorded with a single insert after it returned (`EfInboxStore.cs:61-97`). Concurrent duplicate deliveries
-are absorbed by the unique index on (`MessageId`, `Consumer`) (`ApplicationDbContext.cs:778-780`): the
+are absorbed by the unique index on (`MessageId`, `Consumer`) (`ApplicationDbContext.FrameworkTables.cs:154-159`): the
 store detaches the rejected row, re-queries, and treats the rejection as recorded, rethrowing any other
 write failure so a message is never acknowledged with its record missing (`EfInboxStore.cs:99-114`). A
 row with an empty consumer is a legacy message-wide row and answers "processed" for every handler, which
 is the value the column's `''` default backfills, so an upgrade never re-runs a message the old inbox
-recorded (`EfInboxStore.cs:41-45,117-131`, `InboxMessage.cs:25-35`, `ApplicationDbContext.cs:766-773`).
+recorded (`EfInboxStore.cs:41-45,117-131`, `InboxMessage.cs:25-35`, `ApplicationDbContext.FrameworkTables.cs:145-152`).
 The event half of the row is `EventNameResolver.GetInboxName(...)`, kept for diagnostics only
 (`IntegrationEventConsumer.cs:78-81`). With the inbox enabled the EF store and the recorder are
 registered; with it disabled the no-op [`NoOpInboxStore`](#noopinboxstore) is registered, which never
 dedups and records nothing, and with no recorder nothing is staged
-(`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:143,149,157`,
+(`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:162,168,176`,
 `MMCA.Common.Infrastructure/Persistence/Inbox/NoOpInboxStore.cs:3-17`). The outbox is the
 *producer-side* idempotency mechanism; the inbox is its *consumer-side* mirror.
 Together they make the cross-service event flow effectively-once per handler on top of at-least-once transport
@@ -710,7 +710,7 @@ also takes `pipeline.AddWebhookDelivery()`, one `AddWebhookEvent<TEvent>(name)` 
 migration on the `Webhooks:DataSourceName` database, and a controller deriving from
 [`WebhookSubscriptionsControllerBase`](#webhooksubscriptionscontrollerbase) granted `webhooks:manage`
 ([`WebhookServiceCollectionExtensions`](#webhookservicecollectionextensions),
-`MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:24-40`).
+`MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:25-41`).
 
 [`WebhookSubscription`](#webhooksubscription) is the aggregate: a target URL plus the webhook types it
 lists (or every type), with its signing secret stored as the host's data-protection layer protected it
@@ -825,7 +825,7 @@ Steps run on domain events through
 an `IDomainEventHandler<TDomainEvent>` that opens one scope, runs one transaction on its unit of work,
 loads the correlated process tracked, and hands it with a [`ProcessStepContext`](#processstepcontext) to
 the subclass's `HandleStepAsync`
-(`MMCA.Common.Application/ProcessManagers/ProcessDomainEventHandlerBase.cs:31-71`). The step owns its
+(`MMCA.Common.Application/ProcessManagers/ProcessDomainEventHandlerBase.cs:32-72`). The step owns its
 saves: the base never calls `SaveChangesAsync`, and the transaction refuses to commit unsaved changes, so
 a step that forgets to save fails loudly (`ProcessDomainEventHandlerBase.cs:17-18`). A missing process
 leaves the event handled (`ProcessDomainEventHandlerBase.cs:59-63`); a failed `Result` rolls the unit back
@@ -845,7 +845,7 @@ clock's now plus the delay, the same clock the handler later decides with
 (`MMCA.Common.Application/ProcessManagers/IProcessTimeoutCommand.cs:5-17`), handled by a sealed subclass of
 [`ProcessTimeoutHandlerBase<TCommand, TProcess, TProcessId>`](#processtimeouthandlerbasetcommand-tprocess-tprocessid)
 that the module scan registers as a closed command handler inside the decorator pipeline
-(`MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs:25-28`). The handler loads the
+(`MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs:26-29`). The handler loads the
 process tracked, lets it decide against the injected `TimeProvider`, and saves once, only when the timeout
 applied (`ProcessTimeoutHandlerBase.cs:49-98`). Every outcome completes the row with success except a save
 failure that is not a concurrency conflict, which propagates so the row retries with backoff; a lost
@@ -904,7 +904,7 @@ edge) are the primary references.
 - **Depends on**: nothing first-party; BCL `Attribute`. It is read by [`InboxConsumer`](#inboxconsumer).
 - **Concept introduced, a per-handler inbox key that survives a rename.** The consumer-side inbox is keyed per handler, message id plus consumer name, so a redelivery after one handler failed re-runs only the handlers that have not succeeded yet (`InboxConsumerNameAttribute.cs:7-8`, [ADR-021](https://ivanball.github.io/docs/adr/021-consumer-inbox-idempotency.html)). By default the consumer name is the handler's full type name, so renaming the class or moving its namespace changes the key, and the next redelivery of a message the old name already processed runs the handler once more (`InboxConsumerNameAttribute.cs:8-11`). Handlers are idempotent by contract, so that is one extra run rather than a correctness break; the attribute removes even that (`InboxConsumerNameAttribute.cs:11-12`). `[Rubric §10, Messaging & Integration Architecture]` assesses delivery guarantees across a process boundary; this attribute keeps the at-least-once dedupe key independent of refactoring. The remarks give the usage rule: apply it BEFORE a rename with the CURRENT full type name as its value, and keep it unique among the handlers of one event in one service (`InboxConsumerNameAttribute.cs:15-21`).
 - **Walkthrough**
-  - `MaxLength = 256` (`InboxConsumerNameAttribute.cs:28`) is the width of the inbox `Consumer` column, and the EF model uses the same constant for it (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:989`), so the two cannot drift apart.
+  - `MaxLength = 256` (`InboxConsumerNameAttribute.cs:28`) is the width of the inbox `Consumer` column, and the EF model uses the same constant for it (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:150`), so the two cannot drift apart.
   - `Name` (`InboxConsumerNameAttribute.cs:31`) is initialised from the primary-constructor parameter through `Validated`.
   - `Validated` (`InboxConsumerNameAttribute.cs:40-45`) throws on a null, empty or whitespace name (`InboxConsumerNameAttribute.cs:42`) and on one longer than `MaxLength` (`InboxConsumerNameAttribute.cs:43`).
 - **Why it's built this way**: the validation runs at construction because both bad shapes would only fail later and quietly. A blank name would collide with the legacy inbox rows, whose empty consumer means "every handler ran", and an oversized one would fail the inbox insert on every delivery (`InboxConsumerNameAttribute.cs:33-37`).
@@ -918,8 +918,8 @@ edge) are the primary references.
 - **Depends on**: nothing first-party.
 - **Concept**: an application-layer widening of the aggregate's own verdict. The domain's [`ProcessTimeoutOutcome`](#processtimeoutoutcome) only knows what the aggregate decided; this enum adds the two outcomes only the handler can observe (no process row at all, and a save that lost a concurrency race). `[Rubric §13, Observability & Operability]` assesses whether a system tells an operator what it did; every handled timeout ends in exactly one of these values, handed to the `OnHandled` logging hook inside a [`ProcessTimeoutReport<TProcessId>`](#processtimeoutreporttprocessid).
 - **Walkthrough**: explicitly numbered members (`ProcessTimeoutHandling.cs:7,10,13,16,19,22`). Only `Applied = 3` means a save happened (`ProcessTimeoutHandling.cs:16`); every other member's doc comment records that nothing was saved, and `Rejected` adds that the row is not retried (`ProcessTimeoutHandling.cs:18-19`).
-- **Why it's built this way**: none of the six outcomes fails the internal-command row. The handler returns `Result.Success()` for all of them (`ProcessTimeoutHandlerBase.cs:63,83,93,97`) because each is decided by stored state, so a retry could not change it (`ProcessTimeoutHandlerBase.cs:13-18`). The enum is therefore a reporting vocabulary, not a retry signal. Recorded in [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html).
-- **Where it's used**: mapped from the domain outcome in the handler's switch (`ProcessTimeoutHandlerBase.cs:69-76`) and carried as the first positional member of [`ProcessTimeoutReport<TProcessId>`](#processtimeoutreporttprocessid) (`ProcessTimeoutReport.cs:17`).
+- **Why it's built this way**: none of the six outcomes fails the internal-command row. The handler returns `Result.Success()` for all of them (`ProcessTimeoutHandlerBase.cs:64,84,94,98`) because each is decided by stored state, so a retry could not change it (`ProcessTimeoutHandlerBase.cs:13-19`). The enum is therefore a reporting vocabulary, not a retry signal. Recorded in [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html).
+- **Where it's used**: mapped from the domain outcome in the handler's switch (`ProcessTimeoutHandlerBase.cs:70-77`) and carried as the first positional member of [`ProcessTimeoutReport<TProcessId>`](#processtimeoutreporttprocessid) (`ProcessTimeoutReport.cs:17`).
 
 ### InboxConsumer
 > MMCA.Common.Application · `MMCA.Common.Application.DomainEvents` · `MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/InboxConsumer.cs:16` · Level 1 · class (static)
@@ -936,14 +936,14 @@ edge) are the primary references.
 - **Caveats / not-in-source**: two handler types whose full names share the first 256 characters would truncate to the same key; the source accepts that as unreachable in practice rather than guarding it.
 
 ### ProcessStepFailedException
-> MMCA.Common.Application · `MMCA.Common.Application.ProcessManagers` · `MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessStepFailedException.cs:10` · Level 2 · class
+> MMCA.Common.Application · `MMCA.Common.Application.ProcessManagers` · `MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessStepFailedException.cs:11` · Level 2 · class
 
-- **What it is**: the exception the default `OnStepFailed` of [`ProcessDomainEventHandlerBase<TDomainEvent, TProcess, TProcessId>`](#processdomaineventhandlerbasetdomainevent-tprocess-tprocessid) throws when a step returned a failed result, so the outbox redelivers the event (`ProcessStepFailedException.cs:5-9`).
+- **What it is**: the exception the default `OnStepFailed` of [`ProcessDomainEventHandlerBase<TDomainEvent, TProcess, TProcessId>`](#processdomaineventhandlerbasetdomainevent-tprocess-tprocessid) throws when a step returned a failed result, so the outbox redelivers the event (`ProcessStepFailedException.cs:5-10`).
 - **Depends on**: [`Error`](group-01-result-error-handling.md#error); BCL `Exception`.
 - **Concept**: the one deliberate bridge from `Result` back to an exception. Domain-event handlers return `Task`, not `Result`, so the only way for a handler to tell the outbox "this did not work, try again" is to throw. See the outbox at [ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html) and [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html).
-- **Walkthrough**: the three standard exception constructors (`ProcessStepFailedException.cs:13,19,27`) plus a process constructor (`ProcessStepFailedException.cs:36`) that sets `ProcessType`, `ProcessId` and `Errors` (`ProcessStepFailedException.cs:45,48,51`, `Errors` falls back to empty at line 41). `BuildMessage` joins the error codes, or says `no error code` (`ProcessStepFailedException.cs:53-59`).
-- **Why it's built this way**: the message carries codes only, never error descriptions, so a log line names the failure without copying step detail. `ProcessId` is a string formatted with the invariant culture by the caller (`ProcessDomainEventHandlerBase.cs:122`), which keeps the exception non-generic.
-- **Where it's used**: thrown only by `ProcessDomainEventHandlerBase.OnStepFailed` (`ProcessDomainEventHandlerBase.cs:120-124`).
+- **Walkthrough**: the three standard exception constructors (`ProcessStepFailedException.cs:14,20,28`) plus a process constructor (`ProcessStepFailedException.cs:37`) that sets `ProcessType`, `ProcessId` and `Errors` (`ProcessStepFailedException.cs:46,49,52`, `Errors` falls back to empty at line 41). `BuildMessage` joins the error codes, or says `no error code` (`ProcessStepFailedException.cs:54-60`).
+- **Why it's built this way**: the message carries codes only, never error descriptions, so a log line names the failure without copying step detail. `ProcessId` is a string formatted with the invariant culture by the caller (`ProcessDomainEventHandlerBase.cs:124`), which keeps the exception non-generic.
+- **Where it's used**: thrown only by `ProcessDomainEventHandlerBase.OnStepFailed` (`ProcessDomainEventHandlerBase.cs:122-126`).
 
 ### ProcessTimeoutReport<TProcessId>
 > MMCA.Common.Application · `MMCA.Common.Application.ProcessManagers` · `MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutReport.cs:16` · Level 2 · record
@@ -952,7 +952,7 @@ edge) are the primary references.
 - **Depends on**: [`ProcessTimeoutHandling`](#processtimeouthandling), [`Error`](group-01-result-error-handling.md#error).
 - **Concept**: see [`ProcessTimeoutHandling`](#processtimeouthandling). `[Rubric §13, Observability & Operability]`: the record gives a consumer one structured value to log per timeout instead of a set of ad-hoc overrides.
 - **Walkthrough**: six positional members (`ProcessTimeoutReport.cs:16-22`): `Handling`, `ProcessId`, `TimeoutName`, `DueAt` (filled for `NotYetDue` only), `Errors` (filled for `Rejected` only) and `StateBefore` (the state described before the aggregate decided, `ProcessTimeoutReport.cs:13-15`). `TProcessId : notnull` (`ProcessTimeoutReport.cs:23`).
-- **Why it's built this way**: the handler builds the decision-bearing report directly from the aggregate's decision (`ProcessTimeoutHandlerBase.cs:82`) and every other one through a private helper that leaves `DueAt` null and `Errors` empty (`ProcessTimeoutHandlerBase.cs:120-125`).
+- **Why it's built this way**: the handler builds the decision-bearing report directly from the aggregate's decision (`ProcessTimeoutHandlerBase.cs:83`) and every other one through a private helper that leaves `DueAt` null and `Errors` empty (`ProcessTimeoutHandlerBase.cs:121-126`).
 - **Where it's used**: only inside the handler base and its tests.
 
 ### SafeDomainEventHandler<TDomainEvent>
@@ -979,8 +979,10 @@ edge) are the primary references.
   attempts (default 5,
   [`OutboxSettings`](group-04-events-outbox.md#outboxsettings),
   `MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:26`; the
-  dead-letter branch that stamps an exhausted row is `OutboxProcessor.cs:795-801`, and the fetch
-  predicate stops picking it up through its `DeadLetteredOn == null` filter, `OutboxProcessor.cs:376`). `[Rubric §13, Observability & Operability]`: the one job the base class
+  dead-letter branch that stamps an exhausted row is
+  `MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Retry.cs:74-86`, and the fetch
+  predicate stops picking it up through its `DeadLetteredOn == null` filter,
+  `MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Fetch.cs:124`). `[Rubric §13, Observability & Operability]`: the one job the base class
   keeps is the error line naming the concrete handler and the event type, so an operator can tell
   which handler failed for which event without every subclass hand-rolling that context.
 - **Concept introduced, per-event redelivery.** The class comment states the contract
@@ -990,7 +992,7 @@ edge) are the primary references.
   interceptor implements exactly that.
   [`DomainEventSaveChangesInterceptor`](group-07-persistence-ef-core.md#domaineventsavechangesinterceptor)
   hands the outbox-backed local events of one save to `InProcessDispatch.DispatchBackedAsync`
-  (`MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:420-422`),
+  (`MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:431-433`),
   which dispatches them one at a time and reports each outcome
   (`MMCA.Common.Infrastructure/Persistence/Outbox/Processing/InProcessDispatch.cs:47-71`). Only the
   events that succeeded are marked processed (`DomainEventSaveChangesInterceptor.cs:428`); a failed
@@ -1203,7 +1205,7 @@ edge) are the primary references.
 - **Concept**: a process timeout is not a new mechanism; it is an ordinary durable internal command ([ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html)) with a due time. This interface only adds the correlation (`ProcessId`) the generic handler needs. The doc comment asks every implementation for a stable `[InternalCommandName]` and a handler derived from [`ProcessTimeoutHandlerBase<TCommand, TProcess, TProcessId>`](#processtimeouthandlerbasetcommand-tprocess-tprocessid) (`IProcessTimeoutCommand.cs:6-8`), and the convention test base `ProcessTimeoutConventionTestsBase` in `MMCA.Common.Testing.Architecture` checks it (`[Rubric §34, Architecture Governance & Documentation]`).
 - **Walkthrough**: one member, `ProcessId` (`IProcessTimeoutCommand.cs:21`). It may be an explicit interface implementation over the command's own id property; `System.Text.Json` does not serialize explicit implementations, so adopting the interface does not change what stored rows carry (`IProcessTimeoutCommand.cs:10-15`).
 - **Why it's built this way**: keeping the payload shape stable lets an existing internal command become a process timeout without a data migration. See [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html).
-- **Where it's used**: the parameter type of [`IProcessTimeoutScheduler`](#iprocesstimeoutscheduler)`.ArmAsync` and the `TCommand` constraint of the handler base (`ProcessTimeoutHandlerBase.cs:41`).
+- **Where it's used**: the parameter type of [`IProcessTimeoutScheduler`](#iprocesstimeoutscheduler)`.ArmAsync` and the `TCommand` constraint of the handler base (`ProcessTimeoutHandlerBase.cs:42`).
 
 ### IProcessTimeoutScheduler
 > MMCA.Common.Application · `MMCA.Common.Application.ProcessManagers` · `MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/IProcessTimeoutScheduler.cs:9` · Level 5 · interface
@@ -1226,18 +1228,18 @@ edge) are the primary references.
 - **Where it's used**: resolved through [`ProcessStepContext`](#processstepcontext) by process steps.
 
 ### ProcessTimeoutHandlerBase<TCommand, TProcess, TProcessId>
-> MMCA.Common.Application · `MMCA.Common.Application.ProcessManagers` · `MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs:36` · Level 8 · class (abstract)
+> MMCA.Common.Application · `MMCA.Common.Application.ProcessManagers` · `MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs:37` · Level 8 · class (abstract)
 
 - **What it is**: the generic handler for a fired process timeout: load the process tracked, let the aggregate decide against the injected clock, save once when it applied (`ProcessTimeoutHandlerBase.cs:8-11`).
 - **Depends on**: [`ICommandHandler<in TCommand, TResult>`](group-05-cqrs-pipeline.md#icommandhandlerin-tcommand-tresult), [`IUnitOfWork`](group-07-persistence-ef-core.md#iunitofwork), [`IConcurrencyConflictDetector`](group-07-persistence-ef-core.md#iconcurrencyconflictdetector), [`ProcessManagerAggregateRoot<TIdentifierType>`](#processmanageraggregateroottidentifiertype), [`ProcessTimeout`](#processtimeout), [`ProcessTimeoutOutcome`](#processtimeoutoutcome), [`ProcessTimeoutReport<TProcessId>`](#processtimeoutreporttprocessid); BCL `TimeProvider`.
-- **Concept introduced, the process-manager timeout.** `[Rubric §6, CQRS & Event-Driven]` assesses whether long-running workflows have explicit state and deadlines. The aggregate owns the rule (`DecideTimeout`, `ProcessTimeoutHandlerBase.cs:67`); this base owns only loading, saving and classifying. `[Rubric §29, Resilience & Business Continuity]`: every outcome decided by stored state completes the row with success, and only a save failure that is not a concurrency conflict propagates so the row retries with backoff (`ProcessTimeoutHandlerBase.cs:13-18`).
+- **Concept introduced, the process-manager timeout.** `[Rubric §6, CQRS & Event-Driven]` assesses whether long-running workflows have explicit state and deadlines. The aggregate owns the rule (`DecideTimeout`, `ProcessTimeoutHandlerBase.cs:68`); this base owns only loading, saving and classifying. `[Rubric §29, Resilience & Business Continuity]`: every outcome decided by stored state completes the row with success, and only a save failure that is not a concurrency conflict propagates so the row retries with backoff (`ProcessTimeoutHandlerBase.cs:13-19`).
 - **Walkthrough**:
-  - `Includes` defaults to none (`ProcessTimeoutHandlerBase.cs:46`).
-  - `HandleAsync` (`ProcessTimeoutHandlerBase.cs:49`) resolves the timeout first (`:53`), loads with `asTracking: true` (`ProcessTimeoutHandlerBase.cs:56-58`), and reports `ProcessMissing` when the row is gone (`:60-64`).
-  - It captures `DescribeState` before deciding (`:66-67`), maps the outcome with a switch whose default arm is `NotApplicable` (`ProcessTimeoutHandlerBase.cs:69-76`), and for anything but `Applied` reports without saving (`:78-84`).
-  - On `Applied` it calls `SaveChangesAsync` once (`:88`); a concurrency conflict becomes `LostRace` (`ProcessTimeoutHandlerBase.cs:90-94`), otherwise `Applied` (`:96`).
-  - Extension points: abstract `ResolveTimeout` (`:103`), virtual `DescribeState` returning null (`:111`), virtual no-op `OnHandled` (`ProcessTimeoutHandlerBase.cs:116`).
-- **Why it's built this way**: a `NotYetDue` decision schedules nothing new, so each step that still wants the timeout re-arms it and the host keeps a reconciliation sweep for the rest (`ProcessTimeoutHandlerBase.cs:20-23`; compensation and reconciliation in [ADR-054](https://ivanball.github.io/docs/adr/054-saga-compensation-and-reconciliation.html)). One sealed subclass per command lets the module scan register a closed `ICommandHandler<TCommand, Result>` the decorator pipeline wraps (`ProcessTimeoutHandlerBase.cs:24-27`). See [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html).
+  - `Includes` defaults to none (`ProcessTimeoutHandlerBase.cs:47`).
+  - `HandleAsync` (`ProcessTimeoutHandlerBase.cs:50`) resolves the timeout first (`:53`), loads with `asTracking: true` (`ProcessTimeoutHandlerBase.cs:57-59`), and reports `ProcessMissing` when the row is gone (`:60-64`).
+  - It captures `DescribeState` before deciding (`:66-67`), maps the outcome with a switch whose default arm is `NotApplicable` (`ProcessTimeoutHandlerBase.cs:70-77`), and for anything but `Applied` reports without saving (`:78-84`).
+  - On `Applied` it calls `SaveChangesAsync` once (`:88`); a concurrency conflict becomes `LostRace` (`ProcessTimeoutHandlerBase.cs:91-95`), otherwise `Applied` (`:96`).
+  - Extension points: abstract `ResolveTimeout` (`:103`), virtual `DescribeState` returning null (`:111`), virtual no-op `OnHandled` (`ProcessTimeoutHandlerBase.cs:117`).
+- **Why it's built this way**: a `NotYetDue` decision schedules nothing new, so each step that still wants the timeout re-arms it and the host keeps a reconciliation sweep for the rest (`ProcessTimeoutHandlerBase.cs:21-24`; compensation and reconciliation in [ADR-054](https://ivanball.github.io/docs/adr/054-saga-compensation-and-reconciliation.html)). One sealed subclass per command lets the module scan register a closed `ICommandHandler<TCommand, Result>` the decorator pipeline wraps (`ProcessTimeoutHandlerBase.cs:25-28`). See [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html).
 - **Where it's used**: consumer subclasses found by the module scan (`DependencyInjection.ProcessManagers.cs:19-22`); the architecture rules in `ArchitectureRules.ProcessTimeouts.cs` check the convention.
 - **Caveats / not-in-source**: no subclass exists in `MMCA.ADC/Source` today; the in-repo subclasses are test fixtures. Which consumer, if any, derives it is not determinable from the Common and ADC sources read here.
 
@@ -1249,20 +1251,20 @@ edge) are the primary references.
 - **Concept**: a parameter object. See [`ProcessDomainEventHandlerBase<TDomainEvent, TProcess, TProcessId>`](#processdomaineventhandlerbasetdomainevent-tprocess-tprocessid) for the step model.
 - **Walkthrough**: the constructor null-checks both arguments (`ProcessStepContext.cs:16-19`) and resolves the scheduler with `GetService`, not `GetRequiredService` (`ProcessStepContext.cs:23`). `Services`, `UnitOfWork` (the step owns every save) and nullable `Timeouts` (`ProcessStepContext.cs:27,30,33`).
 - **Why it's built this way**: `Timeouts` is null when the host never called `AddProcessManagers()` (`ProcessStepContext.cs:32`), so a process that needs no deadlines works without that registration. Passing one object keeps the abstract `HandleStepAsync` signature stable if the context grows.
-- **Where it's used**: constructed per step inside the transaction (`ProcessDomainEventHandlerBase.cs:68`).
+- **Where it's used**: constructed per step inside the transaction (`ProcessDomainEventHandlerBase.cs:69`).
 
 ### ProcessDomainEventHandlerBase<TDomainEvent, TProcess, TProcessId>
-> MMCA.Common.Application · `MMCA.Common.Application.ProcessManagers` · `MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessDomainEventHandlerBase.cs:31` · Level 12 · class (abstract)
+> MMCA.Common.Application · `MMCA.Common.Application.ProcessManagers` · `MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessDomainEventHandlerBase.cs:32` · Level 13 · class (abstract)
 
 - **What it is**: runs one process step per domain event: one scope, one transaction, the correlated process loaded tracked, then the consumer's `HandleStepAsync` (`ProcessDomainEventHandlerBase.cs:11-14`).
 - **Depends on**: [`IDomainEventHandler<in TDomainEvent>`](#idomaineventhandlerin-tdomainevent), [`IDomainEvent`](#idomainevent), [`ProcessManagerAggregateRoot<TIdentifierType>`](#processmanageraggregateroottidentifiertype), [`IUnitOfWork`](group-07-persistence-ef-core.md#iunitofwork), [`ProcessStepContext`](#processstepcontext), [`ProcessStepFailedException`](#processstepfailedexception); `IServiceScopeFactory`.
-- **Concept**: the event-driven half of the process manager (the timeout half is [`ProcessTimeoutHandlerBase<TCommand, TProcess, TProcessId>`](#processtimeouthandlerbasetcommand-tprocess-tprocessid)). `[Rubric §6, CQRS & Event-Driven]`: a domain event moves a stored process aggregate one step, inside its own transaction ([ADR-107](https://ivanball.github.io/docs/adr/107-transaction-execution-contract.html)). `[Rubric §10, Messaging & Integration]`: a failed step throws by default, so the outbox redelivers the event ([ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html)).
+- **Concept**: the event-driven half of the process manager (the timeout half is [`ProcessTimeoutHandlerBase<TCommand, TProcess, TProcessId>`](#processtimeouthandlerbasetcommand-tprocess-tprocessid)). `[Rubric §6, CQRS & Event-Driven]`: a domain event moves a stored process aggregate one step, inside its own transaction ([ADR-107](https://ivanball.github.io/docs/adr/107-transaction-execution-contract.html)). `[Rubric §10, Messaging & Integration]`: a failed step throws by default, so the outbox redelivers the event when the outbox is enabled; with the outbox off (the in-process default) the failure is logged and not retried (`ProcessDomainEventHandlerBase.cs:21-24`, [ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html)).
 - **Walkthrough**:
-  - `HandleAsync` (`ProcessDomainEventHandlerBase.cs:41`) calls `OnStepStarting` before any scope (`:45`), opens an async scope (`ProcessDomainEventHandlerBase.cs:47-48`) and resolves that scope's `IUnitOfWork` (`:50`).
-  - Inside `ExecuteInTransactionAsync` (`ProcessDomainEventHandlerBase.cs:52`) it loads by `CorrelateProcessId` with `asTracking: true` (`:55-57`); a missing process calls `OnProcessMissing` and succeeds (`ProcessDomainEventHandlerBase.cs:59-63`); otherwise it returns `HandleStepAsync` with a new [`ProcessStepContext`](#processstepcontext) (`:65-69`).
-  - A failed result calls `OnStepFailed` after the rollback (`ProcessDomainEventHandlerBase.cs:73-76`), whose default throws `ProcessStepFailedException` with the process type name and the id formatted invariantly (`ProcessDomainEventHandlerBase.cs:120-124`).
-  - Extension points: abstract `CorrelateProcessId` and `HandleStepAsync` (`:83,94`), virtual `Includes` (`:38`), `OnStepStarting`, `OnProcessMissing` (`ProcessDomainEventHandlerBase.cs:102,108`) and `OnStepFailed`.
-- **Why it's built this way**: the base never saves; the transaction refuses to commit unsaved changes, so a step that forgets to save fails loudly (`ProcessDomainEventHandlerBase.cs:16-18`). A step's own exception propagates unchanged and cancellation is never caught (`ProcessDomainEventHandlerBase.cs:20-24`). An override of `OnStepFailed` that returns normally keeps the event handled. See [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html), [ADR-054](https://ivanball.github.io/docs/adr/054-saga-compensation-and-reconciliation.html) and [ADR-086](https://ivanball.github.io/docs/adr/086-process-manager-deferred.html).
+  - `HandleAsync` (`ProcessDomainEventHandlerBase.cs:42`) calls `OnStepStarting` before any scope (`:46`), opens an async scope (`ProcessDomainEventHandlerBase.cs:48-49`) and resolves that scope's `IUnitOfWork` (`:51`).
+  - Inside `ExecuteInTransactionAsync` (`ProcessDomainEventHandlerBase.cs:53`) it loads by `CorrelateProcessId` with `asTracking: true` (`:56-58`); a missing process calls `OnProcessMissing` and succeeds (`ProcessDomainEventHandlerBase.cs:60-64`); otherwise it returns `HandleStepAsync` with a new [`ProcessStepContext`](#processstepcontext) (`:66-70`).
+  - A failed result calls `OnStepFailed` after the rollback (`ProcessDomainEventHandlerBase.cs:74-77`), whose default throws `ProcessStepFailedException` with the process type name and the id formatted invariantly (`ProcessDomainEventHandlerBase.cs:122-126`).
+  - Extension points: abstract `CorrelateProcessId` and `HandleStepAsync` (`:84,95`), virtual `Includes` (`:39`), `OnStepStarting`, `OnProcessMissing` (`ProcessDomainEventHandlerBase.cs:103,109`) and `OnStepFailed` (`:122`).
+- **Why it's built this way**: the base never saves; the transaction refuses to commit unsaved changes, so a step that forgets to save fails loudly (`ProcessDomainEventHandlerBase.cs:17-18`). A step's own exception propagates unchanged and cancellation is never caught (`ProcessDomainEventHandlerBase.cs:24-25`). The redelivery that the default `OnStepFailed` throw buys depends on the outbox: on the in-process path the throw is logged and the event is not retried (`ProcessDomainEventHandlerBase.cs:113-118`). An override of `OnStepFailed` that returns normally keeps the event handled. See [ADR-143](https://ivanball.github.io/docs/adr/143-process-manager-primitive.html), [ADR-054](https://ivanball.github.io/docs/adr/054-saga-compensation-and-reconciliation.html) and [ADR-086](https://ivanball.github.io/docs/adr/086-process-manager-deferred.html).
 - **Where it's used**: consumer subclasses found by the module scan (`DependencyInjection.ProcessManagers.cs:19-22`); `AddApplication()` registers none of this (`:22`).
 - **Caveats / not-in-source**: no subclass exists in `MMCA.ADC/Source` today; the in-repo subclasses are test fixtures in `ProcessDomainEventHandlerBaseTests.cs`.
 
@@ -1311,22 +1313,25 @@ edge) are the primary references.
   and consumed by [`HttpWebhookSender`](#httpwebhooksender).
 
 ### WebhookEnvelope
-> MMCA.Common.Application · `MMCA.Common.Application.Webhooks.Delivery` · `MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/WebhookEnvelope.cs:11` · Level 0 · class (static)
+> MMCA.Common.Application · `MMCA.Common.Application.Webhooks.Delivery` · `MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/WebhookEnvelope.cs:12` · Level 0 · class (static)
 
 - **What it is**: builds the delivery body in the Standard Webhooks payload shape
   `{"type":...,"timestamp":...,"data":...}`, with the event payload carried verbatim
-  (`WebhookEnvelope.cs:7-10`).
-- **Depends on**: nothing first-party; BCL `StringBuilder`, `System.Text.Json.JsonSerializer`.
+  (`WebhookEnvelope.cs:8-11`).
+- **Depends on**: the `AsUtc()` extension from `UtcDateTimeExtensions`
+  (`MMCA.Common/Source/Core/MMCA.Common.Shared/Time/UtcDateTimeExtensions.cs:20`); BCL `StringBuilder`,
+  `System.Text.Json.JsonSerializer`.
 - **Concept**: `[Rubric §9, API & Contract Design]` (assesses stable, documented external contracts):
   the receiver-facing body follows a published shape instead of an MMCA-specific one, so any Standard
   Webhooks consumer can parse it.
-- **Walkthrough**: one method, `Build(eventType, occurredOn, payloadJson)` (`WebhookEnvelope.cs:18`).
-  It rejects a blank type or payload (`WebhookEnvelope.cs:20-21`), normalizes `occurredOn` to UTC
-  (`Local` is converted, `Unspecified` is relabelled as UTC, `WebhookEnvelope.cs:23-29`), then
-  concatenates with a pre-sized `StringBuilder` (`WebhookEnvelope.cs:31`): `type` is JSON-escaped via
-  `JsonSerializer.Serialize` (`WebhookEnvelope.cs:32-33`), `timestamp` is the round-trip `"O"` format
-  in the invariant culture (`WebhookEnvelope.cs:34-35`), and `data` is the payload string appended
-  without re-serialization (`WebhookEnvelope.cs:36-37`).
+- **Walkthrough**: one method, `Build(eventType, occurredOn, payloadJson)` (`WebhookEnvelope.cs:19`).
+  It rejects a blank type or payload (`WebhookEnvelope.cs:21-22`), normalizes `occurredOn` to UTC with
+  the shared `AsUtc()` extension (`WebhookEnvelope.cs:24`: a UTC value is kept, `Local` is converted,
+  anything else is stamped as UTC, `UtcDateTimeExtensions.cs:17-20`), then
+  concatenates with a pre-sized `StringBuilder` (`WebhookEnvelope.cs:26`): `type` is JSON-escaped via
+  `JsonSerializer.Serialize` (`WebhookEnvelope.cs:27-28`), `timestamp` is the round-trip `"O"` format
+  in the invariant culture (`WebhookEnvelope.cs:29-30`), and `data` is the payload string appended
+  without re-serialization (`WebhookEnvelope.cs:31-32`).
 - **Why it's built this way**: appending the payload verbatim avoids a parse-and-reserialize round trip
   and keeps the signed body byte-identical to what the fan-out serialized.
 - **Where it's used**: called by [`DeliverWebhookInternalCommandHandler`](#deliverwebhookinternalcommandhandler)
@@ -1346,8 +1351,9 @@ edge) are the primary references.
   `Gone = 2` (`WebhookSendStatus.cs:13`): 410, the subscription is disabled. `TargetRefused = 3`
   (`WebhookSendStatus.cs:19`): a non-public address at connect time or a scheme the host does not
   accept; retrying cannot change it. `TransportFailed = 4` (`WebhookSendStatus.cs:22`): transport
-  failure, timeouts included; retried. `SecretUnreadable = 5` (`WebhookSendStatus.cs:25`): the current
-  signing secret could not be unprotected, nothing was sent; retried.
+  failure, timeouts included; retried. `SecretUnreadable = 5` (`WebhookSendStatus.cs:28`): the current
+  signing secret could not be read (it does not unprotect on this replica, or it is not a `whsec_`
+  Base64 key, `WebhookSendStatus.cs:24-27`), nothing was sent; retried.
 - **Why it's built this way**: the sender classifies, the handler decides; keeping the classification
   in one enum lets [`DeliverWebhookInternalCommandHandler`](#deliverwebhookinternalcommandhandler) map
   each status to complete-or-retry in one place.
@@ -1361,7 +1367,7 @@ edge) are the primary references.
 - **What it is**: the eleven stable `Webhooks.*` error codes the outbound-webhook feature returns inside an [`Error`](group-01-result-error-handling.md#error).
 - **Depends on**: nothing first-party (string constants only).
 - **Concept**: a per-feature error-code catalog, the same convention the Result pattern uses everywhere (see [`Error`](group-01-result-error-handling.md#error)). `[Rubric §9, API & Contract Design]` assesses whether clients get stable, machine-readable failures; each constant's doc comment pins both the error type and the HTTP status it surfaces as, so the code is the contract a subscriber-management client can switch on.
-- **Walkthrough**: nine codes surface to API callers: `NotFound` (404, `WebhookErrorCodes.cs:7`); the validation set `UrlInvalid`, `TargetNotAllowed`, `EventTypesRequired`, `TooManyEventTypes` (more than 20), `EventTypeUnknown`, `DescriptionTooLong` (over 200 characters), `SecretRequired` (400, `WebhookErrorCodes.cs:10,13,16,19,22,25,28`); and `LimitReached` (409, `WebhookErrorCodes.cs:31`). Two are queue-only failures that never reach a caller: `DeliveryFailed` (`WebhookErrorCodes.cs:34`), which makes the internal-command processor retry, and `SecretUnreadable` (`WebhookErrorCodes.cs:37`), raised when the stored signing secret cannot be unprotected on the current replica.
+- **Walkthrough**: nine codes surface to API callers: `NotFound` (404, `WebhookErrorCodes.cs:7`); the validation set `UrlInvalid`, `TargetNotAllowed`, `EventTypesRequired`, `TooManyEventTypes` (more than 20 distinct types, or a joined list over 2048 characters), `EventTypeUnknown`, `DescriptionTooLong` (over 200 characters), `SecretRequired` (400, `WebhookErrorCodes.cs:10,13,16,19,22,25,28`); and `LimitReached` (409, `WebhookErrorCodes.cs:31`). Two never reach a subscription-API caller: `DeliveryFailed` (`WebhookErrorCodes.cs:34`), a queue-only failure (Unavailable, or Unexpected while webhooks are disabled) that makes the internal-command processor retry, and `SecretUnreadable` (`WebhookErrorCodes.cs:41`, Unexpected), raised when the signing secret cannot be read: it does not unprotect on the current replica, or it is not a `whsec_`-prefixed Base64 key. The delivery queue, the secret protector and `WebhookSignature.DecodeSecret` return it (`WebhookErrorCodes.cs:36-40`).
 - **Why it's built this way**: one class keeps the code strings in one place for the Application service, the Infrastructure validators and the delivery handler, which live in different assemblies. See [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html).
 - **Where it's used**: [`WebhookSubscriptionService`](#webhooksubscriptionservice) (`WebhookSubscriptionService.cs:70,192,225,240`), [`DnsWebhookTargetValidator`](#dnswebhooktargetvalidator) (`DnsWebhookTargetValidator.cs:58`), [`DataProtectionWebhookSecretProtector`](#dataprotectionwebhooksecretprotector) (`DataProtectionWebhookSecretProtector.cs:54`), [`WebhookSignature`](#webhooksignature) (`WebhookSignature.cs:128`) and [`DeliverWebhookInternalCommandHandler`](#deliverwebhookinternalcommandhandler) (`DeliverWebhookInternalCommandHandler.cs:47,118,122`).
 
@@ -1380,7 +1386,7 @@ edge) are the primary references.
 
 - **What it is**: the outbound-webhook options bound from the `Webhooks` configuration section; nothing is delivered and the `WebhookSubscriptions` table is not mapped until `Enabled` is true (`WebhookSettings.cs:5-10`).
 - **Depends on**: nothing first-party; `System.ComponentModel.DataAnnotations` for `[Range]`.
-- **Concept**: fail-fast options. `[Rubric §29, Resilience & Business Continuity]` assesses whether one bad dependency can degrade the rest; here the knobs that bound a slow receiver (timeout, per-replica concurrency, cooldown) are explicit, range-checked and defaulted low. Infrastructure binds the section with `ValidateDataAnnotations()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:72-74`), so an out-of-range value fails startup ([ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html)).
+- **Concept**: fail-fast options. `[Rubric §29, Resilience & Business Continuity]` assesses whether one bad dependency can degrade the rest; here the knobs that bound a slow receiver (timeout, per-replica concurrency, cooldown) are explicit, range-checked and defaulted low. Infrastructure binds the section with `ValidateDataAnnotations()` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:73-75`), so an out-of-range value fails startup ([ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html)).
 - **Walkthrough**:
 
   | Member | Line | Default | Range / note |
@@ -1388,16 +1394,16 @@ edge) are the primary references.
   | `SectionName` | `WebhookSettings.cs:14` | `"Webhooks"` | const |
   | `Enabled` | `WebhookSettings.cs:17` | `false` | master switch |
   | `DataSourceName` | `WebhookSettings.cs:23` | `"Default"` | database holding `WebhookSubscriptions` |
-  | `TimeoutSeconds` | `WebhookSettings.cs:34` | 10 | 1 to 30 (`:33`); also the HttpClient timeout (`WebhookServiceCollectionExtensions.cs:93`) |
+  | `TimeoutSeconds` | `WebhookSettings.cs:34` | 10 | 1 to 30 (`:33`); also the HttpClient timeout (`WebhookServiceCollectionExtensions.cs:95`) |
   | `DeliveryConcurrency` | `WebhookSettings.cs:41` | 4 | 1 to 16 (`:40`); never two deliveries to one subscription at once |
-  | `ReceiverCooldownSeconds` | `WebhookSettings.cs:49` | 60 | 5 to 120 (`:48`); a cooling subscription's due deliveries each spend one attempt |
-  | `MaxPayloadBytes` | `WebhookSettings.cs:56` | 65536 | 1024 to 1048576 (`:55`); a larger event is skipped with a warning |
-  | `PreviousSecretGraceHours` | `WebhookSettings.cs:60` | 24 | 0 to 168 (`:59`); rotated-out secret keeps signing |
-  | `MaxSubscriptionsPerTenant` | `WebhookSettings.cs:67` | 25 | 1 to 500 (`:66`); soft limit, concurrent creates can exceed it |
-  | `AllowInsecureTargetsInDevelopment` | `WebhookSettings.cs:73` | `false` | honoured only in Development, else one startup warning |
+  | `ReceiverCooldownSeconds` | `WebhookSettings.cs:50` | 60 | 5 to 120 (`:49`); a cooling subscription's due deliveries each spend one attempt; the lane clamps it lower, with one startup warning, when it leaves no room for an attempt inside the shortest retry span (`:46-47`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLaneProcessor.cs:162`) |
+  | `MaxPayloadBytes` | `WebhookSettings.cs:57` | 65536 | 1024 to 1048576 (`:56`); a larger event is skipped with a warning |
+  | `PreviousSecretGraceHours` | `WebhookSettings.cs:61` | 24 | 0 to 168 (`:60`); rotated-out secret keeps signing |
+  | `MaxSubscriptionsPerTenant` | `WebhookSettings.cs:68` | 25 | 1 to 500 (`:67`); soft limit, concurrent creates can exceed it |
+  | `AllowInsecureTargetsInDevelopment` | `WebhookSettings.cs:74` | `false` | honoured only in Development, else one startup warning |
 
 - **Why it's built this way**: retries are deliberately absent. Each delivery is one internal-command row, so retry counts come from the `InternalCommands:*` settings (`WebhookSettings.cs:8-9`); this class only owns what is webhook-specific. The `TimeoutSeconds` remarks explain why the timeout is kept low: one slow receiver holds one lane slot for up to that many seconds per attempt (`WebhookSettings.cs:26-32`). See [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html).
-- **Where it's used**: [`WebhookDeliveryLane`](#webhookdeliverylane) (`WebhookDeliveryLane.cs:43,47`), [`WebhookFanOutHandler<TEvent>`](#webhookfanouthandlertevent) for the payload cap (`WebhookFanOutHandler.cs:82`), [`WebhookServiceCollectionExtensions`](#webhookservicecollectionextensions), [`WebhookInsecureTargets`](#webhookinsecuretargets), and the startup check [`WebhookRegistrationValidator`](#webhookregistrationvalidator).
+- **Where it's used**: [`WebhookDeliveryLane`](#webhookdeliverylane) (`WebhookDeliveryLane.cs:43,47,48`), [`WebhookFanOutHandler<TEvent>`](#webhookfanouthandlertevent) for the payload cap (`WebhookFanOutHandler.cs:82`), [`WebhookServiceCollectionExtensions`](#webhookservicecollectionextensions), [`WebhookInsecureTargets`](#webhookinsecuretargets), and the startup check [`WebhookRegistrationValidator`](#webhookregistrationvalidator).
 
 ### WebhookSendOutcome
 > MMCA.Common.Application · `MMCA.Common.Application.Webhooks.Delivery` · `MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/WebhookSendOutcome.cs:7` · Level 1 · record
@@ -1428,7 +1434,7 @@ edge) are the primary references.
   - `Contains(eventType)` is null-safe (`WebhookEventCatalog.cs:41`); `TryGetEventType(Type, out string?)` maps the other way (`WebhookEventCatalog.cs:47`).
   - `IsValidEventTypeName` (internal) accepts 1 to `MaxEventTypeLength = 100` characters (`WebhookEventCatalog.cs:13,56-57`) matching `^[a-z][a-z0-9]*([._-][a-z0-9]+)*$` with a 1000 ms regex timeout (`WebhookEventCatalog.cs:59-60`).
 - **Why it's built this way**: `TryAddSingleton` in both `AddWebhookEvent` and `AddWebhookDelivery` (`DependencyInjection.Webhooks.cs:81,100`) means the catalog exists whichever is called first, and the name rule lives on the catalog so registration (`DependencyInjection.Webhooks.cs:44-50`) and validation share one definition. See [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html).
-- **Where it's used**: [`WebhookSubscriptionService`](#webhooksubscriptionservice) exposes `EventTypes` and checks `Contains` (`WebhookSubscriptionService.cs:37,234`); [`WebhookFanOutHandler<TEvent>`](#webhookfanouthandlertevent) resolves the published name with `TryGetEventType` (`WebhookFanOutHandler.cs:64`); Infrastructure also registers it (`WebhookServiceCollectionExtensions.cs:87`).
+- **Where it's used**: [`WebhookSubscriptionService`](#webhooksubscriptionservice) exposes `EventTypes` and checks `Contains` (`WebhookSubscriptionService.cs:37,234`); [`WebhookFanOutHandler<TEvent>`](#webhookfanouthandlertevent) resolves the published name with `TryGetEventType` (`WebhookFanOutHandler.cs:64`); Infrastructure also registers it (`WebhookServiceCollectionExtensions.cs:88`).
 
 ### IWebhookSender
 > MMCA.Common.Application · `MMCA.Common.Application.Webhooks.Delivery` · `MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/IWebhookSender.cs:4` · Level 2 · interface
@@ -1446,7 +1452,7 @@ edge) are the primary references.
 - **Where it's used**: implemented by [`HttpWebhookSender`](#httpwebhooksender)
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/HttpWebhookSender.cs:25`), registered
   scoped by `AddWebhooks`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:84`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:85`),
   and injected into [`DeliverWebhookInternalCommandHandler`](#deliverwebhookinternalcommandhandler).
 
 ### WebhookSignature
@@ -1492,11 +1498,11 @@ edge) are the primary references.
   `WebhookSignatureTests`.
 
 ### DeliverWebhookInternalCommand
-> MMCA.Common.Application · `MMCA.Common.Application.Webhooks.Delivery` · `MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/DeliverWebhookInternalCommand.cs:17` · Level 4 · record
+> MMCA.Common.Application · `MMCA.Common.Application.Webhooks.Delivery` · `MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/DeliverWebhookInternalCommand.cs:19` · Level 4 · record
 
 - **What it is**: one webhook delivery, as a durable internal-command row the fan-out schedules per
   matching subscription. The row *is* the delivery history (attempts, last error, dead letter, requeue)
-  (`DeliverWebhookInternalCommand.cs:5-9`).
+  (`DeliverWebhookInternalCommand.cs:6-10`).
 - **Depends on**: [`IInternalCommand`](group-14-module-system-composition.md#iinternalcommand) (G14) and
   [`InternalCommandNameAttribute`](group-14-module-system-composition.md#internalcommandnameattribute)
   (G14).
@@ -1504,11 +1510,11 @@ edge) are the primary references.
   each attempt rides the internal-command lane, so retry with backoff, dead-lettering and requeue come
   from the existing [`InternalCommandProcessor`](group-07-persistence-ef-core.md#internalcommandprocessor)
   ([ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html)).
-- **Walkthrough**: six positional members (`DeliverWebhookInternalCommand.cs:18-23`): `SubscriptionId`,
+- **Walkthrough**: six positional members (`DeliverWebhookInternalCommand.cs:20-25`): `SubscriptionId`,
   `DeliveryId` (from [`WebhookDeliveryId`](#webhookdeliveryid)), `EventType`, `EventId` (the event's
   `MessageId`), `OccurredOn` (its `DateOccurred`) and `PayloadJson` (the event serialized by its runtime
   type with web defaults). The stable storage name is pinned by
-  `[InternalCommandName("MMCA.Webhooks.Deliver.v1")]` (`DeliverWebhookInternalCommand.cs:16`), so a
+  `[InternalCommandName("MMCA.Webhooks.Deliver.v1")]` (`DeliverWebhookInternalCommand.cs:17`), so a
   rename of the CLR type cannot orphan queued rows.
 - **Why it's built this way**: the payload is captured at fan-out time, so a delivery replays exactly
   what was scheduled even if the event type later changes shape.
@@ -1592,11 +1598,13 @@ edge) are the primary references.
   other handler, and hands each delivery to the durable internal-command lane rather than posting
   inline ([ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html)).
 - **Walkthrough**: two constructors: one with a logger (`WebhookFanOutHandler.cs:45`) and one that
-  uses `NullLogger` for a container with no logging (`WebhookFanOutHandler.cs:54`).
+  uses `NullLogger` for a container with no logging (`WebhookFanOutHandler.cs:54`). Both hand the scope
+  factory to the base, which opens one scope per handled event; every delivery row for the event is
+  scheduled in that scope (`WebhookFanOutHandler.cs:43,53`).
   `HandleScopedAsync` (`WebhookFanOutHandler.cs:60`) returns early unless `WebhookSettings.Enabled` is
   true and the catalog maps `TEvent` to a webhook type (`WebhookFanOutHandler.cs:62-67`). It lists the
-  tenant's enabled subscriptions (`WebhookFanOutHandler.cs:69-72`) and keeps those that subscribe to the
-  type (`WebhookFanOutHandler.cs:74`). It serializes the event by its runtime type with
+  tenant's enabled subscriptions (`WebhookFanOutHandler.cs:69-72`), keeps those that subscribe to the
+  type (`WebhookFanOutHandler.cs:74`), and returns when none match (`WebhookFanOutHandler.cs:75-78`). It serializes the event by its runtime type with
   `JsonSerializerDefaults.Web` (`WebhookFanOutHandler.cs:38,80`); a payload over
   `MaxPayloadBytes` is logged and skipped (`WebhookFanOutHandler.cs:81-86`), because redelivery cannot
   shrink it. It builds one command per match (`WebhookFanOutHandler.cs:88-96`), schedules all of them
@@ -1676,9 +1684,9 @@ edge) are the primary references.
   (`MMCA.Common/Source/Core/MMCA.Common.Domain/ProcessManagers/ProcessManagerAggregateRoot.cs:43`);
   produced by the abstract `ResolveTimeout(TCommand)` of
   [`ProcessTimeoutHandlerBase<TCommand, TProcess, TProcessId>`](#processtimeouthandlerbasetcommand-tprocess-tprocessid)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs:103`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs:104`),
   whose `Name` is copied into the [`ProcessTimeoutReport<TProcessId>`](#processtimeoutreporttprocessid)
-  (`ProcessTimeoutHandlerBase.cs:82`).
+  (`ProcessTimeoutHandlerBase.cs:83`).
 
 ### ProcessTimeoutOutcome
 > MMCA.Common.Domain · `MMCA.Common.Domain.ProcessManagers` · `MMCA.Common/Source/Core/MMCA.Common.Domain/ProcessManagers/ProcessTimeoutOutcome.cs:4` · Level 0 · enum
@@ -1697,7 +1705,7 @@ edge) are the primary references.
   `MMCA.Common/Source/Core/MMCA.Common.Domain/ProcessManagers/ProcessManagerAggregateRoot.cs:44`).
 - **Where it's used**: carried by [`ProcessTimeoutDecision`](#processtimeoutdecision); mapped
   one-to-one onto [`ProcessTimeoutHandling`](#processtimeouthandling) by the timeout handler base
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs:71-74`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs:72-75`).
 
 ### IIntegrationEvent
 > MMCA.Common.Domain · `MMCA.Common.Domain.Interfaces` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IIntegrationEvent.cs:15` · Level 1 · interface
@@ -1721,12 +1729,12 @@ edge) are the primary references.
 - **Why it's built this way**: making integration events a *subtype* of domain events means one outbox
   mechanism serves both, and the routing decision is a single `is IIntegrationEvent` pattern match in
   the processor
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:928`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:191`),
   with no parallel capture pipeline to keep in step.
 - **Where it's used**: implemented by integration events across modules and by
   [`BaseIntegrationEvent`](#baseintegrationevent), which adds the `SchemaVersion` convention; routed
   by the [`OutboxProcessor`](#outboxprocessor) to [`IMessageBus`](#imessagebus)
-  (`OutboxProcessor.cs:928`); published by [`InProcessEventBus`](#inprocesseventbus) and
+  (`OutboxProcessor.Dispatch.cs:193`); published by [`InProcessEventBus`](#inprocesseventbus) and
   [`BrokerEventBus`](#brokereventbus); consumed via
   [`IntegrationEventConsumer<TEvent>`](#integrationeventconsumertevent), whose type parameter is
   constrained to `class, IIntegrationEvent` (`IntegrationEventConsumer.cs:45`).
@@ -1755,9 +1763,9 @@ edge) are the primary references.
 - **Where it's used**: returned by `ProcessManagerAggregateRoot.DecideTimeout`
   (`MMCA.Common/Source/Core/MMCA.Common.Domain/ProcessManagers/ProcessManagerAggregateRoot.cs:43`);
   read by [`ProcessTimeoutHandlerBase<TCommand, TProcess, TProcessId>`](#processtimeouthandlerbasetcommand-tprocess-tprocessid)
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs:67`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs:68`),
   which copies `DueAt` and `Errors` into the [`ProcessTimeoutReport<TProcessId>`](#processtimeoutreporttprocessid)
-  (`ProcessTimeoutHandlerBase.cs:82`).
+  (`ProcessTimeoutHandlerBase.cs:83`).
 
 ### ProcessManagerAggregateRoot<TIdentifierType>
 > MMCA.Common.Domain · `MMCA.Common.Domain.ProcessManagers` · `MMCA.Common/Source/Core/MMCA.Common.Domain/ProcessManagers/ProcessManagerAggregateRoot.cs:17` · Level 5 · class (abstract)
@@ -1790,9 +1798,9 @@ edge) are the primary references.
   would map into every adopter's EF model (`ProcessManagerAggregateRoot.cs:25-28`). Deriving from it
   therefore leaves migrations unchanged.
 - **Where it's used**: the `TProcess` constraint of both process handler bases
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs:42`,
-  `MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessDomainEventHandlerBase.cs:34`);
-  the timeout base calls `DecideTimeout` (`ProcessTimeoutHandlerBase.cs:67`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessTimeoutHandlerBase.cs:43`,
+  `MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessDomainEventHandlerBase.cs:35`);
+  the timeout base calls `DecideTimeout` (`ProcessTimeoutHandlerBase.cs:68`).
 - **Caveats / not-in-source**: whether an MMCA.ADC aggregate derives from it today is not determinable
   from the brief's usage sites, which list only MMCA.Common source and tests.
 
@@ -1829,7 +1837,7 @@ edge) are the primary references.
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:157`)
   from `ICurrentUserService`, `AmbientOrigin.FlattenRoles`, the tenant context and the correlation
   context, and exposed through `ApplicationDbContext.OutboxOriginAccessor`/`CurrentOutboxOrigin`
-  (`ApplicationDbContext.cs:183,189`, the latter falling back to `default`); read by
+  (`ApplicationDbContext.cs:168,174`, the latter falling back to `default`); read by
   [`OutboxMessage.FromDomainEvent`](#outboxmessage) to populate the row's five capture columns
   (`OutboxMessage.cs:194-198`, `UserPermissions` at 196).
 - **Caveats / not-in-source**: the struct itself does not restore anything, it only carries the values;
@@ -1945,8 +1953,8 @@ edge) are the primary references.
   per message (`InboxHandlerLoop.cs:49-50,79`). Implemented by
   [`EfInboxStore`](#efinboxstore) and [`NoOpInboxStore`](#noopinboxstore).
 - **Caveats / not-in-source**: both registrations live inside `AddBrokerMessaging`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:63`), which returns
-  early when the configured provider is in-process (`DependencyInjection.Messaging.cs:72-74`), so a monolith
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:66`), which returns
+  early when the configured provider is in-process (`DependencyInjection.Messaging.cs:75-77`), so a monolith
   host that never calls it has no `IInboxStore` in the container at all. That is consistent (nothing
   consumes the port without a broker consumer) but it does mean the inbox posture is a *broker-mode*
   decision, not a container-wide one.
@@ -1971,7 +1979,7 @@ edge) are the primary references.
   customer, so the off state is made loud exactly once, at startup, where it costs one log line and
   nothing per message. Because the inbox now **defaults to ON for every broker transport**
   (`MessageBusSettings.IsInboxEnabled`,
-  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:140`), reaching
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:141`), reaching
   this service means the host set `MessageBus:EnableInbox=false` deliberately, so the text reads as an
   opt-out record rather than a nudge about a default (`InboxDisabledWarningService.cs:12-17`). This is
   the deliberate opposite of the per-message success log in [`OutboxProcessor`](#outboxprocessor),
@@ -1990,12 +1998,12 @@ edge) are the primary references.
   startup log next to the rest of the boot sequence, where an operator reads it.
 - **Where it's used**: added by `AddBrokerMessaging` inside the `else` branch of the
   `IsInboxEnabled` check, immediately after the [`NoOpInboxStore`](#noopinboxstore) registration
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:157-162`, the
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:176-181`, the
   `AddHostedService` call at line 117). Covered by `InboxDisabledWarningServiceTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Inbox/InboxDisabledWarningServiceTests.cs:11`),
   which is what makes a log-only class testable at all (`[Rubric §14, Testability]`).
 - **Caveats / not-in-source**: because the whole registration sits inside `AddBrokerMessaging`, which
-  returns early for the in-process provider (`DependencyInjection.Messaging.cs:67-70`), a monolith host never
+  returns early for the in-process provider (`DependencyInjection.Messaging.cs:70-73`), a monolith host never
   sees this warning. That is correct (in-process dispatch does not redeliver) but it does mean the
   absence of the line is not by itself evidence that dedup is on.
 
@@ -2028,17 +2036,17 @@ edge) are the primary references.
   before the key was per handler, and such a row means every handler of that message already ran
   (`InboxMessage.cs:25-34`). `ProcessedOn` (`InboxMessage.cs:38`) is the UTC timestamp of the
   record. The shape only makes sense together with its EF configuration
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:977-1004`):
-  the table is `dbo.InboxMessages` (`ApplicationDbContext.cs:980`), `EventType` is capped at 500
-  non-Unicode characters (`ApplicationDbContext.cs:982`), `Consumer` is required, non-Unicode, capped
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:138-165`):
+  the table is `dbo.InboxMessages` (`ApplicationDbContext.FrameworkTables.cs:141`), `EventType` is capped at 500
+  non-Unicode characters (`ApplicationDbContext.FrameworkTables.cs:143`), `Consumer` is required, non-Unicode, capped
   at `InboxConsumerNameAttribute.MaxLength` and defaulted to `''` in the database so the migration that
-  adds it backfills every existing row with the legacy value (`ApplicationDbContext.cs:984-991`).
+  adds it backfills every existing row with the legacy value (`ApplicationDbContext.FrameworkTables.cs:145-152`).
   The pair carries a **unique** index named `IX_InboxMessages_MessageId_Consumer`, which replaces the
   old unique index on `MessageId` alone in the same migration (kept, it would reject the second
   handler's row), with the leading `MessageId` column still serving per-message lookups
-  (`ApplicationDbContext.cs:993-998`). `ProcessedOn` carries a second, non-unique index
-  `IX_InboxMessages_ProcessedOn` (`ApplicationDbContext.cs:1002-1003`) purely so the age-based retention
-  purge has something to seek instead of scanning the table (`ApplicationDbContext.cs:1000-1001`,
+  (`ApplicationDbContext.FrameworkTables.cs:154-159`). `ProcessedOn` carries a second, non-unique index
+  `IX_InboxMessages_ProcessedOn` (`ApplicationDbContext.FrameworkTables.cs:163-164`) purely so the age-based retention
+  purge has something to seek instead of scanning the table (`ApplicationDbContext.FrameworkTables.cs:161-162`,
   `[Rubric §12, Performance & Scalability]`).
 - **Why it's built this way**: separating `Id` (the PK for EF internals) from the business dedup key
   (the unique pair) follows the surrogate-key convention used elsewhere in the codebase, and the
@@ -2052,12 +2060,12 @@ edge) are the primary references.
   (`EfInboxRecorder.cs:52,77-80`); purged by [`OutboxCleanupService`](#outboxcleanupservice) when the
   inbox is enabled (`OutboxCleanupService.cs:220-225`, gated on `_inboxEnabled` at
   `OutboxCleanupService.cs:53` and called at `OutboxCleanupService.cs:119-121`); configured on every
-  relational context by `ApplicationDbContext.ConfigureInbox` (`ApplicationDbContext.cs:977`, called
-  from line 441) (G07).
+  relational context by `ApplicationDbContext.ConfigureInbox` (`ApplicationDbContext.FrameworkTables.cs:138`, called
+  from `ApplicationDbContext.Model.cs:173`) (G07).
 - **Caveats / not-in-source**: the type itself has **no** first-party reference (it is a plain POCO),
   so the links to `IInboxStore`/`IDomainEvent` above are conceptual, not compile dependencies. The
   configuration is skipped by the Cosmos context, which overrides `OnModelCreating`
-  (`ApplicationDbContext.cs:973-975`). There is also no tenant column: a tenant with its own database
+  (`ApplicationDbContext.FrameworkTables.cs:133-137`). There is also no tenant column: a tenant with its own database
   gets its own `InboxMessages` table instead (see [`OutboxCleanupService`](#outboxcleanupservice)).
 
 `[Rubric §10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
@@ -2095,15 +2103,15 @@ edge) are the primary references.
   zeroes it when the host has no inbox (`InboxSettings.cs:7-8`).
 - **Where it's used**: bound with `ValidateDataAnnotations` and `ValidateOnStart` in
   `AddInfrastructure`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:162-165`) and passed to
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:168-171`) and passed to
   the singleton [`InboxPosture`](#inboxposture) registered just below it
-  (`DependencyInjection.cs:169-171`); read straight from configuration in `AddBrokerMessaging`, falling
+  (`DependencyInjection.cs:175-177`); read straight from configuration in `AddBrokerMessaging`, falling
   back to a default instance when the section is absent, to compute the receive pipeline's horizon
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:113-116`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:121-124`).
   Exercised by `InboxPostureTests`, `OutboxCleanupServiceTests` and `OutboxAdministrationTests`.
 - **Caveats / not-in-source**: the two registration paths read the section independently (options
   binding in `AddInfrastructure`, a direct `Get<InboxSettings>()` in `AddBrokerMessaging`, which a
-  host wiring the broker without `AddInfrastructure` still honours, `DependencyInjection.Messaging.cs:110-112`);
+  host wiring the broker without `AddInfrastructure` still honours, `DependencyInjection.Messaging.cs:118-120`);
   the direct read does not run the `[Range]` validation itself.
 
 `[Rubric §10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
@@ -2151,21 +2159,21 @@ edge) are the primary references.
   [`InboxHandlerLoop`](group-14-module-system-composition.md#inboxhandlerloop) never skips
   (`InboxHandlerLoop.cs:57-65`), and the `RecordAsync` after each handler writes nothing
   (`InboxHandlerLoop.cs:76`). The handler-side half is off too: [`EfInboxRecorder`](#efinboxrecorder)
-  is registered only on the enabled branch (`DependencyInjection.Messaging.cs:149`), so
+  is registered only on the enabled branch (`DependencyInjection.Messaging.cs:168`), so
   [`ScopedIntegrationEventHandlerBase<TIntegrationEvent>`](#scopedintegrationeventhandlerbasetintegrationevent)
   resolves no `IInboxRecorder` and stages nothing (its optional `GetService<IInboxRecorder>()` call,
   `ScopedIntegrationEventHandlerBase.cs:81`).
 - **Why it's built this way**: the inbox resolves ON for a broker transport
-  (`MessageBusSettings.IsInboxEnabled`, `MessageBusSettings.cs:148`), so this store is the deliberate
+  (`MessageBusSettings.IsInboxEnabled`, `MessageBusSettings.cs:149`), so this store is the deliberate
   opt-out path for a host that cannot query the `InboxMessages` table yet, not a quiet default. Note
   that it is registered as a **singleton** while [`EfInboxStore`](#efinboxstore) is scoped
-  (`DependencyInjection.Messaging.cs:143,157`): a stateless no-op needs no per-request lifetime, an
+  (`DependencyInjection.Messaging.cs:162,176`): a stateless no-op needs no per-request lifetime, an
   EF-backed store that reads and writes through the consume scope's context does. The same `else` branch also registers
-  [`InboxDisabledWarningService`](#inboxdisabledwarningservice) (`DependencyInjection.Messaging.cs:162`), so
+  [`InboxDisabledWarningService`](#inboxdisabledwarningservice) (`DependencyInjection.Messaging.cs:181`), so
   choosing the Null Object is never silent (**[ADR-021](https://ivanball.github.io/docs/adr/021-consumer-inbox-idempotency.html)**).
 - **Where it's used**: registered as `IInboxStore` inside `AddBrokerMessaging` on the
   `else` branch of `settings.IsInboxEnabled`, that is when `MessageBus:EnableInbox=false` is set
-  explicitly (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:141-163`);
+  explicitly (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:160-182`);
   consumed by [`IntegrationEventConsumer<TEvent>`](#integrationeventconsumertevent).
 
 `[Rubric §10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
@@ -2199,10 +2207,10 @@ edge) are the primary references.
     process deserializes by shape, so a reference cycle in it is a modelling error (in practice an
     entity graph put on the wire), and the default reference handling refuses it with a
     `JsonException` at write time, inside the save that raised the event. Ignoring the cycle instead
-    wrote the back-reference as `null`, so the row looked healthy and the consumer silently received an
-    event with data missing. The `IntegrationEventPayloadsHoldNoEntities` architecture rule catches the
-    usual cause at build time, and rows written under the old cycle-ignoring options carry no reference
-    metadata, so they still read back. The field is `internal`, not private, so the broker wire
+    would write the back-reference as `null`, so the row would look healthy and the consumer would
+    silently receive an event with data missing. The `IntegrationEventPayloadsHoldNoEntities`
+    architecture rule catches the usual cause at build time, and rows written under cycle-ignoring
+    options carry no reference metadata, so they still read back. The field is `internal`, not private, so the broker wire
     serializes with this same instance (`BrokerWire.JsonOptions`): one options object, so the outbox hop
     and the broker hop cannot drift (lines 25-26). The same instance is reused on the read side (line
     225) so the read and the write can never disagree about the payload's shape.
@@ -2223,7 +2231,7 @@ edge) are the primary references.
   - **The claim lease** is the part worth slowing down for. `LockedUntil` is the UTC timestamp until
     which the row is leased to one processor replica, and its doc states the consequence plainly: rows
     with an unexpired lease are skipped by other replicas' polls, making scale-out safe by construction,
-    where before the lease two replicas could drain the same rows and double-dispatch every event
+    since without the lease two replicas would drain the same rows and double-dispatch every event
     (lines 63-66). `LockToken` is the claim token written together with the lease, so the claiming
     replica processes only rows carrying **its own** token, which is what stops a race between two claim
     updates from handing the same row to both (lines 71-73).
@@ -2231,9 +2239,9 @@ edge) are the primary references.
     the row, null while it is still pending or once it is processed; a dead-lettered row is never
     claimed again until an operator replays it through `IOutboxAdministration.ReplayDeadLettersAsync`,
     which clears this column and `DeadLetterReason` (lines 81-84). The doc names why it is a column
-    rather than a reading of `RetryCount` against `Outbox:MaxRetries` (lines 86-90): with the implicit
-    rule, raising the setting silently replayed every dead letter the old value had produced, and
-    lowering it silently abandoned rows that were still pending. Now the setting only decides WHEN a
+    rather than a reading of `RetryCount` against `Outbox:MaxRetries` (lines 86-90): with an implicit
+    rule, raising the setting would silently replay every dead letter the old value had produced, and
+    lowering it would silently abandon rows that were still pending. The setting only decides WHEN a
     failing row is abandoned, whether it IS abandoned is recorded on the row, and the dead-letter
     retention window runs from this stamp. `DeadLetterReason` carries the same value the
     `outbox.dead_letter.count` metric is tagged with (`retries_exhausted` or `type_unresolvable`), while
@@ -2245,7 +2253,7 @@ edge) are the primary references.
     those flags, so a parent-based sampler exports the delivery span only when the request itself was
     sampled, and a null (no ambient activity, or a row written before the column existed) reads as not
     sampled (lines 110-114, consumed at
-    `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:1289`).
+    `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:234`).
   - **Ordering key** (`OutboxMessage.cs:128`): `OrderingKey?`, copied from an event implementing
     [`IHasOrderingKey`](group-02-domain-building-blocks.md#ihasorderingkey). Its doc gives the
     invariant the processor enforces (lines 119-125): a row carrying a key is not claimed while an
@@ -2302,21 +2310,28 @@ edge) are the primary references.
   (`minReplicas: 1`) into the data model; and the explicit dead-letter pair makes abandonment a fact
   about the row rather than a function of a setting that can change. The EF configuration completes the
   picture
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:902-970`):
-  table `dbo.OutboxMessages` (line 908), bounded columns for `EventType` (500, non-Unicode, line 910),
-  `LastError` (4000, line 912), `DeadLetterReason` (256, non-Unicode, line 919) and `OrderingKey` (200,
-  line 925), and three **filtered** indexes, each with its reason written above it:
-  `IX_OutboxMessages_Pending` (line 950), filtered to `ProcessedOn IS NULL`, whose included
+  (`ConfigureOutbox`,
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:63-131`,
+  called from `ApplicationDbContext.Model.cs:170`):
+  table `dbo.OutboxMessages` (line 69), bounded columns for `EventType` (500, non-Unicode, line 71),
+  `LastError` (4000, line 73), `TraceId`/`SpanId` (64, non-Unicode, lines 74-75), `DeadLetterReason`
+  (256, non-Unicode, line 80), `OrderingKey` (200, non-Unicode, line 86) and the captured `TenantId`,
+  `UserRoles` (512) and `CorrelationId` (64) (lines 93-95), with `UserPermissions` left unbounded on
+  purpose because a truncated list would deny deferred work the inline request was allowed to run
+  (lines 97-100); and three **filtered** indexes, each with its reason written above it:
+  `IX_OutboxMessages_Pending` (line 111), filtered to `ProcessedOn IS NULL`, whose included
   `DeadLetteredOn` and `LockedUntil` let the poll's filter columns ride along without a key lookup
-  (lines 941-949); `IX_OutboxMessages_Processed` (line 957) so the six-hourly retention sweep does not
-  scan the largest partition of the table; and `IX_OutboxMessages_Ordering` (line 969) keyed on
-  `(OrderingKey, OccurredOn)`, carrying `DeadLetteredOn` (line 967) and filtered to keyed pending rows
-  (line 968), so the claim's predecessor test is a seek and a host that never declares an ordering key
-  carries an empty index.
+  (lines 102-110); `IX_OutboxMessages_Processed` (line 118) so the six-hourly retention sweep does not
+  scan the largest partition of the table; and `IX_OutboxMessages_Ordering` (line 130) keyed on
+  `(OrderingKey, OccurredOn)`, carrying `DeadLetteredOn` (line 128) and filtered to keyed pending rows
+  (line 129), so the claim's predecessor test is a seek and a host that never declares an ordering key
+  carries an empty index. The engine argument only quotes the partial-index predicates and shapes the
+  included-column annotation; columns, indexes and names are the same on every relational engine
+  (lines 58-61).
 - **Where it's used**: written by the `SaveChanges` capture in
   [`DomainEventSaveChangesInterceptor`](group-07-persistence-ef-core.md#domaineventsavechangesinterceptor)
-  (`DomainEventSaveChangesInterceptor.cs:293`), by [`InProcessEventBus`](#inprocesseventbus)
-  (`InProcessEventBus.cs:139`) and by [`BrokerEventBus`](#brokereventbus) (`BrokerEventBus.cs:86`);
+  (`DomainEventSaveChangesInterceptor.cs:299`), by [`InProcessEventBus`](#inprocesseventbus)
+  (`InProcessEventBus.cs:139`) and by [`BrokerEventBus`](#brokereventbus) (`BrokerEventBus.cs:85`);
   read, claimed and dispatched by the [`OutboxProcessor`](#outboxprocessor); dispatched in-process and
   handed back by [`InProcessDispatch`](#inprocessdispatch); marked processed in bulk by
   [`OutboxFinalizer`](#outboxfinalizer); listed, replayed and republished by
@@ -2385,7 +2400,7 @@ edge) are the primary references.
   if it is, how long its rows deduplicate (`InboxPosture.cs:5-12`). It turns two settings into one
   resolved answer.
 - **Depends on**: [`InboxSettings`](#inboxsettings) (Level 0) for `RetentionDays` and
-  `MessageBusSettings` (`MessageBusSettings.IsInboxEnabled`, `MessageBusSettings.cs:148`), both taken
+  `MessageBusSettings` (`MessageBusSettings.IsInboxEnabled`, `MessageBusSettings.cs:149`), both taken
   by the constructor (`InboxPosture.cs:18`); BCL `TimeSpan`.
 - **Concept introduced, one rule for every reader of the dedup horizon.** `[Rubric §6, CQRS &
   Event-Driven]` and `[Rubric §29, Resilience & Business Continuity]`. Three places need the inbox
@@ -2412,18 +2427,18 @@ edge) are the primary references.
   nullable `TimeSpan` lets every reader express "no horizon" as a single pattern match
   (`_inboxHorizon is { } horizon`) instead of two flag checks.
 - **Where it's used**: registered as a singleton by `AddInfrastructure`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:169-171`); taken by
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:175-177`); taken by
   [`OutboxCleanupService`](#outboxcleanupservice), which reads `RetentionDays` into its inbox window
   (`OutboxCleanupService.cs:54,74`), and by [`OutboxAdministration`](#outboxadministration), which reads
   `IsEnabled` and `Horizon` (`OutboxAdministration.cs:44,86-87`) and refuses a republish window that
   starts before the horizon (`OutboxAdministration.cs:347`). `AddBrokerMessaging` builds its own
   instance from configuration and passes its `Horizon` to the `BrokerReceivePipeline`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:113-117`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:121-125`),
   which dead-letters an event older than the horizon with reason `past-inbox-horizon`, without running
-  its handlers (`BrokerReceivePipeline.cs:43,112-118`). Covered by `InboxPostureTests`.
+  its handlers (`BrokerReceivePipeline.cs:45,133-139`). Covered by `InboxPostureTests`.
 - **Caveats / not-in-source**: the broker registration constructs a second, unregistered instance
   rather than resolving the singleton, so that a host wiring the broker without `AddInfrastructure`
-  still honours the horizon (`DependencyInjection.Messaging.cs:110-112`); both instances apply the
+  still honours the horizon (`DependencyInjection.Messaging.cs:118-120`); both instances apply the
   same constructor rule.
 
 `[Rubric §10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
@@ -2484,7 +2499,7 @@ edge) are the primary references.
   in-process dispatch path, where the same handler classes also run, from staging rows no broker
   delivery will ever check (**[ADR-021](https://ivanball.github.io/docs/adr/021-consumer-inbox-idempotency.html)**).
 - **Where it's used**: registered as the scoped `IInboxRecorder` only when the inbox is enabled
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:149`);
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:168`);
   `Stage` is called by
   [`ScopedIntegrationEventHandlerBase<TIntegrationEvent>`](#scopedintegrationeventhandlerbasetintegrationevent)
   through an optional `GetService<IInboxRecorder>()`
@@ -2572,8 +2587,8 @@ edge) are the primary references.
   **[ADR-021](https://ivanball.github.io/docs/adr/021-consumer-inbox-idempotency.html)** is the governing decision.
 - **Where it's used**: registered as the scoped `IInboxStore` whenever
   `MessageBusSettings.IsInboxEnabled` resolves true, which for a broker transport is the default
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:141-143`;
-  `MessageBusSettings.cs:148`); read once per message and recorded per handler by
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:160-162`;
+  `MessageBusSettings.cs:149`); read once per message and recorded per handler by
   [`InboxHandlerLoop`](group-14-module-system-composition.md#inboxhandlerloop)
   (`InboxHandlerLoop.cs:58,76`) for both
   [`IntegrationEventConsumer<TEvent>`](#integrationeventconsumertevent) and
@@ -2590,7 +2605,7 @@ edge) are the primary references.
 `[Rubric §10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
 
 ### IOutboxSignal
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Outbox.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/IOutboxSignal.cs:8` · Level 0 · interface
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Outbox.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/IOutboxSignal.cs:9` · Level 0 · interface
 
 - **What it is**: a wake-up signal between the producer (the code that has just committed outbox rows)
   and the [`OutboxProcessor`](#outboxprocessor) background service, so the processor wakes the instant
@@ -2607,18 +2622,18 @@ edge) are the primary references.
   the producer calls `Signal()` right after committing outbox entries, and the processor, parked on
   `WaitAsync(timeout, ct)`, returns at once. Dispatch latency collapses from "up to the polling
   interval" to near zero in the common case, while the timeout stays as a safety net.
-- **Walkthrough**: `Signal()` (`IOutboxSignal.cs:11`) is synchronous and unblocks any waiter, so it is
+- **Walkthrough**: `Signal()` (`IOutboxSignal.cs:12`) is synchronous and unblocks any waiter, so it is
   safe to call from the same thread that just finished `SaveChangesAsync`.
-  `WaitAsync(TimeSpan timeout, CancellationToken cancellationToken)` (`IOutboxSignal.cs:20`) is what
+  `WaitAsync(TimeSpan timeout, CancellationToken cancellationToken)` (`IOutboxSignal.cs:21`) is what
   the processor loop awaits at the bottom of every cycle, returning when either signalled or the
   timeout elapses; the doc names it as the replacement for polling delays
-  (`IOutboxSignal.cs:13-19`).
+  (`IOutboxSignal.cs:14-20`).
 - **Why it's built this way**: keeping the wake-up an interface lets a test inject a controllable
   signal and drive the processor deterministically without real timers, a `[Rubric §14, Testability]`
   injection point, and it keeps the `SemaphoreSlim` detail (including its one-permit cap) out of every
   call site.
 - **Where it's used**: registered as a singleton by `AddInfrastructure`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:286`). `Signal()` is
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:293`). `Signal()` is
   called by
   [`DomainEventSaveChangesInterceptor`](group-07-persistence-ef-core.md#domaineventsavechangesinterceptor)
   at four call sites in
@@ -2628,13 +2643,13 @@ edge) are the primary references.
   integration events were written (`:425`), and in the catch path after a failed dispatch or
   finalize (`:440`);
   by [`BrokerEventBus`](#brokereventbus) after writing its outbox batch
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:107`), and by
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:106`), and by
   [`OutboxAdministration`](#outboxadministration) after a replay
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxAdministration.cs:207`)
   and after a republish (`OutboxAdministration.cs:292`).
   `WaitAsync` is handed by the [`OutboxProcessor`](#outboxprocessor) to the shared
   `PollingLoop.RunAsync` as its wait delegate
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:150`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:143`),
   which awaits it between cycles
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs:99`),
   with the duration computed from [`OutboxCycleResult`](#outboxcycleresult).
@@ -2667,10 +2682,11 @@ edge) are the primary references.
   the Infrastructure layer where the only two participants live.
 - **Where it's used**: returned by `OutboxProcessor.ProcessPendingMessagesAsync` after aggregating the
   per-target results
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:186`),
-  produced per source by `ProcessSourceAsync` (`OutboxProcessor.cs:242,253,270-274`), and consumed by
-  `ExecuteAsync` to either continue immediately (`OutboxProcessor.cs:162-166`) or wait for the
-  duration `ComputeWaitTime` derives from it (`OutboxProcessor.cs:164-169`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:179`),
+  produced per source by `ProcessSourceAsync` (`OutboxProcessor.cs:216,227,250`), and consumed by
+  `ExecuteAsync`, which projects it for `PollingLoop` (`OutboxProcessor.cs:138`) so the loop either
+  continues immediately or waits for the
+  duration `ComputeWaitTime` derives from it (`PollingLoop.cs:86-99`, `:117-134`).
 
 `[Rubric §10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
 
@@ -2688,10 +2704,10 @@ edge) are the primary references.
   framework's defaults explain themselves. Outbox registration is a **transport** decision, not a
   persistence one: `MessageBusSettings.IsOutboxEnabled` resolves to `false` for the in-process
   provider unless `MessageBus:EnableOutbox` says otherwise
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:176`), and in
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:177`), and in
   that mode neither [`OutboxProcessor`](#outboxprocessor) nor
   [`OutboxCleanupService`](#outboxcleanupservice) is registered
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:298-306`). The delivery
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:305-313`). The delivery
   guarantee changes with it: events reach their handlers synchronously inside the raising process, and
   a crash between the commit and the dispatch loses them. The class doc states that this is the right
   trade for a single-process application and the wrong one to discover from an absent hosted service
@@ -2709,7 +2725,7 @@ edge) are the primary references.
   is the **default** posture of an in-process host rather than an opt-out of a safety feature, and a
   warning on every small application's startup would train operators to ignore the category.
 - **Where it's used**: registered by `AddInfrastructure` in the `else` branch of the outbox gate
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:303-306`), so a host
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:310-313`), so a host
   either gets the two outbox background services or gets this notice, never both and never neither.
 
 `[Rubric §10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
@@ -2752,7 +2768,7 @@ edge) are the primary references.
     operational caveat that matters most: the gauge reports what **this** instance last observed, not a
     cluster-wide depth, so with several replicas each publishes its own view and the values must be
     read per instance and never summed into a fleet total. The count uses the same predicate as the
-    poll (unprocessed, retries not exhausted, not under an unexpired lease), so rows another replica
+    poll (unprocessed, not dead-lettered, not under an unexpired lease), so rows another replica
     currently holds are excluded, and a source whose database is unreachable contributes zero for that
     cycle rather than holding a stale value.
   - `OldestPendingAgeGauge` (`outbox.oldest_pending.age`, unit seconds, `OutboxMetrics.cs:98-102`) is
@@ -2776,21 +2792,21 @@ edge) are the primary references.
   lock-free while the processor writes them from its own loop. Making the depth a *gauge fed by the
   cycle* rather than an independent query means the steady state pays no extra database round-trip:
   see `CountPendingAsync`, which derives the depth from the fetch itself unless the batch came back
-  saturated (`OutboxProcessor.cs:299-320`).
-- **Where it's used**: `DeadLetterCounter` on both dead-letter paths (`OutboxProcessor.cs:1215-1218` for
-  an unresolvable type, `:700-703` for exhausted retries); `ProcessedCounter` and
-  `DispatchLagHistogram` on the success path (`OutboxProcessor.cs:1101,1106-1108`); `SetOldestPendingAge`
-  per source right after its fetch (`OutboxProcessor.cs:226-228`); and `SetPendingDepth` once per
-  cycle after every target has been drained (`OutboxProcessor.cs:184`).
+  saturated (`OutboxProcessor.Fetch.cs:47-68`).
+- **Where it's used**: `DeadLetterCounter` on both dead-letter paths (`OutboxProcessor.Retry.cs:131-134` for
+  an unresolvable type, `:81-84` for exhausted retries); `ProcessedCounter` and
+  `DispatchLagHistogram` on the success path (`OutboxProcessor.Outcomes.cs:192,197-199`); `SetOldestPendingAge`
+  per source right after its fetch (`OutboxProcessor.Fetch.cs:28-30`); and `SetPendingDepth` once per
+  cycle after every target has been drained (`OutboxProcessor.cs:177`).
 - **Caveats / not-in-source**: the circuit-open signal the processor emits alongside these lives on a
   *different* meter,
   [`BrokerMetrics.CircuitOpenCounter`](group-14-module-system-composition.md#brokermetrics), not on
-  `OutboxMetrics` (`OutboxProcessor.cs:783-785`).
+  `OutboxMetrics` (`OutboxProcessor.Retry.cs:62-64`).
 
 `[Rubric §10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
 
 ### EventNameResolver
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Outbox.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/EventNameResolver.cs:19` · Level 1 · class (internal static)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Outbox.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/EventNameResolver.cs:18` · Level 1 · class (internal static)
 
 - **What it is**: the one cached lookup of the name an event is **stored** under, shared by the two
   places a stored identity is written: the outbox row and the inbox dedup key. It is also the reverse
@@ -2808,21 +2824,21 @@ edge) are the primary references.
   assembly orphans every row already written under the old name, and the processor eventually
   dead-letters them. `EventNameAttribute` declares a stable identity instead, and this resolver is the
   single place that decides which of the two a given event uses. Crucially, adoption is **opt-in and
-  backward-compatible**: an event without the attribute keeps exactly the identity it had before this
-  type existed, the assembly-qualified name in the outbox and the short type name in the inbox
-  (`EventNameResolver.cs:7-18`), so rows already in flight are unaffected.
+  backward-compatible**: an event without the attribute keeps the default identity, the
+  assembly-qualified name in the outbox and the short type name in the inbox
+  (`EventNameResolver.cs:7-17`), so rows already in flight are unaffected.
 - **Walkthrough**
-  - `DeclaredNameCache` (`EventNameResolver.cs:26`) is a `ConcurrentDictionary<Type, string?>`. Caching
+  - `DeclaredNameCache` (`EventNameResolver.cs:25`) is a `ConcurrentDictionary<Type, string?>`. Caching
     `null` matters as much as caching a hit: the common unannotated case then pays one reflection lookup
     per type per process rather than one per event instance (lines 21-25).
-  - `GetDeclaredName(Type)` (`EventNameResolver.cs:35-38`) reads the attribute with
+  - `GetDeclaredName(Type)` (`EventNameResolver.cs:34-37`) reads the attribute with
     `inherit: false`, so a derived event never silently borrows its base's identity (lines 28-32).
-  - `GetStorageName(Type)` (`EventNameResolver.cs:47-51`) is the outbox side: the declared name when
+  - `GetStorageName(Type)` (`EventNameResolver.cs:46-50`) is the outbox side: the declared name when
     present, otherwise `AssemblyQualifiedName`, falling back to `FullName` then `Name` for the exotic
     types that have neither.
-  - `GetInboxName(Type)` (`EventNameResolver.cs:59-60`) is the inbox side: the declared name when
+  - `GetInboxName(Type)` (`EventNameResolver.cs:58-59`) is the inbox side: the declared name when
     present, otherwise the **short** type name, which is what every existing inbox row already holds.
-  - `FindTypeByDeclaredName(string)` (`EventNameResolver.cs:76-82`) is the reverse lookup for a stored
+  - `FindTypeByDeclaredName(string)` (`EventNameResolver.cs:75-81`) is the reverse lookup for a stored
     name that is not a CLR name: it scans the loaded, non-dynamic assemblies for the type declaring
     that name. Two performance details are deliberate (lines 69-73): the LINQ query stays lazy so the
     scan stops at the first match instead of materializing every loaded type, and `Type.IsDefined` comes
@@ -2830,7 +2846,7 @@ edge) are the primary references.
     annotated types pay for construction. It is reached once per stored name that resolves, because the
     caller caches only a successful result; a name that matches nothing is scanned again on its retry
     (lines 62-68).
-  - `GetLoadableTypes(Assembly)` (`EventNameResolver.cs:91-101`) catches `ReflectionTypeLoadException`
+  - `GetLoadableTypes(Assembly)` (`EventNameResolver.cs:90-100`) catches `ReflectionTypeLoadException`
     and degrades to `ex.Types.OfType<Type>()`, the subset that did load, so one unloadable type cannot
     stop a scan whose answer may live in a later assembly.
 - **Why it's built this way**: putting the decision in one static class is what keeps the outbox and
@@ -2850,7 +2866,7 @@ edge) are the primary references.
   [`UpcastingIntegrationEventConsumer<TEvent>`](group-14-module-system-composition.md#upcastingintegrationeventconsumertevent)
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/UpcastingIntegrationEventConsumer.cs:73`).
 - **Caveats / not-in-source**: `FindTypeByDeclaredName` searches only **loaded** assemblies
-  (`EventNameResolver.cs:77`), which is precisely why the processor treats the first unresolvable
+  (`EventNameResolver.cs:76`), which is precisely why the processor treats the first unresolvable
   attempt as transient (see `HandleUnresolvableType` under [`OutboxProcessor`](#outboxprocessor)).
   Uniqueness of a declared name across a host's events is a documented requirement of the attribute
   (`EventNameAttribute.cs:20-24`), not something this resolver enforces.
@@ -2890,7 +2906,7 @@ edge) are the primary references.
   the "at-least-once is fine, duplicates are absorbed" instinct that runs through this whole group in one
   place rather than two.
 - **Where it's used**: registered as the singleton `IOutboxSignal` by `AddInfrastructure`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:286`). Its callers are
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:293`). Its callers are
   listed under [`IOutboxSignal`](#ioutboxsignal). Note the registration is unconditional, above the
   outbox gate, so the producers can signal without checking whether a processor exists.
 
@@ -2911,7 +2927,7 @@ edge) are the primary references.
 - **Concept introduced, options binding with a static `SectionName`.** Note the convention that runs
   through every settings class in the framework: `public static readonly string SectionName = "Outbox";`
   (`OutboxSettings.cs:13`) is the single source of truth for the section name, referenced at the bind
-  call instead of duplicating the literal (`DependencyInjection.cs:157`). The properties are
+  call instead of duplicating the literal (`DependencyInjection.cs:163`). The properties are
   `init`-only, so once materialized from configuration they are immutable for the process lifetime.
 
   `[Rubric §6, CQRS & Event-Driven]` assesses how reliably state changes turn into dispatched events.
@@ -2933,16 +2949,16 @@ edge) are the primary references.
   changing the value neither replays existing dead letters nor abandons rows that are still pending
   (`:19-24`). `LeaseSeconds` (`:100`) claims a batch for a replica so concurrent replicas never
   double-dispatch, and expires so a dead replica's rows become claimable again (`:90-93`, applied at
-  `OutboxProcessor.cs:227`). The lease is checked before each row is dispatched and renewed for the
+  `OutboxProcessor.cs:220`). The lease is checked before each row is dispatched and renewed for the
   rows not yet dispatched only once less than half of it remains, so half the lease must comfortably
   exceed the time to dispatch one message, not a whole batch; local domain-event rows, and the rows
   [`InProcessEventBus`](#inprocesseventbus) publishes, are also inserted under it while their
   in-process dispatch runs (`:93-97`). `RetryBackoffBaseSeconds` (`:117`) makes the retry cadence
   explicit: attempt `n` waits `base * 2^(n-1)`, multiplied by a jitter factor in [0.8, 1.2] so rows
   that failed together do not retry in lockstep, then capped at `LeaseSeconds` (`:102-106`,
-  implemented at `OutboxProcessor.cs:1244-1245`). The remark is worth reading as a design lesson:
-  before this setting existed the claim was simply never cleared on failure, so the real retry cadence
-  was an accident of the lease (300s) rather than a decision (`:108-115`).
+  implemented at `OutboxProcessor.Retry.cs:160-161`). The remark is worth reading as a design lesson:
+  without this setting the claim would simply never be cleared on failure, so the real retry cadence
+  would be an accident of the lease (300s) rather than a decision (`:108-115`).
 
   `[Rubric §30, Compliance, Privacy & Data Governance]` assesses bounded retention. The two outbox
   retention windows are independent: `RetentionDays` set to `0` keeps processed rows forever but
@@ -2963,22 +2979,22 @@ edge) are the primary references.
   [`IEventBus`](#ieventbus) are written, defaulting to the top-level connection strings so
   single-database behavior is preserved. It is a per-write target, not a global switch: the doc is
   explicit that the PROCESSOR still drains the outbox table of every relational physical source in use
-  (`:64-65`, and see `OutboxProcessor.cs:153-161`).
+  (`:64-65`, and see `OutboxProcessor.cs:146-154`).
 - **Walkthrough**: one static field then eleven `init` properties, nine of them `[Range]`-validated.
   - `SectionName` (`OutboxSettings.cs:13`): static readonly `"Outbox"`, the bind key.
   - `BatchSize` (`:16-17`): `[Range(1, 1000)]`, default `50`; messages per cycle, used both to size the
-    fetch (`OutboxProcessor.cs:340`, cut by `Take` at `:404`) and to decide whether more eligible work
-    remains or a backlog count is needed (`OutboxProcessor.cs:253`, `:306`).
+    fetch (`OutboxProcessor.Fetch.cs:88`, cut by `Take` at `:152`) and to decide whether more eligible work
+    remains or a backlog count is needed (`OutboxProcessor.cs:246`, `OutboxProcessor.Fetch.cs:54`).
   - `MaxRetries` (`:25-26`): `[Range(1, 20)]`, default `5`; delivery attempts before a failing message
     is dead-lettered, which the processor does by stamping `DeadLetteredOn` when `RetryCount` reaches
-    it (`OutboxProcessor.cs:795-801`); the poll then excludes the row by that stamp, not by comparing
+    it (`OutboxProcessor.Retry.cs:74-80`); the poll then excludes the row by that stamp, not by comparing
     against this setting. The first unresolvable-type failure is only re-scheduled when
     `MaxRetries > 1`, so `1` is honored as "the host asked for no retries at all"
-    (`OutboxProcessor.cs:1202`).
+    (`OutboxProcessor.Retry.cs:118`).
   - `PollingIntervalSeconds` (`:35-36`): `[Range(1, 3600)]`, default `2`; the fallback interval.
   - `ProcessingDelaySeconds` (`:49-50`): `[Range(0, 600)]`, default `0` (no initializer, so the
     `int` default); the eligibility delay, applied as a cutoff on the message timestamp
-    (`OutboxProcessor.cs:206`, `:214`).
+    (`OutboxProcessor.cs:199`, `:207`).
   - `DataSource` (`:58`): default `DataSource.SQLServer`; must be a relational provider that supports
     the outbox table (SQL Server, PostgreSQL or SQLite, `:54-55`), since the outbox is a table.
   - `DatabaseName` (`:67`): default `DataSourceKey.DefaultName`; the logical source name paired with
@@ -3011,17 +3027,17 @@ edge) are the primary references.
   mid-cycle
   (**[ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html)**).
 - **Where it's used**: bound with `.ValidateDataAnnotations().ValidateOnStart()` in `AddInfrastructure`
-  (`DependencyInjection.cs:156-159`). Consumed by [`OutboxProcessor`](#outboxprocessor)
-  (`OutboxProcessor.cs:64`, `:69`) and [`OutboxCleanupService`](#outboxcleanupservice)
+  (`DependencyInjection.cs:162-165`). Consumed by [`OutboxProcessor`](#outboxprocessor)
+  (`OutboxProcessor.cs:57`, `:62`) and [`OutboxCleanupService`](#outboxcleanupservice)
   (`OutboxCleanupService.cs:53`, `:60`, its two outbox windows at `:63` and `:69-71`) for batching,
   retry pacing and retention; by [`OutboxAdministration`](#outboxadministration) for its target
   selection (`OutboxAdministration.cs:366`); by both event buses to pick the write target when
   publishing an integration event ([`InProcessEventBus`](#inprocesseventbus) `InProcessEventBus.cs:55`,
-  `:78`; [`BrokerEventBus`](#brokereventbus) `BrokerEventBus.cs:36`, `:67`); and by
+  `:78`; [`BrokerEventBus`](#brokereventbus) `BrokerEventBus.cs:35`, `:67`); and by
   [`EfInboxStore`](#efinboxstore), which deliberately reuses the same `DataSource`/`DatabaseName` pair
   so the inbox lands in the consumer's own database (`EfInboxStore.cs:36`, `:217`).
 - **Caveats**: `BrokerEventBus` throws when the resolved target does not support the outbox table,
-  naming both configuration keys in the message (`BrokerEventBus.cs:77`), so an outbox pointed at
+  naming both configuration keys in the message (`BrokerEventBus.cs:76`), so an outbox pointed at
   Cosmos fails on first publish rather than at bind time; the `[Range]` attributes cannot express
   "relational engines only". `CleanupIntervalHours` is one cadence for all three sweeps; there is no
   per-sweep interval.
@@ -3029,16 +3045,16 @@ edge) are the primary references.
 `[Rubric §10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
 
 ### ClaimedBatch
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Outbox.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:1361` · Level 10 · class (private sealed, nested in `OutboxProcessor`)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Outbox.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:280` · Level 10 · class (private sealed, nested in `OutboxProcessor`)
 
 - **What it is**: the per-batch state object [`OutboxProcessor`](#outboxprocessor) threads through
   dispatch. It holds one claimed batch's progress: the claimed rows in dispatch order, the lock token
   every renewal and stamp is guarded by, this replica's current lease expiry, the delivered rows
   waiting for their batched stamp, and the rows a lease renewal found under another token (type doc,
-  `OutboxProcessor.cs:1355-1360`).
+  `OutboxProcessor.cs:274-279`).
 - **Depends on**: [`OutboxMessage`](#outboxmessage) (this group) only. It is a primary-constructor
   class `ClaimedBatch(List<OutboxMessage> messages, Guid lockToken, DateTime leaseUntil)`
-  (`OutboxProcessor.cs:1361`) with no behavior of its own.
+  (`OutboxProcessor.cs:280`) with no behavior of its own.
 - **Concept introduced, batch state as one mutable carrier instead of loose locals.**
   `[Rubric §29, Resilience]` (lease-guarded, crash-tolerant delivery) and `[Rubric §12, Performance &
   Scalability]` (set-based stamping). Five members carry the whole protocol: `Messages` (get-only list
@@ -3048,12 +3064,12 @@ edge) are the primary references.
   a renewal found re-claimed by another replica, line 1182, so they are skipped rather than
   dispatched twice).
 - **Walkthrough**: `DispatchMessagesAsync` builds it from the claimed rows, the batch's `lockToken` and
-  the `claimLeaseUntil` the claim wrote (`OutboxProcessor.cs:618`), then hands it to
+  the `claimLeaseUntil` the claim wrote (`OutboxProcessor.Dispatch.cs:64`), then hands it to
   `DispatchRowsAsync` and `FlushDeliveredAsync`. `RenewLeaseIfDueAsync` reads `LeaseUntil` against the
-  injected clock and reports a row lost when its id is in `LostIds` (lines 677-684);
-  `RecordOutcomeAsync` appends a delivered row to `PendingStamps` (line 704);
-  `RenewRemainingLeasesAsync` writes the new `LeaseUntil` and unions into `LostIds` (lines 839-842);
-  `FlushDeliveredAsync` drains `PendingStamps` chunk by chunk (lines 862-896).
+  injected clock and reports a row lost when its id is in `LostIds` (`OutboxProcessor.Claim.cs:146-153`);
+  `RecordOutcomeAsync` appends a delivered row to `PendingStamps` (`OutboxProcessor.Outcomes.cs:25`);
+  `RenewRemainingLeasesAsync` writes the new `LeaseUntil` and unions into `LostIds` (`OutboxProcessor.Claim.cs:199-202`);
+  `FlushDeliveredAsync` drains `PendingStamps` chunk by chunk (`OutboxProcessor.Outcomes.cs:111-141`).
 - **Why it's built this way**: delivered rows are no longer stamped one UPDATE per row, so something
   has to remember them between the delivery and the flush, and the flush has to run from several
   places (end of batch, before a renewal, early exit). One object passed by reference keeps those
@@ -3079,10 +3095,10 @@ edge) are the primary references.
   Event-Driven]` (in-process delivery that does not let one event's handler take the others down)
   and `[Rubric §29, Resilience & Business Continuity]` (a failure is handed to the durable retry path
   instead of being lost or re-running work that already succeeded). The class doc for the backed path
-  states the problem it fixed (`InProcessDispatch.cs:16-21`): dispatching the whole set in one call
-  stopped at the first throwing event with nothing marked processed, so the outbox processor re-ran the
-  handlers of every event BEFORE the failure, and the events after it waited for a poll they did not
-  need.
+  states the problem it avoids (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/InProcessDispatch.cs:17-21`):
+  dispatching the whole set in one call would stop at the first throwing event with nothing marked
+  processed, so the outbox processor would re-run the handlers of every event BEFORE the failure, and
+  the events after it would wait for a poll they do not need.
 - **Walkthrough**
   - **`DispatchBackedAsync`** (`InProcessDispatch.cs:36-74`) takes the events and their backing outbox
     rows as parallel lists, one row per event in the same order (parameter docs, lines 30-35), and
@@ -3122,7 +3138,7 @@ edge) are the primary references.
   `DispatchBackedAsync` at `:144`, `ReleaseLeaseAsync` at `:152` and `:159`) and by
   [`DomainEventSaveChangesInterceptor`](group-07-persistence-ef-core.md#domaineventsavechangesinterceptor)
   (`DispatchUnbackedAsync` at
-  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:414`,
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:425`,
   `DispatchBackedAsync` at `:405`, `ReleaseLeaseAsync` at `:420` and `:437`).
 - **Caveats / not-in-source**: the isolation is per event, not per handler: the dispatcher runs one
   event's handlers in sequence, so a throwing handler still skips the handlers registered after it for
@@ -3177,45 +3193,52 @@ edge) are the primary references.
   [ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html)'s in-process dispatch
   stays cheap; the durability net is the background [`OutboxProcessor`](#outboxprocessor), which
   deliberately does **not** use this helper (it writes each row's outcome as the row completes, through
-  its own `StampAsync` update guarded by the batch's lock token, `OutboxProcessor.cs:1156-1177`, because it
+  its own `StampAsync` update guarded by the batch's lock token, `OutboxProcessor.Outcomes.cs:247-268`, because it
   must persist `RetryCount`, `LastError` and lease changes and drop an outcome whose lease another
   replica has taken).
 - **Where it's used**: `MarkProcessedAsync` is called by
   [`DomainEventSaveChangesInterceptor`](group-07-persistence-ef-core.md#domaineventsavechangesinterceptor)
-  right after the local dispatch (`DomainEventSaveChangesInterceptor.cs:428`), and `ReleaseLeaseAsync`
+  right after the local dispatch (`DomainEventSaveChangesInterceptor.cs:439`), and `ReleaseLeaseAsync`
   by [`InProcessDispatch`](#inprocessdispatch)'s own `ReleaseLeaseAsync` helper, which passes
   `CancellationToken.None` (`InProcessDispatch.cs:134`); the interceptor reaches that helper on its
-  failure paths (`DomainEventSaveChangesInterceptor.cs:435,452`). `MarkProcessedAsync` is also called by
+  failure paths (`DomainEventSaveChangesInterceptor.cs:446,463`). `MarkProcessedAsync` is also called by
   [`InProcessEventBus`](#inprocesseventbus) after writing and dispatching an integration-event batch
   (`InProcessEventBus.cs:180`).
 
 `[Rubric §10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
 
 ### OutboxProcessor
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Outbox.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:61` · Level 13 · class (public sealed partial, `BackgroundService`)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Persistence.Outbox.Processing` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Claim.cs:7` · Level 14 · class (public sealed partial, `BackgroundService`)
 
 - **What it is**: the background service that drains every outbox table the host owns, claims rows under
   a lease, and dispatches the [`OutboxMessage`](#outboxmessage)s. It is the engine of at-least-once
   delivery ([ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html)) and the most
-  intricate type in this group.
+  intricate type in this group. The class is split across seven partial files in the same folder, one
+  per concern: the constructor, constants, loop and per-source drain in `OutboxProcessor.cs` (primary
+  constructor at `OutboxProcessor.cs:54-60`), the fetch queries in `OutboxProcessor.Fetch.cs`, the claim
+  and lease renewal in `OutboxProcessor.Claim.cs`, per-row delivery in `OutboxProcessor.Dispatch.cs`,
+  outcome writes in `OutboxProcessor.Outcomes.cs`, failure and dead-letter handling in
+  `OutboxProcessor.Retry.cs`, and the `[LoggerMessage]` declarations in `OutboxProcessor.Log.cs`.
 - **Depends on**: `IServiceScopeFactory`, `ILogger<OutboxProcessor>`,
   `IOptions<`[`OutboxSettings`](group-04-events-outbox.md#outboxsettings)`>`,
   [`IOutboxSignal`](#ioutboxsignal),
   [`FrameworkTableTargets`](group-07-persistence-ef-core.md#frameworktabletargets) (registered once as a
-  singleton by `AddInfrastructure`, `DependencyInjection.cs:98`) and a required `TimeProvider` (resolved
-  from the `TryAddSingleton(TimeProvider.System)` registration, `DependencyInjection.cs:416`, rather than
-  defaulted in the constructor) (`OutboxProcessor.cs:61-67`); the shared `PollingLoop`
+  singleton by `AddInfrastructure`, `DependencyInjection.cs:104`) and a required `TimeProvider` (resolved
+  from the `TryAddSingleton(TimeProvider.System)` registration, `DependencyInjection.cs:426`, rather than
+  defaulted in the constructor) (`OutboxProcessor.cs:54-60`); the shared `PollingLoop`
   (`MMCA.Common.Infrastructure.Persistence.Polling`), the loop, smart-wait and per-source drain engine
   this processor and `InternalCommandProcessor` both run on; per cycle scope
-  [`IDbContextFactory`](group-07-persistence-ef-core.md#idbcontextfactory) (line 202), and per row scope
-  [`IMessageBus`](#imessagebus) or [`IDomainEventDispatcher`](#idomaineventdispatcher) (lines 930, 945),
+  [`IDbContextFactory`](group-07-persistence-ef-core.md#idbcontextfactory) (`OutboxProcessor.cs:195`),
+  and per row scope [`IMessageBus`](#imessagebus) or
+  [`IDomainEventDispatcher`](#idomaineventdispatcher) (`OutboxProcessor.Dispatch.cs:193`, `:208`),
   both scopes opened through `CreateTenantScope`
   ([`TenantDataSourceTargets`](group-07-persistence-ef-core.md#tenantdatasourcetargets),
   `TenantDataSourceTargets.cs:100`); the [`OutboxMessage`](#outboxmessage) entity,
   [`OutboxMetrics`](#outboxmetrics), [`OutboxCycleResult`](#outboxcycleresult),
-  its nested per-batch state [`ClaimedBatch`](#claimedbatch) (`OutboxProcessor.cs:1361`),
+  its nested per-batch state [`ClaimedBatch`](#claimedbatch) (`OutboxProcessor.cs:280`),
   [`TenantDataSourceTarget`](group-07-persistence-ef-core.md#tenantdatasourcetarget),
-  [`ColumnWidth`](group-07-persistence-ef-core.md#columnwidth), `ExceptionChain` (line 761),
+  [`ColumnWidth`](group-07-persistence-ef-core.md#columnwidth), `ExceptionChain`
+  (`OutboxProcessor.Retry.cs:40`),
   [`BrokerResilienceDefaults`](group-16-aspire-orchestration.md#brokerresiliencedefaults),
   [`BrokerMetrics`](group-14-module-system-composition.md#brokermetrics) and
   [`AmbientOrigin`](group-14-module-system-composition.md#ambientorigin); externally Polly
@@ -3225,7 +3248,7 @@ edge) are the primary references.
   `[Rubric §6, CQRS & Event-Driven]` (reliable delivery), `[Rubric §29, Resilience]`,
   `[Rubric §13, Observability & Operability]` and `[Rubric §31, Cost Efficiency]` (idle-poll
   suppression), plus `[Rubric §12, Performance & Scalability]` (batched stamping and the key-aware
-  fetch). The class doc sets the delivery contract up front (`OutboxProcessor.cs:37-49`): delivery is
+  fetch). The class doc sets the delivery contract up front (`OutboxProcessor.cs:31-41`): delivery is
   at-least-once; a failed row's retry or dead-letter state is written as soon as the row is done, while
   delivered rows are buffered and stamped together by one set-based update per flush (end of batch,
   before a lease renewal, every early exit); every write is guarded on the lease token; and the lease
@@ -3234,21 +3257,21 @@ edge) are the primary references.
   (`Outbox:LeaseSeconds`, 300s by default), not immediately on restart, because the claim is persisted
   before dispatch and the poll skips leased rows. Take the rest a layer at a time.
 - **Walkthrough**
-  - **The loop, extracted.** `ExecuteAsync` (`OutboxProcessor.cs:137-151`) contains no loop body: it is
+  - **The loop, extracted.** `ExecuteAsync` (`OutboxProcessor.cs:130-144`) contains no loop body: it is
     a one-expression call into `PollingLoop.RunAsync`
     (`Persistence/Polling/PollingLoop.cs:48-101`), passing `_timeProvider`,
     whether this host owns any target (`GetOutboxTargets().Count > 0`), `LogOutboxDisabled` for the
     no-target case, a cycle delegate that calls `ProcessPendingMessagesAsync` and projects its result to
-    `(HasMoreWork, EarliestUpcoming)` (line 145), `LogProcessingError`, the configured delay and
-    interval seconds (lines 148-149), and `outboxSignal.WaitAsync` itself as the wait function (line
-    150). `PollingLoop.RunAsync` runs the mechanics: it waits `StartupDelay` (a shared 5-second
+    `(HasMoreWork, EarliestUpcoming)` (line 138), `LogProcessingError`, the configured delay and
+    interval seconds (lines 141-142), and `outboxSignal.WaitAsync` itself as the wait function (line
+    143). `PollingLoop.RunAsync` runs the mechanics: it waits `StartupDelay` (a shared 5-second
     constant, `PollingLoop.cs:18`, matching the internal command processor's own delay) so the
     application finishes initializing, returns immediately when `hasTargets()` is false, and otherwise
     loops until cancelled, treating a cancellation as a clean stop and any other cycle exception as a
     reported, non-fatal error (`PollingLoop.cs:59-84`). A cycle with more work re-polls immediately;
     otherwise it awaits the injected `waitForSignal` for whichever comes first of a signal, the
     **smart wait**, or the fallback interval (`PollingLoop.cs:86-99`). The remark on `ExecuteAsync`
-    says this in one line (`OutboxProcessor.cs:136`): the loop, startup delay and smart wait are the
+    says this in one line (`OutboxProcessor.cs:129`): the loop, startup delay and smart wait are the
     shared `PollingLoop`.
   - **The smart wait.** The processor keeps no wait computation of its own: it hands the loop the
     earliest upcoming timestamp from each cycle plus the delay and interval, and the wait is
@@ -3265,22 +3288,22 @@ edge) are the primary references.
     permanently failing message instead of letting it drive the loop. This is why a deployed host can
     set a long poll interval without adding latency: real messages wake it by signal or smart wait, and
     the slow fallback only cuts idle database chatter and telemetry cost.
-  - **Which databases.** `GetOutboxTargets` (`OutboxProcessor.cs:160-161`) asks the injected
+  - **Which databases.** `GetOutboxTargets` (`OutboxProcessor.cs:153-154`) asks the injected
     [`FrameworkTableTargets`](group-07-persistence-ef-core.md#frameworktabletargets) one question,
     `tableTargets.Relational(_settings.DataSource, _settings.DatabaseName)`, the overload that adds the
     caller's configured home source to every relational source in use and then expands per tenant
-    (`FrameworkTableTargets.cs:54-64`). That type exists so the outbox processor, the internal-command
-    processor, both cleanup services, both operator surfaces and the audit-trail sweep all share one
+    (`FrameworkTableTargets.cs:55-65`). That type exists so the outbox processor, the internal-command
+    processors, both cleanup services, both operator surfaces and the audit-trail sweep all share one
     answer rather than each re-deriving it from the registry, the resolver and the tenancy settings
-    (`FrameworkTableTargets.cs:16-18`). The method's own doc states the contract
-    (`OutboxProcessor.cs:153-159`): every relational source this host owns (every source backing a
+    (`FrameworkTableTargets.cs:16-19`). The method's own doc states the contract
+    (`OutboxProcessor.cs:146-152`): every relational source this host owns (every source backing a
     registered entity plus the configured publish target; Cosmos has no outbox table) against the shared
     database, plus one extra unit per tenant that keeps its own copy of a source, because a tenant
     database has its own `OutboxMessages` table that nothing else would drain
     ([ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html);
     [ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html)). A host therefore only
     touches *its own* databases, never racing another service for its rows.
-  - **Aggregating a cycle.** `ProcessPendingMessagesAsync` (`OutboxProcessor.cs:169-187`) delegates to
+  - **Aggregating a cycle.** `ProcessPendingMessagesAsync` (`OutboxProcessor.cs:162-180`) delegates to
     `PollingLoop.DrainAllAsync` (`PollingLoop.cs:147-185`), passing `GetOutboxTargets()`, a delegate that
     calls `ProcessSourceAsync` per target and projects its tuple to
     `(HasMoreWork, EarliestUpcoming, PendingDepth)`, and `LogSourceProcessingError`. `DrainAllAsync` ORs
@@ -3288,257 +3311,276 @@ edge) are the primary references.
     observed backlog; one unreachable database must not starve the others, so a per-target failure is
     reported and skipped while a real cancellation propagates (`PollingLoop.cs:159-181`). Back in
     `ProcessPendingMessagesAsync`, the summed depth is published through
-    [`OutboxMetrics.SetPendingDepth`](#outboxmetrics) (`OutboxProcessor.cs:184`), so a target that threw
+    [`OutboxMetrics.SetPendingDepth`](#outboxmetrics) (`OutboxProcessor.cs:177`), so a target that threw
     contributes zero and an outage reads as a drop rather than a stale plateau (comment,
-    `OutboxProcessor.cs:182-183`).
-  - **Draining one target.** `ProcessSourceAsync` (`OutboxProcessor.cs:193-258`) opens the cycle scope
-    through `scopeFactory.CreateTenantScope(target)` (line 200; the comment at line 199 notes the tenant
-    is set before the context is asked for) and gets the context for that source (lines 202-203). It
+    `OutboxProcessor.cs:175-176`).
+  - **Draining one target.** `ProcessSourceAsync` (`OutboxProcessor.cs:186-251`) opens the cycle scope
+    through `scopeFactory.CreateTenantScope(target)` (line 193; the comment at line 192 notes the tenant
+    is set before the context is asked for) and gets the context for that source (lines 195-196). It
     resolves no dispatcher or message bus: delivery happens on a separate scope per row (see below). It
     asks `FetchWorkAsync` for the cycle's rows, whether that fetch was key-aware, and the backlog depth
-    (lines 208-209). Then it splits the ordered batch: the eligible prefix is everything with
-    `OccurredOn` before the `ProcessingDelaySeconds` cutoff (lines 206, 213-217), and the first row past
-    it becomes `earliestPending` (line 219). Nothing eligible means an early return carrying only the
-    wait information (lines 221-224). Otherwise it mints this batch's `lockToken` (line 226), computes
-    the batch's `leaseUntil` as now plus `LeaseSeconds` (line 227; the caller owns the expiry so the
+    (lines 201-202). Then it splits the ordered batch: the eligible prefix is everything with
+    `OccurredOn` before the `ProcessingDelaySeconds` cutoff (lines 199, 206-210), and the first row past
+    it becomes `earliestPending` (line 212). Nothing eligible means an early return carrying only the
+    wait information (lines 214-217). Otherwise it mints this batch's `lockToken` (line 219), computes
+    the batch's `leaseUntil` as now plus `LeaseSeconds` (line 220; the caller owns the expiry so the
     claim and the dispatch share one value) and **claims** the prefix, receiving the claimed rows plus a
-    `deferredKeyMates` flag (lines 228-229), returns early if another replica claimed all of it between
-    fetch and claim (lines 231-235), and hands the batch to `DispatchMessagesAsync` together with the
-    cycle context, the target, the token and that `leaseUntil` (lines 243-244). There is no batch-end
-    `SaveChangesAsync`: the comment (lines 239-242) says every outcome is persisted by
+    `deferredKeyMates` flag (lines 221-222), returns early if another replica claimed all of it between
+    fetch and claim (lines 224-228), and hands the batch to `DispatchMessagesAsync` together with the
+    cycle context, the target, the token and that `leaseUntil` (lines 236-237). There is no batch-end
+    `SaveChangesAsync`: the comment (lines 232-235) says every outcome is persisted by
     `DispatchMessagesAsync` itself, failures per row and deliveries per flush, through guarded
     set-based updates, so a cancellation partway through still flushes the rows already delivered to
     the database rather than leaving them only in the change tracker. The re-poll decision (lines
-    252-255) requires progress plus one of three reasons: a full eligible batch, key-mates this cycle
+    245-248) requires progress plus one of three reasons: a full eligible batch, key-mates this cycle
     deferred behind their key's head row, or, after a key-aware fetch, a pending key-mate of a row just
     processed. Those successors become claimable the moment the head row is delivered, so waiting out
     the polling interval (300s deployed) per successor would serialize a key at one row per poll; a
-    key-aware fetch never returns them, so there the table is asked instead (comment, lines 246-251).
+    key-aware fetch never returns them, so there the table is asked instead (comment, lines 239-244).
     The progress requirement still stops a fully-failing batch from hot-spinning. It returns a
-    `(OutboxCycleResult, long PendingDepth)` tuple (line 257) so the caller can sum the depth.
-  - **Fetching, plain then key-aware.** `FetchWorkAsync` (`OutboxProcessor.cs:268-289`, doc 260-266)
-    runs the plain fetch, `FetchCandidatesAsync` (lines 331-343), derives the backlog depth from it
-    (lines 275-276) and publishes the oldest-pending age from the batch's own first row, which costs no
-    extra query because the fetch is ordered by `OccurredOn` over exactly the pending predicate (lines
-    278-282). The plain fetch is `PendingCandidates` (lines 374-377, doc 365-369): rows that are
+    `(OutboxCycleResult, long PendingDepth)` tuple (line 250) so the caller can sum the depth.
+  - **Fetching, plain then key-aware.** `FetchWorkAsync` (`OutboxProcessor.Fetch.cs:16-37`, doc 8-15)
+    runs the plain fetch, `FetchCandidatesAsync` (lines 79-91, called at 22), derives the backlog depth
+    from it (lines 23-24) and publishes the oldest-pending age from the batch's own first row, which
+    costs no extra query because the fetch is ordered by `OccurredOn` over exactly the pending predicate
+    (lines 26-30). The plain fetch is `PendingCandidates` (lines 122-125, doc 113-117): rows that are
     unprocessed, not dead-lettered (`DeadLetteredOn == null`), and not under another replica's
     unexpired lease, ordered by `OccurredOn` then `Id` and capped at `BatchSize` by the shared `Ordered`
-    helper (lines 403-404; default 50, `OutboxSettings.cs:17`). Dead letters leave the poll by their own
+    helper (lines 151-152; default 50, `OutboxSettings.cs:17`). Dead letters leave the poll by their own
     state, not by comparing `RetryCount` against `MaxRetries`, so changing the setting neither revives
-    nor abandons a row. There is deliberately **no** `OccurredOn` cutoff in SQL (doc, lines 326-329):
+    nor abandons a row. There is deliberately **no** `OccurredOn` cutoff in SQL (doc, lines 74-77):
     pending rows are fetched too so the caller can smart-wait, and ordering by `OccurredOn` guarantees
     eligible rows sort before pending ones, which is what stops a full batch from starving eligible
-    work. When that window holds no keyed row, `FetchWorkAsync` returns it as-is (lines 284-285), so a
+    work. When that window holds no keyed row, `FetchWorkAsync` returns it as-is (lines 32-33), so a
     host that never declares an ordering key runs exactly one statement. When it does, the window is
-    fetched again by `FetchUnblockedCandidatesAsync` (lines 351-363, called at 287-288) through
-    `UnblockedCandidates` (lines 394-401, doc 379-389): the same predicate with the claim's ordering
+    fetched again by `FetchUnblockedCandidatesAsync` (lines 99-111, called at 35) through
+    `UnblockedCandidates` (lines 142-149, doc 127-137): the same predicate with the claim's ordering
     guard applied BEFORE the window is cut, so a keyed row whose key still has an earlier unprocessed,
     non-dead-lettered row (a head under backoff, a head another replica holds, or simply the head of a
     burst) cannot take one of the `BatchSize` slots. Each key contributes at most its head row, and
     unkeyed rows and other keys behind a large backlog are reached on the same poll. The doc is careful
     about what this does not do: ordering still rests on the claim, which re-checks the same guard
     atomically at update time, so this filter changes which rows are fetched, never which are delivered
-    out of turn (lines 386-388). Each fetch query runs inside an explicit `OutboxPoll` activity (lines
-    337, 357; the name constant `PollActivityName` is at line 78) that the Aspire
+    out of turn (lines 133-136). Each fetch query runs inside an explicit `OutboxPoll` activity (lines
+    85, 105; the name constant `PollActivityName` is at `OutboxProcessor.cs:71`) that the Aspire
     [`OutboxPollFilterProcessor`](group-16-aspire-orchestration.md#outboxpollfilterprocessor) suppresses
-    from telemetry export along with its SqlClient child span; the string is deliberately duplicated
-    there because Aspire has no project reference back to Infrastructure (comment, lines 72-77).
-    `HasPendingKeyMatesAsync` (lines 423-442, doc 418-422) is the key-aware fetch's re-poll probe: one
-    `AnyAsync` for a pending, non-dead-lettered row sharing a key with the rows just processed, and no
-    query at all when none of them was keyed (lines 428-430).
-  - **Backlog depth almost for free.** `CountPendingAsync` (`OutboxProcessor.cs:299-320`) returns the
-    fetched count directly whenever the plain batch came back short, because a short batch *is* the
-    whole backlog (lines 306-309, doc 291-297). Only a saturated batch, exactly the state an operator
+    from telemetry export along with its SqlClient child span (doc, `OutboxProcessor.Fetch.cs:71-74`);
+    the string is deliberately duplicated there because Aspire has no project reference back to
+    Infrastructure (doc, `OutboxProcessor.cs:65-70`).
+    `HasPendingKeyMatesAsync` (`OutboxProcessor.Fetch.cs:171-190`, doc 166-170) is the key-aware fetch's
+    re-poll probe: one `AnyAsync` for a pending, non-dead-lettered row sharing a key with the rows just
+    processed, and no query at all when none of them was keyed (lines 176-178).
+  - **Backlog depth almost for free.** `CountPendingAsync` (`OutboxProcessor.Fetch.cs:47-68`) returns
+    the fetched count directly whenever the plain batch came back short, because a short batch *is* the
+    whole backlog (lines 54-57, doc 39-46). Only a saturated batch, exactly the state an operator
     alerts on, pays for a `LongCountAsync`, and that query runs inside its own `OutboxPoll` activity so
-    it is suppressed like the poll itself (lines 311-312). The predicate mirrors the plain fetch (lines
-    315-317), so the gauge counts the rows this processor considers workable, blocked key-mates
+    it is suppressed like the poll itself (lines 59-60). The predicate mirrors the plain fetch (lines
+    63-65), so the gauge counts the rows this processor considers workable, blocked key-mates
     included.
-  - **Claiming: how scale-out is made safe.** `ClaimEligibleAsync` (`OutboxProcessor.cs:467-515`, a
+  - **Claiming: how scale-out is made safe.** `ClaimEligibleAsync` (`OutboxProcessor.Claim.cs:32-80`, a
     `static` method, since nothing it does reads the settings) takes both the batch's `leaseUntil` and
-    its `lockToken` from the caller (lines 472-473), because the same token later guards every renewal
+    its `lockToken` from the caller (lines 37-38), because the same token later guards every renewal
     and outcome write and the same expiry seeds the batch's lease tracking. It narrows the prefix (line
-    476), and records `deferredKeyMates` as `candidates.Count < eligibleCount` (line 480), the rows
+    41), and records `deferredKeyMates` as `candidates.Count < eligibleCount` (line 45), the rows
     `SelectOrderedCandidates` dropped to keep one row per key. It then issues one conditional
     `ExecuteUpdateAsync` setting `LockedUntil` (default lease 300s, `OutboxSettings.cs:100`) and
-    `LockToken` (lines 494-498). A claim of zero rows means another replica took the whole prefix (lines
-    500-501); a full claim returns the candidates as-is (lines 503-504); a **partial** claim re-queries
-    which ids carry *this* replica's token and processes only those (lines 506-514). Every return is a
-    `(Claimed, DeferredKeyMates)` tuple. The doc states the property this buys (lines 445-450): two
+    `LockToken` (lines 59-63). A claim of zero rows means another replica took the whole prefix (lines
+    65-66); a full claim returns the candidates as-is (lines 68-69); a **partial** claim re-queries
+    which ids carry *this* replica's token and processes only those (lines 71-79). Every return is a
+    `(Claimed, DeferredKeyMates)` tuple. The doc states the property this buys (lines 10-15): two
     replicas can never dispatch the same message, and a replica that dies mid-batch releases its rows
     implicitly when the lease expires. That is scale-out safety by construction rather than by a
     `minReplicas: 1` deployment convention.
   - **Ordered delivery, enforced inside the claim.** This is the piece that is easy to get wrong, and
-    the doc explains why it lives here rather than after the fetch (lines 452-458): enforcing it in the
+    the doc explains why it lives here rather than after the fetch (lines 17-23): enforcing it in the
     claim is what makes it survive batching *and* scale-out. Four pieces cooperate.
-    `SelectOrderedCandidates` (`OutboxProcessor.cs:524-540`) narrows the eligible prefix to every
+    `SelectOrderedCandidates` (`OutboxProcessor.Claim.cs:89-105`) narrows the eligible prefix to every
     unkeyed row plus the **first** row of each ordering key, which is what stops one cycle from
-    dispatching two events of a key in parallel. `FilterClaimable` (lines 546-553) is the shared
-    predicate (these ids, still unprocessed, not dead-lettered, not leased). `WhereNotBlocked` (lines
-    411-416, doc 406-410) is the ordering guard itself, shared by the claim and the key-aware fetch: a
-    correlated `NOT EXISTS` that refuses a keyed row while any earlier unprocessed, non-dead-lettered
-    (`DeadLetteredOn == null`, line 415) row shares its key, seekable on the `(OrderingKey, OccurredOn)`
-    index. `FilterUnblocked` (lines 562-566) composes it over `FilterClaimable`, so it is evaluated by
-    the database at the instant of the update and a second replica racing the same key loses on the row
-    rather than on a check it made before the race started (doc, lines 555-561). Which claim runs is
-    decided per batch (lines 487-492): a batch with no keyed row runs exactly the query it always ran,
-    so hosts that never declare an ordering key pay nothing for the feature, not even a subquery the
-    optimizer has to prove away. Two documented consequences: a predecessor still blocks while it is
-    retrying, which is the head-of-line blocking
+    dispatching two events of a key in parallel. `FilterClaimable` (lines 111-118) is the shared
+    predicate (these ids, still unprocessed, not dead-lettered, not leased). `WhereNotBlocked`
+    (`OutboxProcessor.Fetch.cs:159-164`, doc 154-157) is the ordering guard itself, shared by the claim
+    and the key-aware fetch: a correlated `NOT EXISTS` that refuses a keyed row while any earlier
+    unprocessed, non-dead-lettered (`DeadLetteredOn == null`, line 163) row shares its key, seekable on
+    the `(OrderingKey, OccurredOn)` index. `FilterUnblocked` (`OutboxProcessor.Claim.cs:127-131`)
+    composes it over `FilterClaimable`, so it is evaluated by the database at the instant of the update
+    and a second replica racing the same key loses on the row rather than on a check it made before the
+    race started (doc, lines 121-125). Which claim runs is decided per batch (lines 52-57): a batch with
+    no keyed row runs the plain `FilterClaimable` claim, so hosts that never declare an ordering key pay
+    nothing for the feature, not even a subquery the optimizer has to prove away. Two documented
+    consequences: a predecessor still blocks while it is retrying, which is the head-of-line blocking
     [`IHasOrderingKey`](group-02-domain-building-blocks.md#ihasorderingkey) documents, but once it is
-    dead-lettered it stops blocking, so a poison event cannot freeze its key forever (lines 456-458);
+    dead-lettered it stops blocking, so a poison event cannot freeze its key forever (lines 21-23);
     and the predecessor test is on `OccurredOn` alone, so two rows sharing a key and an exact timestamp
     are ordered by `Id` within a cycle but neither blocks the other in SQL, because `Guid` has no order
-    that .NET and every provider agree on (remarks, lines 462-465).
+    that .NET and every provider agree on (remarks, lines 27-30).
   - **A fresh scope per row, and the request's identity restored onto it.** `DispatchMessagesAsync`
-    (`OutboxProcessor.cs:610-635`) wraps the claimed rows, the batch's `lockToken` and the claim's lease
-    expiry in a [`ClaimedBatch`](#claimedbatch) (line 618) and calls `DispatchRowsAsync`
-    (lines 643-732), which receives the cycle context, that batch and the batch's
+    (`OutboxProcessor.Dispatch.cs:56-81`) wraps the claimed rows, the batch's `lockToken` and the
+    claim's lease expiry in a [`ClaimedBatch`](#claimedbatch) (line 64) and calls `DispatchRowsAsync`
+    (lines 89-182), which receives the cycle context, that batch and the batch's
     [`TenantDataSourceTarget`](group-07-persistence-ef-core.md#tenantdatasourcetarget). For each row it
-    opens its own `rowScope` through `scopeFactory.CreateTenantScope(target)` (line 675): a tenant-owned
+    opens its own `rowScope` through `scopeFactory.CreateTenantScope(target)` (line 121): a tenant-owned
     target keeps its tenant, while the shared target starts unresolved so the restore can set this row's
-    tenant or leave it unset (comment, lines 671-674). The scope only carries the delivery, so it is
+    tenant or leave it unset (comment, lines 117-120). The scope only carries the delivery, so it is
     disposed before the outcome is recorded through the cycle context. The doc gives the reason
-    (remarks, lines 577-580): the tenant context refuses a change once resolved, so on one shared scope
-    every later row of a shared-target batch ran under the first row's tenant. Before anything else runs,
-    `Context.AmbientOrigin.Restore` writes that row's captured `UserId`, `UserRoles`, `UserPermissions`,
-    `TenantId` and `CorrelationId` onto `rowScope.ServiceProvider`, tagged with the authentication type
-    `OutboxPrincipalAuthenticationType` (`"Outbox"`, line 84) so the rebuilt identity reads
-    `IsAuthenticated` true and names the hop it came back from (lines 682-689). The message bus and the
-    dispatcher are resolved from that row scope too (`DeliverAsync`, lines 930, 945), so
-    `BrokerMessageBus` reads the restored values when it stamps its publish headers, and the in-process
-    path (`InProcessMessageBus` to [`IDomainEventDispatcher`](#idomaineventdispatcher)) gets the right
-    ambient context for free, without either transport reaching back into the row. Only delivery moves to
-    the row scope: the cycle scope's context holds the claimed rows and writes the lease renewals and
-    outcomes (lines 583-584).
+    (remarks, lines 23-25): the tenant context refuses a change once resolved, so on one shared scope
+    every later row of a shared-target batch would run under the first row's tenant. Before anything
+    else reads the scope, `Context.AmbientOrigin.RestoreRow` (lines 128-139) restores that row's
+    captured `UserId`, `UserRoles`, `UserPermissions`, `TenantId` and `CorrelationId` onto
+    `rowScope.ServiceProvider`, passing the row's hop (`OriginHop.Outbox`), id, `EventType` and
+    `Payload` as well, and tagging the rebuilt identity with the authentication type
+    `OutboxPrincipalAuthenticationType` (`"Outbox"`, `OutboxProcessor.cs:77`) so it names the hop it
+    came back from. `RestoreRow` first verifies the row's origin signature: under an enforced
+    `MessageBus:OriginSigning` a refused origin runs with no user and no tenant, and every other row
+    restores as a plain restore does
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:265-271`). The handle
+    it returns is held for the row (`using var origin`), which keeps the origin published for scopes
+    the handlers open themselves until this row is done (comment, `OutboxProcessor.Dispatch.cs:125-127`).
+    The message bus and the dispatcher are resolved from that row scope too (`DeliverAsync`, lines 193,
+    208), so `BrokerMessageBus` reads the restored values when it stamps its publish headers, and the
+    in-process path (`InProcessMessageBus` to [`IDomainEventDispatcher`](#idomaineventdispatcher)) gets
+    the right ambient context for free, without either transport reaching back into the row. Only
+    delivery moves to the row scope: the cycle scope's context holds the claimed rows and writes the
+    lease renewals and outcomes (lines 29-30).
   - **Lease renewal, once per batch when due, and guarded outcomes.** The claim lease covers the whole
     batch, so a slow batch could outlive it and let another replica claim a later row while this one is
-    still busy (remarks, lines 586-593). Renewal is not a statement per row.
-    `RenewLeaseIfDueAsync` (`OutboxProcessor.cs:823-837`) runs before each row is dispatched (line 661),
-    subtracts the clock from the batch's `LeaseUntil` (line 829) and writes nothing while at least half of
-    `LeaseSeconds` remains (line 830). Once less remains it flushes the buffered stamps and calls
-    `RenewRemainingLeasesAsync` (lines 832-833; lines 958-997). That method pushes `LockedUntil` out to
-    now plus `LeaseSeconds` (line 964) for every not-yet-dispatched, not-known-lost row of the batch
-    (lines 969-972), in one `ExecuteUpdateAsync` per chunk of `MaxIdsPerStatement` ids (500, line 93,
-    well under SQL Server's 2100-parameter limit), each filtered on `Id` and this batch's `LockToken`
-    (lines 974-979). When fewer rows renewed than asked for, one query finds the ids still carrying the
-    token and the rest join `LostIds` (lines 986-993), and the batch's `LeaseUntil` is advanced (line
-    996). A row found in `LostIds` is skipped with a Warning (`LogLeaseLostBeforeDispatch`, lines
-    661-665), so a lease that lapsed during one long dispatch is caught by the next check before another
-    row goes out. A failed row's outcome is written the same guarded way as soon as the row is done:
-    `StampAsync` (`OutboxProcessor.cs:1156-1177`) runs the update against `Id == message.Id && LockToken ==
-    lockToken` (lines 1162-1163), so a replica that lost the row mid-dispatch matches nothing, logs
+    still busy (remarks, `OutboxProcessor.Dispatch.cs:32-39`). Renewal is not a statement per row.
+    `RenewLeaseIfDueAsync` (`OutboxProcessor.Claim.cs:140-154`) runs before each row is dispatched
+    (`OutboxProcessor.Dispatch.cs:107`), subtracts the clock from the batch's `LeaseUntil`
+    (`OutboxProcessor.Claim.cs:146`) and writes nothing while at least half of `LeaseSeconds` remains
+    (line 147). Once less remains it flushes the buffered stamps and calls `RenewRemainingLeasesAsync`
+    (lines 149-150; lines 164-203). That method pushes `LockedUntil` out to now plus `LeaseSeconds`
+    (line 170) for every not-yet-dispatched, not-known-lost row of the batch (lines 175-178), in one
+    `ExecuteUpdateAsync` per chunk of `MaxIdsPerStatement` ids (500, `OutboxProcessor.cs:86`, well
+    under SQL Server's 2100-parameter limit), each filtered on `Id` and this batch's `LockToken`
+    (`OutboxProcessor.Claim.cs:180-185`). When fewer rows renewed than asked for, one query finds the
+    ids still carrying the token and the rest join `LostIds` (lines 192-199), and the batch's
+    `LeaseUntil` is advanced (line 202). A row found in `LostIds` is skipped with a Warning
+    (`LogLeaseLostBeforeDispatch`, `OutboxProcessor.Dispatch.cs:107-111`), so a lease that lapsed
+    during one long dispatch is caught by the next check before another row goes out. A failed row's
+    outcome is written the same guarded way as soon as the row is done: `StampAsync`
+    (`OutboxProcessor.Outcomes.cs:247-268`) runs the update against `Id == message.Id && LockToken ==
+    lockToken` (lines 253-254), so a replica that lost the row mid-dispatch matches nothing, logs
     `LogLeaseLost`, detaches the tracked row and drops its stale outcome instead of overwriting the new
-    owner's (lines 1168-1173). A match syncs the tracked row's original values to the current ones and
+    owner's (lines 259-264). A match syncs the tracked row's original values to the current ones and
     marks it `Unchanged`, so nothing later writes the outcome through the change tracker without the
-    guard (lines 1175-1176). An expired lease nobody re-claimed still carries this token, so its outcome
-    is stamped (doc, lines 1143-1150).
+    guard (lines 266-267). An expired lease nobody re-claimed still carries this token, so its outcome
+    is stamped (doc, lines 238-239).
   - **Dispatching, and delivered rows stamped in batches.** `DispatchRowsAsync`
-    (`OutboxProcessor.cs:643-732`) walks the claimed batch by index and opens a per-message activity
-    (line 667). A row whose payload will not deserialize goes to `HandleUnresolvableType` (lines
-    691-695). Otherwise `DeliverAsync` (lines 926-948, called at line 698) publishes an
+    (`OutboxProcessor.Dispatch.cs:89-182`) walks the claimed batch by index and opens a per-message
+    activity (line 113). A row whose payload will not deserialize goes to `HandleUnresolvableType`
+    (lines 141-145). Otherwise `DeliverAsync` (lines 189-211, called at line 148) publishes an
     [`IIntegrationEvent`](#iintegrationevent) through [`IMessageBus`](#imessagebus) and sends a pure
     domain event to [`IDomainEventDispatcher`](#idomaineventdispatcher). After each row,
-    `RecordOutcomeAsync` (called at line 724; lines 844-858; the comment at lines 718-722 notes this
-    sits outside the try on purpose, so a database failure while recording is not charged to the row as a
-    retry) does one of two things. A failed row goes to `RecordFailureOutcomeAsync` and its retry state is
-    written now (line 853). A delivered row only joins `batch.PendingStamps` (line 856).
-    `FlushDeliveredAsync` (lines 1011-1051) later stamps the buffer: per chunk of `MaxIdsPerStatement`
-    it takes one `ProcessedOn` value from the flush time (line 1024) and issues one guarded
-    `ExecuteUpdateAsync` filtered on the ids and the batch's `LockToken` (lines 1026-1029). When fewer
-    rows were stamped than buffered, one query finds the rows that carry the token (lines 1033-1042).
-    `SyncDelivered` (lines 1086-1111) then handles each row: an unmatched row logs `LogLeaseLost` and is
-    detached (lines 1089-1094), while a stamped row is accepted as `Unchanged` (lines 1096-1098),
-    increments `ProcessedCounter` (line 1101), records `DispatchLagHistogram` as the seconds between
+    `RecordOutcomeAsync` (called at line 174; `OutboxProcessor.Outcomes.cs:13-27`; the comment at
+    `OutboxProcessor.Dispatch.cs:168-172` notes this sits outside the try on purpose, so a database
+    failure while recording is not charged to the row as a retry) does one of two things. A failed row
+    goes to `RecordFailureOutcomeAsync` and its retry state is written now
+    (`OutboxProcessor.Outcomes.cs:22`). A delivered row only joins `batch.PendingStamps` (line 25).
+    `FlushDeliveredAsync` (lines 102-142) later stamps the buffer: per chunk of `MaxIdsPerStatement`
+    it takes one `ProcessedOn` value from the flush time (line 115) and issues one guarded
+    `ExecuteUpdateAsync` filtered on the ids and the batch's `LockToken` (lines 117-120). When fewer
+    rows were stamped than buffered, one query finds the rows that carry the token (lines 125-133).
+    `SyncDelivered` (lines 177-202) then handles each row: an unmatched row logs `LogLeaseLost` and is
+    detached (lines 180-185), while a stamped row is accepted as `Unchanged` (lines 187-189),
+    increments `ProcessedCounter` (line 192), records `DispatchLagHistogram` as the seconds between
     `OccurredOn` and `ProcessedOn`, clamped at zero because the two timestamps come from different hosts
-    and clock skew must not publish a negative duration (lines 1103-1108), and writes the success log.
+    and clock skew must not publish a negative duration (lines 194-199), and writes the success log.
     Each chunk leaves the buffer once synced, so a retried flush never stamps or counts a row twice
-    (line 1049; doc 999-1009). Flushes happen at three points: the end of the batch (line 624), before a
-    lease renewal (line 832), and on any early exit (see Graceful shutdown). The per-message success
-    log is deliberately Debug, not Information, and the comment prices the difference: it would
-    otherwise be the single noisiest line in steady state, a real telemetry-ingestion cost, while
-    failures stay loud (lines 1316-1318).
-  - **Dead-lettering is an explicit state.** Both terminal paths go through `DeadLetter` (lines
-    1232-1237), which stamps `DeadLetteredOn` from the processor's clock, records the reason, and clears
-    `LockedUntil`, because a dead letter is excluded from the poll by its own state and has nothing left
-    to wait out (doc, lines 1223-1228). The two reasons are `internal const` strings shared with the
-    dead-letter metric's `reason` tag: `RetriesExhaustedReason` (`"retries_exhausted"`, line 99) and
-    `TypeUnresolvableReason` (`"type_unresolvable"`, line 105). `RecordFailureAsync` (lines 1118-1141)
-    persists the failure handling's in-memory state, `RetryCount`, `LastError`, `LockedUntil`,
-    `DeadLetteredOn` and `DeadLetterReason`, through the token-guarded `StampAsync` update (lines
-    1130-1140).
+    (line 140; doc 90-100). Flushes happen at three points: the end of the batch
+    (`OutboxProcessor.Dispatch.cs:70`), before a lease renewal (`OutboxProcessor.Claim.cs:149`), and on
+    any early exit (see Graceful shutdown). The per-message success log is deliberately Debug, not
+    Information, and the comment prices the difference: it would otherwise be the single noisiest line
+    in steady state, a real telemetry-ingestion cost, while failures stay loud
+    (`OutboxProcessor.Log.cs:19-21`).
+  - **Dead-lettering is an explicit state.** Both terminal paths go through `DeadLetter`
+    (`OutboxProcessor.Retry.cs:148-153`), which stamps `DeadLetteredOn` from the processor's clock,
+    records the reason, and clears `LockedUntil`, because a dead letter is excluded from the poll by its
+    own state and has nothing left to wait out (doc, lines 140-144). The two reasons are
+    `internal const` strings shared with the dead-letter metric's `reason` tag:
+    `RetriesExhaustedReason` (`"retries_exhausted"`, `OutboxProcessor.cs:92`) and
+    `TypeUnresolvableReason` (`"type_unresolvable"`, `OutboxProcessor.cs:98`). `RecordFailureAsync`
+    (`OutboxProcessor.Outcomes.cs:209-232`) persists the failure handling's in-memory state,
+    `RetryCount`, `LastError`, `LockedUntil`, `DeadLetteredOn` and `DeadLetterReason`, through the
+    token-guarded `StampAsync` update (lines 221-231).
   - **Dead-lettering an unresolvable type, with one grace attempt.** `HandleUnresolvableType`
-    (`OutboxProcessor.cs:1196-1221`) records `LastError` (line 1198) and treats the **first** failure to
-    resolve as transient, retrying it through the normal backoff path (lines 1202-1209), because the
+    (`OutboxProcessor.Retry.cs:112-137`) records `LastError` (line 114) and treats the **first** failure
+    to resolve as transient, retrying it through the normal backoff path (lines 118-125), because the
     assembly declaring the type may simply not be loaded yet, a module assembly resolved lazily or a
     host still coming up, and a name that resolves one cycle later was never a dead letter (doc, lines
-    1180-1184). Only the second attempt is terminal, which is also the point at which an operator has
-    already had a Warning naming the row (`LogTypeUnresolvableRetry` at 1328-1329, whose message names
-    the fix: give the event an [`EventName`](group-02-domain-building-blocks.md#eventnameattribute)). A
-    host that set `MaxRetries` to 1 asked for no retries at all, so the first attempt is already the
-    terminal one (comment, lines 1200-1201). The terminal path counts the attempt like any other, so
-    `RetryCount` stays the number of attempts actually made (lines 1211-1213), then calls
-    `DeadLetter(message, TypeUnresolvableReason)` (line 1214), increments the dead-letter counter with
-    that reason and logs at Error (lines 1215-1219). The doc names the effect (lines 1185-1189): the row
+    96-100). Only the second attempt is terminal, which is also the point at which an operator has
+    already had a Warning naming the row (`LogTypeUnresolvableRetry` at `OutboxProcessor.Log.cs:31-32`,
+    whose message names the fix: give the event an
+    [`EventName`](group-02-domain-building-blocks.md#eventnameattribute)). A host that set `MaxRetries`
+    to 1 asked for no retries at all, so the first attempt is already the terminal one (comment,
+    `OutboxProcessor.Retry.cs:116-117`). The terminal path counts the attempt like any other, so
+    `RetryCount` stays the number of attempts actually made (lines 127-129), then calls
+    `DeadLetter(message, TypeUnresolvableReason)` (line 130), increments the dead-letter counter with
+    that reason and logs at Error (lines 131-135). The doc names the effect (lines 101-105): the row
     leaves the poll but stays listed and replayable by the outbox administration and is kept for the
     dead-letter retention window, instead of being purged as delivered.
   - **The circuit breaker around the message-bus publish.** Only the integration-event publish is
     wrapped, and the doc states precisely what that hop is. `_brokerPublishPipeline`
-    (`OutboxProcessor.cs:133`) is a Polly `ResiliencePipeline` built by
-    `BuildBrokerPublishPipeline(timeProvider)` (lines 1255-1266) from
+    (`OutboxProcessor.cs:126`) is a Polly `ResiliencePipeline` built by
+    `BuildBrokerPublishPipeline(timeProvider)` (lines 261-272) from
     [`BrokerResilienceDefaults`](group-16-aspire-orchestration.md#brokerresiliencedefaults) (failure
-    ratio, minimum throughput, sampling and break durations, lines 1259-1262), on a
-    `ResiliencePipelineBuilder` whose `TimeProvider` is the processor's own clock (line 1256), so a test
-    driving the clock drives the break duration too (doc, lines 1252-1253). The integration-event
-    branch of `DeliverAsync` executes the publish through it (lines 937-941). The guarded call is the
-    `IMessageBus` publish: the broker hop on a host that registers broker messaging, but on a monolith
-    the default `InProcessMessageBus` runs the integration-event handlers in-process inside the breaker,
-    so failing handlers can open it too (field doc, lines 118-132; comment, lines 932-936). Three
-    deliberate choices sit in the doc comments. It never guards the database calls, because a breaker on
-    those would open exactly when the processor most needs to persist retry state (lines 122-123). It
-    carries **no** retry strategy, because the outbox already owns retry through `RetryCount` and
-    `ComputeRetryBackoffSeconds` (lines 124-125). And it is an **instance** field rather than a static
-    one, so breaker state cannot leak across the many processors a test assembly constructs in parallel
-    (lines 127-130). `OperationCanceledException` is excluded from the handled set (lines 1263-1264),
-    because a host shutdown cancelling a batch is not evidence that the broker is unhealthy (doc, lines
-    1249-1252). The pure domain-event branch is left unwrapped on purpose: it is a direct method call into
-    this same process with no transport to be dead (comment, lines 935-936).
+    ratio, minimum throughput, sampling and break durations, lines 265-268), on a
+    `ResiliencePipelineBuilder` whose `TimeProvider` is the processor's own clock (line 262), so a test
+    driving the clock drives the break duration too (doc, lines 258-259). The integration-event
+    branch of `DeliverAsync` executes the publish through it (`OutboxProcessor.Dispatch.cs:200-204`).
+    The guarded call is the `IMessageBus` publish: the broker hop on a host that registers broker
+    messaging, but on a monolith the default `InProcessMessageBus` runs the integration-event handlers
+    in-process inside the breaker, so failing handlers can open it too (field doc,
+    `OutboxProcessor.cs:112-115`; comment, `OutboxProcessor.Dispatch.cs:195-199`). Three deliberate
+    choices sit in the doc comments. It never guards the database calls, because a breaker on those
+    would open exactly when the processor most needs to persist retry state
+    (`OutboxProcessor.cs:115-116`). It carries **no** retry strategy, because the outbox already owns
+    retry through `RetryCount` and `ComputeRetryBackoffSeconds` (lines 117-118). And it is an
+    **instance** field rather than a static one, so breaker state cannot leak across the many
+    processors a test assembly constructs in parallel (lines 120-123). `OperationCanceledException` is
+    excluded from the handled set (lines 269-270), because a host shutdown cancelling a batch is not
+    evidence that the broker is unhealthy (doc, lines 255-258). The pure domain-event branch is left
+    unwrapped on purpose: it is a direct method call into this same process with no transport to be
+    dead (comment, `OutboxProcessor.Dispatch.cs:197-199`).
   - **Failure handling.** A cancellation during dispatch is rethrown rather than treated as a delivery
-    failure, and the comment explains the bug that guard prevents (lines 702-708): falling into the
-    generic handler would increment `RetryCount` and stamp `LastError` on this message and, since every
-    later `await` fails the same way, on the whole remainder of the batch, so a graceful restart could
-    dead-letter messages that were never attempted. Any other exception is caught (with an inline
-    `CA1031` justification, lines 710-712) and handed to `ApplyDeliveryFailure` (line 714; lines
-    743-814), which writes the retry state onto the row in memory and returns the batch's circuit-open
-    log latch. A genuine failure bumps `RetryCount` (line 758), records `LastError` as
-    `ExceptionChain.Describe(ex)` truncated to the 4000-character column width (`MaxErrorLength`, line
-    87, through [`ColumnWidth.Truncate`](group-07-persistence-ef-core.md#columnwidth), lines 761-762)
-    and **re-leases** the row for an explicit backoff (lines 772-775); the comment notes that simply
-    keeping the original claim made every retry wait the full `LeaseSeconds` no matter what the polling
-    interval or a signal said, turning the retry cadence into an accident of the lease (lines 764-771).
-    A `BrokenCircuitException` is treated differently: an open circuit is a rejection, not a delivery
-    attempt, so it does **not** consume a retry and cannot dead-letter the row, which would otherwise
-    walk every undelivered row through its whole retry budget during a long outage without one real
-    attempt; real publish failures, and the failure of the single half-open probe, keep counting
-    (comment and check, lines 750-759). The rejected row is re-leased for the break instead of a
-    count-keyed backoff, through `PollingLoop.ComputeCircuitOpenBackoffSeconds` (line 774;
-    `PollingLoop.cs:211-220`): the break duration plus up to a quarter of it as jitter, capped at
-    `LeaseSeconds`, so a whole batch does not become claimable in the same instant the circuit
-    half-opens, and the lease keeps it from hot-spinning. It is counted on
+    failure, and the comment explains the bug that guard prevents (`OutboxProcessor.Dispatch.cs:152-158`):
+    falling into the generic handler would increment `RetryCount` and stamp `LastError` on this message
+    and, since every later `await` fails the same way, on the whole remainder of the batch, so a
+    graceful restart could dead-letter messages that were never attempted. Any other exception is
+    caught (with an inline `CA1031` justification, lines 160-162) and handed to `ApplyDeliveryFailure`
+    (line 164; `OutboxProcessor.Retry.cs:22-93`), which writes the retry state onto the row in memory
+    and returns the batch's circuit-open log latch. A genuine failure bumps `RetryCount` (line 37),
+    records `LastError` as `ExceptionChain.Describe(ex)` truncated to the 4000-character column width
+    (`MaxErrorLength`, `OutboxProcessor.cs:80`, through
+    [`ColumnWidth.Truncate`](group-07-persistence-ef-core.md#columnwidth),
+    `OutboxProcessor.Retry.cs:40-41`) and **re-leases** the row for an explicit backoff (lines 51-54);
+    the comment notes that simply keeping the original claim would make every retry wait the full
+    `LeaseSeconds` no matter what the polling interval or a signal said, turning the retry cadence into
+    an accident of the lease (lines 43-46). A `BrokenCircuitException` is treated differently: an open
+    circuit is a rejection, not a delivery attempt, so it does **not** consume a retry and cannot
+    dead-letter the row, which would otherwise walk every undelivered row through its whole retry
+    budget during a long outage without one real attempt; real publish failures, and the failure of the
+    single half-open probe, keep counting (comment and check, lines 29-38). The rejected row is
+    re-leased for the break instead of a count-keyed backoff, through
+    `PollingLoop.ComputeCircuitOpenBackoffSeconds` (line 53; `PollingLoop.cs:211-220`): the break
+    duration plus up to a quarter of it as jitter, capped at `LeaseSeconds`, so a whole batch does not
+    become claimable in the same instant the circuit half-opens, and the lease keeps it from
+    hot-spinning. It is counted on
     [`BrokerMetrics.CircuitOpenCounter`](group-14-module-system-composition.md#brokermetrics) (lines
-    783-785) and logged **once per batch** through a local latch (lines 655, 787-790), because an open
-    circuit rejects every remaining row in the same instant, and "the broker refused 50 messages" and
-    "we did not try, the broker is known-dead" are different operational facts (comment, lines 781-782);
-    the method then returns before the exhaustion check (line 792). The log is a Warning because nothing
-    is lost, only deferred (comment, lines 1337-1339). When a genuine failure brings `RetryCount` to
-    `MaxRetries` (5 by default, `OutboxSettings.cs:26`) the row is dead-lettered explicitly with
-    `DeadLetter(message, RetriesExhaustedReason)` (line 801), the dead-letter counter is incremented with
-    that reason and it logs at Error (lines 802-806), otherwise it logs a retry Warning (lines 808-811).
-    The comment gives the consequence (lines 797-800): from here the row leaves the poll through the
-    `DeadLetteredOn` filter whatever `MaxRetries` is later changed to, and is eventually purged by
-    [`OutboxCleanupService`](#outboxcleanupservice) once the dead-letter retention window has run from
-    that stamp, unless an operator replays it first through
+    62-64) and logged **once per batch** through a local latch (`OutboxProcessor.Dispatch.cs:101`,
+    `OutboxProcessor.Retry.cs:66-69`), because an open circuit rejects every remaining row in the same
+    instant, and "the broker refused 50 messages" and "we did not try, the broker is known-dead" are
+    different operational facts (comment, lines 60-61); the method then returns before the exhaustion
+    check (line 71). The log is a Warning because nothing is lost, only deferred (comment,
+    `OutboxProcessor.Log.cs:40-42`). When a genuine failure brings `RetryCount` to `MaxRetries` (5 by
+    default, `OutboxSettings.cs:26`) the row is dead-lettered explicitly with
+    `DeadLetter(message, RetriesExhaustedReason)` (`OutboxProcessor.Retry.cs:80`), the dead-letter
+    counter is incremented with that reason and it logs at Error (lines 81-85), otherwise it logs a
+    retry Warning (lines 87-90). The comment gives the consequence (lines 76-79): from here the row
+    leaves the poll through the `DeadLetteredOn` filter whatever `MaxRetries` is later changed to, and
+    is eventually purged by [`OutboxCleanupService`](#outboxcleanupservice) once the dead-letter
+    retention window has run from that stamp, unless an operator replays it first through
     [`OutboxAdministration`](#outboxadministration).
-  - **Backoff.** `OutboxProcessor.ComputeRetryBackoffSeconds` (`OutboxProcessor.cs:1244-1245`) is a
+  - **Backoff.** `OutboxProcessor.ComputeRetryBackoffSeconds` (`OutboxProcessor.Retry.cs:160-161`) is a
     one-line forward to `PollingLoop.ComputeRetryBackoffSeconds` (`PollingLoop.cs:197-209`), passing
     `_settings.RetryBackoffBaseSeconds` and `_settings.LeaseSeconds` as the base and cap. The shared
     implementation is `RetryBackoffBaseSeconds * 2^(retryCount - 1)` (default base 10,
@@ -3553,30 +3595,34 @@ edge) are the primary references.
     is justified inline: the randomness feeds no security, token, key or cryptographic decision.
   - **Graceful shutdown.** Delivered rows are buffered, so shutdown handling covers two writes: the
     failed row in flight and the buffered stamps. `DispatchMessagesAsync` tracks a `batchCompleted` flag
-    (line 619) and, if the batch ends any way but normally, calls `FlushDeliveredOnExitAsync` from a
-    `finally` (lines 628-634). That method flushes the buffer under its own 5-second budget
-    (`ShutdownStampTimeout`, line 114; the `CancellationTokenSource` is built on the injected
-    `TimeProvider`, line 1067) rather than `CancellationToken.None`, so an uncancellable write against a
-    dead connection cannot hold host shutdown open until the command timeout (lines 1060-1078, doc
-    1053-1059). A flush failure is logged, never thrown (`LogExitStampFailed`, line 1076 and 1352-1353:
-    delivered messages will be redelivered when their lease expires), so it cannot replace the exception
-    already propagating, which the polling loop uses to recognize shutdown. For a failed row,
-    `RecordFailureOutcomeAsync` (lines 873-894) writes normally while the batch token is live; if the
-    token is already cancelled, or the shutdown lands during the write itself (the guarded update is
-    idempotent, so it is simply written again, lines 886-890), it falls to
-    `RecordFailureOnShutdownAsync` (lines 900-919), which writes under the same budget (line 906), logs a
-    failure as `LogShutdownStampFailed` (lines 915 and 1349-1350) and ends by rethrowing the
-    cancellation (line 918). After each recorded row the loop also calls
-    `cancellationToken.ThrowIfCancellationRequested()` (line 728), stopping the batch after the row's
-    outcome is safe, so the `finally` stamps the rows already delivered. Without a shutdown, a database
-    failure propagates and fails the source for the cycle (comment, lines 718-722).
-  - **Trace continuity.** `StartOutboxActivity` (`OutboxProcessor.cs:1279-1302`) rebuilds the original
-    request's `ActivityContext` from the row's `TraceId`/`SpanId`, carrying the **stored** trace flags
-    (null reads as none) and marked remote (lines 1286-1290), so a parent-based sampler records the
-    delivery span exactly when the raising request was sampled instead of exporting an orphan span for a
-    request the sampler dropped (doc, lines 1272-1277). It starts a `Consumer`-kind `OutboxProcess`
-    activity tagged with the message id, event type and data source (lines 1292-1299), returning null
-    when no trace context was captured (lines 1281-1284), so traces span the asynchronous hop.
+    (`OutboxProcessor.Dispatch.cs:65`) and, if the batch ends any way but normally, calls
+    `FlushDeliveredOnExitAsync` from a `finally` (lines 74-80). That method
+    (`OutboxProcessor.Outcomes.cs:151-169`) flushes the buffer under its own 5-second budget
+    (`ShutdownStampTimeout`, `OutboxProcessor.cs:107`; the `CancellationTokenSource` is built on the
+    injected `TimeProvider`, `OutboxProcessor.Outcomes.cs:158`) rather than `CancellationToken.None`, so
+    an uncancellable write against a dead connection cannot hold host shutdown open until the command
+    timeout (doc, lines 144-149). A flush failure is logged, never thrown (`LogExitStampFailed`, line
+    167 and `OutboxProcessor.Log.cs:55-56`: delivered messages will be redelivered when their lease
+    expires), so it cannot replace the exception already propagating, which the polling loop uses to
+    recognize shutdown. For a failed row, `RecordFailureOutcomeAsync`
+    (`OutboxProcessor.Outcomes.cs:42-63`) writes normally while the batch token is live; if the token is
+    already cancelled, or the shutdown lands during the write itself (the guarded update is idempotent,
+    so it is simply written again, lines 55-59), it falls to `RecordFailureOnShutdownAsync` (lines
+    69-88), which writes under the same budget (line 75), logs a failure as `LogShutdownStampFailed`
+    (line 84 and `OutboxProcessor.Log.cs:52-53`) and ends by rethrowing the cancellation
+    (`OutboxProcessor.Outcomes.cs:87`). After each recorded row the loop also calls
+    `cancellationToken.ThrowIfCancellationRequested()` (`OutboxProcessor.Dispatch.cs:178`), stopping the
+    batch after the row's outcome is safe, so the `finally` stamps the rows already delivered. Without a
+    shutdown, a database failure propagates and fails the source for the cycle (comment, lines
+    168-172).
+  - **Trace continuity.** `StartOutboxActivity` (`OutboxProcessor.Dispatch.cs:224-247`) rebuilds the
+    original request's `ActivityContext` from the row's `TraceId`/`SpanId`, carrying the **stored**
+    trace flags (null reads as none) and marked remote (lines 231-235), so a parent-based sampler
+    records the delivery span exactly when the raising request was sampled instead of exporting an
+    orphan span for a request the sampler dropped (doc, lines 218-221). It starts a `Consumer`-kind
+    `OutboxProcess` activity tagged with the message id, event type and data source (lines 237-244),
+    returning null when no trace context was captured (lines 226-229), so traces span the asynchronous
+    hop.
 - **Why it's built this way**:
   [ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html) makes the outbox the
   durability guarantee behind every integration event; the per-source design follows from
@@ -3596,7 +3642,7 @@ edge) are the primary references.
   tenants.
 - **Where it's used**: registered as a hosted service by `AddInfrastructure` whenever the transport
   enables the outbox
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:298-302`), so every
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:305-309`), so every
   broker-backed service host runs exactly one. The producer side is the two `IEventBus` implementations
   ([`InProcessEventBus`](#inprocesseventbus) and [`BrokerEventBus`](#brokereventbus)) plus the
   `SaveChanges` capture in
@@ -3723,9 +3769,9 @@ edge) are the primary references.
     answers the target question once for every framework-table sweeper: every relational physical
     source in use (Cosmos skipped), plus the configured publish target when its engine is relational,
     expanded per tenant that keeps its own copy
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:54-64`),
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:55-65`),
     then optionally narrowed to one target matched case-insensitively against its display name
-    (`FrameworkTableTargets.cs:75-82`). It is recomputed per call for the same reason the processor
+    (`FrameworkTableTargets.cs:76-83`). It is recomputed per call for the same reason the processor
     recomputes it per cycle: module assemblies can register entities after startup (doc, lines 360-364).
     `VisitAsync<T>` (lines 373-384) runs the work for one target in its **own** DI scope, created through
     the shared `scopeFactory.CreateTenantScope(target)` extension
@@ -3746,11 +3792,11 @@ edge) are the primary references.
 - **Where it's used**: registered scoped as
   [`IOutboxAdministration`](group-07-persistence-ef-core.md#ioutboxadministration) by
   `AddInfrastructure`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:308-311`), with the
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:315-318`), with the
   comment explaining the lifetime: scoped, because it creates one child scope per data source it visits
   and holds no state of its own. Its `FrameworkTableTargets` dependency is registered with
-  `TryAddSingleton` (`DependencyInjection.cs:98`), and its `InboxPosture` is a singleton registered
-  there too (`DependencyInjection.cs:169`). The framework ships no endpoint for it; a host exposes it
+  `TryAddSingleton` (`DependencyInjection.cs:104`), and its `InboxPosture` is a singleton registered
+  there too (`DependencyInjection.cs:175`). The framework ships no endpoint for it; a host exposes it
   from an admin endpoint, a support command or a scheduled job (`IOutboxAdministration.cs:10-14`).
 
 `[Rubric §10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
@@ -3827,7 +3873,7 @@ edge) are the primary references.
     footprint and one transaction, and observes cancellation between batches
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Retention/BatchedDelete.cs:8-23`).
     Its callback reports the rows actually removed exactly once, even when a later batch throws
-    (`BatchedDelete.cs:32-35`), and logs at Information when anything went (`LogPurged`, 252-253). The
+    (`BatchedDelete.cs:33-36`), and logs at Information when anything went (`LogPurged`, 252-253). The
     dead-letter sweep and the inbox purge go through the same helper, and the per-target `catch`
     carries a scoped `CA1031` suppression (lines 152-154).
   - **The dead-letter sweep** (`SweepDeadLettersAsync`, `OutboxCleanupService.cs:180-200`) is the
@@ -3859,12 +3905,12 @@ edge) are the primary references.
     outbox's own `DataSource`/`DatabaseName`: every relational source backing a registered entity plus
     the configured publish target, against the shared database, plus one extra unit per tenant that
     keeps its own copy
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:54-64`).
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:55-65`).
     That per-tenant expansion is the only reason a per-tenant database's outbox and inbox tables ever
     get swept ([ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html)), and because
     the processor, both operator surfaces and the other cleanup services ask the same type, the sweep
     cannot visit a different set of databases than the one being drained
-    (`FrameworkTableTargets.cs:16-18`).
+    (`FrameworkTableTargets.cs:16-19`).
 - **Why it's built this way**: bounded retention keeps both storage cost and PII exposure in check;
   doing it as a batched `DELETE` rather than load-then-remove is the efficient path; independent
   windows mean that keeping processed rows forever does not also keep dead letters or inbox rows
@@ -3874,7 +3920,7 @@ edge) are the primary references.
   this same sweep, on its own window, rather than adding a second housekeeping service.
 - **Where it's used**: registered as a hosted service alongside the
   [`OutboxProcessor`](#outboxprocessor), inside the same `IsOutboxEnabled` gate
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:298-302`), so a host with
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:305-309`), so a host with
   the outbox disabled runs neither and gets
   [`OutboxDisabledNoticeService`](#outboxdisablednoticeservice) instead.
 - **Caveats / not-in-source**: the inbox window is this host's own `Inbox:RetentionDays`; shortening it
@@ -3923,7 +3969,7 @@ edge) are the primary references.
 - **Concept**: a test injection point over a static BCL call. `[Rubric §14, Testability]` assesses
   whether nondeterministic dependencies can be replaced; DNS is exactly that, and the doc says tests
   register a stub first (`IWebhookDnsResolver.cs:6-7`), which works because the default registration is
-  a `TryAddSingleton` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:86`).
+  a `TryAddSingleton` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:87`).
 - **Walkthrough**: one member, `ResolveAsync(string host, CancellationToken)` returning
   `Task<IPAddress[]>`, "possibly none" (`IWebhookDnsResolver.cs:15`). An empty array is a legal answer
   and both callers handle it explicitly.
@@ -4020,7 +4066,7 @@ edge) are the primary references.
   [`WebhookConnectCallback`](#webhookconnectcallback)).
 - **Where it's used**: registered as a singleton by
   [`WebhookServiceCollectionExtensions`](#webhookservicecollectionextensions)
-  (`WebhookServiceCollectionExtensions.cs:86`).
+  (`WebhookServiceCollectionExtensions.cs:87`).
 
 ### WebhookConnectCallback
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Webhooks` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookConnectCallback.cs:16` · Level 1 · class (static)
@@ -4057,10 +4103,10 @@ edge) are the primary references.
   [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html).
 - **Where it's used**: wired as the primary handler's `ConnectCallback` in
   [`WebhookServiceCollectionExtensions`](#webhookservicecollectionextensions)
-  (`WebhookServiceCollectionExtensions.cs:100-104`); covered by
+  (`WebhookServiceCollectionExtensions.cs:102-106`); covered by
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Webhooks/WebhookConnectCallbackTests.cs`.
 - **Caveats / not-in-source**: `allowInsecure` is fixed when the primary handler is built (it is read at
-  `WebhookServiceCollectionExtensions.cs:102-104`); how long that handler lives is governed by
+  `WebhookServiceCollectionExtensions.cs:104-106`); how long that handler lives is governed by
   `IHttpClientFactory` handler rotation, which is not configured in this code.
 
 ### WebhookInsecureTargets
@@ -4083,7 +4129,7 @@ edge) are the primary references.
   (`DnsWebhookTargetValidator.cs:30`), [`HttpWebhookSender`](#httpwebhooksender)
   (`HttpWebhookSender.cs:45`), [`InsecureWebhookTargetsNoticeService`](#insecurewebhooktargetsnoticeservice)
   (`InsecureWebhookTargetsNoticeService.cs:27`) and the connect callback wiring
-  (`WebhookServiceCollectionExtensions.cs:102-104`).
+  (`WebhookServiceCollectionExtensions.cs:104-106`).
 
 ### WebhookSubscriptionSecretResponse
 > MMCA.Common.Shared · `MMCA.Common.Shared.Webhooks` · `MMCA.Common/Source/Core/MMCA.Common.Shared/Webhooks/WebhookSubscriptionSecretResponse.cs:13` · Level 1 · record
@@ -4128,7 +4174,7 @@ edge) are the primary references.
   dependency lets the service run in a host that registers none, which is exactly the production case
   the rule must cover.
 - **Where it's used**: registered with `TryAddEnumerable` as a singleton `IHostedService`
-  (`WebhookServiceCollectionExtensions.cs:109`); covered by `DnsWebhookTargetValidatorTests.cs` and
+  (`WebhookServiceCollectionExtensions.cs:111`); covered by `DnsWebhookTargetValidatorTests.cs` and
   `AddWebhooksTests.cs` in `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Webhooks/`.
 
 ### DataProtectionWebhookSecretProtector
@@ -4157,7 +4203,7 @@ edge) are the primary references.
 - **Why it's built this way**: returning [`Result`](group-01-result-error-handling.md#result) lets
   [`HttpWebhookSender`](#httpwebhooksender) refuse to send unsigned instead of crashing a delivery; see
   [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html).
-- **Where it's used**: registered as a singleton (`WebhookServiceCollectionExtensions.cs:85`, with
+- **Where it's used**: registered as a singleton (`WebhookServiceCollectionExtensions.cs:86`, with
   `AddDataProtection()` at line 90); consumed by `HttpWebhookSender.ReadKeys` (`HttpWebhookSender.cs:123`);
   covered by `DataProtectionWebhookSecretProtectorTests.cs`.
 
@@ -4186,7 +4232,7 @@ edge) are the primary references.
   addresses public matches the connect callback, which refuses on any non-public address. See
   [ADR-122](https://ivanball.github.io/docs/adr/122-dev-only-relaxations-fail-closed.html) and
   [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html).
-- **Where it's used**: registered scoped (`WebhookServiceCollectionExtensions.cs:83`) and called from
+- **Where it's used**: registered scoped (`WebhookServiceCollectionExtensions.cs:84`) and called from
   [`WebhookSubscriptionService`](#webhooksubscriptionservice) through its injected
   `IWebhookTargetValidator`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Subscriptions/WebhookSubscriptionService.cs:26,250`);
@@ -4230,7 +4276,7 @@ edge) are the primary references.
   dev-only switch is shared with the validator and the callback
   ([ADR-122](https://ivanball.github.io/docs/adr/122-dev-only-relaxations-fail-closed.html),
   [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html)).
-- **Where it's used**: registered scoped (`WebhookServiceCollectionExtensions.cs:84`), its named client
+- **Where it's used**: registered scoped (`WebhookServiceCollectionExtensions.cs:85`), its named client
   configured at lines 87-102; called by
   [`DeliverWebhookInternalCommandHandler`](#deliverwebhookinternalcommandhandler)
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/DeliverWebhookInternalCommandHandler.cs:26,66`); covered by
@@ -4274,21 +4320,22 @@ edge) are the primary references.
 - **Why it's built this way**: reading configuration directly at registration mirrors how the queue reads
   its own flag (`WebhookDeliveryLane.cs:53-55`), so a disabled feature registers no hosted service at all.
   See [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html).
-- **Where it's used**: called from `AddWebhooks` (`WebhookServiceCollectionExtensions.cs:111`); covered by
+- **Where it's used**: called from `AddWebhooks` (`WebhookServiceCollectionExtensions.cs:113`); covered by
   `WebhookDeliveryLaneTests.cs`,
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.SQLServer.Tests/Webhooks/WebhookDeliveryLaneSqlServerTests.cs`
   and `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests/InternalCommandLanePostgreSqlTests.cs`.
 
 ### WebhookServiceCollectionExtensions
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Webhooks` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:20` · Level 16 · class (static, extension block)
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Webhooks` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:21` · Level 17 · class (static, extension block)
 
 - **What it is**: the public DI entry point `services.AddWebhooks(configuration)`, registering settings,
   the subscription store and service, the target validator, the signed sender and its client, the
   secret protector, the DNS resolver, the event catalog and the startup notice
-  (`WebhookServiceCollectionExtensions.cs:24-29,68`).
+  (`WebhookServiceCollectionExtensions.cs:25-30,69`).
 - **Depends on**: every type in this part plus [`EFWebhookSubscriptionStore`](#efwebhooksubscriptionstore),
   [`WebhookSubscriptionService`](#webhooksubscriptionservice),
-  [`WebhookEventCatalog`](#webhookeventcatalog) and [`WebhookSettings`](#webhooksettings);
+  [`WebhookEventCatalog`](#webhookeventcatalog), [`WebhookSettings`](#webhooksettings) and
+  [`KeyRingPersistenceNoticeExtensions`](group-14-module-system-composition.md#keyringpersistencenoticeextensions);
   `IHttpClientFactory`, `SocketsHttpHandler`, `Microsoft.AspNetCore.DataProtection`.
 - **Concept**: an `extension(IServiceCollection)` block as the public DI surface
   ([C# `extension(T)` types](00-primer.md#c-extensiont-types--read-this-once),
@@ -4296,52 +4343,58 @@ edge) are the primary references.
   `[Rubric §11, Security]`: the client is locked down in one place. `[Rubric §33, Developer
   Experience]`: the remarks are an adoption checklist.
 - **Walkthrough**:
-  - Settings bound, data-annotation validated and validated on start (`WebhookServiceCollectionExtensions.cs:72-75`,
+  - Settings bound, data-annotation validated and validated on start (`WebhookServiceCollectionExtensions.cs:73-76`,
     [ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html)).
   - The table's model contributor: [`WebhookSubscriptionModelContributor`](#webhooksubscriptionmodelcontributor)
     added as a singleton [`IModelContributor`](group-07-persistence-ef-core.md#imodelcontributor) through
     `TryAddEnumerable`, inert until `Webhooks:Enabled` and then mapped only on the source
-    `Webhooks:DataSourceName` names (lines 77-79,
+    `Webhooks:DataSourceName` names (lines 78-80,
     [ADR-148](https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html)).
   - `TryAdd` registrations, so a host or test can pre-register a replacement: scoped store, service,
-    validator and sender; singleton protector, resolver, catalog and `TimeProvider.System` (lines 81-88);
-    `AddDataProtection()` (line 90).
-  - The `MMCA.Webhooks` client (lines 92-107): `Timeout` from `TimeoutSeconds`; a `SocketsHttpHandler`
+    validator and sender; singleton protector, resolver, catalog and `TimeProvider.System` (lines 82-89);
+    `AddDataProtection()` (line 91).
+  - `AddKeyRingPersistenceNotice("webhook signing secrets")` (line 92): records the signing secrets as
+    data kept under the key ring and registers, once however many callers ask, a startup Warning for a
+    host running outside Development with no key-ring persistence configured
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DataProtection/KeyRingPersistenceNotice.cs:19-39`).
+  - The `MMCA.Webhooks` client (lines 94-109): `Timeout` from `TimeoutSeconds`; a `SocketsHttpHandler`
     with no redirects, no proxy, no cookies, `ActivityHeadersPropagator = null` and the
-    [`WebhookConnectCallback`](#webhookconnectcallback) (lines 94-105); every additional handler cleared
-    (line 106) and all loggers removed (line 107).
-  - The notice hosted service (line 109) and [`WebhookDeliveryLane.Register`](#webhookdeliverylane)
-    (line 111).
-- **Why it's built this way**: the remarks (`WebhookServiceCollectionExtensions.cs:32-67`) give the
+    [`WebhookConnectCallback`](#webhookconnectcallback) (lines 96-107); every additional handler cleared
+    (line 108) and all loggers removed (line 109).
+  - The notice hosted service (line 111) and [`WebhookDeliveryLane.Register`](#webhookdeliverylane)
+    (line 113).
+- **Why it's built this way**: the remarks (`WebhookServiceCollectionExtensions.cs:33-68`) give the
   reasons. Calling this alone turns nothing on: with `Webhooks:Enabled` false the fan-out is inert,
   every administration endpoint answers 404 and no context maps the `WebhookSubscriptions` table; turning
   it on also needs `pipeline.AddWebhookDelivery()`, one `AddWebhookEvent<TEvent>(name)` per event, the
   migration on the `Webhooks:DataSourceName` database (`DesignTimeDbContextOptions.EnableWebhooks`), and
   a controller deriving from
   [`WebhookSubscriptionsControllerBase`](#webhooksubscriptionscontrollerbase) granted `webhooks:manage`
-  (lines 34-40). Clearing host-default handlers makes the internal-command queue the only retry and
+  (lines 35-41). Clearing host-default handlers makes the internal-command queue the only retry and
   failure policy, removing loggers keeps target URLs (often carrying a receiver token) out of logs, and
-  no `traceparent`/`tracestate`/`baggage` reaches the receiver (lines 49-55,
+  no `traceparent`/`tracestate`/`baggage` reaches the receiver (lines 50-56,
   [ADR-009](https://ivanball.github.io/docs/adr/009-resilience-and-recovery-objectives.html)). A
   multi-replica host needs the shared key ring
-  ([ADR-069](https://ivanball.github.io/docs/adr/069-shared-data-protection-key-ring.html), lines 43-46).
+  ([ADR-069](https://ivanball.github.io/docs/adr/069-shared-data-protection-key-ring.html), lines 46-47);
+  the key-ring persistence notice (line 92) is what flags a non-Development host that has not set one up.
   Lane defaults, including `Webhooks:DeliveryConcurrency` (default 4) per replica, are documented at
-  lines 58-65 ([ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html)).
+  lines 59-66 ([ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html)).
 - **Where it's used**: no call site outside the defining file in `MMCA.Common/Source`, and none in
   `MMCA.ADC/Source` (no `AddWebhooks(` or `WebhookSubscriptionsControllerBase` match); exercised by
   `AddWebhooksTests.cs` and `DependencyInjectionModelContributorTests.cs`.
-- **Caveats / not-in-source**: the default of 4 stated in the remarks (line 60) matches its declaration
+- **Caveats / not-in-source**: the default of 4 stated in the remarks (line 61) matches its declaration
   on [`WebhookSettings`](#webhooksettings)
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/WebhookSettings.cs:41`). The remark notes the HTTP client trace still records the URL path, so a host exporting
-  traces to a shared backend must filter `MMCA.Webhooks` spans itself (lines 54-55).
+  traces to a shared backend must filter `MMCA.Webhooks` spans itself (lines 55-56).
 
 ### IDomainEventDispatcher
-> MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Events` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IDomainEventDispatcher.cs:8` · Level 1 · interface
+> MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Events` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IDomainEventDispatcher.cs:9` · Level 1 · interface
 
 - **What it is**: the dispatch port for in-process domain-event delivery. A single method,
-  `DispatchAsync(IEnumerable<IDomainEvent>, CancellationToken)` (`IDomainEventDispatcher.cs:16`), takes
-  a batch of events and routes each to its registered handlers after an aggregate persists changes
-  (doc comment, lines 5-7).
+  `DispatchAsync(IEnumerable<IDomainEvent>, CancellationToken)` (`IDomainEventDispatcher.cs:19`), takes
+  a batch of events and routes each to its registered handlers after an aggregate persists changes,
+  and an [`IIntegrationEvent`](#iintegrationevent) also to the handlers of its terminal (upcasted)
+  contract (doc comments, `IDomainEventDispatcher.cs:5-8` and `IDomainEventDispatcher.cs:11-15`).
 - **Depends on**: [`IDomainEvent`](#idomainevent) (Level 0).
 - **Concept introduced, the dispatcher/handler split for domain events.** `[Rubric §6, CQRS &
   Event-Driven]` assesses whether events are dispatched *after* persistence rather than from inside
@@ -4353,7 +4406,12 @@ edge) are the primary references.
   implementation resolve handlers once per event type for a whole save. The only implementation is
   [`DomainEventDispatcher`](group-03-querying-specifications.md#domaineventdispatcher) (Level 3), which fans each event out to every
   registered `IDomainEventHandler<T>` and, for integration events, additionally to every
-  [`IIntegrationEventHandler<in TIntegrationEvent>`](#iintegrationeventhandlerin-tintegrationevent).
+  [`IIntegrationEventHandler<in TIntegrationEvent>`](#iintegrationeventhandlerin-tintegrationevent)
+  of the event's terminal contract: the integration branch first runs the event through the optional
+  [`IEventUpcasterRegistry`](group-05-cqrs-pipeline.md#ieventupcasterregistry), so a retired contract
+  reaches the handlers of its current successor
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Events/DomainEventDispatcher.cs:72-76`;
+  no registry means no upcasting, `DomainEventDispatcher.cs:28-33`).
 - **Why it's built this way**: keeping the contract in `Application` (a port) and the implementation
   behind it follows the Clean Architecture ports-and-adapters split, and the outbox
   ([ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html)) reuses the *same*
@@ -4364,11 +4422,11 @@ edge) are the primary references.
   collects domain events from aggregates, writes them as [`OutboxMessage`](#outboxmessage) rows, then
   calls `DispatchAsync` for the immediate in-process reactions, one event at a time through the
   shared internal `InProcessDispatch` helper
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:414-422`,
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:425-433`,
   which calls `DispatchAsync` at
   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/InProcessDispatch.cs:60,100`);
   the background [`OutboxProcessor`](#outboxprocessor) routes non-integration events through it
-  (`OutboxProcessor.cs:830`), as do [`InProcessMessageBus`](#inprocessmessagebus)
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:206-209`), as do [`InProcessMessageBus`](#inprocessmessagebus)
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessMessageBus.cs:24,31`) and
   [`InProcessEventBus`](#inprocesseventbus)
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:126,177-178`,
@@ -4587,29 +4645,32 @@ edge) are the primary references.
   `EventChanged`, `QuestionChanged`, `SessionChanged`, and `SpeakerChanged`.
 
 ### IMessageBus
-> MMCA.Common.Application · `MMCA.Common.Application.Messaging` · `MMCA.Common.Application/Messaging/IMessageBus.cs:29` · Level 2 · interface
+> MMCA.Common.Application · `MMCA.Common.Application.Messaging` · `MMCA.Common.Application/Messaging/IMessageBus.cs:30` · Level 2 · interface
 
 - **What it is**: the **transport-agnostic** abstraction for publishing integration events across
   module or service boundaries. Two `PublishAsync` overloads, single event
-  (`MMCA.Common.Application/Messaging/IMessageBus.cs:36`) and batch (`IMessageBus.cs:43`).
+  (`MMCA.Common.Application/Messaging/IMessageBus.cs:37`) and batch (`IMessageBus.cs:44`).
 - **Depends on**: [`IIntegrationEvent`](#iintegrationevent) (Level 1). Nothing else, which is the
   point: this file has one `using` and it is a Domain namespace (`IMessageBus.cs:1`).
 - **Concept introduced, a transport-agnostic message bus for microservices readiness.**
   `[Rubric §7, Microservices Readiness]` assesses whether the transport is a swappable boundary and
-  whether the business layers stay free of transport coupling. The doc comment (`IMessageBus.cs:5-28`)
+  whether the business layers stay free of transport coupling. The doc comment (`IMessageBus.cs:5-29`)
   enumerates both implementations explicitly: [`InProcessMessageBus`](#inprocessmessagebus) dispatches
   synchronously through the existing [`IDomainEventDispatcher`](#idomaineventdispatcher) path for the
   modular-monolith deployment (`IMessageBus.cs:14-18`), and [`BrokerMessageBus`](#brokermessagebus)
   publishes through the selected framework broker transport (an
   [`IBrokerTransport`](group-14-module-system-composition.md#ibrokertransport),
-  `MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs:22`), RabbitMQ in development
-  and Azure Service Bus in production, for the extracted-service mode (`IMessageBus.cs:19-25`,
+  `MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs:23`): the built-in RabbitMQ and
+  PostgreSQL transports, or one an adapter package registers such as Azure Service Bus or Amazon SQS,
+  for the extracted-service mode (`IMessageBus.cs:19-26`,
   `MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs:46`). The same comment records why
   transactional-outbox semantics survive the swap: [`OutboxProcessor`](#outboxprocessor) drains
-  [`OutboxMessage`](#outboxmessage) rows *through this bus* instead of dispatching in-process
-  (`IMessageBus.cs:21-23`). It is also explicit that application code that publishes cross-cutting
-  events should depend on `IMessageBus` rather than on [`IEventBus`](#ieventbus) or on a
-  transport-specific client (`IMessageBus.cs:6-9`). `[Rubric §3, Clean Architecture]`: the interface
+  [`OutboxMessage`](#outboxmessage) entries *through whichever bus is registered*, so with the
+  broker bus they reach the broker (`IMessageBus.cs:23-25`). It is also explicit that the processor
+  only drains persisted rows through it and never writes the outbox itself, so application code
+  publishes through [`IEventBus`](#ieventbus) (which writes the outbox row whenever the outbox is
+  enabled, always under a broker provider) rather than depending on `IMessageBus` or on a
+  transport-specific client (`IMessageBus.cs:6-10`). `[Rubric §3, Clean Architecture]`: the interface
   lives in `Application` and both implementations live in `Infrastructure`, so the dependency arrow
   points inward.
 - **Why it's built this way**: transport belongs at the edge
@@ -4629,13 +4690,13 @@ edge) are the primary references.
   (`MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:13-18`,
   [ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html)).
 - **Where it's used**: implemented by [`InProcessMessageBus`](#inprocessmessagebus), the default
-  scoped registration (`MMCA.Common.Infrastructure/DependencyInjection.cs:409`, with the rationale
+  scoped registration (`MMCA.Common.Infrastructure/DependencyInjection.cs:419`, with the rationale
   comment at `DependencyInjection.cs:551-555`), and by [`BrokerMessageBus`](#brokermessagebus), which
   `Replace`s that registration inside `AddBrokerMessaging`
-  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:128`). At runtime it is resolved per cycle by
-  the background [`OutboxProcessor`](#outboxprocessor)
-  (`MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:278`) and invoked for every
-  integration-event row it drains (`OutboxProcessor.cs:590-600`).
+  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:139`). At runtime the background
+  [`OutboxProcessor`](#outboxprocessor) resolves it from each row's service scope and publishes every
+  integration-event row it drains through it, inside the broker-publish resilience pipeline
+  (`MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:191-204`).
 
 `[Rubric §10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
 
@@ -4670,7 +4731,7 @@ edge) are the primary references.
   the split: an unreadable current secret means nothing is sent, an unreadable previous secret is
   dropped from the signature set.
 - **Where it's used**: registered as a singleton by `AddWebhooks(configuration)`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:85`,
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:86`,
   [`WebhookServiceCollectionExtensions`](#webhookservicecollectionextensions)); `Protect` is called by
   [`WebhookSubscriptionService`](#webhooksubscriptionservice) at create and rotate, and `Unprotect` by
   [`HttpWebhookSender`](#httpwebhooksender) for each stored secret it signs with
@@ -4713,7 +4774,7 @@ edge) are the primary references.
   ([ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html)).
 - **Where it's used**: implemented by [`WebhookSubscriptionService`](#webhooksubscriptionservice),
   registered scoped
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:82`);
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:83`);
   consumed by [`WebhookSubscriptionsControllerBase`](#webhooksubscriptionscontrollerbase), which
   resolves it optionally from the request services and treats it as absent unless `IsEnabled` is true
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Webhooks/WebhookSubscriptionsControllerBase.cs:43-44`).
@@ -4745,7 +4806,7 @@ edge) are the primary references.
   [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html) for why
   the policy is checked where the socket opens as well.
 - **Where it's used**: registered scoped
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:83`);
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:84`);
   called by [`WebhookSubscriptionService`](#webhooksubscriptionservice) on create and update
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Subscriptions/WebhookSubscriptionService.cs:249-250`).
 
@@ -4844,7 +4905,7 @@ edge) are the primary references.
 - **Where it's used**: implemented by [`EFWebhookSubscriptionStore`](#efwebhooksubscriptionstore)
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Webhooks/EFWebhookSubscriptionStore.cs:30`),
   registered scoped
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:81`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:82`).
   Consumed by [`WebhookSubscriptionService`](#webhooksubscriptionservice), by
   [`WebhookFanOutHandler<TEvent>`](#webhookfanouthandlertevent) through `ListEnabledAsync`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Delivery/WebhookFanOutHandler.cs:70-71`),
@@ -4890,7 +4951,7 @@ edge) are the primary references.
     (`WebhookSubscriptionService.cs:58-59`). `CheckDefinition` runs first (line 60), then the
     tenant count against `MaxSubscriptionsPerTenant` with a `Webhooks.LimitReached` conflict
     (`WebhookSubscriptionService.cs:66-73`; default 25, range 1 to 500,
-    `MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/WebhookSettings.cs:66-67`), then the DNS
+    `MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/WebhookSettings.cs:67-68`), then the DNS
     target check (line 75), so the network call runs last. The secret comes from
     `WebhookSignature.GenerateSecret()` (line 81), the aggregate is built with the protected form
     (`WebhookSubscriptionService.cs:82-87`), saved (line 93), and returned with the plaintext once
@@ -4900,7 +4961,7 @@ edge) are the primary references.
     not re-check the limit, because an update does not add a row.
   - `RotateSecretAsync` (`WebhookSubscriptionService.cs:135`) protects a fresh secret and hands the
     aggregate the previous-secret expiry `UtcNow.AddHours(PreviousSecretGraceHours)`
-    (`WebhookSubscriptionService.cs:144-146`; default 24, range 0 to 168, `WebhookSettings.cs:59-60`).
+    (`WebhookSubscriptionService.cs:144-146`; default 24, range 0 to 168, `WebhookSettings.cs:60-61`).
   - `DisableAsync` and `EnableAsync` (`WebhookSubscriptionService.cs:153-158`) go through the shared
     `ChangeAsync` helper (`WebhookSubscriptionService.cs:194`); `DeleteAsync`
     (`WebhookSubscriptionService.cs:161`) returns the aggregate's own `Delete()` failure unchanged
@@ -4921,7 +4982,7 @@ edge) are the primary references.
   [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html) covers
   the rotation window and the show-once secret.
 - **Where it's used**: registered scoped as `IWebhookSubscriptionService`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:82`)
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:83`)
   and reached through [`WebhookSubscriptionsControllerBase`](#webhooksubscriptionscontrollerbase).
 - **Caveats / not-in-source**: the tenant limit is a count followed by an insert with no lock between
   them (`WebhookSubscriptionService.cs:66` and `:93`), so concurrent creates can exceed it; ADR-142
@@ -4957,12 +5018,12 @@ edge) are the primary references.
   latency. When the outbox is enabled, the [`OutboxProcessor`](#outboxprocessor) still supplies the
   at-least-once safety net around this bus, because the processor is what invokes it.
 - **Where it's used**: registered as the default scoped `IMessageBus` in `AddServices`
-  (`MMCA.Common.Infrastructure/DependencyInjection.cs:409`, with the rationale comment at
+  (`MMCA.Common.Infrastructure/DependencyInjection.cs:419`, with the rationale comment at
   `DependencyInjection.cs:551-555`), and therefore the bus resolved by
   [`OutboxProcessor`](#outboxprocessor) in monolith mode
-  (`MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:278`). It is replaced by
+  (`MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:193`). It is replaced by
   [`BrokerMessageBus`](#brokermessagebus) in broker-mode service hosts
-  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:128`).
+  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:139`).
 
 `[Rubric §10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
 
@@ -5001,9 +5062,9 @@ edge) are the primary references.
   [ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html),
   [ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html)).
 - **Where it's used**: inside a host's `configureConsumers` callback
-  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:65`, invoked at
+  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:68`, invoked at
   `DependencyInjection.Messaging.cs:92`); the ADC Conference service passes
-  `ConferenceBrokerConsumers.Register` (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:363`)
+  `ConferenceBrokerConsumers.Register` (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:364`)
   and its comments name `RegisterOutputCacheEvictionConsumer` as the broker half of output-cache
   eviction (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:257-258`).
 
@@ -5092,8 +5153,8 @@ edge) are the primary references.
   `AddWebhooks` registers and whose `AppliesTo` checks both settings,
   `WebhookSubscriptionModelBuilderExtensions.cs:74-86`; the context keeps only the contributors whose
   `AppliesTo` passes and runs them while building the model,
-  `MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:550-554`,
-  `MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:675-682`).
+  `MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:64-68`,
+  `MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:189-196`).
   `[Rubric S8, Data Architecture]`: an optional feature adds no table, no migration and no model-cache
   churn to hosts that do not use it.
 - **Walkthrough**: the public constants `TableName = "WebhookSubscriptions"` and
@@ -5112,7 +5173,7 @@ edge) are the primary references.
   (`WebhookSubscriptionModelBuilderExtensions.cs:25-29`), which is also what gives
   [`EFWebhookSubscriptionStore`](#efwebhooksubscriptionstore) its soft-delete filter and the row version
   its concurrency catch relies on.
-- **Where it's used**: `ApplicationDbContext` (`ApplicationDbContext.cs:551`); exercised by
+- **Where it's used**: `ApplicationDbContext` (`ApplicationDbContext.Model.cs:160-163`, the before-entity-passes model contributor phase); exercised by
   `WebhookSubscriptionModelGateTests` and the SQL Server `WebhookSubscriptionSqlServerTests`.
 
 ### WebhookSubscriptionsControllerBase
@@ -5185,7 +5246,10 @@ edge) are the primary references.
   (Level 1), [`IBrokerPublisher`](group-14-module-system-composition.md#ibrokerpublisher) and
   [`BrokerTopology`](group-14-module-system-composition.md#brokertopology), taken through the primary
   constructor along with three optional context accessors, `ICurrentUserService?`, `ITenantContext?`
-  and `ICorrelationContext?`, each defaulted to `null` (`BrokerMessageBus.cs:46-51`). It also uses
+  and `ICorrelationContext?`, each defaulted to `null` (`BrokerMessageBus.cs:46-51`), plus an optional
+  [`OriginSigner`](group-14-module-system-composition.md#originsigner) held in the internal init-only
+  `OriginSigner` property (`BrokerMessageBus.cs:57`, doc at `BrokerMessageBus.cs:53-56`). It also uses
+  [`OriginEnvelope`](group-14-module-system-composition.md#originenvelope),
   [`BrokerHeaders`](group-14-module-system-composition.md#brokerheaders),
   [`BrokerWire`](group-14-module-system-composition.md#brokerwire),
   [`OutgoingBrokerMessage`](group-14-module-system-composition.md#outgoingbrokermessage) and
@@ -5212,39 +5276,46 @@ edge) are the primary references.
   original request rather than the background poll. `[Rubric S29, Resilience & Business Continuity]`:
   this is what lets a request's identity, tenant and roles survive the hop between processes.
 - **Walkthrough**
-  - `PublishAsync(IIntegrationEvent, CancellationToken)` (`BrokerMessageBus.cs:54`): null-guards
-    (`BrokerMessageBus.cs:56`), then derives everything from the **runtime type**, not
+  - `PublishAsync(IIntegrationEvent, CancellationToken)` (`BrokerMessageBus.cs:60`): null-guards
+    (`BrokerMessageBus.cs:62`), then derives everything from the **runtime type**, not
     `IIntegrationEvent`, because the topic, the wire name and the body all describe the concrete class
-    consumers subscribe to (comment, `BrokerMessageBus.cs:58-59`): `eventType`, the wire name from
+    consumers subscribe to (comment, `BrokerMessageBus.cs:64-65`): `eventType`, the wire name from
     `BrokerNaming.EventName`, the topic from `topology.TopicFor`, and the `MessageId`
-    (`BrokerMessageBus.cs:60-63`).
-  - It calls `CaptureHeaders()` (`BrokerMessageBus.cs:65`) and adds the event-name, message-id (`"D"`
-    format, invariant culture) and JSON content-type headers (`BrokerMessageBus.cs:66-68`).
+    (`BrokerMessageBus.cs:66-69`).
+  - It calls `CaptureHeaders()` (`BrokerMessageBus.cs:71`) and adds the event-name, message-id (`"D"`
+    format, invariant culture) and JSON content-type headers (`BrokerMessageBus.cs:72-74`).
   - It starts a Producer activity named `"{topic} publish"` on `BrokerWire.ActivitySource` and, when a
     listener created one, tags it with the messaging system, operation `send`, destination and message
-    id (`BrokerMessageBus.cs:70-77`). `InjectTraceContext(activity ?? Activity.Current, headers)`
-    (`BrokerMessageBus.cs:81`) falls back to the ambient activity (the outbox row's), so a publish with
-    no listener still carries the trace (comment, `BrokerMessageBus.cs:79-80`),
+    id (`BrokerMessageBus.cs:76-83`). `InjectTraceContext(activity ?? Activity.Current, headers)`
+    (`BrokerMessageBus.cs:87`) falls back to the ambient activity (the outbox row's), so a publish with
+    no listener still carries the trace (comment, `BrokerMessageBus.cs:85-86`),
     `[Rubric S13, Observability & Operability]`.
   - It serializes the event as its runtime type with `BrokerWire.JsonOptions`
-    (`BrokerMessageBus.cs:83`) and hands an `OutgoingBrokerMessage(topic, eventName, messageId, body,
-    headers)` to `publisher.PublishAsync` (`BrokerMessageBus.cs:85-87`).
-  - `PublishAsync(IEnumerable<IIntegrationEvent>, CancellationToken)` (`BrokerMessageBus.cs:91`):
-    null-guards (`BrokerMessageBus.cs:93`), then awaits each single publish in turn
-    (`BrokerMessageBus.cs:95-98`). There is no transactional grouping across the batch here; batch
+    (`BrokerMessageBus.cs:89`).
+  - Last, over the final headers and body, it signs the envelope: when an `OriginSigner` is set and
+    `Sign(OriginEnvelope.ForBroker(headers, body))` returns a signature, that value is written under
+    `MessageHeaders.OriginSignature` (`BrokerMessageBus.cs:93-96`). Signing comes after every other
+    header so the consumer verifies the same envelope before it restores any of the identity those
+    headers claim (comment, `BrokerMessageBus.cs:91-92`); the property doc ties it to the
+    STRIDE-S-001/T-001 threats, spoofed or tampered origin headers (`BrokerMessageBus.cs:53-56`).
+  - It hands an `OutgoingBrokerMessage(topic, eventName, messageId, body, headers)` to
+    `publisher.PublishAsync` (`BrokerMessageBus.cs:98-100`).
+  - `PublishAsync(IEnumerable<IIntegrationEvent>, CancellationToken)` (`BrokerMessageBus.cs:104`):
+    null-guards (`BrokerMessageBus.cs:106`), then awaits each single publish in turn
+    (`BrokerMessageBus.cs:108-111`). There is no transactional grouping across the batch here; batch
     atomicity is the outbox's concern, not the publisher's.
-  - `InjectTraceContext` (`BrokerMessageBus.cs:106-118`) writes `traceparent` only for a W3C id, and
+  - `InjectTraceContext` (`BrokerMessageBus.cs:119-131`) writes `traceparent` only for a W3C id, and
     `tracestate` only when non-empty: a hierarchical id has no `traceparent` form (doc,
-    `BrokerMessageBus.cs:101-105`).
-  - `CaptureHeaders()` (`BrokerMessageBus.cs:126-145`) builds an ordinal-keyed dictionary
-    (`BrokerMessageBus.cs:128`) holding only the values actually present, each routed through
-    `AddIfPresent` (`BrokerMessageBus.cs:148-154`): `MessageHeaders.TenantId`
-    (`BrokerMessageBus.cs:130`), `MessageHeaders.UserId` formatted with the invariant culture
-    (`BrokerMessageBus.cs:131-134`), then, when a current-user service is present,
+    `BrokerMessageBus.cs:114-118`).
+  - `CaptureHeaders()` (`BrokerMessageBus.cs:139-158`) builds an ordinal-keyed dictionary
+    (`BrokerMessageBus.cs:141`) holding only the values actually present, each routed through
+    `AddIfPresent` (`BrokerMessageBus.cs:161-167`): `MessageHeaders.TenantId`
+    (`BrokerMessageBus.cs:143`), `MessageHeaders.UserId` formatted with the invariant culture
+    (`BrokerMessageBus.cs:144-147`), then, when a current-user service is present,
     `MessageHeaders.UserRoles` from `Context.AmbientOrigin.FlattenRoles` and
     `MessageHeaders.UserPermissions` from `Context.AmbientOrigin.FlattenPermissions`
-    (`BrokerMessageBus.cs:138-139`), and finally `MessageHeaders.CorrelationId`
-    (`BrokerMessageBus.cs:142`). The doc (`BrokerMessageBus.cs:120-125`) explains why absence is not
+    (`BrokerMessageBus.cs:151-152`), and finally `MessageHeaders.CorrelationId`
+    (`BrokerMessageBus.cs:155`). The doc (`BrokerMessageBus.cs:133-138`) explains why absence is not
     written as an empty header: an absent header reads as "the publisher had nothing to say", and an
     empty one would turn a non-answer into a false answer.
 - **Why it's built this way**: this bus does **not** itself write to the outbox. Transactional-outbox
@@ -5257,15 +5328,21 @@ edge) are the primary references.
   ([ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html),
   [ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html)). The context
   accessors default to `null`, so a host or test that constructs this bus without them publishes no
-  identity headers (parameter doc, `BrokerMessageBus.cs:40-43`).
+  identity headers (parameter doc, `BrokerMessageBus.cs:40-43`). The signer is likewise optional and
+  set by property rather than constructor: a bus built without it publishes unsigned messages
+  (`BrokerMessageBus.cs:53-57`).
 - **Where it's used**: swapped in for the default in-process registration by `AddBrokerMessaging`
-  through `services.Replace` (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:128`), which
-  returns early without touching the container when `MessageBus:Provider` is in-process
-  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:72-75`; see
+  through `services.Replace` (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:139-147`),
+  which sets `OriginSigner` from `sp.GetService<OriginSigner>()`, so a host with no signer registered
+  publishes unsigned (`DependencyInjection.Messaging.cs:146`). That method returns early without
+  touching the container when `MessageBus:Provider` is in-process
+  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:75-78`; see
   [`MessageBusSettings`](group-14-module-system-composition.md#messagebussettings)). It is driven at
-  runtime by the [`OutboxProcessor`](#outboxprocessor), which resolves `IMessageBus` per cycle
-  (`MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:278`) and calls it
-  inside a resilience pipeline that wraps only the broker hop (`OutboxProcessor.cs:590-600`).
+  runtime by the [`OutboxProcessor`](#outboxprocessor), which resolves `IMessageBus` per row from the
+  row's scope
+  (`MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:193`) and
+  calls it inside a resilience pipeline that wraps only the `IMessageBus` publish
+  (`OutboxProcessor.Dispatch.cs:195-204`).
 
 `[Rubric S10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
 
@@ -5306,14 +5383,14 @@ edge) are the primary references.
   mapping and the settings it reads, so turning the table on for a host is one `AddWebhooks`
   registration (`WebhookServiceCollectionExtensions.cs:79`) rather than an edit to a context class.
 - **Where it's used**: registered as a singleton `IModelContributor` with `TryAddEnumerable` by
-  `AddWebhooks` (`MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:79`); added
+  `AddWebhooks` (`MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:80`); added
   at design time when the design options enable webhooks
   (`MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:208`); exercised
   by `WebhookSubscriptionModelGateTests`, `ModelCacheKeyGateTests` and
   `DependencyInjectionModelContributorTests`.
 
 ### BrokerEventBus
-> MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Messaging` | `MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:32` | Level 10 | class (public sealed)
+> MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Messaging` | `MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:31` | Level 11 | class (public sealed)
 
 - **What it is**: the [`IEventBus`](#ieventbus) implementation for **microservice (broker)
   deployments**. It persists integration events to the outbox and signals the
@@ -5325,56 +5402,56 @@ edge) are the primary references.
   [`IOutboxSignal`](#ioutboxsignal),
   [`IDataSourceResolver`](group-07-persistence-ef-core.md#idatasourceresolver), and
   `IOptions<`[`OutboxSettings`](group-04-events-outbox.md#outboxsettings)`>`, all through
-  the primary constructor (`BrokerEventBus.cs:32-36`); it produces
+  the primary constructor (`BrokerEventBus.cs:31-35`); it produces
   [`OutboxMessage`](#outboxmessage) rows from [`IIntegrationEvent`](#iintegrationevent) instances, and
   inside an open transaction it defers its wake-up through the internal
   `DeferUntilCommit` hook of
   [`DomainEventSaveChangesInterceptor`](group-07-persistence-ef-core.md#domaineventsavechangesinterceptor)
-  (`BrokerEventBus.cs:99`).
+  (`BrokerEventBus.cs:98`).
 - **Concept introduced, the broker half of dual-mode event publishing.**
   `[Rubric S6, CQRS & Event-Driven]`, `[Rubric S8, Data Architecture]` (the transactional outbox), and
   `[Rubric S29, Resilience & Business Continuity]`. The doc comment
-  (`BrokerEventBus.cs:19-30`) is explicit that this class differs from
+  (`BrokerEventBus.cs:19-29`) is explicit that this class differs from
   [`InProcessEventBus`](#inprocesseventbus) only in whether it dispatches synchronously after
   persistence: in-process mode writes the outbox, dispatches, then marks processed
-  (`BrokerEventBus.cs:24`), while broker mode writes the outbox, signals the processor, and returns
-  (`BrokerEventBus.cs:25`). In broker mode an in-process dispatch would be *incorrect*, since no
+  (`BrokerEventBus.cs:23`), while broker mode writes the outbox, signals the processor, and returns
+  (`BrokerEventBus.cs:24`). In broker mode an in-process dispatch would be *incorrect*, since no
   consumer is present locally, so the processor's broker-publish path is the only correct delivery
-  channel (`BrokerEventBus.cs:27-29`).
+  channel (`BrokerEventBus.cs:26-28`).
 - **Walkthrough**: both public overloads funnel into the private `PublishBatchAsync`, and neither is
   `async`: each returns the batch task directly. The single-event
-  overload (`BrokerEventBus.cs:39`) null-guards and returns `PublishBatchAsync` over a one-element array
-  (`BrokerEventBus.cs:43`); the batch overload (`BrokerEventBus.cs:47`) null-guards, coerces the
-  sequence to an array exactly once (`BrokerEventBus.cs:51`), and returns `Task.CompletedTask` early
-  when it is empty (`BrokerEventBus.cs:52-53`). `PublishBatchAsync` (`BrokerEventBus.cs:66-108`) resolves the outbox's
+  overload (`BrokerEventBus.cs:38`) null-guards and returns `PublishBatchAsync` over a one-element array
+  (`BrokerEventBus.cs:42`); the batch overload (`BrokerEventBus.cs:46`) null-guards, coerces the
+  sequence to an array exactly once (`BrokerEventBus.cs:50`), and returns `Task.CompletedTask` early
+  when it is empty (`BrokerEventBus.cs:51-52`). `PublishBatchAsync` (`BrokerEventBus.cs:65-107`) resolves the outbox's
   logical data source through
   [`IDataSourceResolver`](group-07-persistence-ef-core.md#idatasourceresolver)
-  (`BrokerEventBus.cs:68`) and gets its context (`BrokerEventBus.cs:69`). The outbox gate is the
-  context's engine capability, `!context.Engine.Capabilities.IsRelational` (`BrokerEventBus.cs:71`):
+  (`BrokerEventBus.cs:67`) and gets its context (`BrokerEventBus.cs:68`). The outbox gate is the
+  context's engine capability, `!context.Engine.Capabilities.IsRelational` (`BrokerEventBus.cs:70`):
   when the resolved engine is not relational (Cosmos for example) it throws an `InvalidOperationException` naming the
   misconfigured `Outbox:DataSource` and `Outbox:DatabaseName`, and tells the operator to configure SQL
   Server, PostgreSQL or SQLite (or fall back to `InProcessEventBus`), rather than silently dropping the events
-  (`BrokerEventBus.cs:76-77`, with the rationale at `BrokerEventBus.cs:73-75`). Otherwise it reads the
+  (`BrokerEventBus.cs:75-76`, with the rationale at `BrokerEventBus.cs:72-74`). Otherwise it reads the
   scope's ambient [`OutboxOrigin`](#outboxorigin) **once** for the whole batch,
-  `context.CurrentOutboxOrigin` (`BrokerEventBus.cs:80-82`), because the batch is one caller's work so
+  `context.CurrentOutboxOrigin` (`BrokerEventBus.cs:79-81`), because the batch is one caller's work so
   one origin describes all of it, then builds one [`OutboxMessage`](#outboxmessage) per event through
-  `FromDomainEvent(integrationEvent, origin)` (`BrokerEventBus.cs:84-86`), `AddRange`s them
-  (`BrokerEventBus.cs:89`; EF's synchronous `AddRange` is intentional here, as the comment at
-  `BrokerEventBus.cs:88` notes, since `AddRangeAsync` exists only for special value generators), saves
-  **once** (`BrokerEventBus.cs:90`), then wakes the processor so the broker publish does not wait for
+  `FromDomainEvent(integrationEvent, origin)` (`BrokerEventBus.cs:83-85`), `AddRange`s them
+  (`BrokerEventBus.cs:88`; EF's synchronous `AddRange` is intentional here, as the comment at
+  `BrokerEventBus.cs:87` notes, since `AddRangeAsync` exists only for special value generators), saves
+  **once** (`BrokerEventBus.cs:89`), then wakes the processor so the broker publish does not wait for
   the next poll. How it wakes depends on whether the context has an open transaction (an
   `ITransactional` command), `context.Database.CurrentTransaction is not null`
-  (`BrokerEventBus.cs:97`): inside one the new rows are not visible to the processor until the commit,
+  (`BrokerEventBus.cs:96`): inside one the new rows are not visible to the processor until the commit,
   so the `outboxSignal.Signal()` call is queued on `DomainEventSaveChangesInterceptor.DeferUntilCommit`
-  (`BrokerEventBus.cs:99-103`), the same post-commit hook the save interceptor uses, which runs it after
-  a successful commit and drops it on rollback (comment, `BrokerEventBus.cs:92-96`; hook doc,
-  `MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:177-188`),
-  and the method returns (`BrokerEventBus.cs:104`). With no transaction open it calls
-  `outboxSignal.Signal()` directly (`BrokerEventBus.cs:107`). Either way the rows themselves are already
+  (`BrokerEventBus.cs:98-102`), the same post-commit hook the save interceptor uses, which runs it after
+  a successful commit and drops it on rollback (comment, `BrokerEventBus.cs:91-95`; hook doc,
+  `MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:181-192`),
+  and the method returns (`BrokerEventBus.cs:103`). With no transaction open it calls
+  `outboxSignal.Signal()` directly (`BrokerEventBus.cs:106`). Either way the rows themselves are already
   saved: the deferral only stops a wake-up being spent on a query that cannot yet see them.
 - **Why it's built this way**: the one-save shape is the load-bearing detail, and the method's own doc
-  explains it (`BrokerEventBus.cs:58-65`). A per-event save-and-signal loop cost a round trip per event
-  and, worse, was not atomic: a failure partway through a batch left the earlier events committed and
+  explains it (`BrokerEventBus.cs:57-64`). A save per event would cost a round trip per event and
+  would not be atomic: a failure partway through a batch would leave the earlier events committed and
   the rest unwritten, so a caller that saw a failure could not tell what had already been published.
   One save makes the batch all-or-nothing, and one signal is all the processor can consume anyway,
   because [`IOutboxSignal`](#ioutboxsignal) caps at a single permit and discards the surplus (see
@@ -5387,12 +5464,12 @@ edge) are the primary references.
   at the first publish rather than lose events quietly, and the same constraint is checked once at
   startup as well: `EnsureOutboxAvailableForProvider` rejects `MessageBus:EnableOutbox=false` under a
   broker transport with a message that names this class as the reason
-  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:80`,
-  `DependencyInjection.Messaging.cs:251`, `DependencyInjection.Messaging.cs:263-268`).
+  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:83`,
+  `DependencyInjection.Messaging.cs:282`, `DependencyInjection.Messaging.cs:284-288`).
 - **Where it's used**: registered as the scoped `IEventBus` when `AddBrokerMessaging` runs, replacing
   [`InProcessEventBus`](#inprocesseventbus)
-  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:134`, with the explanatory comment at
-  `DependencyInjection.Messaging.cs:130-133`). Every `IEventBus` injection in application code resolves this
+  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:153`, with the explanatory comment at
+  `DependencyInjection.Messaging.cs:149-152`). Every `IEventBus` injection in application code resolves this
   implementation in broker mode.
 
 `[Rubric S10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
@@ -5438,7 +5515,7 @@ edge) are the primary references.
   no save, and no processor to retry. That is the **in-process default**:
   `MessageBusSettings.IsOutboxEnabled` resolves an unset `EnableOutbox` from the provider, ON for a
   broker and OFF for `InProcess`
-  (`MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:186`,
+  (`MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:187`,
   `MessageBusSettings.cs:151`), on the reasoning that a single-process application dispatches every
   event in the same process anyway. A monolith that wants at-least-once delivery across a crash sets
   `MessageBus:EnableOutbox=true` explicitly (`MessageBusSettings.cs:160`).
@@ -5510,16 +5587,16 @@ edge) are the primary references.
   one post-commit hook the save interceptor also uses means a transactional unit's integration events
   and its local domain events both wait for the commit, so the two paths cannot disagree on when a
   transactional unit's events reach their handlers (hook doc,
-  `MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:177-185`). The non-relational
+  `MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:181-189`). The non-relational
   (`Engine.Capabilities.IsRelational`) fast path keeps the framework usable on a store without an
   outbox table (dispatch-only) rather than
   failing, which is the deliberate opposite of the choice
   [`BrokerEventBus`](#brokereventbus) makes: with no local consumers, a silent dispatch-only fallback
   in broker mode would drop the event entirely, so that class throws instead.
 - **Where it's used**: the default scoped `IEventBus` registration
-  (`MMCA.Common.Infrastructure/DependencyInjection.cs:408`), superseded by
+  (`MMCA.Common.Infrastructure/DependencyInjection.cs:418`), superseded by
   [`BrokerEventBus`](#brokereventbus) once `AddBrokerMessaging` is called
-  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:134`).
+  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:153`).
 
 `[Rubric S10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
 
@@ -5578,7 +5655,7 @@ edge) are the primary references.
   (`IntegrationEventConsumer.cs:81`), which returns the event's
   [`EventNameAttribute`](group-02-domain-building-blocks.md#eventnameattribute) name when it declares
   one and its short type name otherwise
-  (`MMCA.Common.Infrastructure/Persistence/Outbox/Processing/EventNameResolver.cs:59-60`). The comment
+  (`MMCA.Common.Infrastructure/Persistence/Outbox/Processing/EventNameResolver.cs:58-59`). The comment
   (`IntegrationEventConsumer.cs:78-80`) is explicit that this name is only the event half of every row
   the consume writes, kept for diagnostics: the dedup key is the pair (message id, consumer).
   `[Rubric S9, API & Contract Design]`: what an operator reads in the inbox is the stable wire
@@ -5612,7 +5689,7 @@ edge) are the primary references.
     name (`InboxHandlerLoop.cs:72`) and **rethrows** (`InboxHandlerLoop.cs:73`) with nothing recorded for
     that handler, so the receive pipeline retries it in a fresh scope with exponential backoff
     (`MessageBusSettings.RetryLimit`, default 5,
-    `MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:94`), then redelivers or dead-letters
+    `MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:95`), then redelivers or dead-letters
     (comment, `InboxHandlerLoop.cs:68-71`). The loop returns how many handlers are registered, run or
     skipped (`InboxHandlerLoop.cs:32`, `InboxHandlerLoop.cs:82`).
   - No-handler case (`IntegrationEventConsumer.cs:92-98`): if zero handlers were registered for the
@@ -5641,7 +5718,7 @@ edge) are the primary references.
   contract registered through `RegisterIntegrationEventConsumer<TEvent>()`
   (`MMCA.Common.Infrastructure/Messaging/Consumers/BrokerConsumerBuilder.cs:20`; closed type at
   `BrokerConsumerBuilder.cs:41-42`), registered scoped once per subscription by `AddBrokerMessaging`
-  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:105`), and resolved per attempt by
+  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:113`), and resolved per attempt by
   [`BrokerReceivePipeline`](group-14-module-system-composition.md#brokerreceivepipeline). A retired
   contract gets
   [`UpcastingIntegrationEventConsumer<TEvent>`](group-14-module-system-composition.md#upcastingintegrationeventconsumertevent)
@@ -5650,8 +5727,8 @@ edge) are the primary references.
   [`IInboxStore`](#iinboxstore) is registered. `AddBrokerMessaging` registers
   [`EfInboxStore`](#efinboxstore) when `MessageBusSettings.IsInboxEnabled` resolves true, which it
   does by default for a broker transport
-  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:141-143`,
-  `MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:142`); an explicit
+  (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:160-162`,
+  `MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:143`); an explicit
   `MessageBus:EnableInbox=false` opts down to [`NoOpInboxStore`](#noopinboxstore)
   (`DependencyInjection.Messaging.cs:157`), where the inbox records nothing and every redelivery re-runs the handlers, a posture announced once at startup by
   [`InboxDisabledWarningService`](#inboxdisabledwarningservice).
@@ -5704,7 +5781,7 @@ edge) are the primary references.
     takes the registry's key for `WebhookSubscription` when an entity configuration registered one, and
     otherwise the configured source name verbatim on the engine the resolver answers for the default
     source
-    (`MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:105-113`).
+    (`MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:106-114`).
 - **Why it's built this way**: the store is `internal` so hosts depend on the
   [`IWebhookSubscriptionStore`](#iwebhooksubscriptionstore) abstraction, and the data-source resolution
   is not the store's own rule: every store and every sweep over an opt-in framework table with a
@@ -5714,7 +5791,7 @@ edge) are the primary references.
   context over an empty connection string (`FrameworkTableTargets.cs:94-96`). See
   [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html).
 - **Where it's used**: registered as the scoped `IWebhookSubscriptionStore` by `AddWebhooks`
-  (`MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:81`), consumed by
+  (`MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:82`), consumed by
   [`WebhookSubscriptionService`](#webhooksubscriptionservice) and
   [`DeliverWebhookInternalCommandHandler`](#deliverwebhookinternalcommandhandler).
 
