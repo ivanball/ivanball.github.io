@@ -517,7 +517,7 @@
           <a href="group-10-notifications.html#ilivechannelpublisher"><code>ILiveChannelPublisher</code></a>), Engagement to Identity
           for verified-user lookup<span class="cite"><span> (<code>Program.cs:230</code>)</span></span>, Conference to Engagement
           for <code>IBookmarkCountService</code> on the speaker dashboard<span class="cite"><span>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:362</code>)</span></span>, Notification to Identity for
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:366</code>)</span></span>, Notification to Identity for
           attendee user ids and Notification to Conference for event-live validation<span class="cite"><span>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:119-120</code>)</span></span>, Identity to Engagement,
           Notification and Conference for the cross-service data-subject export aggregation<span class="cite"><span>
@@ -527,7 +527,7 @@
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:167</code>)</span></span> and are
           mapped with <code>MapGrpcService&lt;...&gt;()</code>, mostly behind <code>.RequireAuthorization()</code>; Conference keeps its three
           mappings in <code>ConferenceGrpcEndpoints</code><span class="cite"><span>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:389</code>,
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:393</code>,
           <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:20</code>, <code>:28</code>)</span></span>. The
           exceptions are the two anonymous edges serving public or internal-ingress reads<span class="cite"><span>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:270</code>,

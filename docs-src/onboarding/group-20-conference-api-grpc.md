@@ -594,7 +594,7 @@ for three contracts. [`SessionBookmarksGrpcService`](#sessionbookmarksgrpcservic
 "give me the session ids for this event" (`SessionBookmarksGrpcService.cs:53`).
 [`EventLiveValidationGrpcService`](#eventlivevalidationgrpcservice) exposes
 `IEventLiveValidationService` to Engagement's conference-day live layer and to Notification's
-live-channel join check (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:385-388`)
+live-channel join check (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:389-392`)
 across **five** methods, each
 projecting a domain result onto the wire shape: `GetEventLiveInfo` returns an
 [`EventLiveInfo`](group-17-conference-domain.md#eventliveinfo) as publish state plus live-window
@@ -692,7 +692,7 @@ The export client's documentation adds the ordering rule: call it from the host'
 contracts to Engagement and also consumes Engagement's
 [`IBookmarkCountService`](group-22-engagement-module.md#ibookmarkcountservice), so the Conference host
 registers `AddEngagementBookmarkCountClient()`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:362`) and the AppHost deliberately
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:366`) and the AppHost deliberately
 gives only the Engagement-to-Conference edge a startup `WaitFor`, leaving the reverse edge a plain
 `WithReference` so the pair cannot deadlock; transient "peer not ready" errors self-heal through the
 resilience pipeline (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:270,279`;
@@ -710,12 +710,12 @@ every one but `now_next`, whose answer moves with the clock, is also declared `I
 registers them with `builder.AddCommonMcpServer(options => options.ToolTypes.Add(typeof(ConferenceMcpTools)))`
 after the composed host call and maps `/mcp` with `app.MapCommonMcp()`, both inert unless `Mcp:Enabled`
 is true, behind the per-caller `mcp` rate-limit policy and reached through the Gateway's `/mcp` route
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:367-372,382-383`). Each tool is a
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:371-376,386-387`). Each tool is a
 null guard and one delegation to the reader, folded through `ToToolResult`: a success becomes one JSON
 text block serialized with web defaults, a failure an `IsError = true` result listing `Code: Message`
 pairs, never an exception (`ConferenceMcpTools.cs:27,139-152`). The `[Description]` strings are what the
 model reads, so they state exactly what each tool returns (`:15-19`), and the host refuses to start if
-a tool description hides text (`Program.cs:382`).
+a tool description hides text (`Program.cs:386`).
 
 [`ConferenceMcpReader`](#conferencemcpreader) does the reading, through the same
 [`IEntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#ientityqueryservicetentity-tentitydto-tidentifiertype)
@@ -765,7 +765,7 @@ The `MMCA.ADC.Conference.Service` `Program.cs` boots only the Conference module,
 out the start-up sequence: one `builder.AddMmcaServiceHost(new() { ... })` call composes the sequence
 every extracted service shares, in the order Common's `MMCA.Common.ServiceHost` documents, and the file
 keeps only what Conference decides
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:55-57,88-365`). The options name the
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:55-57,88-369`). The options name the
 single module assembly so discovery looks nowhere else (`:86-89`), layer Azure Key Vault in first so
 every eager bind can read vault values (`:91-97`), derive `Ai:Enabled` from the presence of
 `Ai:ApiKey` so a host with no key starts with scoring unavailable rather than failing validation
@@ -793,7 +793,7 @@ shared middleware pipeline, the OpenAPI document and, in Development only, gRPC 
 (`:372-376`; [ADR-079](https://ivanball.github.io/docs/adr/079-shared-http-middleware-pipeline.html)).
 
 Output caching is where this host carries the most bespoke configuration, in the `ConfigureOutputCache`
-callback (`Program.cs:142-215`). The composed host adds the deny-by-default `NoCache` base policy first,
+callback (`Program.cs:142-219`). The composed host adds the deny-by-default `NoCache` base policy first,
 so only explicitly decorated endpoints cache at all (`:131-135`). `ConferenceCache` stays on the
 built-in default semantics because the permission-gated
 [`SessionSelectionController`](#sessionselectioncontroller) references it, and
@@ -832,7 +832,7 @@ event, this host registers the consumer half with `AddOutputCacheEvictionHandler
 broker half with `RegisterOutputCacheEvictionConsumer()` inside
 [`ConferenceBrokerConsumers`](#conferencebrokerconsumers)
 (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs:34-36`), and the tag
-is dropped on arrival. Registering only one of the two halves is a silent no-op (`Program.cs:256-258`).
+is dropped on arrival. Registering only one of the two halves is a silent no-op (`Program.cs:260-262`).
 Engagement paces those broadcasts to at most one per 10 seconds per replica, so a burst of stars cannot
 keep the sessions tag permanently cold (`:209-214`). The host also contributes the module's error-code
 translations to the edge localizer with `AddErrorResources<ConferenceErrorResources>()` (`:317-318`), so
@@ -841,7 +841,7 @@ a Conference domain error like `Event.Name.Empty` is rendered in the caller's cu
 ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)).
 
 One more startup extension point matters: [`SelfHttpOutputCacheWarmupTask`](#selfhttpoutputcachewarmuptask),
-registered via `AddWarmupTask<T>()` (`Program.cs:261-266`) as an
+registered via `AddWarmupTask<T>()` (`Program.cs:265-270`) as an
 [ADR-025](https://ivanball.github.io/docs/adr/025-startup-warmup-readiness.html)
 [`IWarmupTask`](group-16-aspire-orchestration.md#iwarmuptask). The task itself is almost empty: it
 derives from [`SelfHttpWarmupTaskBase`](group-16-aspire-orchestration.md#selfhttpwarmuptaskbase)
@@ -866,7 +866,7 @@ require-success loop sees `200` and skips nothing (`:47-48`).
 
 The composed host's `ConfigurePipeline` runs, in order, the module registration, the two Engagement
 gRPC clients (bookmark counts and verified participants) and the broker, and the composed call seals
-the decorator pipeline behind them (`Program.cs:360-364`). The broker step hands
+the decorator pipeline behind them (`Program.cs:364-368`). The broker step hands
 [`ConferenceBrokerConsumers`](#conferencebrokerconsumers)`.Register` to `AddBrokerMessaging`, a small
 class kept out of `Program.cs` so the subscriptions this host declares can be asserted without booting
 it (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs:7-10,16-20`). It
@@ -879,10 +879,10 @@ and unlink any speaker linked to it (`:27-32`); and the output-cache eviction co
 (`:34-36`). No consumer names its own queue: every subscription lands on this host's one queue,
 `MessageBus:QueueName` (`mmca-adc-conference`), and Engagement consumes `UserRegistered` and
 `UserDeleted` too on its own queue, so each registration and each erasure reaches both services instead
-of the two competing for one copy (`ConferenceBrokerConsumers.cs:11-15`; `Program.cs:356-359`). After
+of the two competing for one copy (`ConferenceBrokerConsumers.cs:11-15`; `Program.cs:360-363`). After
 `UseMmcaServiceHostAsync` (`:379`) and the MCP mapping (`:382`), the host publishes **all three** gRPC
 services over the same Kestrel HTTP/2 channel the REST controllers serve through
-[`ConferenceGrpcEndpoints`](#conferencegrpcendpoints)`.Map` (`Program.cs:389`).
+[`ConferenceGrpcEndpoints`](#conferencegrpcendpoints)`.Map` (`Program.cs:393`).
 
 [`ConferenceGrpcEndpoints`](#conferencegrpcendpoints) exists, like the consumer class, so the
 authorization posture of each gRPC service can be asserted against endpoint metadata without booting
@@ -898,7 +898,7 @@ Organizer, so a bearer is always there to forward. `EventLiveValidationGrpcServi
 lookups return conference state and nothing per-user, and one of its callers, Notification's
 live-channel join authorizer, forwards the token the SignalR connection was opened with, which expires
 while the connection stays open, so a required bearer would break live push on every long-lived
-connection. Its boundary is the internal ACA ingress (`Program.cs:385-388`, `[Rubric §11, Security]`).
+connection. Its boundary is the internal ACA ingress (`Program.cs:389-392`, `[Rubric §11, Security]`).
 
 A browser request to `GET /Sessions` enters the Gateway, is forwarded as HTTP/2 to this host, flows
 through the shared middleware pipeline, hits an output-cached
@@ -1088,7 +1088,7 @@ the topology reversible.
     (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:603`).
   - The reads come from the base as-is, re-opened to anonymous callers and cached under the
     `"CategoriesCache"` policy (`ConferenceCacheTags.CategoriesPolicy`,
-    `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs:60`) by the
+    `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs:67`) by the
     `PublicCachedReads` convention; the by-id route name defaults to `Get{EntityName}ById`
     (`PublicCachedReadsAttribute.cs:67-71`), here `"GetCategoryItemById"`, which the create below targets.
   - `CreateAsync` (`:85`): `[HttpPost]` (`:83`) and `[Idempotent]` (`:84`), binds
@@ -1295,7 +1295,7 @@ the topology reversible.
     the request scope like a controller's services and only when the host maps the MCP endpoint
     (`Mcp:Enabled`, comment at `:45-46`). The Conference service host maps it through `AddCommonMcpServer`
     and `MapCommonMcp`
-    (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:372`, `:382`).
+    (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:376`, `:382`).
 - **Why it's built this way**: the layered chain keeps the service host's `Program.cs`
   context-unaware: it registers a module with one call and never names Conference's internal layers.
   The grant map moved out of this file and into `ConferencePermissionGrants`
@@ -2385,19 +2385,22 @@ the topology reversible.
   authorization-dependent (doc `:41-42`). The count endpoint, the batched `GetSessionBookmarkCountsAsync`
   (`[HttpGet("{speakerId}/sessions/bookmarks/counts")]`, `:72-87`, doc `:64-71`), stays
   `[AllowAnonymous]` under `[OutputCache(PolicyName = ConferenceCacheTags.BookmarkCountsPolicy)]` (the
-  `BookmarkCountsCache` policy, `:73-74`), a 60-second policy tagged `conference` and
-  `conference:sessions`
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:214`). `[Rubric §7, Microservices
+  `BookmarkCountsCache` policy, `:73-74`), a 60-second policy tagged `conference`,
+  `conference:sessions` and `conference:bookmark-counts`
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:218`). `[Rubric §7, Microservices
   Readiness]`: bookmark counts are owned by the Engagement service, in another process, whose writes have
   no handle on this host's cache store, so Engagement publishes an `OutputCacheEvictionRequested` message
-  carrying `conference:sessions` over the broker that this host turns into a tag drop, paced to at most
-  one broadcast per 10 seconds per replica, and the short TTL stays as the backstop for a message that
-  never lands (`Program.cs:202-213`). The batched form is the speaker dashboard's one count read and only
+  carrying `conference:bookmark-counts` over the broker that this host turns into a tag drop, paced to at
+  most one broadcast per 10 seconds per replica, and the short TTL stays as the backstop for a message that
+  never lands. Only this policy carries that tag, so a star never evicts the 5-minute session, speaker or
+  event reads, while the `conference:sessions` tag still lets a session write drop the counts
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:202-217`). The batched form is the speaker dashboard's one count read and only
   ever counts sessions actually assigned to the speaker, so a speaker never reads counts for sessions that
   are not theirs (doc `:65-66`). The action dispatches
   `new GetSessionBookmarkCountsQuery(speakerId, sessionIds ?? [], currentUserService.IsPrivilegedConferenceReader())`
   (`:81`): because one cached entry is shared by every caller outside the policy's bypass roles (the
-  `adminBypassRoles` passed at `Program.cs:214`), those callers, the speaker included, count only publicly
+  `adminBypassRoles` passed at
+  `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:218`), those callers, the speaker included, count only publicly
   visible sessions, and the id list is capped by the query validator, which answers 400 above the cap
   (doc `:68-71`).
 - **Why it's built this way**: same rationale as [`SpeakerLinksController`](#speakerlinkscontroller): the
@@ -2457,7 +2460,7 @@ the topology reversible.
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Authorization/PublicReadScope.cs:27-37`).
 - **Walkthrough**: shape-for-shape the same as [`EventSpeakersController`](#eventspeakerscontroller), with
   the `SpeakersCache` policy (`ConferenceCacheTags.SpeakersPolicy`,
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs:54`; a
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs:61`; a
   5-minute policy tagged `conference` and `conference:speakers`,
   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:191`). The reads are declared once on
   the class: `[PublicCachedReads(ConferenceCacheTags.SpeakersPolicy)]` (`SpeakerCategoryItemsController.cs:47`)
@@ -2862,7 +2865,7 @@ the topology reversible.
   (`:42`). The action is `[HttpGet("{id}/ics")]`, `[AllowAnonymous]`, and
   `[OutputCache(PolicyName = ConferenceCacheTags.SessionsPolicy)]` (`:32-34`). That constant is
   `"SessionsCache"`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs:51`),
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs:58`),
   which the Conference host registers as a 5-minute public-endpoint policy tagged `conference` and
   `conference:sessions` (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:184-190`).
 - **Why it's built this way**: the class doc comment (`SessionCalendarController.cs:14-20`) states it:
@@ -2945,7 +2948,16 @@ the topology reversible.
   instead of paying for the same AI model calls twice (`:61-63`). `[Rubric §13, Observability &
   Operability]` (structured, source-generated logging): the class is `partial` and declares one
   `[LoggerMessage]` method, `LogScoringQueued` (`:113-114`), a compile-time generated, allocation-light log
-  call. The dashboard read carries no `[OutputCache]` attribute: the class doc comment (`:25-26`) records
+  call. Its template names the id `{ConferenceEventId}` rather than `{EventId}`, because
+  Microsoft.Extensions.Logging stamps every entry with its own `EventId` and a template property of that
+  name is overwritten, so the domain id would never reach the log store
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Observability/ArchitectureRules.LogTemplates.cs:8-14`).
+  The rule is a fitness test: ADC inherits it through
+  [`NamingConventionTests`](group-29-testing-infrastructure.md#namingconventiontests)
+  (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/NamingConventionTests.cs:3`), whose
+  base declares the fact
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/NamingConventionTestsBase.cs:44`).
+  The dashboard read carries no `[OutputCache]` attribute: the class doc comment (`:25-26`) records
   that the class-level permission gate means every request carries a bearer, which the default
   output-cache semantics never cache, so the dashboard recomputes per request.
 - **Concept, opting *out* of idempotency with a written reason.** `[Rubric §9, API & Contract Design]`. Every
@@ -3435,7 +3447,7 @@ the topology reversible.
   translations therefore needs some type to name, and that type needs no behavior whatsoever. This class is
   exactly that anchor. The host registers it once
   (`services.AddErrorResources<ConferenceErrorResources>()`,
-  `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:390`) and every Conference error code
+  `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:394`) and every Conference error code
   becomes translatable from then on, with no per-error registration and no `switch` anywhere.
   `[Rubric §27, i18n]` assesses whether localization is a structural property of the system rather than a
   per-screen retrofit: because errors travel as stable machine-readable **codes** through
@@ -3463,7 +3475,7 @@ the topology reversible.
   module's translations inside the module's own assembly, which is what lets the Conference module boot in
   its own service host and still carry its language support with it.
 - **Where it's used**: registered in the extracted Conference host
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:390`) and in the localization test's
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:394`) and in the localization test's
   service collection (`ConferenceErrorResourcesTests.cs:22`). No other code names it.
 
 ### McpEventSummary
@@ -3891,9 +3903,9 @@ the topology reversible.
   testable without the MCP SDK.
 - **Where it's used**: registered by the Conference service host through
   `builder.AddCommonMcpServer(options => options.ToolTypes.Add(typeof(ConferenceMcpTools)))`
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:372`), which registers nothing
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:376`), which registers nothing
   unless `Mcp:Enabled` is true and maps `/mcp` with the per-caller `mcp` rate-limit policy
-  (`Program.cs:367-371`); the Gateway routes `/mcp` to it. Tested in
+  (`Program.cs:371-375`); the Gateway routes `/mcp` to it. Tested in
   `MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.API.Tests/Mcp/ConferenceMcpToolsTests.cs` and
   `ConferenceMcpRegistrationTests.cs`.
 
@@ -3985,7 +3997,7 @@ the topology reversible.
   startup would turn a transient dependency blip into a failed deployment, so it is explicitly allowed to
   fail.
 - **Where it's used**: registered as `services.AddWarmupTask<SelfHttpOutputCacheWarmupTask>()` in the
-  Conference host (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:266`) and executed by
+  Conference host (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:270`) and executed by
   the warm-up runner that `AddServiceDefaults()` installs. `SelfHttpOutputCacheWarmupTaskTests` reads
   `RequestedPaths` to pin the lookup family. Three sibling copies of the same pattern live in the Store
   services; each differs only in its `Paths` list.
@@ -4035,7 +4047,7 @@ the topology reversible.
   declared in `infra/main.bicep`. Consumer idempotency is covered by ADR-021, the eviction consumer by
   ADR-040, and the transport choice by ADR-118.
 - **Where it's used**: passed as the consumer callback in
-  `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:364`
+  `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:368`
   (`AddBrokerMessaging(builder.Configuration, ConferenceBrokerConsumers.Register)`), named in the
   `ConferenceGrpcEndpoints.cs:7` doc comment, referenced by the Engagement and Identity
   `{Module}BrokerConsumers.cs` siblings, and exercised by `BrokerConsumersTests` (5 references).
@@ -5058,7 +5070,7 @@ the topology reversible.
   - `AllowUnscopedExport => true` (`:46`) is the export opt-in described above.
   - All four reads (`:48-95`) re-open with `[AllowAnonymous]` and attach
     `[OutputCache(PolicyName = "QuestionsCache")]` (5-minute TTL, tags `conference` and
-    `conference:questions`, `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:266`), then
+    `conference:questions`, `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:270`), then
     delegate; `GetByIdAsync` carries the named route `"GetQuestionById"` (`:81`).
   - `CreateAsync` (`:98-106`) and `DeleteAsync` (`:140-148`) are thin overrides: call the base, then
     `EvictTagsAsync(cancellationToken, "conference:questions")` (`:104, 146`), then return the base's
@@ -5121,7 +5133,7 @@ the topology reversible.
   `[Rubric #12, Performance & Scalability]`: `[PublicCachedReads(ConferenceCacheTags.PartnersPolicy)]`
   (`:40`) puts the reads under the `PartnersCache` policy (5-minute TTL, tags `conference` and
   `conference:partners`, `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:196`;
-  constants at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs:42, 69`),
+  constants at `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs:42,76`),
   and `[EvictOutputCache(ConferenceCacheTags.Partners)]` (`:43`) evicts only `conference:partners` after a
   write, because no other cached read embeds a partner (comment at `:41-42`).
 - **Walkthrough**
@@ -5230,7 +5242,7 @@ the topology reversible.
   Performance & Scalability]`: `[PublicCachedReads(ConferenceCacheTags.SponsorsPolicy)]` (`:39`) puts the
   reads under the `SponsorsCache` policy (5-minute TTL, tags `conference` and `conference:sponsors`,
   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:195`; constants at
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs:39, 66`),
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs:39,73`),
   and `[EvictOutputCache(ConferenceCacheTags.Sponsors)]` (`:42`) evicts only `conference:sponsors` after a
   write, because no other cached read embeds a sponsor (comment at `:40-41`).
 - **Walkthrough**

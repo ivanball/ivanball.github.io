@@ -16,10 +16,10 @@ candidate exists but the bare name is **globally unique** among first-party type
 is still linked (only one possible target). Names that are neither visible nor unique are
 dropped as unresolvable without full semantic binding.
 
-- Edges resolved by namespace visibility: **33322** (~96%)
-- Edges resolved by globally-unique name (fallback): **1420**
+- Edges resolved by namespace visibility: **33443** (~96%)
+- Edges resolved by globally-unique name (fallback): **1432**
 - References dropped as ambiguous (matched >1 type, none visible): **284**
-- Sensitivity: **1897 / 8863** type levels would change if the globally-unique fallback
+- Sensitivity: **1904 / 8885** type levels would change if the globally-unique fallback
   were excluded; the fallback is retained because a globally-unique first-party name is
   unambiguous, so excluding it would under-count real dependencies.
 
@@ -32,19 +32,19 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 
 | Level | Distinct types |
 |-------|------|
-| 0 | 1823 |
-| 1 | 1154 |
+| 0 | 1826 |
+| 1 | 1158 |
 | 2 | 697 |
-| 3 | 645 |
+| 3 | 646 |
 | 4 | 658 |
 | 5 | 534 |
-| 6 | 393 |
-| 7 | 307 |
-| 8 | 560 |
-| 9 | 462 |
-| 10 | 402 |
-| 11 | 404 |
-| 12 | 265 |
+| 6 | 391 |
+| 7 | 303 |
+| 8 | 564 |
+| 9 | 467 |
+| 10 | 405 |
+| 11 | 409 |
+| 12 | 268 |
 | 13 | 253 |
 | 14 | 69 |
 | 15 | 57 |
@@ -92,7 +92,6 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 3 | 2 | Tests:CustomerId, Tests:CustomerId |
 | 3 | 2 | Tests:LineId, Tests:LineId |
 | 3 | 2 | Tests:WidgetsModule, Tests:WidgetsModule |
-| 3 | 2 | API:TicketClaimRateLimiting, API:TicketClaimRateLimitPolicy |
 | 4 | 2 | Tests:Severity, Tests:Severity |
 | 4 | 2 | Tests:Priority, Tests:Priority |
 | 4 | 2 | UI:InAppLoggerProvider, UI:InAppLogger |
@@ -124,6 +123,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 10 | 4 | Tests:MachineClientTestHost, Tests:RoutedMachineClientControllersFeatureProvider, Tests:RoutedMachineTokenController, Tests:RoutedMachineClientsController |
 | 10 | 3 | Tests:WebhookSubscriptionsTestHost, Tests:RoutedWebhookControllersFeatureProvider, Tests:RoutedWebhookSubscriptionsController |
 | 10 | 2 | Tests:GalleryProcess, Tests:GalleryProcess |
+| 10 | 2 | API:TicketClaimRateLimiting, API:TicketClaimRateLimitPolicy |
 | 10 | 2 | UI:SessionList, UI:SessionStatusDisplay |
 | 11 | 3 | Tests:AuditTrailTestContext, Tests:FailingSaveInterceptor, Tests:CommandRecorder |
 | 11 | 3 | Tests:MultiFactorBearerHost, Tests:OwnedCustomersControllerFeatureProvider, Tests:OwnedCustomersController |
@@ -285,7 +285,6 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 0 | `KeynoteSpeakerInfo` | MMCA.ADC.Conference.UI | 0 | (none) |
 | 0 | `MyScheduleArrival` | MMCA.ADC.Conference.UI | 0 | (none) |
 | 0 | `NewestLoadTracker<T>` | MMCA.ADC.Conference.UI | 0 | (none) |
-| 0 | `PreConferenceWorkshopInfo` | MMCA.ADC.Conference.UI | 0 | (none) |
 | 0 | `PublicSessionEventScope` | MMCA.ADC.Conference.UI | 0 | (none) |
 | 0 | `PublicSessionListFilterState` | MMCA.ADC.Conference.UI | 0 | (none) |
 | 0 | `ScorePollSignal` | MMCA.ADC.Conference.UI | 0 | (none) |
@@ -466,6 +465,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 0 | `AdvanceableTimeProvider` | MMCA.ADC.Engagement.UI.Tests | 0 | (none) |
 | 0 | `DisposeTrackingResponse` | MMCA.ADC.Engagement.UI.Tests | 0 | (none) |
 | 0 | `Eventually` | MMCA.ADC.Engagement.UI.Tests | 0 | (none) |
+| 0 | `GatedHandler` | MMCA.ADC.Engagement.UI.Tests | 0 | (none) |
 | 0 | `GatedHttpMessageHandler` | MMCA.ADC.Engagement.UI.Tests | 0 | (none) |
 | 0 | `HeldDispatcher` | MMCA.ADC.Engagement.UI.Tests | 0 | (none) |
 | 0 | `MarkerBase` | MMCA.ADC.Engagement.UI.Tests | 0 | (none) |
@@ -666,6 +666,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 0 | `ProviderCancelException` | MMCA.Common.API.Tests | 0 | (none) |
 | 0 | `PublicReadsUpdateRequest` | MMCA.Common.API.Tests | 0 | (none) |
 | 0 | `RecordingHandle` | MMCA.Common.API.Tests | 0 | (none) |
+| 0 | `RecordingLogger` | MMCA.Common.API.Tests | 0 | (none) |
 | 0 | `RecordingOutputCacheStore` | MMCA.Common.API.Tests | 0 | (none) |
 | 0 | `RecordingResultHandler` | MMCA.Common.API.Tests | 0 | (none) |
 | 0 | `ResponseCompressionNegotiationTests` | MMCA.Common.API.Tests | 0 | (none) |
@@ -1011,6 +1012,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 0 | `ShapePlaceOrderCommand` | MMCA.Common.Architecture.Tests | 0 | (none) |
 | 0 | `ShapeRawController` | MMCA.Common.Architecture.Tests | 0 | (none) |
 | 0 | `ShapeRenameOrderRequest` | MMCA.Common.Architecture.Tests | 0 | (none) |
+| 0 | `ShapeReservedLogTemplates` | MMCA.Common.Architecture.Tests | 0 | (none) |
 | 0 | `ShapeSealedInvariants` | MMCA.Common.Architecture.Tests | 0 | (none) |
 | 0 | `ShapeWebhookController` | MMCA.Common.Architecture.Tests | 0 | (none) |
 | 0 | `SignUpRequest` | MMCA.Common.Architecture.Tests | 0 | (none) |
@@ -1082,7 +1084,6 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 0 | `HangingCheck` | MMCA.Common.Aspire.Tests | 0 | (none) |
 | 0 | `InProcessHttpPipelineCollection` | MMCA.Common.Aspire.Tests | 0 | (none) |
 | 0 | `ProbeAttempt` | MMCA.Common.Aspire.Tests | 0 | (none) |
-| 0 | `ProbeTelemetryToggleTests` | MMCA.Common.Aspire.Tests | 0 | (none) |
 | 0 | `RecordingHttpResponseFeature` | MMCA.Common.Aspire.Tests | 0 | (none) |
 | 0 | `RedisOutputCachingTests` | MMCA.Common.Aspire.Tests | 0 | (none) |
 | 0 | `StartableResponseFeature` | MMCA.Common.Aspire.Tests | 0 | (none) |
@@ -1146,6 +1147,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 0 | `RecordingTokenCredential` | MMCA.Common.Azure.Tests | 0 | (none) |
 | 0 | `SqlClientEntraAuthenticationTests` | MMCA.Common.Azure.Tests | 0 | (none) |
 | 0 | `StalledHandler` | MMCA.Common.Azure.Tests | 0 | (none) |
+| 0 | `PingCommand` | MMCA.Common.Benchmarks | 0 | (none) |
 | 0 | `ProductRow` | MMCA.Common.Benchmarks | 0 | (none) |
 | 0 | `ClientAddressKey` | MMCA.Common.Build | 0 | (none) |
 | 0 | `DecorationKey` | MMCA.Common.Build | 0 | (none) |
@@ -1957,6 +1959,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 0 | `TrustedCallerHandler` | MMCA.Common.UI.Web | 0 | (none) |
 | 0 | `UiRateLimitingSettings` | MMCA.Common.UI.Web | 0 | (none) |
 | 0 | `ViewAsOverlayTreatment` | MMCA.Common.UI.Web | 0 | (none) |
+| 0 | `BodyWriter` | MMCA.Common.UI.Web.Tests | 0 | (none) |
 | 0 | `CapturingHandler` | MMCA.Common.UI.Web.Tests | 0 | (none) |
 | 0 | `ConnectionHub` | MMCA.Common.UI.Web.Tests | 0 | (none) |
 | 0 | `InteractivePage` | MMCA.Common.UI.Web.Tests | 0 | (none) |
@@ -2068,7 +2071,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 1 | `SponsorDTO` | MMCA.ADC.Conference.Shared | 3 | IBaseDTO<TIdentifierType>, IConcurrencyAware, SponsorTier |
 | 1 | `UserConferenceExportDTO` | MMCA.ADC.Conference.Shared | 3 | UserConferenceEventAnswerExportDTO, UserConferenceLinkedSpeakerExportDTO, UserConferenceSessionAnswerExportDTO |
 | 1 | `SessionizeCodeFormatTests` | MMCA.ADC.Conference.Shared.Tests | 1 | SessionizeCodeFormat |
-| 1 | `ADCHomeContent` | MMCA.ADC.Conference.UI | 3 | ConferenceTrackInfo, KeynoteSpeakerInfo, PreConferenceWorkshopInfo |
+| 1 | `ADCHomeContent` | MMCA.ADC.Conference.UI | 2 | ConferenceTrackInfo, KeynoteSpeakerInfo |
 | 1 | `ScorePollTracker` | MMCA.ADC.Conference.UI | 2 | ScorePollSignal, SessionAiScoreDTO |
 | 1 | `SessionizeCodeAttribute` | MMCA.ADC.Conference.UI | 1 | SessionizeCodeFormat |
 | 1 | `SessionSelectionDisplay` | MMCA.ADC.Conference.UI | 1 | SessionStatuses |
@@ -2078,6 +2081,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 1 | `FixedOriginLinkBuilder` | MMCA.ADC.Conference.UI.Tests | 1 | IPublicLinkBuilder |
 | 1 | `GatedCacheStore` | MMCA.ADC.Conference.UI.Tests | 1 | ILocalCacheStore |
 | 1 | `InMemoryCacheStore` | MMCA.ADC.Conference.UI.Tests | 1 | ILocalCacheStore |
+| 1 | `LaggingClock` | MMCA.ADC.Conference.UI.Tests | 1 | FakeTimeProvider |
 | 1 | `NoRecordsContentRecorder` | MMCA.ADC.Conference.UI.Tests | 1 | RecordingComponent |
 | 1 | `PendingTextToSpeechService` | MMCA.ADC.Conference.UI.Tests | 1 | ITextToSpeechService |
 | 1 | `RecordingCacheStore` | MMCA.ADC.Conference.UI.Tests | 1 | ILocalCacheStore |
@@ -2275,6 +2279,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 1 | `RecordingIdentity` | MMCA.Common.API.Tests | 1 | IdentityCall |
 | 1 | `RecordingLogger` | MMCA.Common.API.Tests | 1 | LogEntry |
 | 1 | `RecordingLogger` | MMCA.Common.API.Tests | 1 | LogEntry |
+| 1 | `RecordingLoggerProvider` | MMCA.Common.API.Tests | 1 | RecordingLogger |
 | 1 | `SegmentVersionedProbeController` | MMCA.Common.API.Tests | 1 | Route |
 | 1 | `SessionClaimsTokenTests` | MMCA.Common.API.Tests | 1 | SessionClaimsToken |
 | 1 | `SharedCache` | MMCA.Common.API.Tests | 1 | ICacheService |
@@ -2548,6 +2553,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 1 | `HangingTask` | MMCA.Common.Aspire.Tests | 1 | IWarmupTask |
 | 1 | `OutboxPollFilterProcessorTests` | MMCA.Common.Aspire.Tests | 2 | ActivityRecording, OutboxPollFilterProcessor |
 | 1 | `PostgreSqlHealthCheckDataSourceTests` | MMCA.Common.Aspire.Tests | 1 | PostgreSqlHealthCheck |
+| 1 | `ProbeTelemetryToggleTests` | MMCA.Common.Aspire.Tests | 1 | InProcessHttpPipelineCollection |
 | 1 | `RecordingTask` | MMCA.Common.Aspire.Tests | 1 | IWarmupTask |
 | 1 | `ServerHeaderTests` | MMCA.Common.Aspire.Tests | 1 | InProcessHttpPipelineCollection |
 | 1 | `ThrowingTask` | MMCA.Common.Aspire.Tests | 1 | IWarmupTask |
@@ -2592,6 +2598,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 1 | `RecordingHandler` | MMCA.Common.Azure.Tests | 1 | Recorded |
 | 1 | `RecordingSettlement` | MMCA.Common.Azure.Tests | 1 | IAzureServiceBusSettlement |
 | 1 | `JwtTokenInfoBenchmarks` | MMCA.Common.Benchmarks | 1 | JwtTokenInfo |
+| 1 | `RepriceCommand` | MMCA.Common.Benchmarks | 1 | ITransactional |
 | 1 | `InvisibleRune` | MMCA.Common.Build | 1 | InvisibleKind |
 | 1 | `JwtAlgorithms` | MMCA.Common.Build | 1 | JwtSigningAlgorithm |
 | 1 | `RemainingWindowFixedWindowRateLimiter` | MMCA.Common.Build | 1 | RejectedLease |
@@ -3902,8 +3909,6 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 3 | `ConferenceApi` | MMCA.ADC.E2E.Tests | 3 | AdcAccounts, EventSummary, GatewayApi |
 | 3 | `E2ETestCollection` | MMCA.ADC.E2E.Tests | 2 | E2ETestCollection, PlaywrightFixture |
 | 3 | `EngagementApi` | MMCA.ADC.E2E.Tests | 4 | AdcAccounts, GatewayApi, MyPoints, PointsEntry |
-| 3 | `TicketClaimRateLimiting` | MMCA.ADC.Engagement.API | 4 | ClientAddressPartitionKey, RateLimitPartitions, TicketClaimRateLimitPolicy, TicketSettings |
-| 3 | `TicketClaimRateLimitPolicy` | MMCA.ADC.Engagement.API | 6 | ClaimTicketRequest, ErrorType, IErrorLocalizer, RetryAfterHeader, TicketClaimRateLimiting, TicketSettings |
 | 3 | `EngagementModuleTests` | MMCA.ADC.Engagement.API.Tests | 2 | EngagementModule, ModuleConformanceTestsBase<TModule> |
 | 3 | `CheckInAttendeeRequestValidator` | MMCA.ADC.Engagement.Application | 2 | CheckInAttendeeCommand, CheckInScope |
 | 3 | `EngagementCells` | MMCA.ADC.Engagement.Application | 4 | Activity, Cell, InsightSuppression, TicketTypeEngagementDTO |
@@ -3949,6 +3954,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 3 | `UserEmailVerified` | MMCA.ADC.Identity.Shared | 1 | BaseIntegrationEvent |
 | 3 | `UserRegistered` | MMCA.ADC.Identity.Shared | 1 | BaseIntegrationEvent |
 | 3 | `IUserUIService` | MMCA.ADC.Identity.UI | 1 | Result |
+| 3 | `RoleChangeCopyResourcesTests` | MMCA.ADC.Identity.UI.Tests | 2 | UserAdminListResources, UserDetailPage |
 | 3 | `NotificationModuleTests` | MMCA.ADC.Notification.API.Tests | 2 | ModuleConformanceTestsBase<TModule>, NotificationModule |
 | 3 | `NotificationPermissionGrants` | MMCA.ADC.Notification.Shared | 3 | NotificationPermissions, PermissionRegistryBuilder, RoleNames |
 | 3 | `TokenPermissionGrantsTests` | MMCA.ADC.Services.Tests | 8 | AdministrationPermissions, ConferenceModule, ConferencePermissions, EngagementModule, EngagementPermissions, IPermissionRegistry, NotificationPermissions, RoleNames |
@@ -4199,7 +4205,9 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 3 | `NotificationHubConnectionTests` | MMCA.Common.Azure.Tests | 4 | NotificationHubConnection, NotificationHubException, NotificationHubRetryPolicy, NotificationHubWireFormat |
 | 3 | `StubPipeline` | MMCA.Common.Azure.Tests | 3 | BrokerDisposition, IBrokerReceivePipeline, IncomingBrokerMessage |
 | 3 | `ActiveSpec` | MMCA.Common.Benchmarks | 2 | SampleItem, Specification<TEntity, TIdentifierType> |
+| 3 | `BenchItemRepriced` | MMCA.Common.Benchmarks | 1 | BaseIntegrationEvent |
 | 3 | `MinValueSpec` | MMCA.Common.Benchmarks | 2 | SampleItem, Specification<TEntity, TIdentifierType> |
+| 3 | `PingHandler` | MMCA.Common.Benchmarks | 3 | ICommandHandler<in TCommand, TResult>, PingCommand, Result |
 | 3 | `AuditableBaseEntity<TIdentifierType>` | MMCA.Common.Domain | 5 | BaseEntity<TIdentifierType>, Error, IAuditableEntity, IRowVersioned, Result |
 | 3 | `IAnonymizable` | MMCA.Common.Domain | 1 | Result |
 | 3 | `IEmailConfirmableUser` | MMCA.Common.Domain | 1 | Result |
@@ -4530,7 +4538,6 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 4 | `AdcE2ETestBase` | MMCA.ADC.E2E.Tests | 3 | E2ETestBase, E2ETestConfiguration, PlaywrightFixture |
 | 4 | `LiveEventArrangement` | MMCA.ADC.E2E.Tests | 3 | AdcAccounts, ConferenceApi, LiveEventFixture |
 | 4 | `DependencyInjection` | MMCA.ADC.Engagement.API | 3 | EngagementPermissionGrants, OwnerOrAdminFilterOptions, RoleNames |
-| 4 | `TicketClaimRateLimitingTests` | MMCA.ADC.Engagement.API.Tests | 3 | ClientAddressPartitionKey, TicketClaimRateLimiting, TicketSettings |
 | 4 | `EventFeedbackSubmittedPointsHandler` | MMCA.ADC.Engagement.Application | 5 | EventFeedbackSubmitted, IPointsAwarder, PointsActivityType, PointsSubjectKeys, ScopedIntegrationEventHandlerBase<TIntegrationEvent> |
 | 4 | `ExpireTicketRosterImportInternalCommand` | MMCA.ADC.Engagement.Application | 1 | IInternalCommand |
 | 4 | `LiveScopeMemo` | MMCA.ADC.Engagement.Application | 4 | Entry<TInfo>, EventLiveInfo, Result, SessionLiveInfo |
@@ -4784,6 +4791,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 4 | `FixtureMap` | MMCA.Common.Architecture.Tests | 2 | ArchitectureMapBase, LayerRef |
 | 4 | `FixtureMap` | MMCA.Common.Architecture.Tests | 2 | ArchitectureMapBase, LayerRef |
 | 4 | `FixtureMap` | MMCA.Common.Architecture.Tests | 2 | ArchitectureMapBase, LayerRef |
+| 4 | `FixtureMap` | MMCA.Common.Architecture.Tests | 3 | ArchitectureMapBase, Layer, LayerRef |
 | 4 | `FixtureMap` | MMCA.Common.Architecture.Tests | 2 | ArchitectureMapBase, LayerRef |
 | 4 | `FixtureModuleMap` | MMCA.Common.Architecture.Tests | 4 | ArchitectureMapBase, Layer, LayerRef, TicketErrors |
 | 4 | `FixtureModuleMap` | MMCA.Common.Architecture.Tests | 4 | ArchitectureMapBase, CreateTicketCommand, Layer, LayerRef |
@@ -4817,7 +4825,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 4 | `UnsampledSubject` | MMCA.Common.Architecture.Tests | 2 | IAnonymizable, Result |
 | 4 | `UnscopedTenantFixture` | MMCA.Common.Architecture.Tests | 1 | AuditableBaseEntity<TIdentifierType> |
 | 4 | `Extensions` | MMCA.Common.Aspire | 24 | AccessTokenQueryRedactionProcessor, CachedHealthReportProvider, CommitOutcomeUnknown, HealthCheckTags, HealthEndpointPaths, HealthReportCacheOptions, HostIntegrationMarker, HostIntegrationTripwire, HostIntegrationTripwireOptions, HttpResilienceDefaults, IWarmupTask, OpenIdConnectMetadataWarmupTask, OutboxPollFilterProcessor, PostgreSqlHealthCheck, ProbeTelemetryFilterProcessor, RabbitMqHealthCheck, RabbitMqHealthConnection, RedisPingHealthCheck, RetryAfterHeader, SqliteHealthCheck …(+4) |
-| 4 | `AccessTokenQueryRedactionTests` | MMCA.Common.Aspire.Tests | 1 | LockedActivityList |
+| 4 | `AccessTokenQueryRedactionTests` | MMCA.Common.Aspire.Tests | 2 | InProcessHttpPipelineCollection, LockedActivityList |
 | 4 | `ServiceDefaultsRetryTests` | MMCA.Common.Aspire.Tests | 1 | CommitOutcomeUnknown |
 | 4 | `S3FileStorageService` | MMCA.Common.Aws | 7 | AwsCallFailure, Error, FileUploadOptions, IFileStorageService, Result, S3FileStorageSettings, S3ObjectUrl |
 | 4 | `SnsNativePushSender` | MMCA.Common.Aws | 7 | EndpointResult, EndpointTally, INativePushSender, NativePushOutcome, SnsInstallation, SnsInstallationRegistry, SnsPushMessage |
@@ -5425,6 +5433,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 5 | `AzureServiceBusTopologyTests` | MMCA.Common.Azure.Tests | 4 | AzureServiceBusEntityNames, AzureServiceBusTopologyProvisioner, BrokerNaming, BrokerTopology |
 | 5 | `AzureServiceCollectionExtensionsTests` | MMCA.Common.Azure.Tests | 9 | AzureBlobFileStorageService, AzureBlobFileStorageSettings, AzureNotificationHubDeviceRegistrar, AzureNotificationHubNativePushSender, IFileStorageService, INativePushSender, INotificationHubRestClient, IPushDeviceRegistrar, NotificationHubRestClient |
 | 5 | `NotificationHubRestClientRequestShapeTests` | MMCA.Common.Azure.Tests | 15 | Connection, DeviceInstallationId, FixedClock, NativePushPayloads, NativePushUserTags, NotificationHubConnection, NotificationHubException, NotificationHubFeeds, NotificationHubInstallation, NotificationHubNotification, NotificationHubPlatform, NotificationHubRestClient, NotificationHubRetryPolicy, Recorded, RecordingHandler |
+| 5 | `BenchItem` | MMCA.Common.Benchmarks | 2 | AuditableAggregateRootEntity<TIdentifierType>, BenchItemRepriced |
 | 5 | `AndSpecification<TEntity, TIdentifierType>` | MMCA.Common.Domain | 4 | IBaseEntity<TIdentifierType>, ISpecification<TEntity, TIdentifierType>, Specification<TEntity, TIdentifierType>, SpecificationComposer |
 | 5 | `CommonInvariants` | MMCA.Common.Domain | 5 | Error, HttpsUrl, Money, Result, SupportedCultures |
 | 5 | `IEmailIdentifiedUser` | MMCA.Common.Domain | 1 | Email |
@@ -5617,7 +5626,6 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 5 | `MachineClientAdminService` | MMCA.Common.UI | 9 | AuthenticatedServiceBase, CreateMachineClientRequest, HttpResultExecutor, IMachineClientAdminUIService, ITokenStorageService, MachineClientResponse, MachineClientSecretResponse, ProblemDetailsResultReader, Result |
 | 5 | `MoneyExtensions` | MMCA.Common.UI | 1 | Money |
 | 5 | `NotificationInboxService` | MMCA.Common.UI | 10 | AuthenticatedServiceBase, HttpResultExecutor, INotificationInboxUIService, INotificationScopeProvider, ITokenRefresher, ITokenStorageService, PagedCollectionResult<T>, ProblemDetailsResultReader, Result, UserNotificationDTO |
-| 5 | `NotificationUIModule` | MMCA.Common.UI | 7 | IUIModule, NavItem, NavSection, NotificationBell, NotificationPermissions, NotificationRoutePaths, SharedResource |
 | 5 | `OfflineWriteQueue` | MMCA.Common.UI | 15 | CommitOutcomeUnknown, Error, ErrorType, HttpResultExecutor, IConnectivityStatusService, ILocalCacheStore, IOfflineWriteHandler, IOfflineWriteQueue, OfflineWriteOptions, OfflineWriteOutcome, OfflineWriteQueueOptions, OfflineWriteSettledEventArgs, PendingWrite, ReplayVerdict, Result |
 | 5 | `RoleAdminService` | MMCA.Common.UI | 9 | AuthenticatedServiceBase, HttpResultExecutor, IRoleAdminUIService, ITokenStorageService, PermissionCatalogResponse, ProblemDetailsResultReader, Result, RolePermissionsResponse, SetRolePermissionsRequest |
 | 5 | `TwoFactorUIService` | MMCA.Common.UI | 10 | AuthenticatedServiceBase, HttpResultExecutor, ITokenStorageService, ITwoFactorUIService, ProblemDetailsResultReader, Result, TwoFactorCodeRequest, TwoFactorRecoveryCodesResponse, TwoFactorSetupResponse, TwoFactorStatusResponse |
@@ -5987,7 +5995,6 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 6 | `DependencyInjection` | MMCA.Common.UI | 4 | ITwoFactorUIService, IUIModule, TwoFactorUIModule, TwoFactorUIService |
 | 6 | `DirectApiTokenRefresher` | MMCA.Common.UI | 6 | AuthDelegatingHandler, AuthenticationResponse, ISecureTokenStore, ISessionAwareTokenRefresher, RefreshTokenRequest, TokenAcquisition |
 | 6 | `NotificationHubService` | MMCA.Common.UI | 8 | ApiSettings, AuthDelegatingHandler, ChannelReferenceCounter, ChannelSubscription, ConnectionRestoredSubscription, ITokenStorageService, State, UnboundedReconnectPolicy |
-| 6 | `NotificationPageGate` | MMCA.Common.UI | 5 | IUIModule, NotificationInbox, NotificationList, NotificationSend, NotificationUIModule |
 | 6 | `PushNotificationService` | MMCA.Common.UI | 8 | EntityServiceBase<TEntityDTO, TIdentifierType>, INotificationScopeProvider, IPushNotificationUIService, ITokenStorageService, PagedCollectionResult<T>, PushNotificationDTO, Result, SendPushNotificationRequest |
 | 6 | `SignOutNavigator` | MMCA.Common.UI | 3 | IAuthUIService, Result, ReturnUrlProtector |
 | 6 | `NoOpAuthUIService` | MMCA.Common.UI.Gallery | 11 | AuthenticationResponse, AuthErrorCodes, Error, IAuthUIService, LoginRequest, RefreshSessionSummaryResponse, RegisterRequest, RegistrationOutcome, Result, SignInEndReasons, SignInSummaryResponse |
@@ -6011,8 +6018,6 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 6 | `MembershipService` | MMCA.Common.UI.Tests | 4 | ChildEntityServiceBase, ITokenStorageService, MembershipDto, Result |
 | 6 | `NavigationContractTestsBaseTests` | MMCA.Common.UI.Tests | 6 | FixtureAuditPermissions, FixtureContract, FixturePermissions, FixtureRoleNames, NavigationContractTestsBase, NavigationFixture |
 | 6 | `NotificationInboxServiceTests` | MMCA.Common.UI.Tests | 11 | ErrorType, ITokenRefresher, ITokenStorageService, Mocks, NotificationInboxService, PagedCollectionResult<T>, PaginationMetadata, StubHttpClientFactory, StubHttpMessageHandler, StubScopeProvider, UserNotificationDTO |
-| 6 | `NotificationNavResourceTests` | MMCA.Common.UI.Tests | 1 | NotificationUIModule |
-| 6 | `NotificationPageAuthorizationTests` | MMCA.Common.UI.Tests | 7 | AuthClaimTypes, IUIModule, NotificationInbox, NotificationList, NotificationPermissions, NotificationSend, NotificationUIModule |
 | 6 | `OfflineWriteQueueRetryTests` | MMCA.Common.UI.Tests | 15 | ControllableConnectivityService, CountingTimeProvider, Error, FakeLocalCacheStore, FakeTimeProvider, HttpResultExecutor, IOfflineWriteHandler, OfflineWriteQueue, OfflineWriteQueueOptions, PendingWrite, Result, ScriptedWriteHandler, SwitchableAuthenticationStateProvider, TransportFailure, WidgetPayload |
 | 6 | `OfflineWriteQueueTests` | MMCA.Common.UI.Tests | 20 | CommitOutcomeUnknown, ConcurrencyETag, ControllableConnectivityService, Error, ErrorType, Eventually, FakeLocalCacheStore, FakeTimeProvider, HttpResultExecutor, IOfflineWriteHandler, OfflineWriteOptions, OfflineWriteOutcome, OfflineWriteQueue, OfflineWriteQueueOptions, OfflineWriteSettledEventArgs, PendingWrite, Result, ScriptedWriteHandler, SwitchableAuthenticationStateProvider, WidgetPayload |
 | 6 | `ProtectedPageStandIn` | MMCA.Common.UI.Tests | 1 | IAuthUIService |
@@ -6037,6 +6042,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 6 | `AntiforgeryCookiePolicyTests` | MMCA.Common.UI.Web.Tests | 1 | BlazorWebHostHarness |
 | 6 | `AntiforgeryOrderTests` | MMCA.Common.UI.Web.Tests | 2 | BlazorWebHostHarness, SignedInUserHandler |
 | 6 | `ApiClientPipelineTests` | MMCA.Common.UI.Web.Tests | 2 | BlazorWebHostHarness, HttpResilienceDefaults |
+| 6 | `BlazorWebCompressionTests` | MMCA.Common.UI.Web.Tests | 3 | BlazorWebHostHarness, BodyWriter, SignedInUserHandler |
 | 6 | `BlazorWebHostExtensionsTests` | MMCA.Common.UI.Web.Tests | 9 | BlazorCspPolicyProvider, BlazorWebHostHarness, BoundedCircuitHandler, FallbackAuthorizationOptions, ICspPolicyProvider, IOAuthUISettings, JwtAuthenticationStateProvider, MmcaBlazorWebHostOptions, SessionCookieAuthenticationHandler |
 | 6 | `BlazorWebPipelineTests` | MMCA.Common.UI.Web.Tests | 9 | BlazorWebHostHarness, ClientConfigEndpointExtensions, Email, HandoffTokenRefresher, ITokenRefresher, IUIModule, MmcaBlazorWebPipelineOptions, ServiceWorkerEndpointExtensions, UiRateLimitingSettings |
 | 6 | `HttpContextForbiddenReExecutionDetectorTests` | MMCA.Common.UI.Web.Tests | 3 | BlazorWebHostHarness, HttpContextForbiddenReExecutionDetector, IForbiddenReExecutionDetector |
@@ -6172,7 +6178,6 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 7 | `SpeakerLookupServiceTests` | MMCA.ADC.Conference.UI.Tests | 9 | CapturingHttpMessageHandler, FakeTimeProvider, GatedHandler, HttpTestDoubles, IdentityTransition, PagedCollectionResult<T>, PaginationMetadata, SpeakerDTO, SpeakerLookupService |
 | 7 | `SpeakerServiceTests` | MMCA.ADC.Conference.UI.Tests | 5 | CapturingHttpMessageHandler, HttpTestDoubles, ISpeakerLookupService, SpeakerDTO, SpeakerService |
 | 7 | `AdminFeatureFlagsController` | MMCA.ADC.Engagement.API | 3 | FeatureFlagsControllerBase, IFeatureFlagAdministrationService, Route |
-| 7 | `TicketsController` | MMCA.ADC.Engagement.API | 28 | ApiControllerBase, ClaimTicketRequest, DeleteTicketRosterCommand, EngagementFeatures, EngagementInsightsDTO, EngagementPermissions, Error, GetEngagementInsightsQuery, GetMyTicketsQuery, GetRosterInsightsQuery, GetTicketRosterSummaryQuery, ICommandHandler<in TCommand, TResult>, IQueryHandler<in TQuery, TResult>, LinkExistingAccountsCommand, MyTicketDTO, ReassignTicketCommand, ReassignTicketRequest, Result, RosterInsightsDTO, Route …(+8) |
 | 7 | `TicketRosterImportControllerTests` | MMCA.ADC.Engagement.API.Tests | 17 | EngagementFeatures, EngagementPermissions, Error, GetTicketRosterImportQuery, HasPermissionAttribute, ICommandHandler<in TCommand, TResult>, IdempotentAttribute, ImportTicketRosterCommand, IQueryHandler<in TQuery, TResult>, Result, StartTicketRosterImportCommand, TicketRosterImportController, TicketRosterImportErrorCodes, TicketRosterImportResultDTO, TicketRosterImportRunDTO, TicketRosterImportStatus, TicketRosterLimits |
 | 7 | `ClaimTicketRequestValidator` | MMCA.ADC.Engagement.Application | 2 | ClaimTicketRequest, TicketInvariants |
 | 7 | `CreateLivePollRequestValidator` | MMCA.ADC.Engagement.Application | 2 | CreateLivePollRequest, LivePollInvariants |
@@ -6203,7 +6208,6 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 7 | `SessionLiveModerationPanel` | MMCA.ADC.Engagement.UI | 8 | ILivePollUIService, ISessionQuestionUIService, IToastService, LivePollDTO, LivePollStatus, QuestionService, Result, SessionQuestionDTO |
 | 7 | `SessionLiveQuestionPanel` | MMCA.ADC.Engagement.UI | 8 | ISessionQuestionUIService, ISpeechToTextService, IToastService, QuestionService, QuestionStatus, Result, SessionQuestionDTO, SubmitQuestionRequest |
 | 7 | `AttendeeSearchPanelRoleDoubles` | MMCA.ADC.Engagement.UI.Tests | 6 | AttendeeSummary, IAttendeeLookupService, ICheckInUIService, IToastService, Result, RoleNames |
-| 7 | `HappeningNowTests` | MMCA.ADC.Engagement.UI.Tests | 24 | ApiSettings, BunitComponentTestBase, Error, FakeTimeProvider, HappeningNowPage, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ITokenStorageService, LiveEventContext, LiveEventLookup, LiveManagerPrincipal, LivePollDTO, LivePollResultsDTO, NotificationHubService, NotificationState, NowNextSessionInfo, NowNextSnapshot, NullHapticFeedbackService …(+4) |
 | 7 | `HubConnectionSignal` | MMCA.ADC.Engagement.UI.Tests | 1 | NotificationHubService |
 | 7 | `LiveChannelJoinTests` | MMCA.ADC.Engagement.UI.Tests | 24 | ApiSettings, BunitComponentTestBase, HappeningNowPage, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ISessionLookupService, ISessionQuestionUIService, ISpeechToTextService, ITokenStorageService, LiveEventContext, LiveEventLookup, LivePollResultsDTO, NotificationHubService, NotificationState, NowNextSnapshot, NullHapticFeedbackService, NullSpeechToTextService, PresenterViewPage …(+4) |
 | 7 | `MyBadgeTests` | MMCA.ADC.Engagement.UI.Tests | 15 | BunitComponentTestBase, Error, ICheckInUIService, ILiveEventUIService, ITicketUIService, LiveEventContext, LiveEventLookup, MyBadge, MyBadgeDTO, MyTicketDTO, Result, TestPrincipal, Ticket, TicketLinkMethod, TicketStatus |
@@ -6329,9 +6333,8 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 7 | `ApiFileDownloadButton` | MMCA.Common.UI | 3 | ApiFileFetcher, ITokenStorageService, SafeFileName |
 | 7 | `AuthUIService` | MMCA.Common.UI | 32 | AnonymousApiRequest, AuthClaimTypes, AuthDelegatingHandler, AuthenticationResponse, ChangePasswordRequest, DeviceMetadataReporting, Error, ForgotPasswordRequest, HttpResultExecutor, IAuthUIService, IDeviceMetadataReporter, IPasskeyUIService, IPushRegistrationService, ISignInLinkUIService, ITokenStorageService, JwtAuthenticationStateProvider, LoginRequest, OAuthCodeExchangeRequest, PasskeyOptionsResponse, PasskeyRegisterRequest …(+12) |
 | 7 | `BiometricGate` | MMCA.Common.UI | 4 | AppLockInertBackground, AppResumedEventArgs, DevicePreferenceKeys, SignOutNavigator |
-| 7 | `DependencyInjection` | MMCA.Common.UI | 10 | INotificationInboxUIService, INotificationScopeProvider, IPushNotificationUIService, IUIModule, NotificationHubService, NotificationInboxService, NotificationState, NotificationUIModule, NullNotificationScopeProvider, PushNotificationService |
 | 7 | `EmailConfirmationUIService` | MMCA.Common.UI | 7 | AnonymousApiRequest, ConfirmEmailRequest, HttpResultExecutor, IEmailConfirmationUIService, ProblemDetailsResultReader, Result, SendEmailConfirmationRequest |
-| 7 | `NotificationPageAuthorizationHandler` | MMCA.Common.UI | 3 | IUIModule, NotificationPageGate, NotificationPageRequirement |
+| 7 | `NotificationListener` | MMCA.Common.UI | 6 | INotificationScopeProvider, IToastService, NotificationBellOptions, NotificationHubService, NotificationScopeKey, NotificationState |
 | 7 | `ResultUiExtensions` | MMCA.Common.UI | 10 | ApiFileFetcher, Error, ErrorType, ErrorTypeSeverity, HttpResultExecutor, IToastService, ProblemDetailsResultReader, Result, SharedResource, ToastSeverity |
 | 7 | `Sessions` | MMCA.Common.UI | 11 | IAppDialogService, IAuthUIService, IToastService, RefreshSessionSummaryResponse, Result, RoutePaths, SharedResource, SignInSummaryResponse, SignOutNavigator, UserAgentSummary, ViewerTimeZone |
 | 7 | `TermsAcceptanceGate` | MMCA.Common.UI | 8 | ErrorType, ILegalAcceptanceUIService, LegalAcceptanceDTO, LegalAcceptanceErrorCodes, LegalSettings, Result, SharedResource, SignOutNavigator |
@@ -6347,7 +6350,6 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 7 | `EntityServiceBaseTests` | MMCA.Common.UI.Tests | 14 | BaseLookup<TIdentifierType>, CollectionResult<T>, ErrorType, ForeignKeyWidgetService, HttpResultExecutor, ITokenStorageService, Mocks, PagedCollectionResult<T>, PaginationMetadata, ProblemDetailsResultReader, StubHttpClientFactory, StubHttpMessageHandler, WidgetDto, WidgetService |
 | 7 | `EntityServiceBaseValueLessFilterTests` | MMCA.Common.UI.Tests | 7 | ITokenStorageService, PagedCollectionResult<T>, PaginationMetadata, StubHttpClientFactory, StubHttpMessageHandler, WidgetDto, WidgetService |
 | 7 | `NavItemGuardContractTestsBaseTests` | MMCA.Common.UI.Tests | 5 | FixtureGuard, NavigationFixture, NavItem, NavItemGuardContractTestsBase, ReflectedFixtureUIModule |
-| 7 | `NotificationPageGateTests` | MMCA.Common.UI.Tests | 7 | NotificationInbox, NotificationList, NotificationPageGate, NotificationSend, NotificationUIModule, OtherModule, Pages |
 | 7 | `Probe` | MMCA.Common.UI.Tests | 10 | DataGridListPageTestsBase<TPage, TDto>, DetailPageLoadStateTestsBase<TPage, TId, TDto>, DropsLoadFailedPage, ProbeDetailPage, ProbeDetailPageFetch, ProbeListPage, ProbeListPageFetch, ProbeRecord, ProbeRow, Result |
 | 7 | `PushNotificationServiceTests` | MMCA.Common.UI.Tests | 13 | ErrorType, IdempotencyHeaders, ITokenStorageService, Mocks, PagedCollectionResult<T>, PaginationMetadata, ProblemDetailsResultReader, PushNotificationDTO, PushNotificationService, SendPushNotificationRequest, StubHttpClientFactory, StubHttpMessageHandler, StubScopeProvider |
 | 7 | `SameOriginProxyClientTests` | MMCA.Common.UI.Tests | 7 | ApiSettings, CapturingHandler, ITokenStorageService, MmcaClientConfigBootstrap, NotificationHubService, SameOriginProxyHeaders, StubTokenStorageService |
@@ -6466,7 +6468,6 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 8 | `SpeakerUserSearchTests` | MMCA.ADC.Conference.UI.Tests | 7 | Email, Error, IEntityService<TEntityDTO, TIdentifierType>, Result, SpeakerUserSearch, User, UserListDTO |
 | 8 | `PublicBrowseTests` | MMCA.ADC.E2E.Tests | 17 | AdcE2ETestBase, E2ETestCollection, Event, EventCreatePage, EventDetailPage, FeaturedEvent, GatewayApi, PlaywrightFixture, PublicEventDetailPage, PublicEventListPage, PublicSessionListPage, PublicSpeakerDetailPage, PublicSpeakerListPage, SessionCreatePage, SessionDetailPage, SpeakerCreatePage, SpeakerDetailPage |
 | 8 | `CheckInsController` | MMCA.ADC.Engagement.API | 25 | ApiControllerBase, AttendanceStatsDTO, CheckInAttendeeCommand, CheckInAttendeeRequest, CheckInResultDTO, EngagementFeatures, EngagementPermissions, ErrorType, GetAttendanceStatsQuery, GetMyBadgeQuery, GetOrCreateMyBadgeCommand, ICommandHandler<in TCommand, TResult>, IQueryHandler<in TQuery, TResult>, ManualCheckInCommand, ManualCheckInRequest, MyBadgeDTO, RegenerateAttendeeBadgeCommand, RegenerateMyBadgeCommand, Result, RoomCheckInRequest …(+5) |
-| 8 | `TicketClaimRateLimitingPipelineTests` | MMCA.ADC.Engagement.API.Tests | 4 | EngagementErrorResources, RateLimitingSettings, TicketsController, TicketSettings |
 | 8 | `BookmarkCountService` | MMCA.ADC.Engagement.Application | 3 | IBookmarkCountService, IUnitOfWork, UserSessionBookmark |
 | 8 | `CreateLivePollCommandValidator` | MMCA.ADC.Engagement.Application | 2 | CreateLivePollCommand, CreateLivePollRequestValidator |
 | 8 | `ErasedUserGuard` | MMCA.ADC.Engagement.Application | 6 | ErasedUser, Error, IEntityQuerier<TEntity, TIdentifierType>, IEntityReader<TEntity, TIdentifierType>, IUnitOfWork, Result |
@@ -6518,12 +6519,14 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 8 | `FeedbackPageTestsBase<TPage>` | MMCA.ADC.Engagement.UI.Tests | 7 | BunitComponentTestBase, Error, IQuestionLookupService, IToastService, Question, QuestionDTO, Result |
 | 8 | `HappeningNowLiveTallyTests` | MMCA.ADC.Engagement.UI.Tests | 22 | ApiSettings, BunitComponentTestBase, HappeningNowPage, HeldDispatcher, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ITokenStorageService, LiveEventContext, LiveEventLookup, LivePollChannel, LivePollDTO, LivePollResultsDTO, LivePollStatus, NotificationHubService, NotificationState, NowNextSnapshot, NullHapticFeedbackService, Question …(+2) |
 | 8 | `HappeningNowLiveWindowTests` | MMCA.ADC.Engagement.UI.Tests | 21 | ApiSettings, BunitComponentTestBase, FakeTimeProvider, HappeningNowPage, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ITokenStorageService, LiveChannelSubscription, LiveEventContext, LiveEventLookup, LivePollDTO, LivePollResultsDTO, NotificationHubService, NotificationState, NowNextSnapshot, NullHapticFeedbackService, Result, SkewedTimeProvider …(+1) |
+| 8 | `HappeningNowTests` | MMCA.ADC.Engagement.UI.Tests | 27 | ApiSettings, BunitComponentTestBase, Error, FakeTimeProvider, HappeningNowPage, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ITokenStorageService, LiveEventContext, LiveEventLookup, LiveManagerPrincipal, LivePollDTO, LivePollOptionResultDTO, LivePollResultsDTO, LivePollStatus, NotificationHubService, NotificationState, NowNextSessionInfo …(+7) |
 | 8 | `LiveBroadcastPatchTests` | MMCA.ADC.Engagement.UI.Tests | 5 | LiveBroadcastPatch, LivePollResultsDTO, Question, SessionQuestionDTO, SessionQuestionUpvoteChangedPayload |
 | 8 | `LiveChannelResyncTests` | MMCA.ADC.Engagement.UI.Tests | 31 | ApiSettings, BunitComponentTestBase, Error, HappeningNowPage, HeldDispatcher, HubConnectionSignal, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ISessionLookupService, ISessionQuestionUIService, ISpeechToTextService, IToastService, ITokenStorageService, LiveChannelSubscription, LiveEventContext, LiveEventLookup, LiveManagerPrincipal, LivePollDTO …(+11) |
 | 8 | `LiveChannelSubscriptionTests` | MMCA.ADC.Engagement.UI.Tests | 5 | ApiSettings, HubConnectionSignal, ITokenStorageService, LiveChannelSubscription, NotificationHubService |
 | 8 | `LivePollCardTests` | MMCA.ADC.Engagement.UI.Tests | 5 | BunitComponentTestBase, LivePollOptionResultDTO, LivePollResultsDTO, LivePollStatus, Question |
 | 8 | `LivePollUIServiceTests` | MMCA.ADC.Engagement.UI.Tests | 13 | CapturingHttpMessageHandler, CreateLivePollRequest, ErrorType, HttpTestDoubles, IdempotencyHeaders, LivePollDTO, LivePollOptionDTO, LivePollOptionResultDTO, LivePollResultsDTO, LivePollStatus, LivePollUIService, Question, Result |
 | 8 | `SessionLiveChannelEventTests` | MMCA.ADC.Engagement.UI.Tests | 27 | ApiSettings, BunitComponentTestBase, Error, HeldDispatcher, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ISessionLookupService, ISessionQuestionUIService, ISpeechToTextService, IToastService, ITokenStorageService, LiveChannelSubscription, LiveManagerPrincipal, LivePollChannel, LivePollDTO, LivePollResultsDTO, NotificationHubService, NotificationState …(+7) |
+| 8 | `SessionLiveConcurrentLoadTests` | MMCA.ADC.Engagement.UI.Tests | 25 | ApiSettings, BunitComponentTestBase, Error, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ISessionLookupService, ISessionQuestionUIService, ISpeechToTextService, ITokenStorageService, LiveManagerPrincipal, LivePollDTO, LivePollResultsDTO, NotificationHubService, NotificationState, NullHapticFeedbackService, NullSpeechToTextService, Result, SessionInfo …(+5) |
 | 8 | `SessionLiveIneligibleSessionTests` | MMCA.ADC.Engagement.UI.Tests | 24 | ApiSettings, BunitComponentTestBase, EngagementRoutePaths, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ISessionLookupService, ISessionQuestionUIService, ISpeechToTextService, ITokenStorageService, LiveManagerPrincipal, LivePollDTO, LivePollResultsDTO, NotificationHubService, NotificationState, NullHapticFeedbackService, NullSpeechToTextService, Result, SessionInfo …(+4) |
 | 8 | `SessionLiveModerationGateTests` | MMCA.ADC.Engagement.UI.Tests | 23 | ApiSettings, BunitComponentTestBase, EngagementRoutePaths, Error, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ISessionLookupService, ISessionQuestionUIService, ISpeechToTextService, ITokenStorageService, LiveManagerPrincipal, LivePollDTO, LivePollResultsDTO, NotificationHubService, NotificationState, NullHapticFeedbackService, NullSpeechToTextService, Result …(+3) |
 | 8 | `SessionLiveNavigationTests` | MMCA.ADC.Engagement.UI.Tests | 26 | ApiSettings, BunitComponentTestBase, Error, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ISessionLookupService, ISessionQuestionUIService, ISpeechToTextService, ITokenStorageService, LiveManagerPrincipal, LivePollChannel, LivePollDTO, LivePollResultsDTO, NotificationHubService, NotificationState, NullHapticFeedbackService, NullSpeechToTextService, Question …(+6) |
@@ -6690,6 +6693,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 8 | `AmazonSqsDeliveryHandlerTests` | MMCA.Common.Aws.Tests | 11 | AmazonSqsDeliveryHandler, AmazonSqsMessageMapping, BrokerDisposition, BrokerHeaders, DeadLetter, FakeTimeProvider, IncomingBrokerMessage, RecordingSettlement, Redeliver, StubPipeline, UnknownDisposition |
 | 8 | `CloudVendorRulesTests` | MMCA.Common.Aws.Tests | 1 | ArchitectureRules |
 | 8 | `CloudVendorRulesTests` | MMCA.Common.Azure.Tests | 1 | ArchitectureRules |
+| 8 | `RepriceHandler` | MMCA.Common.Benchmarks | 5 | BenchItem, ICommandHandler<in TCommand, TResult>, IUnitOfWork, RepriceCommand, Result |
 | 8 | `PushNotificationTests` | MMCA.Common.Domain.Tests | 2 | PushNotification, PushNotificationStatus |
 | 8 | `GcpServiceCollectionExtensions` | MMCA.Common.Gcp | 17 | CloudSqlIamAuthenticationConfigurator, CloudSqlIamAuthenticationSettings, FcmNativePushSender, FcmNativePushSettings, FcmPushClientFactory, FcmPushDeviceRegistrar, FirestoreInstallationRegistry, GcsFileStorageService, GcsFileStorageSettings, GcsStorageClientFactory, HostIntegrationMarker, HostIntegrationNames, IFcmInstallationRegistry, IFcmMessagingClient, IFileStorageService, INativePushSender, IPushDeviceRegistrar |
 | 8 | `AddFirebaseCloudMessagingPushTests` | MMCA.Common.Gcp.Tests | 11 | FcmNativePushSender, FcmNativePushSettings, FcmPushClientFactory, FcmPushDeviceRegistrar, FirebaseMessagingClient, FirestoreInstallationRegistry, IFcmInstallationRegistry, IFcmMessagingClient, INativePushSender, IPushDeviceRegistrar, NullNativePushSender |
@@ -6706,7 +6710,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 8 | `RabbitMqBrokerTransportTests` | MMCA.Common.Infrastructure.RabbitMq.Tests | 22 | BrokerConsumerKind, BrokerDisposition, BrokerHeaders, BrokerSubscription, BrokerTopology, BrokerTransportConformanceTestsBase, BrokerTransportContext, DeadLetteredMessage, IBrokerPublisher, IBrokerReceivePipeline, MessageBusSettings, OutgoingBrokerMessage, RabbitMqBrokerFixture, RabbitMqBrokerTransport, RabbitMqChannelOperations, RabbitMqConnectionSource, RabbitMqNames, RabbitMqProvisioner, RabbitMqPublisher, RabbitMqReceiver …(+2) |
 | 8 | `EFRepositoryDecoratorTests` | MMCA.Common.Infrastructure.Tests | 3 | EFRepositoryDecorator<TEntity, TIdentifierType>, FakeAggregateEntity, IRepository<TEntity, TIdentifierType> |
 | 8 | `EntityTypeConfigurationBaseTests` | MMCA.Common.Infrastructure.Tests | 6 | TestAggregateEntity, TestAggregateEntityConfiguration, TestConfigDbContext, TestNonAggregateConfigDbContext, TestNonAggregateEntity, TestNonAggregateEntityConfiguration |
-| 8 | `LoginProtectionNetworkScopeTests` | MMCA.Common.Infrastructure.Tests | 8 | ICacheService, ICounterStore, InMemoryCounterStore, LoginProtectionService, LoginProtectionServiceHybridCacheTests, LoginProtectionSettings, Result, SharedStore |
+| 8 | `LoginProtectionNetworkScopeTests` | MMCA.Common.Infrastructure.Tests | 9 | FakeTimeProvider, ICacheService, ICounterStore, InMemoryCounterStore, LoginProtectionService, LoginProtectionServiceHybridCacheTests, LoginProtectionSettings, Result, SharedStore |
 | 8 | `NotificationTestDbContext` | MMCA.Common.Infrastructure.Tests | 2 | PushNotification, UserNotification |
 | 8 | `OriginSignerTests` | MMCA.Common.Infrastructure.Tests | 11 | AuthClaimTypes, FakeTimeProvider, OriginClaims, OriginEnvelope, OriginHop, OriginSigner, OriginSigningMetrics, OriginSigningMode, OriginSigningSettings, OriginVerdict, RecordingLogger<T> |
 | 8 | `ProjectionTestDbContext` | MMCA.Common.Infrastructure.Tests | 1 | PushNotification |
@@ -6792,6 +6796,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 8 | `CloudVendorRulesTests` | MMCA.Common.Testing.Azure.Tests | 2 | ArchitectureRules, ServiceBusEmulatorFixtureBase |
 | 8 | `InMemoryRefreshSessionStoreTests` | MMCA.Common.Testing.Tests | 2 | InMemoryRefreshSessionStore, RefreshSession |
 | 8 | `NavMenu` | MMCA.Common.UI | 6 | NavGroup, NavItem, NavSection, NavUnit, SignOutNavigator, User |
+| 8 | `NotificationUIModule` | MMCA.Common.UI | 8 | IUIModule, NavItem, NavSection, NotificationBell, NotificationListener, NotificationPermissions, NotificationRoutePaths, SharedResource |
 | 8 | `TwoFactorPageGate` | MMCA.Common.UI | 3 | IUIModule, TwoFactorAccount, TwoFactorUIModule |
 | 8 | `GalleryAuthenticationStateProvider` | MMCA.Common.UI.Gallery | 1 | User |
 | 8 | `ApiFileDownloadButtonAuthenticatedTests` | MMCA.Common.UI.Tests | 12 | ApiFileDownloadButton, ApiSettings, AuthDelegatingHandler, BrowserSensitiveFileSaver, BunitTestBase, CapturingHttpMessageHandler, HttpTestDoubles, IExternalLinkService, ISensitiveFileSaver, IToastService, NullExternalLinkService, UnknownLengthContent |
@@ -6866,10 +6871,11 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 8 | `NavigationPublicLinkBuilderTests` | MMCA.Common.UI.Tests | 5 | BunitTestBase, IPublicLinkBuilder, ITokenStorageService, NavigationPublicLinkBuilder, StubTokenStorageService |
 | 8 | `NotFoundContentTests` | MMCA.Common.UI.Tests | 8 | BareModule, BunitTestBase, FirstProbe, IForbiddenReExecutionDetector, IUIModule, NotFoundModule, SecondProbe, TestPrincipal |
 | 8 | `NotFoundTests` | MMCA.Common.UI.Tests | 5 | BunitTestBase, IForbiddenReExecutionDetector, NoForbiddenReExecutionDetector, StubDetector, TestPrincipal |
+| 8 | `NotificationBellPollingTests` | MMCA.Common.UI.Tests | 8 | BunitTestBase, Error, FakeTimeProvider, INotificationInboxUIService, NotificationBell, NotificationBellOptions, NotificationState, Result |
 | 8 | `NotificationBellTests` | MMCA.Common.UI.Tests | 11 | BunitTestBase, Error, FakeTimeProvider, INotificationInboxUIService, IToastService, NotificationBell, NotificationBellHost, NotificationBellOptions, NotificationState, Result, TimerCountingTimeProvider |
 | 8 | `NotificationHubServiceTests` | MMCA.Common.UI.Tests | 8 | ApiSettings, CapturingLogger, ConcurrencyTrackingTokenStorage, ImmediateRetryPolicy, InMemoryHubServer, ITokenStorageService, NotificationHubService, UnboundedReconnectPolicy |
 | 8 | `NotificationInboxTests` | MMCA.Common.UI.Tests | 11 | BunitTestBase, Error, INotificationInboxUIService, IToastService, NotificationInbox, NotificationState, PagedCollectionResult<T>, PaginationMetadata, Result, ToastSeverity, UserNotificationDTO |
-| 8 | `NotificationListenerTests` | MMCA.Common.UI.Tests | 11 | ApiSettings, BunitTestBase, InMemoryHubServer, INotificationScopeProvider, IToastService, ITokenStorageService, NotificationHubService, NotificationState, NullNotificationScopeProvider, TestPrincipal, ToastSeverity |
+| 8 | `NotificationListenerTests` | MMCA.Common.UI.Tests | 17 | ApiSettings, BunitTestBase, FakeTimeProvider, InMemoryHubServer, INotificationInboxUIService, INotificationScopeProvider, IToastService, ITokenStorageService, NotificationBell, NotificationBellOptions, NotificationHubService, NotificationListener, NotificationState, NullNotificationScopeProvider, Result, TestPrincipal, ToastSeverity |
 | 8 | `NotificationListTests` | MMCA.Common.UI.Tests | 12 | AuthClaimTypes, BunitTestBase, Error, IPushNotificationUIService, IToastService, NotificationList, NotificationPermissions, PagedCollectionResult<T>, PaginationMetadata, PushNotificationDTO, Result, ToastSeverity |
 | 8 | `NotificationSendTests` | MMCA.Common.UI.Tests | 14 | AuthClaimTypes, BunitTestBase, Error, INotificationScopeProvider, IPushNotificationUIService, IToastService, NamedScopeProvider, NotificationPermissions, NotificationSend, NullNotificationScopeProvider, PushNotificationDTO, Result, SendPushNotificationRequest, ToastSeverity |
 | 8 | `OAuthCompleteTests` | MMCA.Common.UI.Tests | 7 | AuthenticationResponse, BunitTestBase, Error, FakeLocalCacheStore, IAuthUIService, OAuthFlowStateStore, Result |
@@ -7096,6 +7102,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 9 | `HandlerMocks` | MMCA.ADC.Engagement.Application.Tests | 6 | IEventLiveValidationService, ILiveChannelPublishQueue, IRepository<TEntity, TIdentifierType>, IUnitOfWork, LivePoll, LivePollVote |
 | 9 | `MutableOptions` | MMCA.ADC.Engagement.Application.Tests | 1 | PointsSettings |
 | 9 | `SessionQuestionUpvoteChangedHandlerTests` | MMCA.ADC.Engagement.Application.Tests | 12 | DomainEntityState, FakeTimeProvider, IReadRepository<TEntity, TIdentifierType>, IUnitOfWork, QuestionStatus, RecordingQueue, SessionQuestion, SessionQuestionChannel, SessionQuestionUpvote, SessionQuestionUpvoteChanged, SessionQuestionUpvoteChangedHandler, SessionQuestionUpvoteChangedPayload |
+| 9 | `StateCapturingLogger` | MMCA.ADC.Engagement.Application.Tests | 1 | ExpireTicketRosterImportHandler |
 | 9 | `TestSupport` | MMCA.ADC.Engagement.Application.Tests | 22 | AuditableAggregateRootEntity<TIdentifierType>, AuditableBaseEntity<TIdentifierType>, BaseEntity<TIdentifierType>, ErasedUser, Error, EventLiveInfo, ICurrentUserService, IEventLiveValidationService, IReadRepository<TEntity, TIdentifierType>, IRepository<TEntity, TIdentifierType>, ISpecification<TEntity, TIdentifierType>, IUnitOfWork, IVerifiedParticipantGate, LiveScopeGate, LiveScopeMemo, ParticipantErrorCodes, QuerySpecification<TEntity, TIdentifierType>, QuestionModerationDefault, Result, SessionLiveInfo …(+2) |
 | 9 | `UserSessionBookmarkDTOMapperTests` | MMCA.ADC.Engagement.Application.Tests | 2 | UserSessionBookmark, UserSessionBookmarkDTOMapper |
 | 9 | `BookmarkCountServiceGrpcAdapter` | MMCA.ADC.Engagement.Contracts | 2 | BookmarkCountService, IBookmarkCountService |
@@ -7104,7 +7111,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 9 | `BookmarkCountsGrpcService` | MMCA.ADC.Engagement.Service | 2 | BookmarkCountService, IBookmarkCountService |
 | 9 | `CheckInScopeNames` | MMCA.ADC.Engagement.Shared | 3 | CheckInScope, Event, Sponsor |
 | 9 | `PointsSettingsTests` | MMCA.ADC.Engagement.Shared.Tests | 5 | EventFeedback, PointsActivityType, PointsSettings, SessionFeedback, SponsorVisit |
-| 9 | `LiveEventService` | MMCA.ADC.Engagement.UI | 9 | CurrentEventSelector, EventDTO, HttpResultExecutor, IdempotentReadRetry, ILiveEventUIService, LiveEventContext, LiveEventLookup, PagedCollectionResult<T>, ProblemDetailsResultReader |
+| 9 | `LiveEventService` | MMCA.ADC.Engagement.UI | 11 | CurrentEventSelector, EventDTO, HttpResultExecutor, IdempotentReadRetry, ILiveEventUIService, LiveEventContext, LiveEventLookup, PagedCollectionResult<T>, ProblemDetailsResultReader, Result, ScopedMemo<T> |
 | 9 | `SessionReminderPlanner` | MMCA.ADC.Engagement.UI | 4 | CurrentEventSelector, EngagementRoutePaths, SessionInfo, SessionReminder |
 | 9 | `EventFeedbackTests` | MMCA.ADC.Engagement.UI.Tests | 10 | Error, EventFeedback, EventInfo, EventQuestionAnswerDTO, FeedbackAnswerModel, FeedbackPageTestsBase<TPage>, IEventFeedbackUIService, IEventLookupService, Question, Result |
 | 9 | `LiveTallyDispatcherTests` | MMCA.ADC.Engagement.UI.Tests | 28 | ApiSettings, BunitComponentTestBase, HeldDispatcher, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ISessionLookupService, ISessionQuestionUIService, ISpeechToTextService, ITokenStorageService, LivePollChannel, LivePollDTO, LivePollResultsDTO, LivePollStatus, NotificationHubService, NotificationState, NullHapticFeedbackService, NullSpeechToTextService, PresenterView …(+8) |
@@ -7178,7 +7185,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 9 | `LockingTestOAuthController` | MMCA.Common.API.Tests | 4 | IAuthenticationService, ICacheService, IDistributedLock, OAuthControllerBase |
 | 9 | `OAuthControllerBaseConfigKeyTests` | MMCA.Common.API.Tests | 1 | OAuthControllerBase |
 | 9 | `OidcReservedProviderNamesTests` | MMCA.Common.API.Tests | 2 | OAuthControllerBase, OidcReservedProviderNames |
-| 9 | `OversizeFormResourceFilterTests` | MMCA.Common.API.Tests | 3 | ICacheService, ICurrentUserService, ProbeControllerFeatureProvider |
+| 9 | `OversizeFormResourceFilterTests` | MMCA.Common.API.Tests | 4 | ICacheService, ICurrentUserService, ProbeControllerFeatureProvider, RecordingLoggerProvider |
 | 9 | `RoutedOAuthController` | MMCA.Common.API.Tests | 5 | FreeDistributedLock, IAuthenticationService, ICacheService, OAuthControllerBase, Route |
 | 9 | `RoutedTwoFactorController` | MMCA.Common.API.Tests | 13 | BeginEnrollmentCommand, ConfirmEnrollmentCommand, DisableTwoFactorCommand, ICommandHandler<in TCommand, TResult>, ITwoFactorStore, RegenerateRecoveryCodesCommand, Result, Route, TwoFactorCodeRequest, TwoFactorControllerBase<TBeginCommand, TConfirmCommand, TDisableCommand, TRegenerateCommand>, TwoFactorControllerTestHost, TwoFactorRecoveryCodesResponse, TwoFactorSetupResponse |
 | 9 | `RoutedTwoFactorControllerFeatureProvider` | MMCA.Common.API.Tests | 1 | RoutedTwoFactorController |
@@ -7360,6 +7367,8 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 9 | `AppHostProbePathsTests` | MMCA.Common.Testing.Aspire.Tests | 2 | AppHostProbePaths, JwksEndpointExtensions |
 | 9 | `DefaultsFactory` | MMCA.Common.Testing.Tests | 2 | FakeEntryPoint, ServiceHostTestFactory<TProgram> |
 | 9 | `TestFactory` | MMCA.Common.Testing.Tests | 2 | FakeEntryPoint, ServiceHostTestFactory<TProgram> |
+| 9 | `DependencyInjection` | MMCA.Common.UI | 10 | INotificationInboxUIService, INotificationScopeProvider, IPushNotificationUIService, IUIModule, NotificationHubService, NotificationInboxService, NotificationState, NotificationUIModule, NullNotificationScopeProvider, PushNotificationService |
+| 9 | `NotificationPageGate` | MMCA.Common.UI | 5 | IUIModule, NotificationInbox, NotificationList, NotificationSend, NotificationUIModule |
 | 9 | `TwoFactorPageAuthorizationHandler` | MMCA.Common.UI | 3 | IUIModule, TwoFactorPageGate, TwoFactorPageRequirement |
 | 9 | `GalleryHost` | MMCA.Common.UI.Gallery | 24 | GalleryAuthenticationStateProvider, GalleryFakeAuthenticationHandler, GalleryUIModule, IAuthUIService, IEmailConfirmationUIService, INotificationInboxUIService, INotificationScopeProvider, IPushNotificationUIService, IRoleAdminUIService, ITokenStorageService, ITwoFactorUIService, IUIModule, NoOpAuthUIService, NotificationHubService, NotificationState, NotificationUIModule, NullNotificationScopeProvider, NullTokenStorageService, StubEmailConfirmationUIService, StubNotificationInboxUIService …(+4) |
 | 9 | `ConfirmationDialogTests` | MMCA.Common.UI.Tests | 4 | BunitTestBase, DeleteConfirmationTests, IAppDialogService, MudProviderHandles |
@@ -7370,6 +7379,8 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 9 | `MmcaThemeProvidersPrerenderTests` | MMCA.Common.UI.Tests | 2 | BunitTestBase, MmcaThemeProvidersTests |
 | 9 | `NavMenuOrderingTests` | MMCA.Common.UI.Tests | 11 | BunitTestBase, IAuthUIService, IUIModule, LayoutSettings, NavGroup, NavItem, NavMenu, NavSection, SharedResource, StubUiModule, TestPrincipal |
 | 9 | `NavMenuTests` | MMCA.Common.UI.Tests | 12 | AuthClaimTypes, BunitTestBase, IAuthUIService, IUIModule, LayoutSettings, NavItem, NavMenu, NavSection, RoutePaths, SharedResource, StubUiModule, TestPrincipal |
+| 9 | `NotificationNavResourceTests` | MMCA.Common.UI.Tests | 1 | NotificationUIModule |
+| 9 | `NotificationPageAuthorizationTests` | MMCA.Common.UI.Tests | 7 | AuthClaimTypes, IUIModule, NotificationInbox, NotificationList, NotificationPermissions, NotificationSend, NotificationUIModule |
 | 9 | `ProbeListPageFreshSessionTests` | MMCA.Common.UI.Tests | 7 | BunitTestBase, IProbeRowClient, ListPageState, ProbeListPageDeepLinkRestoreTests, ProbeRow, RestoreObservingProbeListPage, Result |
 | 9 | `ProbeListPageRecoveredStateRaceTests` | MMCA.Common.UI.Tests | 8 | BunitTestBase, IProbeRowClient, ListPageState, ListPageStateService, ProbeListPageDeepLinkRestoreTests, ProbeRow, RestoreObservingProbeListPage, Result |
 | 9 | `PublicAppBarComponentTests` | MMCA.Common.UI.Tests | 9 | AppBarModule, BunitTestBase, IAuthUIService, IExternalLinkService, IUIModule, LayoutSettings, NavMenu, NullExternalLinkService, TestPrincipal |
@@ -7485,6 +7496,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 10 | `SponsorCreate` | MMCA.ADC.Conference.UI | 12 | ConferenceRoutePaths, CreateSubmitOptions, DataAnnotationsModelValidator, ErrorMessages, EventInfo, EventInfoDefaults, EventLookupService, IEventLookupService, ISponsorUIService, ModelValidation, SponsorCreateModel, SponsorService |
 | 10 | `SponsorList` | MMCA.ADC.Conference.UI | 11 | ConferenceRoutePaths, ErrorMessages, EventFilteredListPageBase<TDto>, ISponsorUIService, ListPageActions, ListPageShell<TItem>, MobileInfiniteScrollList<TItem>, Result, SponsorDTO, SponsorService, SponsorTier |
 | 10 | `ADCHomeDisposalTests` | MMCA.ADC.Conference.UI.Tests | 6 | ADCHome, ADCHomeServiceDoubles, BunitTestBase, EventDTO, IEventUIService, Result |
+| 10 | `ADCHomeEventEndTests` | MMCA.ADC.Conference.UI.Tests | 8 | ADCHome, ADCHomeServiceDoubles, BunitTestBase, EventDTO, FakeTimeProvider, IEventUIService, LaggingClock, Result |
 | 10 | `ADCHomeEventUnknownTests` | MMCA.ADC.Conference.UI.Tests | 7 | ADCHome, ADCHomeServiceDoubles, BunitTestBase, Error, EventDTO, IEventUIService, Result |
 | 10 | `ADCHomeParallelLoadTests` | MMCA.ADC.Conference.UI.Tests | 10 | ADCHome, ADCHomeServiceDoubles, BunitTestBase, EventDTO, IEventUIService, IPartnerUIService, ISponsorUIService, PartnerDTO, Result, SponsorDTO |
 | 10 | `ADCHomePartnersTests` | MMCA.ADC.Conference.UI.Tests | 6 | ADCHome, ADCHomeServiceDoubles, BunitTestBase, Partner, PartnerDTO, PartnerType |
@@ -7515,9 +7527,10 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 10 | `LivePollsController` | MMCA.ADC.Engagement.API | 18 | ApiControllerBase, CloseLivePollCommand, CreateLivePollCommand, CreateLivePollRequest, DeleteLivePollCommand, EngagementFeatures, EngagementPermissions, GetEventPollsQuery, GetSessionManagePollsQuery, ICommandHandler<in TCommand, TResult>, ICurrentUserService, IQueryHandler<in TQuery, TResult>, LiveCallerRights, LivePollDTO, OpenLivePollCommand, Result, Route, User |
 | 10 | `LivePollVotingController` | MMCA.ADC.Engagement.API | 14 | ApiControllerBase, CastVoteCommand, CastVoteRequest, EngagementFeatures, GetOpenPollsQuery, GetPollResultsQuery, ICommandHandler<in TCommand, TResult>, ICurrentUserService, IQueryHandler<in TQuery, TResult>, LiveCallerRights, LivePollResultsDTO, Result, Route, User |
 | 10 | `SessionQuestionsController` | MMCA.ADC.Engagement.API | 17 | ApiControllerBase, EngagementFeatures, GetModerationQueueQuery, GetSessionQuestionsQuery, ICommandHandler<in TCommand, TResult>, ICurrentUserService, IQueryHandler<in TQuery, TResult>, LiveCallerRights, ModerateQuestionCommand, ModerationAction, Result, Route, SessionQuestionDTO, SubmitQuestionCommand, SubmitQuestionRequest, ToggleUpvoteCommand, User |
+| 10 | `TicketClaimRateLimiting` | MMCA.ADC.Engagement.API | 4 | ClientAddressPartitionKey, RateLimitPartitions, TicketClaimRateLimitPolicy, TicketSettings |
+| 10 | `TicketClaimRateLimitPolicy` | MMCA.ADC.Engagement.API | 7 | ClaimTicketHandler, ClaimTicketRequest, ErrorType, IErrorLocalizer, RetryAfterHeader, TicketClaimRateLimiting, TicketSettings |
 | 10 | `CheckInsControllerTests` | MMCA.ADC.Engagement.API.Tests | 31 | AttendanceStatsDTO, AuthClaimTypes, CheckInAttendeeCommand, CheckInAttendeeRequest, CheckInResultDTO, CheckInsController, CheckInScope, ControllerMocks, EngagementFeatures, EngagementPermissions, Error, GetAttendanceStatsQuery, GetMyBadgeHandler, GetMyBadgeQuery, GetOrCreateMyBadgeCommand, HasPermissionAttribute, ICommandHandler<in TCommand, TResult>, IQueryHandler<in TQuery, TResult>, ManualCheckInCommand, ManualCheckInRequest …(+11) |
 | 10 | `PointsControllerTests` | MMCA.ADC.Engagement.API.Tests | 19 | ControllerMocks, EngagementFeatures, EngagementPermissions, Error, GetLeaderboardQuery, GetMyPointsQuery, GetPointsOverviewQuery, HasPermissionAttribute, ICommandHandler<in TCommand, TResult>, IQueryHandler<in TQuery, TResult>, LeaderboardEntryDTO, MyPointsDTO, PointsActivityTotalDTO, PointsActivityType, PointsController, PointsEntryDTO, PointsOverviewDTO, Result, SetLeaderboardParticipationRequest |
-| 10 | `TicketsControllerTests` | MMCA.ADC.Engagement.API.Tests | 32 | ClaimTicketRequest, ControllerMocks, DeleteTicketRosterCommand, EngagementFeatures, EngagementInsightsDTO, EngagementPermissions, Error, FollowUpQueueDTO, GetEngagementInsightsQuery, GetMyTicketsQuery, GetRosterInsightsQuery, GetTicketRosterSummaryQuery, HasPermissionAttribute, IdempotentAttribute, InsightCount, LinkExistingAccountsCommand, MyTicketDTO, ReassignTicketCommand, ReassignTicketRequest, Result …(+12) |
 | 10 | `ArrivalCells` | MMCA.ADC.Engagement.Application | 6 | ArrivalBucketDTO, Cell, EventCheckInRow, EventClock, Holders, InsightSuppression |
 | 10 | `BadgeRegeneration` | MMCA.ADC.Engagement.Application | 5 | AttendeeBadge, ErasedUserGuard, GetMyBadgeHandler, IUnitOfWork, Result |
 | 10 | `CastVoteHandler` | MMCA.ADC.Engagement.Application | 14 | CastVoteCommand, ErasedUserGuard, Error, ICommandHandler<in TCommand, TResult>, IConcurrencyConflictDetector, IEntityReader<TEntity, TIdentifierType>, IUniqueConstraintViolationDetector, IUnitOfWork, LivePoll, LivePollResultsBuilder, LivePollResultsDTO, LivePollVote, LiveScopeGate, Result |
@@ -7547,14 +7560,14 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 10 | `CheckIn` | MMCA.ADC.Engagement.Domain | 8 | AttendeeCheckedIn, AuditableAggregateRootEntity<TIdentifierType>, CheckInInvariants, CheckInScope, CheckInScopeNames, IAuditedEntity, Result, Scope |
 | 10 | `CheckInScopeNamesTests` | MMCA.ADC.Engagement.Shared.Tests | 2 | CheckInScope, CheckInScopeNames |
 | 10 | `CheckInScan` | MMCA.ADC.Engagement.UI | 21 | AttendeeSummary, BadgePayload, CheckInAttendeeRequest, CheckInResultDTO, CheckInScope, CheckInService, IAttendeeLookupService, IBarcodeScannerService, ICheckInUIService, ILiveEventUIService, ISessionLookupService, IToastService, LiveEventContext, LiveEventService, ManualCheckInRequest, OrganizerEventPicker, Result, ScanOutcome, ScanOutcomeKind, Scope …(+1) |
-| 10 | `HappeningNow` | MMCA.ADC.Engagement.UI | 18 | EngagementPermissions, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, IToastService, LiveBroadcastPatch, LiveChannelSubscription, LiveEventContext, LiveEventService, LivePollChannel, LivePollDTO, LivePollResultsDTO, LiveWindowStartTimer, NotificationHubService, NotificationState, NowNextSessionInfo, Result |
+| 10 | `HappeningNow` | MMCA.ADC.Engagement.UI | 19 | EngagementPermissions, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, IToastService, LiveBroadcastPatch, LiveChannelSubscription, LiveEventContext, LiveEventService, LivePollChannel, LivePollDTO, LivePollResultsDTO, LiveWindowStartTimer, NotificationHubService, NotificationState, NowNextSessionInfo, NowNextSnapshot, Result |
 | 10 | `LiveEventListener` | MMCA.ADC.Engagement.UI | 11 | EngagementRoutePaths, IAccessibilityAnnouncer, IBatteryStatusService, ILiveEventUIService, IToastService, LiveEventContext, LiveEventService, LivePollChannel, LivePollOpenedPayload, NotificationHubService, ToastSeverity |
 | 10 | `MyTicketsPanel` | MMCA.ADC.Engagement.UI | 7 | ErrorType, ILiveEventUIService, ITicketUIService, LiveEventService, MyTicketDTO, Result, TicketService |
 | 10 | `OrganizerAttendance` | MMCA.ADC.Engagement.UI | 10 | AttendanceStatsDTO, CheckInService, ICheckInUIService, ILiveEventUIService, ISessionLookupService, LiveEventContext, LiveEventService, OrganizerEventPicker, SessionAttendanceDTO, SessionAttendanceRow |
 | 10 | `SessionReminderCoordinator` | MMCA.ADC.Engagement.UI | 12 | Event, IdentityTransition, IDevicePreferences, IIdentityTransitionParticipant, ILiveEventUIService, ILocalNotificationService, ISessionLookupService, LiveEventContext, LocalNotificationRequest, SessionInfo, SessionReminder, SessionReminderPlanner |
 | 10 | `TicketInsights` | MMCA.ADC.Engagement.UI | 12 | EngagementInsightsDTO, EngagementRoutePaths, ErrorType, ILiveEventUIService, InsightLoadState<T>, ITicketUIService, LiveEventContext, LiveEventService, Result, RosterInsightsDTO, TicketService, ViewerTimeZone |
 | 10 | `TicketRoster` | MMCA.ADC.Engagement.UI | 11 | ErrorType, IAppDialogService, ILiveEventUIService, ITicketUIService, LiveEventContext, LiveEventService, OrganizerEventPicker, Result, TicketRosterImportErrorCodes, TicketRosterSummaryDTO, TicketService |
-| 10 | `LiveEventServiceTests` | MMCA.ADC.Engagement.UI.Tests | 8 | CapturingHttpMessageHandler, EventDTO, FakeTimeProvider, HttpTestDoubles, LiveEventLookup, LiveEventService, PagedCollectionResult<T>, PaginationMetadata |
+| 10 | `LiveEventServiceTests` | MMCA.ADC.Engagement.UI.Tests | 9 | CapturingHttpMessageHandler, EventDTO, FakeTimeProvider, GatedHandler, HttpTestDoubles, LiveEventLookup, LiveEventService, PagedCollectionResult<T>, PaginationMetadata |
 | 10 | `SessionReminderPlannerTests` | MMCA.ADC.Engagement.UI.Tests | 2 | SessionInfo, SessionReminderPlanner |
 | 10 | `EmailConfirmationControllerTests` | MMCA.ADC.Identity.API.Tests | 8 | ConfirmEmailCommand, ConfirmEmailRequest, EmailConfirmationController, Error, ICommandHandler<in TCommand, TResult>, Result, SendEmailConfirmationCommand, SendEmailConfirmationRequest |
 | 10 | `MachineClientControllersTests` | MMCA.ADC.Identity.API.Tests | 8 | AdministrationPermissions, AdminMachineClientsController, HasPermissionAttribute, IdentityPermissionGrants, MachineTokenController, PermissionRegistry, PermissionRegistryBuilder, RoleNames |
@@ -7777,10 +7790,11 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 10 | `DecoratorPipelineOrderTests` | MMCA.Common.Testing.Tests | 11 | DecoratorPipelineOrderTests, DecoratorPipelineOrderTestsBase<TCommand, TCommandResult, TQuery, TQueryResult>, ICacheService, ICorrelationContext, ICurrentUserService, IPermissionRegistry, IUnitOfWork, PingCommand, PingCommandHandler, PingQuery, Result |
 | 10 | `ServiceHostTestFactoryTests` | MMCA.Common.Testing.Tests | 9 | DefaultsFactory, FakeEntryPoint, FakeFoo, IFoo, JwtTokenGenerator, RealFoo, ServiceHostTestFactory<TProgram>, TestFactory, WebApplicationBuilderExtensions |
 | 10 | `BatchedDeleteScenario` | MMCA.Common.Tests.Shared | 4 | ApplicationDbContext, BatchedDelete, OutboxMessage, Payload |
-| 10 | `DependencyInjection` | MMCA.Common.UI | 84 | ApiSettings, ApiSettingsValidator, ApiUserPreferenceReader, ApiUserPreferenceWriter, AuditHistoryService, AuthDelegatingHandler, AuthUIService, ConfigurationOAuthUISettings, CultureDelegatingHandler, EmailConfirmationUIService, EndpointCultureApplier, FeatureFlagAdminService, FeatureFlagAdminUIOptions, HttpResilienceDefaults, IAppDialogService, IAuditHistoryUIService, IAuthUIService, ICultureApplier, IEmailConfirmationUIService, IEntityService<TEntityDTO, TIdentifierType> …(+64) |
+| 10 | `NotificationPageAuthorizationHandler` | MMCA.Common.UI | 3 | IUIModule, NotificationPageGate, NotificationPageRequirement |
 | 10 | `GalleryHostFixture` | MMCA.Common.UI.E2E.Tests | 2 | E2ETestConfiguration, GalleryHost |
 | 10 | `GalleryProcess` | MMCA.Common.UI.E2E.Tests | 2 | GalleryHost, GalleryProcess |
 | 10 | `GalleryProcess` | MMCA.Common.UI.E2E.Tests | 2 | GalleryHost, GalleryProcess |
+| 10 | `NotificationPageGateTests` | MMCA.Common.UI.Tests | 7 | NotificationInbox, NotificationList, NotificationPageGate, NotificationSend, NotificationUIModule, OtherModule, Pages |
 | 10 | `TwoFactorRoutesTests` | MMCA.Common.UI.Tests | 16 | BunitTestBase, IAppDialogService, IAuthUIService, IExternalLinkService, ITokenStorageService, ITwoFactorUIService, LayoutSettings, NullExternalLinkService, Pages, Result, StubTokenStorageService, TestPrincipal, TwoFactorAccount, TwoFactorPageAuthorizationHandler, TwoFactorPageRequirement, TwoFactorStatusResponse |
 | 11 | `AiDependencyIsolationTests` | MMCA.ADC.Architecture.Tests | 3 | AdcArchitectureMap, AiDependencyIsolationTestsBase, IArchitectureMap |
 | 11 | `AuditedSecretConventionTests` | MMCA.ADC.Architecture.Tests | 3 | AdcArchitectureMap, AuditedSecretConventionTestsBase, IArchitectureMap |
@@ -7918,11 +7932,13 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 11 | `SponsorListPageTests` | MMCA.ADC.Conference.UI.Tests | 7 | BunitTestBase, ConferenceRoutePaths, DataGridListPageTestsBase<TPage, TDto>, ISponsorUIService, Result, SponsorDTO, SponsorList |
 | 11 | `AuditHistoryController` | MMCA.ADC.Engagement.API | 6 | AuditHistoryControllerBase, CheckIn, IAuditTrailReader, PointsEntry, Route, Ticket |
 | 11 | `BookmarksController` | MMCA.ADC.Engagement.API | 22 | ApiControllerBase, CreateBookmarkRequest, DeleteEntityCommand<TEntity, TIdentifierType>, EngagementFeatures, EntityChange<TEntityDTO, TIdentifierType>, Error, GetBookmarkedSessionIdsQuery, GetUserBookmarksQuery, ICommandHandler<in TCommand, TResult>, ICurrentUserService, IEntityQueryService<TEntity, TEntityDTO, TIdentifierType>, InlineSpecification<TEntity, TIdentifierType>, IQueryHandler<in TQuery, TResult>, KeysetCollectionResult<T>, OwnerOrAdminFilter, OwnershipHelper, PagedCollectionResult<T>, Result, RoleNames, Route …(+2) |
+| 11 | `TicketsController` | MMCA.ADC.Engagement.API | 28 | ApiControllerBase, ClaimTicketRequest, DeleteTicketRosterCommand, EngagementFeatures, EngagementInsightsDTO, EngagementPermissions, Error, GetEngagementInsightsQuery, GetMyTicketsQuery, GetRosterInsightsQuery, GetTicketRosterSummaryQuery, ICommandHandler<in TCommand, TResult>, IQueryHandler<in TQuery, TResult>, LinkExistingAccountsCommand, MyTicketDTO, ReassignTicketCommand, ReassignTicketRequest, Result, RosterInsightsDTO, Route …(+8) |
 | 11 | `AuditHistoryControllerTests` | MMCA.ADC.Engagement.API.Tests | 9 | AdministrationPermissions, AuditHistoryControllerBase, AuditHistoryEntryDTO, CheckIn, EngagementModule, HasPermissionAttribute, IAuditedEntity, IAuditTrailReader, Ticket |
 | 11 | `ConditionalWriteConventionTests` | MMCA.ADC.Engagement.API.Tests | 3 | LivePollsController, SessionQuestionsController, SupportsIfMatchAttribute |
 | 11 | `LivePollsControllerTests` | MMCA.ADC.Engagement.API.Tests | 20 | CloseLivePollCommand, ControllerMocks, CreateLivePollCommand, CreateLivePollRequest, DeleteLivePollCommand, Error, GetEventPollsQuery, GetSessionManagePollsQuery, ICommandHandler<in TCommand, TResult>, ICurrentUserService, IdempotentAttribute, IQueryHandler<in TQuery, TResult>, LiveManageAuthorization, LivePollDTO, LivePollsController, LivePollStatus, OpenLivePollCommand, Question, Result, SupportsIfMatchAttribute |
 | 11 | `LivePollVotingControllerTests` | MMCA.ADC.Engagement.API.Tests | 15 | CastVoteCommand, CastVoteRequest, ControllerMocks, GetOpenPollsQuery, GetPollResultsQuery, ICommandHandler<in TCommand, TResult>, ICurrentUserService, IdempotentAttribute, IQueryHandler<in TQuery, TResult>, LiveManageAuthorization, LivePollResultsDTO, LivePollStatus, LivePollVotingController, Question, Result |
 | 11 | `SessionQuestionsControllerTests` | MMCA.ADC.Engagement.API.Tests | 19 | ControllerMocks, Error, GetModerationQueueQuery, GetSessionQuestionsQuery, ICommandHandler<in TCommand, TResult>, ICurrentUserService, IdempotentAttribute, IQueryHandler<in TQuery, TResult>, LiveManageAuthorization, ModerateQuestionCommand, ModerationAction, QuestionStatus, Result, SessionQuestionDTO, SessionQuestionsController, SubmitQuestionCommand, SubmitQuestionRequest, SupportsIfMatchAttribute, ToggleUpvoteCommand |
+| 11 | `TicketClaimRateLimitingTests` | MMCA.ADC.Engagement.API.Tests | 3 | ClientAddressPartitionKey, TicketClaimRateLimiting, TicketSettings |
 | 11 | `CheckInProcessor` | MMCA.ADC.Engagement.Application | 11 | CheckIn, CheckInErrorCodes, CheckInResultDTO, CheckInScope, Error, IEntityQuerier<TEntity, TIdentifierType>, IEventLiveValidationService, IUniqueConstraintViolationDetector, IUnitOfWork, RecordedCheckIn, Result |
 | 11 | `GetAttendanceStatsHandler` | MMCA.ADC.Engagement.Application | 8 | AttendanceStatsDTO, CheckIn, CheckInScope, GetAttendanceStatsQuery, IQueryHandler<in TQuery, TResult>, IUnitOfWork, Result, SessionAttendanceDTO |
 | 11 | `GetEngagementInsightsHandler` | MMCA.ADC.Engagement.Application | 36 | Activity, ArrivalCells, Cell, CheckIn, CheckInScope, EngagementCells, EngagementInsightsDTO, EventCheckInRow, EventClock, EventFeedback, GetEngagementInsightsQuery, Holders, IEntityQuerier<TEntity, TIdentifierType>, IEventLiveValidationService, InsightSuppression, IQueryHandler<in TQuery, TResult>, ISessionBookmarkValidationService, IUnitOfWork, LivePoll, LivePollVote …(+16) |
@@ -8050,6 +8066,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 11 | `InternalCommandEntityPayloadRuleTests` | MMCA.Common.Architecture.Tests | 7 | ArchitectureRules, CommonArchitectureMap, FixtureCleanInternalCommand, FixtureEntityHoldingInternalCommand, FixtureLeakedCommandPayload, FixtureLeakingInternalCommand, FixtureProbeMap |
 | 11 | `LayerDependencyTests` | MMCA.Common.Architecture.Tests | 4 | CommonArchitectureMap, IArchitectureMap, LayerDependencyTestsBase, ServiceHostBuilderExtensions |
 | 11 | `LocalizedTextConventionTests` | MMCA.Common.Architecture.Tests | 4 | ArchitectureRules, CommonArchitectureMap, IArchitectureMap, LocalizedTextConventionTestsBase |
+| 11 | `LogTemplateReservedNameTests` | MMCA.Common.Architecture.Tests | 5 | ArchitectureRules, CommonArchitectureMap, FixtureMap, FixtureMap, ShapeReservedLogTemplates |
 | 11 | `MarkerProbe` | MMCA.Common.Architecture.Tests | 3 | CommonArchitectureMap, FormsConventionTestsBase, IArchitectureMap |
 | 11 | `MicroserviceExtractionTests` | MMCA.Common.Architecture.Tests | 3 | CommonArchitectureMap, IArchitectureMap, MicroserviceExtractionTestsBase |
 | 11 | `ModuleApiMap` | MMCA.Common.Architecture.Tests | 5 | AllowAnonymousReadOverrideFixtureController, ArchitectureMapBase, Conditional412FixtureController, Layer, LayerRef |
@@ -8077,6 +8094,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 11 | `UpcasterTestMap` | MMCA.Common.Architecture.Tests | 4 | ArchitectureMapBase, EventUpcasterFitnessTests, Layer, LayerRef |
 | 11 | `ValidationErrorCodeTests` | MMCA.Common.Architecture.Tests | 3 | CommonArchitectureMap, IArchitectureMap, ValidationErrorCodeTestsBase |
 | 11 | `AmazonSqsTransportLocalStackTests` | MMCA.Common.Aws.LocalStack.Tests | 22 | AwsDoomedEvent, AwsFanOutEvent, AwsHeaderRoundTripEvent, AwsPublishOnlyEvent, AwsRedeliveryEvent, BrokerHeaders, BrokerMessageBus, BrokerNaming, BrokerTopology, ContextRecordingHandler<TEvent>, CorrelationContext, IBrokerConsumerBuilder, IBrokerPublisher, ICorrelationContext, IIntegrationEventHandler<in TIntegrationEvent>, ITenantContext, LocalStackFixture, MessageHeaders, RecordingHandler, RunningHost …(+2) |
+| 11 | `CommandPipelineBenchmarks` | MMCA.Common.Benchmarks | 10 | BenchItem, DataSource, ICommandHandler<in TCommand, TResult>, IDbContextFactory, IUnitOfWork, PingCommand, PingHandler, RepriceCommand, RepriceHandler, Result |
 | 11 | `AuditTrailReader` | MMCA.Common.Infrastructure | 7 | AuditHistoryEntryDTO, AuditTrailEntry, AuditTrailSettings, DataSourceKey, IAuditTrailReader, IDataSourceResolver, IDbContextFactory |
 | 11 | `AuditTrailWriter` | MMCA.Common.Infrastructure | 8 | AuditTrailEntry, AuditTrailSaveChangesInterceptor, AuditTrailSettings, ColumnWidth, DataSourceKey, IAuditTrailWriter, IDataSourceResolver, IDbContextFactory |
 | 11 | `BrokerEventBus` | MMCA.Common.Infrastructure | 8 | DomainEventSaveChangesInterceptor, IDataSourceResolver, IDbContextFactory, IEventBus, IIntegrationEvent, IOutboxSignal, OutboxMessage, OutboxSettings |
@@ -8183,6 +8201,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 11 | `MiddlewarePipelineOrderTestsBase` | MMCA.Common.Testing | 2 | MiddlewarePipelineBuilder, MiddlewarePipelineStepNames |
 | 11 | `SampleSchemaKeeper` | MMCA.Common.Testing.Aspire.AppHostTests.SampleService | 4 | DataSource, DataSourceKey, IDataSourceResolver, IDbContextFactory |
 | 11 | `DecoratorPipelineOrderWithQueryCachingTests` | MMCA.Common.Testing.Tests | 5 | DecoratorPipelineOrderTests, DecoratorPipelineOrderTestsBase<TCommand, TCommandResult, TQuery, TQueryResult>, PingCommand, PingQuery, Result |
+| 11 | `DependencyInjection` | MMCA.Common.UI | 84 | ApiSettings, ApiSettingsValidator, ApiUserPreferenceReader, ApiUserPreferenceWriter, AuditHistoryService, AuthDelegatingHandler, AuthUIService, ConfigurationOAuthUISettings, CultureDelegatingHandler, EmailConfirmationUIService, EndpointCultureApplier, FeatureFlagAdminService, FeatureFlagAdminUIOptions, HttpResilienceDefaults, IAppDialogService, IAuditHistoryUIService, IAuthUIService, ICultureApplier, IEmailConfirmationUIService, IEntityService<TEntityDTO, TIdentifierType> …(+64) |
 | 11 | `GalleryE2ECollection` | MMCA.Common.UI.E2E.Tests | 2 | GalleryHostFixture, PlaywrightFixture |
 | 11 | `NotificationPagesHiddenRoutingTests` | MMCA.Common.UI.E2E.Tests | 1 | GalleryProcess |
 | 11 | `TwoFactorPageHiddenRoutingTests` | MMCA.Common.UI.E2E.Tests | 3 | GalleryProcess, GalleryProcess, Route |
@@ -8247,7 +8266,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 12 | `SeedStore` | MMCA.ADC.Conference.Infrastructure.Tests | 13 | Activity, AuditableAggregateRootEntity<TIdentifierType>, ConferenceModuleDbSeeder, Event, FakeTimeProvider, IRepository<TEntity, TIdentifierType>, IUnitOfWork, Partner, Question, Session, Speaker, Sponsor, UnitOfWork |
 | 12 | `ConferenceGrpcEndpoints` | MMCA.ADC.Conference.Service | 3 | EventLiveValidationGrpcService, SessionBookmarksGrpcService, UserConferenceExportGrpcService |
 | 12 | `PublicSessionListEventFilterTests` | MMCA.ADC.Conference.UI.Tests | 12 | BunitTestBase, Error, Event, EventDTO, IEventUIService, ISessionUIService, ISpeakerLookupService, PublicSessionList, Result, RoleNames, SpeakerInfo, TestPrincipal |
-| 12 | `PublicSessionListEventsLoadFailedTests` | MMCA.ADC.Conference.UI.Tests | 19 | BunitTestBase, Error, EventDTO, IConnectivityStatusService, IEventUIService, ILocalCacheStore, InMemoryCacheStore, ISessionUIService, ISpeakerLookupService, IToastService, NoRecordsContentRecorder, PublicSessionList, RenderSignal, Result, RoomDTO, SessionDTO, SpeakerInfo, TestPrincipal, ToastSeverity |
+| 12 | `PublicSessionListEventsLoadFailedTests` | MMCA.ADC.Conference.UI.Tests | 20 | BunitTestBase, Error, EventDTO, IConnectivityStatusService, IEventUIService, ILocalCacheStore, InMemoryCacheStore, ISessionUIService, ISpeakerLookupService, IToastService, NoRecordsContentRecorder, PublicSessionEventCatalog, PublicSessionList, RenderSignal, Result, RoomDTO, SessionDTO, SpeakerInfo, TestPrincipal, ToastSeverity |
 | 12 | `PublicSessionListMyScheduleTests` | MMCA.ADC.Conference.UI.Tests | 17 | BunitTestBase, ConferenceRoutePaths, Error, EventDTO, IEventUIService, IScreenshotService, ISessionBookmarkUIService, ISessionUIService, IShareService, ISpeakerLookupService, IToastService, ListPageState, ListPageStateService, PublicSessionList, Result, SpeakerInfo, TestPrincipal |
 | 12 | `PublicSessionListPhoneRenderTests` | MMCA.ADC.Conference.UI.Tests | 18 | BunitTestBase, ConferenceRoutePaths, Error, EventDTO, IEventUIService, IScreenshotService, ISessionBookmarkUIService, ISessionUIService, IShareService, ISpeakerLookupService, IToastService, ListPageState, ListPageStateService, PublicSessionList, Result, SessionDTO, SpeakerInfo, TestPrincipal |
 | 12 | `PublicSessionListPrerenderedEventsLoadFailedTests` | MMCA.ADC.Conference.UI.Tests | 15 | BunitTestBase, Error, EventDTO, IEventUIService, ISessionUIService, ISpeakerLookupService, ListPageQueryStateService, ListPageStateService, PublicSessionList, PublicSessionListView, RenderSignal, Result, RoomDTO, SessionDTO, SpeakerInfo |
@@ -8257,6 +8276,8 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 12 | `PublicSessionListShortcutRedirectTests` | MMCA.ADC.Conference.UI.Tests | 14 | BunitTestBase, ConferenceRoutePaths, EventDTO, IEventUIService, IScreenshotService, ISessionBookmarkUIService, ISessionUIService, IShareService, ISpeakerLookupService, IToastService, PublicSessionList, Result, ServerLikeNavigationManager, SpeakerInfo |
 | 12 | `PublicSessionListSortTests` | MMCA.ADC.Conference.UI.Tests | 8 | BunitTestBase, EventDTO, IEventUIService, ISessionUIService, ISpeakerLookupService, PublicSessionList, Result, SpeakerInfo |
 | 12 | `BookmarksControllerTests` | MMCA.ADC.Engagement.API.Tests | 20 | BookmarksController, ControllerMocks, CreateBookmarkRequest, DeleteEntityCommand<TEntity, TIdentifierType>, EntityChange<TEntityDTO, TIdentifierType>, Error, GetBookmarkedSessionIdsQuery, GetUserBookmarksQuery, ICommandHandler<in TCommand, TResult>, ICurrentUserService, IEntityQueryService<TEntity, TEntityDTO, TIdentifierType>, IQueryHandler<in TQuery, TResult>, ISpecification<TEntity, TIdentifierType>, KeysetCollectionResult<T>, OwnerOrAdminFilter, PagedCollectionResult<T>, PaginationMetadata, Result, UserSessionBookmark, UserSessionBookmarkDTO |
+| 12 | `TicketClaimRateLimitingPipelineTests` | MMCA.ADC.Engagement.API.Tests | 26 | ClaimTicketHandler, ClaimTicketRequest, DeleteTicketRosterCommand, EngagementErrorResources, EngagementInsightsDTO, GetEngagementInsightsQuery, GetMyTicketsQuery, GetRosterInsightsQuery, GetTicketRosterSummaryQuery, ICommandHandler<in TCommand, TResult>, ICounterStore, ICurrentUserService, IQueryHandler<in TQuery, TResult>, IUnitOfWork, LinkExistingAccountsCommand, MyTicketDTO, RateLimitingSettings, ReassignTicketCommand, Result, RosterInsightsDTO …(+6) |
+| 12 | `TicketsControllerTests` | MMCA.ADC.Engagement.API.Tests | 32 | ClaimTicketRequest, ControllerMocks, DeleteTicketRosterCommand, EngagementFeatures, EngagementInsightsDTO, EngagementPermissions, Error, FollowUpQueueDTO, GetEngagementInsightsQuery, GetMyTicketsQuery, GetRosterInsightsQuery, GetTicketRosterSummaryQuery, HasPermissionAttribute, IdempotentAttribute, InsightCount, LinkExistingAccountsCommand, MyTicketDTO, ReassignTicketCommand, ReassignTicketRequest, Result …(+12) |
 | 12 | `AttendeeCheckedInPointsHandler` | MMCA.ADC.Engagement.Application | 10 | AttendeeCheckedIn, CheckInScopeNames, ErrorType, IEventLiveValidationService, IPointsAwarder, IUnitOfWork, PointsActivityType, PointsSubjectKeys, ScopedIntegrationEventHandlerBase<TIntegrationEvent>, SessionTimeSlotPoints |
 | 12 | `CheckInAttendeeHandler` | MMCA.ADC.Engagement.Application | 12 | AttendeeBadge, BadgePayload, CheckInAttendeeCommand, CheckInProcessor, CheckInResultDTO, ErasedUserGuard, Error, ICommandHandler<in TCommand, TResult>, ICurrentUserService, IEventLiveValidationService, IUnitOfWork, Result |
 | 12 | `DependencyInjection` | MMCA.ADC.Engagement.Application | 30 | BookmarkCacheEvictionSignal, BookmarkCountService, ClassReference, ClassReference, DeleteEntityCommand<TEntity, TIdentifierType>, DeleteEntityHandler<TEntity, TIdentifierType>, EntityQueryService<TEntity, TEntityDTO, TIdentifierType>, IBookmarkCountService, ICommandHandler<in TCommand, TResult>, IEntityQueryService<TEntity, TEntityDTO, TIdentifierType>, ILiveChannelPublishQueue, IPendingTicketInvitationService, IPointsAwarder, IUserEngagementExportService, IVerifiedParticipantGate, IVerifiedParticipantService, LiveChannelPublishQueue, LivePollResultsBuilder, LiveScopeGate, LiveScopeMemo …(+10) |
@@ -8347,6 +8368,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 12 | `StaleUndecoratedAllowListTests` | MMCA.Common.Architecture.Tests | 2 | AnonymousEndpointTestsBase, AnonymousEndpointTestsBaseTests |
 | 12 | `StrictConformantTests` | MMCA.Common.Architecture.Tests | 2 | AnonymousEndpointTestsBase, AnonymousEndpointTestsBaseTests |
 | 12 | `StrictDriftedTests` | MMCA.Common.Architecture.Tests | 2 | AnonymousEndpointTestsBase, AnonymousEndpointTestsBaseTests |
+| 12 | `BenchItemConfiguration` | MMCA.Common.Benchmarks | 3 | BenchItem, CommandPipelineBenchmarks, EntityTypeConfigurationSqlite<TEntity, TIdentifierType> |
 | 12 | `DbContextFactory` | MMCA.Common.Infrastructure | 23 | AmbientOrigin, ApplicationDbContext, DataSource, DataSourceKey, DomainEventSaveChangesInterceptor, EnrolledCommandWake, ExplicitKeyInsertGroup, ExplicitKeyInsertRoundOrder, ICorrelationContext, ICurrentUserService, IDataSourceResolver, IDbContextFactory, IEntityDataSourceRegistry, IExplicitKeyInsertDialect, InternalCommandMessage, IPhysicalDbContextFactory, ITenantContext, OutboxOrigin, PhysicalDataSource, Result …(+3) |
 | 12 | `DesignTimeDbContextHelper` | MMCA.Common.Infrastructure | 43 | AuditSaveChangesInterceptor, AuditTrailModelContributor, AuditTrailSaveChangesInterceptor, AuditTrailSettings, DataSource, DataSourceKey, DataSourceResolver, DataSourcesSettings, DesignTimeDbContextOptions, DomainEventSaveChangesInterceptor, EntityDataSourceRegistry, ExplicitAssemblyProvider, FeatureFlagOverrideModelContributor, FeatureFlagOverrideSettings, IDataSourceResolver, IDomainEventDispatcher, IEntityConfigurationAssemblyProvider, IEntityDataSourceRegistry, IModelContributor, IOutboxSignal …(+23) |
 | 12 | `IdentityModuleDbSeederBase<TUser>` | MMCA.Common.Infrastructure | 9 | AuditableAggregateRootEntity<TIdentifierType>, DbSeeder, Email, IPasswordHasher, IUnitOfWork, PasswordHasher, Result, SeedAccount, UnitOfWork |
@@ -8539,7 +8561,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 13 | `DeleteLivePollHandlerTests` | MMCA.ADC.Engagement.Application.Tests | 12 | DeleteLivePollCommand, DeleteLivePollHandler, Error, ErrorType, HandlerTestBase<THandler>, IEventLiveValidationService, IRepository<TEntity, TIdentifierType>, LivePoll, QuestionModerationDefault, Result, SessionLiveInfo, UnitOfWork |
 | 13 | `DeleteTicketRosterHandlerTests` | MMCA.ADC.Engagement.Application.Tests | 10 | DeleteTicketRosterCommand, DeleteTicketRosterHandler, HandlerTestBase<THandler>, ITransactional, Result, Ticket, TicketImportRun, TicketLinkMethod, TicketRosterImportErrorCodes, UnitOfWork |
 | 13 | `EventFeedbackSubmittedPointsHandlerTests` | MMCA.ADC.Engagement.Application.Tests | 9 | Error, EventFeedbackSubmitted, EventFeedbackSubmittedPointsHandler, HandlerTestBase<THandler>, IPointsAwarder, PointsActivityType, RecordingPointsAwarder, Result, TestSupport |
-| 13 | `ExpireTicketRosterImportHandlerTests` | MMCA.ADC.Engagement.Application.Tests | 12 | Error, ExpireTicketRosterImportHandler, ExpireTicketRosterImportInternalCommand, FakeTimeProvider, HandlerTestBase<THandler>, IInternalCommand, IInternalCommandScheduler, Result, TicketImportRun, TicketRosterImportErrorCodes, TicketRosterImportStatus, UnitOfWork |
+| 13 | `ExpireTicketRosterImportHandlerTests` | MMCA.ADC.Engagement.Application.Tests | 13 | Error, ExpireTicketRosterImportHandler, ExpireTicketRosterImportInternalCommand, FakeTimeProvider, HandlerTestBase<THandler>, IInternalCommand, IInternalCommandScheduler, Result, StateCapturingLogger, TicketImportRun, TicketRosterImportErrorCodes, TicketRosterImportStatus, UnitOfWork |
 | 13 | `GetAttendanceStatsHandlerTests` | MMCA.ADC.Engagement.Application.Tests | 6 | CheckIn, CheckInScope, GetAttendanceStatsHandler, GetAttendanceStatsQuery, HandlerTestBase<THandler>, UnitOfWork |
 | 13 | `GetBookmarkedSessionIdsHandlerTests` | MMCA.ADC.Engagement.Application.Tests | 5 | GetBookmarkedSessionIdsHandler, GetBookmarkedSessionIdsQuery, HandlerTestBase<THandler>, UnitOfWork, UserSessionBookmark |
 | 13 | `GetEventPollsHandlerTests` | MMCA.ADC.Engagement.Application.Tests | 7 | GetEventPollsHandler, GetEventPollsQuery, HandlerTestBase<THandler>, LivePoll, LivePollDTOMapper, LivePollStatus, UnitOfWork |
@@ -8662,7 +8684,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 13 | `ModelCacheKeyGateTests` | MMCA.Common.Infrastructure.Tests | 50 | ApplicationDbContext, AuditSaveChangesInterceptor, AuditTrailEntry, AuditTrailModelContributor, AuditTrailSettings, CaseAuditTrailOffThenOn, CaseAuditTrailOnThenOff, CaseKeys, CasePasskeysOffThenOn, CasePasskeysOnThenOff, CasePermissionGrantsOffThenOn, CasePermissionGrantsOnThenOff, CaseWebhooksOffThenOn, CaseWebhooksOnThenOff, ConnectionStringSettings, CustomerId, DataSource, DataSourceEntrySettings, DataSourceKey, DesignTimeDbContextHelper …(+30) |
 | 13 | `MultiSourceSqliteIntegrationTests` | MMCA.Common.Infrastructure.Tests | 28 | ApplicationSettings, AuditSaveChangesInterceptor, ConnectionStringSettings, DataSource, DataSourceEntrySettings, DataSourceResolver, DataSourceService, DataSourcesSettings, DbContextFactory, DomainEventSaveChangesInterceptor, EntityDataSourceRegistry, FixedAssemblyProvider, ICurrentUserService, IDataSourceResolver, IDomainEventDispatcher, IEntityDataSourceRegistry, IOutboxSignal, ITenantContext, MultiSourceCustomer, MultiSourceOrder …(+8) |
 | 13 | `NavigationPopulatorStartupValidatorTests` | MMCA.Common.Infrastructure.Tests | 14 | DataSource, DataSourceKey, DataSourceService, DeclarativeNavigationPopulator<TEntity>, HandWrittenOrderPopulator, INavigationDescriptor<in TEntity>, INavigationPopulator<in TEntity>, IUnitOfWork, MapRegistry, NavigationPopulatorStartupValidator, PopulatorCustomer, PopulatorLine, PopulatorOrder, TestAssemblyProvider |
-| 13 | `NotificationConfigurationEngineTests` | MMCA.Common.Infrastructure.Tests | 7 | ApplicationDbContext, ConnectionStringSettings, DataSourceEntrySettings, DesignTimeDbContextHelper, PushNotification, UserNotification, UserNotificationConfiguration |
+| 13 | `NotificationConfigurationEngineTests` | MMCA.Common.Infrastructure.Tests | 8 | ApplicationDbContext, Columns, ConnectionStringSettings, DataSourceEntrySettings, DesignTimeDbContextHelper, PushNotification, UserNotification, UserNotificationConfiguration |
 | 13 | `PasskeyModelGateTests` | MMCA.Common.Infrastructure.Tests | 24 | AuditSaveChangesInterceptor, CaseNamedSource, CaseNamedSource, ConnectionStringSettings, DataSource, DataSourceEntrySettings, DataSourceKey, DesignTimeDbContextHelper, DesignTimeDbContextOptions, DomainEventSaveChangesInterceptor, GateContext<TCase>, GateContext<TCase>, GateState, IDomainEventDispatcher, IEntityConfigurationAssemblyProvider, IEntityDataSourceRegistry, IModelContributor, IOutboxSignal, ModelGateTestsBase, PasskeyCredential …(+4) |
 | 13 | `PushNotificationTestDbContext` | MMCA.Common.Infrastructure.Tests | 1 | PushNotificationConfiguration |
 | 13 | `ReloadableFeatureFlagsTests` | MMCA.Common.Infrastructure.Tests | 10 | CountingHandler, FeatureFlagLifetime, FeatureFlagOverrideMode, FeatureFlagValueKind, FeatureGateCommandDecorator<TCommand, TResult>, GatedCommand, ReloadableFlagsHost, ReloadableTestFeatures, Result, SetFeatureFlagOverrideRequest |
@@ -8879,7 +8901,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 17 | `BrokerOriginSigningTests` | MMCA.Common.Infrastructure.Tests | 9 | BrokerDisposition, BrokerReceivePipeline, DeadLetter, Harness, InMemoryBroker, MessageHeaders, OriginSignerTests, OutgoingBrokerMessage, SignedEvent |
 | 17 | `DependencyInjectionBrokerMessagingTests` | MMCA.Common.Infrastructure.Tests | 19 | BrokerNaming, BrokerReceivePipeline, BrokerTopology, EfInboxRecorder, EfInboxStore, IBrokerPublisher, IBrokerReceivePipeline, IInboxRecorder, IInboxStore, InboxDisabledWarningService, InMemoryBrokerTransport, IntegrationEventConsumer<TEvent>, MessageBusSettings, NoOpInboxStore, OrderPlaced, OrderPlaced, OrderPlacedV1, OrderPlacedV1, UpcastingIntegrationEventConsumer<TEvent> |
 | 17 | `EFRefreshSessionStoreGetAllByUserTests` | MMCA.Common.Infrastructure.Tests | 8 | ApplicationDbContext, DataSourceKey, EmptyEntityDataSourceRegistry, IDataSourceResolver, IDbContextFactory, RefreshSession, RefreshSessionCleanupServiceTests, RefreshSessionSettings |
-| 17 | `Harness` | MMCA.Common.Infrastructure.Tests | 13 | BrokerReceivePipeline, FakeInbox, IBrokerReceivePipeline, IInboxStore, IIntegrationEvent, IIntegrationEventHandler<in TIntegrationEvent>, IMessageBus, InMemoryBroker, InMemoryBrokerTransport, OutgoingBrokerMessage, PipelineEvent, RecordingHandler, RecordingLogger<T> |
+| 17 | `Harness` | MMCA.Common.Infrastructure.Tests | 14 | BrokerReceivePipeline, FakeInbox, Harness, IBrokerReceivePipeline, IInboxStore, IIntegrationEvent, IIntegrationEventHandler<in TIntegrationEvent>, IMessageBus, InMemoryBroker, InMemoryBrokerTransport, OutgoingBrokerMessage, PipelineEvent, RecordingHandler, RecordingLogger<T> |
 | 17 | `InternalCommandLaneTestHarness` | MMCA.Common.Infrastructure.Tests | 21 | ApplicationDbContext, CorrelationContext, DefaultDataSourceResolver, EmptyEntityDataSourceRegistry, FakeTimeProvider, FrameworkTableTargets, ICommandHandler<in TCommand, TResult>, ICorrelationContext, IInternalCommandSignal, InternalCommandLane, InternalCommandLaneProcessor, InternalCommandNameResolver, InternalCommandProcessor, InternalCommandsSettings, InternalCommandTestHarness, LaneProbeCommand, LaneProbeHandler, LaneProbeLog, LaneUnderTest, Result …(+1) |
 | 17 | `InternalCommandOriginSigningTests` | MMCA.Common.Infrastructure.Tests | 15 | ExecutionLog, FakeTimeProvider, InternalCommandMessage, InternalCommandOrigin, InternalCommandProcessor, InternalCommandProcessorTests, InternalCommandTestContext, InternalCommandTestHarness, OriginClaims, OriginSigner, OriginSignerTests, OriginSigningMode, OriginSigningSettings, RecordingCommand, RecordingLogger<T> |
 | 17 | `InternalCommandProcessorTestsCollection` | MMCA.Common.Infrastructure.Tests | 1 | InternalCommandProcessorTests |
@@ -8994,7 +9016,7 @@ alias `using`s name a target whose bare name already matches (so they resolve re
 | 18 | `RateLimitingConfigurationTests` | MMCA.ADC.Notification.IntegrationTests | 3 | NotificationIntegrationTestBase, NotificationIntegrationTestFixture, RateLimitingSettings |
 | 18 | `UserNotificationExportGrpcTests` | MMCA.ADC.Notification.IntegrationTests | 4 | FakeAttendeeQueryService, NotificationIntegrationTestBase, NotificationIntegrationTestFixture, UserNotificationExportService |
 | 18 | `ViewAsGuardMiddlewareTests` | MMCA.Common.API.Tests | 19 | AuthClaimTypes, AuthControllerBase, FakeTimeProvider, GrantStore, HostHarness, ICacheService, ITokenService, IViewAsService, PermissionRegistryBuilder, SharedCache, StoreHarness, User, ViewAsEndedMarker, ViewAsEndEndpointAttribute, ViewAsGrant, ViewAsGuardMiddleware, ViewAsReadOnlyEndpointAttribute, ViewAsService, ViewAsSettings |
-| 18 | `BrokerReceivePipelineTests` | MMCA.Common.Infrastructure.Tests | 11 | BrokerDisposition, BrokerHeaders, BrokerReceivePipeline, DeadLetter, FakeTimeProvider, Harness, IncomingBrokerMessage, InMemoryBroker, NotSubscribedEvent, PipelineEvent, Redeliver |
+| 18 | `BrokerReceivePipelineTests` | MMCA.Common.Infrastructure.Tests | 14 | BrokerDisposition, BrokerHeaders, BrokerReceivePipeline, DeadLetter, FakeTimeProvider, Harness, Harness, IncomingBrokerMessage, InMemoryBroker, MessageHeaders, NotSubscribedEvent, OriginSignerTests, PipelineEvent, Redeliver |
 | 18 | `DependencyInjectionModelContributorTests` | MMCA.Common.Infrastructure.Tests | 14 | AuditTrailModelContributor, DataSource, DataSourceKey, DependencyInjection, IModelContributor, MachineClientModelContributor, PasskeyCredentialModelContributor, PermissionGrantModelContributor, PhysicalDataSource, RefreshSessionModelContributor, ScheduledJobModelContributor, ViewAsGrantModelContributor, WebhookServiceCollectionExtensions, WebhookSubscriptionModelContributor |
 | 18 | `EFRefreshSessionStoreFindByIdTests` | MMCA.Common.Infrastructure.Tests | 2 | RefreshSession, StoreHarness |
 | 18 | `EFRefreshSessionStoreLiveSessionsTests` | MMCA.Common.Infrastructure.Tests | 6 | DataSource, DataSourceKey, IEntityDataSourceRegistry, RefreshSession, RosterUser, StoreHarness |

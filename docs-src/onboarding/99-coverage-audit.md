@@ -1578,6 +1578,47 @@ double-counted (each type maps to exactly one group).
 > - **Out-of-scope drift pass:** authors flagged 82 sentences in 72 parts, outside the sections they were scoped to, as possibly stale. A second pass checked each against source: **45** were stale and were rewritten (for example the `ITenantEntity` claim that a null tenant sees every tenant's rows, now "fails closed" per `ApplicationDbContext.QueryFilters.cs:57-65`; `FrameworkMeterNames` now lists thirteen meters, `Extensions.Telemetry.cs:59-74`; the Store runbook cites in `devops-runbooks`), **36** already matched the code, and **1** section header level was corrected from `_typemap.tsv`. Two leftovers are cosmetic: two Level 5 sections in the G15 admin-services part sit out of name order, and some Level 6 sections in a G25 architecture-tests part do too.
 > - **Governance events:** none (no new group, no classifier rule).
 
+> **Regeneration note (re-verified against current source, 2026-12-18 full drift sweep).** Regenerated
+> at MMCA.Common `d989be7a` + MMCA.ADC `b47fd7e5d` (both clean; prior pass `3e329abf` /
+> `28fca7509`, with Common releases v1.345.0 and v1.346.0 in between, plus two merged commits not yet released:
+> the native-completion PKCE fix (#904) and the dead-letter count by reason (#905); ADC moved through #418 to #423).
+> Net change: **+22** distinct nodes (8,863 to **8,885**),
+> 23 added and 1 removed by name, **34** line-shifted (same type, new `file:line`),
+> 123 body-only, 0 relocated, 0 regrouped; `classify.ps1` reports 0 unmapped and the per-group counts
+> sum to 8,885. Individually-sectioned types 4,383 to **4,386**, roll-ups 4,480 to **4,499**,
+> `###` sections 4,295 to **4,299**, cycles 83 to **83**,
+> edges 33,443 by namespace / 1,432 by unique-name fallback / 284 dropped.
+> - **Per-group movement** (17 of 29 groups moved; the rest are unchanged):
+>   - **G04 Events + Outbox** (members 100): `WebhookFanOutHandler<TEvent>` logs `{WebhookEventId}` instead of the reserved `{EventId}`.
+>   - **G07 Persistence** (members 207): `UserNotificationConfiguration` gains an unfiltered `(PushNotificationId, UserId)` index for the push-delivery retry guard.
+>   - **G08 Auth** (members 286): `ISignInLinkTokenService.HasOutstandingAsync` and its implementation added, so a caller can avoid superseding a live link; the login decoy-cost remark in `AuthenticationServiceBase` reworded.
+>   - **G12 API hosting** (members 165): `OAuthReturnUrls` treats an empty code challenge as absent; `OversizeFormResourceFilter` lets a truncated multipart body reach model binding (a 400, not a 500); `RateLimitingSettings` remarks cover the anonymous partition.
+>   - **G13 gRPC** (members 20): two doc-comment lines of `ResultGrpcExtensions`; the section already matched.
+>   - **G14 Module system** (members 170): `BrokerMetrics.CountDeadLetter` counts every dead-lettered message with a `reason` tag, called from `BrokerReceivePipeline` and `PostgreSqlReceiver`; the decorator-order remark in `DependencyInjection` corrected.
+>   - **G15 Common UI** (members 331): `NotificationListener` gained a code-behind; the badge polls less while the real-time connection is up (`NotificationBellOptions`, `NotificationState`, `NotificationBell`, `NotificationInbox`); `BlazorWebHostExtensions` compresses rendered pages outside Development.
+>   - **G16 Aspire** (members 92): `GatewayRateLimitingSettings` remarks on where anonymous traffic is limited.
+>   - **G17 Conference domain** (members 118): `ConferenceCacheTags` gives the bookmark counts their own tag and policy.
+>   - **G18 Conference application** (members 360): log templates renamed to `{ConferenceEventId}` across the event, room, speaker and scoring handlers.
+>   - **G19 Conference infrastructure** (members 28): `SessionScoringService` prompt rewritten for the Cloud + AI Conference (prompt version 2026-12-15.1).
+>   - **G20 Conference API** (members 72): log template rename in `SessionSelectionController`.
+>   - **G21 Conference UI** (members 171): `PreConferenceWorkshopInfo` removed with the home page's workshop cards; `ADCHomeContent.Keynote` is null until a speaker is announced; the live-to-ended timer re-arms when it fires early; the organizer feedback pages reload on a same-route id change.
+>   - **G22 Engagement** (members 372): log template renames; bookmark eviction targets the counts tag alone; `LiveEventService` shares in-flight reads; the two ticket-claim 429 bodies are identical.
+>   - **G26 Engagement live layer** (members 83): `HappeningNow` and `SessionLive` moved their loading into `.Loading.cs` partials; log template renames in the poll handlers.
+>   - **G23 Identity** (members 145): `SkiaSharpImageProcessor` decodes at a reduced size (new `.Decoding.cs` partial); `SendSignInLinkHandler` leaves a live invite link alone.
+>   - **G25 Testing & Quality** (members 5,550): added 22, body 51, lineShift 26; the new types are the command-pipeline benchmark family (8), the log-template fitness tests (3) and UI, API and web-host test classes with their doubles.
+> - **Handled mechanically (no re-authoring):** citation remaps 300 over 93 part files, 65 flagged for an author; 0 relocations; repack moves 507 (503 of them in the testing chapter), 2 flagged.
+> - **Authoring pass:** 96 group units assigned on opus (76 delta units: 3 overview, 72 sections, 1 rollup; 20 citation-repair-only units) plus the 5 devops chapters, all against real source
+>   with `path:line` citations. Several testing units needed no edit: `delta.ps1` flagged members as having no section when they already had one. Adversarial spot-check: 6 units, 5 CONFIRMED and 1 DRIFTED (the rollup unit's "Test suites by module" section, a standing shape not introduced this window; its 68 rollup rows match the inventory).
+> - **Outside the type pipeline:** 5 of 5 `devops-*` chapters refreshed (devops-aspire, devops-cicd, devops-iac, devops-runbooks, devops-testing),
+>   each because a file it cites has newer commits than the chapter: ADC `deploy.yml` (#421), `infra/main.bicep`, `load-test.yml` and `conference-day-load-test.yml` (#423); Common `ci.yml` (#900) and `samples/deployment/main.bicep` (#900, #905); plus 9 per-project test counts. `devops-cicd` took a second pass: the first author ran out of its call budget before editing.
+>   - Coverage gaps: the five `.bicep` fixtures under `MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Fixtures/` are test inputs, not operational files, and stay out of the devops chapters (same decision as 2026-12-04).
+> - **CONCEPT-MAPS.md:** unchanged; 314 mechanical checks, 0 mismatches, and no regroup or new group in this window to move a relationship.
+> - **Front matter:** ADR-150 added to the primer's decision table.
+> - **Verification:** `verify.ps1`: **0 missing**, rubric **34/34**, 0 rollup, 0 citation, 0 anchor, 0 short-cite. The first post-author run reported 1 citation failure (the `NotificationListener` toast call, now in the code-behind) and 1 anchor failure (a link to the removed `PreConferenceWorkshopInfo`); both sections were corrected from source.
+> - **Known stale, not fixed this pass:** authors reported further stale sentences and short-form line cites in sections of unchanged types, mostly in the ADC architecture-test parts of the testing chapter. They predate this window.
+> - **Tooling:** `delta.ps1` folds same-name types of different generic arity (`Result`, `Result<T>`) into one node, as the extractor does. Before that, each second form read as removed on every run.
+> - **Governance events:** none (no new group, no classifier rule).
+
 ---
 
 ## 2. Exceptions log (every deliberate omission, with reason)

@@ -605,7 +605,7 @@ is no per-consumer endpoint configuration; no separate fault consumer is registe
 message that exhausts its in-process retries and its redeliveries is dead-lettered by
 [`BrokerReceivePipeline`](group-14-module-system-composition.md#brokerreceivepipeline), which logs it once
 at Error and adds one to the `broker.fault.count` counter (`IBrokerConsumerBuilder.cs:9-14`,
-`BrokerReceivePipeline.cs:206-230`). Two siblings sit beside it:
+`BrokerReceivePipeline.cs:212-242`). Two siblings sit beside it:
 `RegisterUpcastedIntegrationEventConsumer<TEvent>()` drains a retired contract through
 [`UpcastingIntegrationEventConsumer<TEvent>`](group-14-module-system-composition.md#upcastingintegrationeventconsumertevent)
 into the handlers of its successor (`IBrokerConsumerBuilder.cs:29-40`,
@@ -1605,9 +1605,11 @@ edge) are the primary references.
   true and the catalog maps `TEvent` to a webhook type (`WebhookFanOutHandler.cs:62-67`). It lists the
   tenant's enabled subscriptions (`WebhookFanOutHandler.cs:69-72`), keeps those that subscribe to the
   type (`WebhookFanOutHandler.cs:74`), and returns when none match (`WebhookFanOutHandler.cs:75-78`). It serializes the event by its runtime type with
-  `JsonSerializerDefaults.Web` (`WebhookFanOutHandler.cs:38,80`); a payload over
+  `JsonSerializerDefaults.Web` (`WebhookFanOutHandler.cs:38,80`); a payload whose UTF-8 size is over
   `MaxPayloadBytes` is logged and skipped (`WebhookFanOutHandler.cs:81-86`), because redelivery cannot
-  shrink it. It builds one command per match (`WebhookFanOutHandler.cs:88-96`), schedules all of them
+  shrink it. That log line is one source-generated warning carrying the webhook type, the event's
+  `MessageId` as the `WebhookEventId` property, the payload size and the limit
+  (`WebhookFanOutHandler.cs:84,126-127`). It builds one command per match (`WebhookFanOutHandler.cs:88-96`), schedules all of them
   inside `IUnitOfWork.ExecuteInTransactionAsync` (`WebhookFanOutHandler.cs:101-115`), and throws when
   any schedule fails (`WebhookFanOutHandler.cs:117-123`).
 - **Why it's built this way**: throwing on a failed schedule makes the outbox or broker redeliver the
@@ -2435,7 +2437,7 @@ edge) are the primary references.
   instance from configuration and passes its `Horizon` to the `BrokerReceivePipeline`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:121-125`),
   which dead-letters an event older than the horizon with reason `past-inbox-horizon`, without running
-  its handlers (`BrokerReceivePipeline.cs:45,133-139`). Covered by `InboxPostureTests`.
+  its handlers (`BrokerReceivePipeline.cs:47,137-144`). Covered by `InboxPostureTests`.
 - **Caveats / not-in-source**: the broker registration constructs a second, unregistered instance
   rather than resolving the singleton, so that a host wiring the broker without `AddInfrastructure`
   still honours the horizon (`DependencyInjection.Messaging.cs:118-120`); both instances apply the
@@ -4871,7 +4873,7 @@ edge) are the primary references.
   published in ADC by `BookmarkCacheEvictionProcessor`
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Caching/BookmarkCacheEvictionProcessor.cs:71`),
   which paces the evictions that `UserSessionBookmarkCacheEvictionHandler` only flags
-  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/DomainEventHandlers/UserSessionBookmarkCacheEvictionHandler.cs:58`).
+  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/DomainEventHandlers/UserSessionBookmarkCacheEvictionHandler.cs:59`).
 
 ### IWebhookSubscriptionStore
 > MMCA.Common.Application · `MMCA.Common.Application.Webhooks.Subscriptions` · `MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/Subscriptions/IWebhookSubscriptionStore.cs:10` · Level 5 · interface
@@ -5064,9 +5066,9 @@ edge) are the primary references.
 - **Where it's used**: inside a host's `configureConsumers` callback
   (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:68`, invoked at
   `DependencyInjection.Messaging.cs:92`); the ADC Conference service passes
-  `ConferenceBrokerConsumers.Register` (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:364`)
+  `ConferenceBrokerConsumers.Register` (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:368`)
   and its comments name `RegisterOutputCacheEvictionConsumer` as the broker half of output-cache
-  eviction (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:257-258`).
+  eviction (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:261-262`).
 
 `[Rubric S10, Messaging & Integration Architecture]` applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.
 

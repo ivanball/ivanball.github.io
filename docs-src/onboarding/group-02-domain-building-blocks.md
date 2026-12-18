@@ -710,7 +710,7 @@ in it.
   (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketComment.cs:12,16`).
   The opting-in hosts are the three ADC services
   (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:240`,
-  `MMCA.ADC.Conference.Service/Program.cs:366`, `MMCA.ADC.Engagement.Service/Program.cs:215`) and the
+  `MMCA.ADC.Conference.Service/Program.cs:370`, `MMCA.ADC.Engagement.Service/Program.cs:215`) and the
   Helpdesk web host (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:78`).
 - **Caveats / not-in-source**: retention is not automatic. `AuditTrailSettings.RetentionDays` defaults
   to 90 (`AuditTrailSettings.cs:38`), but the doc comment states the purge only happens if the host

@@ -714,7 +714,7 @@
           message that exhausts its in-process retries and its redeliveries is dead-lettered by
           <a href="group-14-module-system-composition.html#brokerreceivepipeline"><code>BrokerReceivePipeline</code></a>, which logs it once
           at Error and adds one to the <code>broker.fault.count</code> counter<span class="cite"><span> (<code>IBrokerConsumerBuilder.cs:9-14</code>,
-          <code>BrokerReceivePipeline.cs:206-230</code>)</span></span>. Two siblings sit beside it:
+          <code>BrokerReceivePipeline.cs:212-242</code>)</span></span>. Two siblings sit beside it:
           <code>RegisterUpcastedIntegrationEventConsumer&lt;TEvent&gt;()</code> drains a retired contract through
           <a href="group-14-module-system-composition.html#upcastingintegrationeventconsumertevent"><code>UpcastingIntegrationEventConsumer&lt;TEvent&gt;</code></a>
           into the handlers of its successor (<span class="cite"><span><code>IBrokerConsumerBuilder.cs:29-40</code></span></span>,
@@ -1829,9 +1829,11 @@
           true and the catalog maps <code>TEvent</code> to a webhook type<span class="cite"><span> (<code>WebhookFanOutHandler.cs:62-67</code>)</span></span>. It lists the
           tenant&#39;s enabled subscriptions<span class="cite"><span> (<code>WebhookFanOutHandler.cs:69-72</code>)</span></span>, keeps those that subscribe to the
           type<span class="cite"><span> (<code>WebhookFanOutHandler.cs:74</code>)</span></span>, and returns when none match<span class="cite"><span> (<code>WebhookFanOutHandler.cs:75-78</code>)</span></span>. It serializes the event by its runtime type with
-          <code>JsonSerializerDefaults.Web</code><span class="cite"><span> (<code>WebhookFanOutHandler.cs:38,80</code>)</span></span>; a payload over
+          <code>JsonSerializerDefaults.Web</code><span class="cite"><span> (<code>WebhookFanOutHandler.cs:38,80</code>)</span></span>; a payload whose UTF-8 size is over
           <code>MaxPayloadBytes</code> is logged and skipped<span class="cite"><span> (<code>WebhookFanOutHandler.cs:81-86</code>)</span></span>, because redelivery cannot
-          shrink it. It builds one command per match<span class="cite"><span> (<code>WebhookFanOutHandler.cs:88-96</code>)</span></span>, schedules all of them
+          shrink it. That log line is one source-generated warning carrying the webhook type, the event&#39;s
+          <code>MessageId</code> as the <code>WebhookEventId</code> property, the payload size and the limit<span class="cite"><span>
+          (<code>WebhookFanOutHandler.cs:84,126-127</code>)</span></span>. It builds one command per match<span class="cite"><span> (<code>WebhookFanOutHandler.cs:88-96</code>)</span></span>, schedules all of them
           inside <code>IUnitOfWork.ExecuteInTransactionAsync</code><span class="cite"><span> (<code>WebhookFanOutHandler.cs:101-115</code>)</span></span>, and throws when
           any schedule fails<span class="cite"><span> (<code>WebhookFanOutHandler.cs:117-123</code>)</span></span>.</li>
           <li><strong>Why it&#39;s built this way</strong>: throwing on a failed schedule makes the outbox or broker redeliver the
@@ -2690,7 +2692,7 @@
           instance from configuration and passes its <code>Horizon</code> to the <code>BrokerReceivePipeline</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:121-125</code>)</span></span>,
           which dead-letters an event older than the horizon with reason <code>past-inbox-horizon</code>, without running
-          its handlers<span class="cite"><span> (<code>BrokerReceivePipeline.cs:45,133-139</code>)</span></span>. Covered by <code>InboxPostureTests</code>.</li>
+          its handlers<span class="cite"><span> (<code>BrokerReceivePipeline.cs:47,137-144</code>)</span></span>. Covered by <code>InboxPostureTests</code>.</li>
           <li><strong>Caveats / not-in-source</strong>: the broker registration constructs a second, unregistered instance
           rather than resolving the singleton, so that a host wiring the broker without <code>AddInfrastructure</code>
           still honours the horizon<span class="cite"><span> (<code>DependencyInjection.Messaging.cs:118-120</code>)</span></span>; both instances apply the
@@ -5201,7 +5203,7 @@
           published in ADC by <code>BookmarkCacheEvictionProcessor</code><span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Caching/BookmarkCacheEvictionProcessor.cs:71</code>)</span></span>,
           which paces the evictions that <code>UserSessionBookmarkCacheEvictionHandler</code> only flags<span class="cite"><span>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/DomainEventHandlers/UserSessionBookmarkCacheEvictionHandler.cs:58</code>)</span></span>.</li>
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/DomainEventHandlers/UserSessionBookmarkCacheEvictionHandler.cs:59</code>)</span></span>.</li>
           </ul>
           <h3 id="iwebhooksubscriptionstore">IWebhookSubscriptionStore</h3>
           <blockquote>
@@ -5404,9 +5406,9 @@
           <li><strong>Where it&#39;s used</strong>: inside a host&#39;s <code>configureConsumers</code> callback
           (<span class="cite"><span><code>MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:68</code></span></span>, invoked at
           <span class="cite"><span><code>DependencyInjection.Messaging.cs:92</code></span></span>); the ADC Conference service passes
-          <code>ConferenceBrokerConsumers.Register</code><span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:364</code>)</span></span>
+          <code>ConferenceBrokerConsumers.Register</code><span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:368</code>)</span></span>
           and its comments name <code>RegisterOutputCacheEvictionConsumer</code> as the broker half of output-cache
-          eviction<span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:257-258</code>)</span></span>.</li>
+          eviction<span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:261-262</code>)</span></span>.</li>
           </ul>
           <p><code>[Rubric S10, Messaging &amp; Integration Architecture]</code> applies: this type sits on the path a message takes once it leaves the process (outbox, bus, consumer, or broker plumbing), which is what section 10 scores.</p>
           <h3 id="webhooksubscription">WebhookSubscription</h3>

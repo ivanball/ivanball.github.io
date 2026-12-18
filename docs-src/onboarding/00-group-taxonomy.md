@@ -1,6 +1,6 @@
 # Phase 1b - Functional Group Taxonomy
 
-This is the **primary axis** of the guide. Every one of the **8,863** distinct first-party type
+This is the **primary axis** of the guide. Every one of the **8,885** distinct first-party type
 nodes from [`00-inventory.md`](00-inventory.md) is assigned to **exactly one** functional group -
 its primary *home*: the capability or cross-cutting concern it most exists to serve. A type used
 across many groups (e.g. `Result<T>`, the entity base) lives in the one foundational group that
@@ -67,13 +67,13 @@ disclosure) and is cross-linked in the chapter.
 | G12 | **API Hosting, Middleware, Idempotency & DTO/Contract Mapping**<br/>group-12-api-hosting-mapping.md | 165 | L0-L14 | The ASP.NET Core edge: controller bases, middleware, startup, model binders, JSON converters, feature management, idempotency, correlation, and manual DTO/request mapping. |
 | G13 | **gRPC & Inter-Service Contracts**<br/>group-13-grpc-contracts.md | 20 | L0-L4 | Typed gRPC clients/servers, interceptors, Result-over-the-wire, and the ServiceContract marker for synchronous inter-service calls ([ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html)). |
 | G14 | **Module System, Composition & Configuration**<br/>group-14-module-system-composition.md | 170 | L0-L17 | IModule discovery + Kahn-ordered ModuleLoader, the DI composition roots, assembly markers, data-source/database attributes, and options/settings binding. |
-| G15 | **Common UI Framework (MudBlazor components, theme, base pages)**<br/>group-15-common-ui-framework.md | 330 | L0-L10 | Reusable Blazor building blocks: the data-grid list page base, theme, common pages/services, and UI extensions shared by every consumer app. |
+| G15 | **Common UI Framework (MudBlazor components, theme, base pages)**<br/>group-15-common-ui-framework.md | 331 | L0-L11 | Reusable Blazor building blocks: the data-grid list page base, theme, common pages/services, and UI extensions shared by every consumer app. |
 | G16 | **Aspire Orchestration & Service Defaults**<br/>group-16-aspire-orchestration.md | 92 | L0-L5 | The Aspire AppHost wiring, ServiceDefaults, warmup, telemetry and security helpers that compose and run the distributed app locally and in Azure. |
 | G17 | **ADC Conference - Domain Model & Module Contracts**<br/>group-17-conference-domain.md | 118 | L0-L9 | The Conference bounded context: Event/Session/Speaker/Category/Question aggregates, their domain events and invariants, plus the Shared identifiers/DTOs/integration-event contracts. |
 | G18 | **ADC Conference - Application & Use Cases**<br/>group-18-conference-application.md | 360 | L0-L13 | Conference CQRS handlers, validators, DTOs, specifications, the Sessionize import, and the session-selection decision-support analytics. |
 | G19 | **ADC Conference - Infrastructure & Persistence**<br/>group-19-conference-infrastructure.md | 28 | L0-L12 | The Conference module DbContext registration, EF entity configurations, database seeding, and infrastructure services. |
 | G20 | **ADC Conference - API, gRPC Contracts & Service Host**<br/>group-20-conference-api-grpc.md | 72 | L0-L12 | Conference REST controllers, the .Contracts gRPC surface, the extractable service host, and the gRPC adapter. |
-| G21 | **ADC Conference - UI**<br/>group-21-conference-ui.md | 172 | L0-L11 | The Conference Blazor pages (events, sessions, speakers, categories, questions, rooms, feedback, public, session-selection) and their UI services. |
+| G21 | **ADC Conference - UI**<br/>group-21-conference-ui.md | 171 | L0-L11 | The Conference Blazor pages (events, sessions, speakers, categories, questions, rooms, feedback, public, session-selection) and their UI services. |
 | G22 | **ADC Engagement Module (Session Bookmarks)**<br/>group-22-engagement-module.md | 372 | L0-L13 | The Engagement bounded context end-to-end: bookmark aggregate, use cases, persistence, API/contracts/service, and feedback UI. |
 | G26 | **ADC Engagement Live Layer (Real-Time Polls & Session Q&A)**<br/>group-23-engagement-live-layer.md | 83 | L0-L10 | Real-time audience interaction in the Engagement bounded context: event-wide live polls with voting and moderated per-session Q&A with upvoting, over the SignalR hub-channel transport ([ADR-039](https://ivanball.github.io/docs/adr/039-live-channel-push.html)) and the cross-service gRPC live-channel adapter. |
 | G23 | **ADC Identity Module (Users, Profiles, GDPR Export/Erasure)**<br/>group-24-identity-module.md | 145 | L0-L15 | The Identity bounded context end-to-end: the User aggregate, change-password/delete/export use cases, persistence, API/contracts/service, and profile/user UI. |
@@ -81,9 +81,9 @@ disclosure) and is cross-linked in the chapter.
 | G27 | **Device Capability Abstraction Layer (Native Contracts, MAUI, Browser & Fallback Adapters)**<br/>group-26-device-capability-layer.md | 128 | L0-L6 | Per-capability interface contracts (biometric, geocoding/geolocation, speech, push registration, media/clipboard/screenshot, haptics, share, external auth/links, local cache/notifications, connectivity/battery/accessibility, deep links) plus their MAUI-native, browser-JS-interop, and inert fallback implementations, selected per host at DI composition time ([ADR-042](https://ivanball.github.io/docs/adr/042-device-capability-abstraction.html)/043/044/045). |
 | G28 | **Common AI Integration**<br/>group-27-common-ai-integration.md | 56 | L0-L10 | The AI provider settings, bounded/metered chat client wrapper, and prompt contract types used to integrate LLM calls into Common-based apps. |
 | G29 | **Common Cloud Provider Adapters (AWS, Azure, GCP)**<br/>group-28-common-cloud-provider-adapters.md | 123 | L0-L8 | Vendor-specific cloud adapters in MMCA.Common.Aws, .Azure and .Gcp (messaging transports, native push, file storage, secrets, database IAM auth, data protection, telemetry) that implement the provider-neutral Common abstractions. |
-| G25 | **Testing & Quality Infrastructure**<br/>group-29-testing-infrastructure.md | 5528 | L0-L19 | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception). |
+| G25 | **Testing & Quality Infrastructure**<br/>group-29-testing-infrastructure.md | 5550 | L0-L19 | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception). |
 
-**Reconciliation:** 3335 production types across 28 groups + 5528 test/testing types in G25 = **8863** (matches the inventory's distinct-node count). No type appears twice; none dropped.
+**Reconciliation:** 3335 production types across 28 groups + 5550 test/testing types in G25 = **8885** (matches the inventory's distinct-node count). No type appears twice; none dropped.
 
 ---
 
@@ -1427,7 +1427,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G15 - Common UI Framework (MudBlazor components, theme, base pages)
 
-> `group-15-common-ui-framework.md` | 330 types | Reusable Blazor building blocks: the data-grid list page base, theme, common pages/services, and UI extensions shared by every consumer app.
+> `group-15-common-ui-framework.md` | 331 types | Reusable Blazor building blocks: the data-grid list page base, theme, common pages/services, and UI extensions shared by every consumer app.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -1721,7 +1721,6 @@ disclosure) and is cross-linked in the chapter.
 | 5 | `MachineClientAdminService` | class | MMCA.Common.UI.Services.Administration |
 | 5 | `MoneyExtensions` | class | MMCA.Common.UI.Extensions |
 | 5 | `NotificationInboxService` | class | MMCA.Common.UI.Services.Notifications |
-| 5 | `NotificationUIModule` | class | MMCA.Common.UI.Notifications |
 | 5 | `OfflineWriteQueue` | class | MMCA.Common.UI.Services.Offline |
 | 5 | `RoleAdminService` | class | MMCA.Common.UI.Services.Administration |
 | 5 | `SameOriginApiProxyEndpoint` | class | MMCA.Common.UI.Web.SameOriginProxy |
@@ -1740,7 +1739,6 @@ disclosure) and is cross-linked in the chapter.
 | 6 | `DependencyInjection` | class | MMCA.Common.UI.TwoFactor |
 | 6 | `DirectApiTokenRefresher` | class | MMCA.Common.UI.Services.Auth.Tokens |
 | 6 | `NotificationHubService` | class | MMCA.Common.UI.Services.Notifications |
-| 6 | `NotificationPageGate` | class | MMCA.Common.UI.Notifications |
 | 6 | `PushNotificationService` | class | MMCA.Common.UI.Services.Notifications |
 | 6 | `SameOriginApiProxyServiceExtensions` | class | MMCA.Common.UI.Web.SameOriginProxy |
 | 6 | `SessionHandoffEndpoints` | class | MMCA.Common.UI.Web.SameOriginProxy |
@@ -1748,19 +1746,22 @@ disclosure) and is cross-linked in the chapter.
 | 7 | `ApiFileDownloadButton` | class | MMCA.Common.UI.Components.Forms |
 | 7 | `AuthUIService` | class | MMCA.Common.UI.Services.Auth |
 | 7 | `BiometricGate` | class | MMCA.Common.UI.Components.Capabilities |
-| 7 | `DependencyInjection` | class | MMCA.Common.UI.Notifications |
 | 7 | `DependencyInjection` | class | MMCA.Common.UI.Web |
 | 7 | `EmailConfirmationUIService` | class | MMCA.Common.UI.Services.Auth |
-| 7 | `NotificationPageAuthorizationHandler` | class | MMCA.Common.UI.Notifications |
+| 7 | `NotificationListener` | class | MMCA.Common.UI.Components.Notifications |
 | 7 | `ResultUiExtensions` | class | MMCA.Common.UI.Common |
 | 7 | `SameOriginApiProxyEndpointExtensions` | class | MMCA.Common.UI.Web.SameOriginProxy |
 | 7 | `Sessions` | class | MMCA.Common.UI.Pages.Auth |
 | 7 | `TermsAcceptanceGate` | class | MMCA.Common.UI.Components.Legal |
 | 7 | `TwoFactorAccount` | class | MMCA.Common.UI.Pages.Auth.TwoFactor |
 | 8 | `NavMenu` | class | MMCA.Common.UI.Layout |
+| 8 | `NotificationUIModule` | class | MMCA.Common.UI.Notifications |
 | 8 | `TwoFactorPageGate` | class | MMCA.Common.UI.TwoFactor |
+| 9 | `DependencyInjection` | class | MMCA.Common.UI.Notifications |
+| 9 | `NotificationPageGate` | class | MMCA.Common.UI.Notifications |
 | 9 | `TwoFactorPageAuthorizationHandler` | class | MMCA.Common.UI.TwoFactor |
-| 10 | `DependencyInjection` | class | MMCA.Common.UI |
+| 10 | `NotificationPageAuthorizationHandler` | class | MMCA.Common.UI.Notifications |
+| 11 | `DependencyInjection` | class | MMCA.Common.UI |
 
 ### G16 - Aspire Orchestration & Service Defaults
 
@@ -2469,7 +2470,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G21 - ADC Conference - UI
 
-> `group-21-conference-ui.md` | 172 types | The Conference Blazor pages (events, sessions, speakers, categories, questions, rooms, feedback, public, session-selection) and their UI services.
+> `group-21-conference-ui.md` | 171 types | The Conference Blazor pages (events, sessions, speakers, categories, questions, rooms, feedback, public, session-selection) and their UI services.
 
 | Level | Type | Kind | Namespace |
 |-------|------|------|-----------|
@@ -2483,7 +2484,6 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `KeynoteSpeakerInfo` | record | MMCA.ADC.Conference.UI.Pages.Home |
 | 0 | `MyScheduleArrival` | class | MMCA.ADC.Conference.UI.Pages.Public.Sessions |
 | 0 | `NewestLoadTracker<T>` | class | MMCA.ADC.Conference.UI.Pages.Public.Sessions |
-| 0 | `PreConferenceWorkshopInfo` | record | MMCA.ADC.Conference.UI.Pages.Home |
 | 0 | `PublicSessionEventScope` | class | MMCA.ADC.Conference.UI.Pages.Public.Sessions |
 | 0 | `PublicSessionListFilterState` | class | MMCA.ADC.Conference.UI.Pages.Public |
 | 0 | `ScorePollSignal` | enum | MMCA.ADC.Conference.UI.Pages.Sessions.Selection |
@@ -2654,10 +2654,10 @@ disclosure) and is cross-linked in the chapter.
 |-------|------|------|-----------|
 | 0 | `AdoptionCell` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
 | 0 | `AdoptionDayDTO` | record | MMCA.ADC.Engagement.Shared.Tickets.Insights.Roster |
-| 0 | `AssemblyReference` | class | MMCA.ADC.Engagement.Domain |
-| 0 | `AssemblyReference` | class | MMCA.ADC.Engagement.API |
 | 0 | `AssemblyReference` | class | MMCA.ADC.Engagement.Infrastructure |
 | 0 | `AssemblyReference` | class | MMCA.ADC.Engagement.Application |
+| 0 | `AssemblyReference` | class | MMCA.ADC.Engagement.API |
+| 0 | `AssemblyReference` | class | MMCA.ADC.Engagement.Domain |
 | 0 | `AttendeeRow` | record | MMCA.ADC.Engagement.UI.Services.Lookups |
 | 0 | `AttendeeSearchField` | enum | MMCA.ADC.Engagement.UI.Services.Lookups |
 | 0 | `BadgePayload` | class | MMCA.ADC.Engagement.Shared.CheckIns.Badges |
@@ -2671,10 +2671,10 @@ disclosure) and is cross-linked in the chapter.
 | 0 | `CheckInSettings` | class | MMCA.ADC.Engagement.Shared.CheckIns |
 | 0 | `CheckInState` | enum | MMCA.ADC.Engagement.UI.Pages.CheckIns.Rooms |
 | 0 | `ClaimTicketRequest` | record | MMCA.ADC.Engagement.Shared.Tickets |
-| 0 | `ClassReference` | class | MMCA.ADC.Engagement.Domain |
+| 0 | `ClassReference` | class | MMCA.ADC.Engagement.Infrastructure |
 | 0 | `ClassReference` | class | MMCA.ADC.Engagement.Application |
 | 0 | `ClassReference` | class | MMCA.ADC.Engagement.API |
-| 0 | `ClassReference` | class | MMCA.ADC.Engagement.Infrastructure |
+| 0 | `ClassReference` | class | MMCA.ADC.Engagement.Domain |
 | 0 | `CreateBookmarkRequest` | record | MMCA.ADC.Engagement.Shared.UserSessionBookmarks |
 | 0 | `EngagementErrorResources` | class | MMCA.ADC.Engagement.API.Resources |
 | 0 | `EngagementPermissions` | class | MMCA.ADC.Engagement.Shared.Authorization |
@@ -2855,8 +2855,6 @@ disclosure) and is cross-linked in the chapter.
 | 3 | `PresentCells` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
 | 3 | `RosterInsightsDTO` | record | MMCA.ADC.Engagement.Shared.Tickets.Insights.Roster |
 | 3 | `SponsorCells` | record | MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights |
-| 3 | `TicketClaimRateLimiting` | class | MMCA.ADC.Engagement.API.RateLimiting |
-| 3 | `TicketClaimRateLimitPolicy` | class | MMCA.ADC.Engagement.API.RateLimiting |
 | 3 | `UserSessionBookmarkCacheEvictionHandler` | class | MMCA.ADC.Engagement.Application.UserSessionBookmarks.DomainEventHandlers |
 | 4 | `BookmarkCacheEvictionProcessor` | class | MMCA.ADC.Engagement.Infrastructure.Caching |
 | 4 | `DependencyInjection` | class | MMCA.ADC.Engagement.API |
@@ -2925,7 +2923,6 @@ disclosure) and is cross-linked in the chapter.
 | 7 | `SessionFeedback` | class | MMCA.ADC.Engagement.UI.Pages.Feedback |
 | 7 | `TicketLeapRosterParser` | class | MMCA.ADC.Engagement.Infrastructure.Tickets.TicketLeap |
 | 7 | `TicketRosterApplier` | class | MMCA.ADC.Engagement.Application.Tickets.Services |
-| 7 | `TicketsController` | class | MMCA.ADC.Engagement.API.Controllers |
 | 7 | `UserSessionBookmark` | class | MMCA.ADC.Engagement.Domain.UserSessionBookmarks |
 | 8 | `BookmarkCountService` | class | MMCA.ADC.Engagement.Application.UserSessionBookmarks.Services |
 | 8 | `BookmarkManagementDomainService` | class | MMCA.ADC.Engagement.Domain.UserSessionBookmarks |
@@ -2982,6 +2979,8 @@ disclosure) and is cross-linked in the chapter.
 | 10 | `OrganizerAttendance` | class | MMCA.ADC.Engagement.UI.Pages.CheckIns |
 | 10 | `PointsAwarder` | class | MMCA.ADC.Engagement.Application.Points.Services |
 | 10 | `SessionReminderCoordinator` | class | MMCA.ADC.Engagement.UI.Services.HappeningNow |
+| 10 | `TicketClaimRateLimiting` | class | MMCA.ADC.Engagement.API.RateLimiting |
+| 10 | `TicketClaimRateLimitPolicy` | class | MMCA.ADC.Engagement.API.RateLimiting |
 | 10 | `TicketInsights` | class | MMCA.ADC.Engagement.UI.Pages.Tickets |
 | 10 | `TicketRoster` | class | MMCA.ADC.Engagement.UI.Pages.Tickets |
 | 10 | `UserEmailVerifiedTicketLinkHandler` | class | MMCA.ADC.Engagement.Application.Tickets.IntegrationEventHandlers |
@@ -3000,6 +2999,7 @@ disclosure) and is cross-linked in the chapter.
 | 11 | `RegenerateMyBadgeHandler` | class | MMCA.ADC.Engagement.Application.CheckIns.UseCases.RegenerateBadge |
 | 11 | `SessionBookmarkUIService` | class | MMCA.ADC.Engagement.UI.Services.Bookmarks |
 | 11 | `SessionTimeSlotPoints` | class | MMCA.ADC.Engagement.Application.CheckIns.Services |
+| 11 | `TicketsController` | class | MMCA.ADC.Engagement.API.Controllers |
 | 11 | `UserEngagementExportService` | class | MMCA.ADC.Engagement.Application.Exports |
 | 12 | `AttendeeBadgeConfiguration` | class | MMCA.ADC.Engagement.Infrastructure.Persistence.EntityConfiguration.CheckIns |
 | 12 | `AttendeeCheckedInPointsHandler` | class | MMCA.ADC.Engagement.Application.Points.IntegrationEventHandlers |
@@ -3622,7 +3622,7 @@ disclosure) and is cross-linked in the chapter.
 
 ### G25 - Testing & Quality Infrastructure
 
-> `group-29-testing-infrastructure.md` | 5528 types | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception).
+> `group-29-testing-infrastructure.md` | 5550 types | All test projects + the reusable Testing/Testing.E2E/Testing.UI bases, architecture-fitness tests, and the component Gallery harness; individual [Fact]s are rolled up by project (logged exception).
 
 Rolled up by project (individual `[Fact]`s not sectioned - logged exception). Reusable test
 infrastructure assemblies (sectioned in full in the chapter) are marked **(infra)**.
@@ -3637,16 +3637,16 @@ infrastructure assemblies (sectioned in full in the chapter) are marked **(infra
 | `MMCA.ADC.Conference.IntegrationTests`  | 65 | L0-L19 |  |
 | `MMCA.ADC.Conference.Scoring.Evaluation.Tests`  | 10 | L0-L4 |  |
 | `MMCA.ADC.Conference.Shared.Tests`  | 8 | L0-L10 |  |
-| `MMCA.ADC.Conference.UI.Tests`  | 179 | L0-L12 |  |
+| `MMCA.ADC.Conference.UI.Tests`  | 181 | L0-L12 |  |
 | `MMCA.ADC.CrossService.IntegrationTests`  | 13 | L1-L18 |  |
 | `MMCA.ADC.E2E.Tests`  | 126 | L0-L8 |  |
 | `MMCA.ADC.Engagement.API.Tests`  | 18 | L1-L12 |  |
-| `MMCA.ADC.Engagement.Application.Tests`  | 100 | L0-L13 |  |
+| `MMCA.ADC.Engagement.Application.Tests`  | 101 | L0-L13 |  |
 | `MMCA.ADC.Engagement.Domain.Tests`  | 14 | L6-L11 |  |
 | `MMCA.ADC.Engagement.Infrastructure.Tests`  | 11 | L1-L14 |  |
 | `MMCA.ADC.Engagement.IntegrationTests`  | 37 | L0-L18 |  |
 | `MMCA.ADC.Engagement.Shared.Tests`  | 7 | L1-L10 |  |
-| `MMCA.ADC.Engagement.UI.Tests`  | 88 | L0-L12 |  |
+| `MMCA.ADC.Engagement.UI.Tests`  | 90 | L0-L12 |  |
 | `MMCA.ADC.Gateway.Tests`  | 11 | L0-L15 |  |
 | `MMCA.ADC.Identity.API.Tests`  | 18 | L1-L16 |  |
 | `MMCA.ADC.Identity.Application.Tests`  | 42 | L0-L15 |  |
@@ -3654,7 +3654,7 @@ infrastructure assemblies (sectioned in full in the chapter) are marked **(infra
 | `MMCA.ADC.Identity.Infrastructure.Tests`  | 12 | L0-L14 |  |
 | `MMCA.ADC.Identity.IntegrationTests`  | 58 | L0-L19 |  |
 | `MMCA.ADC.Identity.Shared.Tests`  | 2 | L2-L4 |  |
-| `MMCA.ADC.Identity.UI.Tests`  | 29 | L0-L9 |  |
+| `MMCA.ADC.Identity.UI.Tests`  | 30 | L0-L9 |  |
 | `MMCA.ADC.Notification.API.Tests`  | 1 | L3-L3 |  |
 | `MMCA.ADC.Notification.Application.Tests`  | 4 | L2-L13 |  |
 | `MMCA.ADC.Notification.IntegrationTests`  | 14 | L0-L18 |  |
@@ -3662,9 +3662,9 @@ infrastructure assemblies (sectioned in full in the chapter) are marked **(infra
 | `MMCA.ADC.Services.Tests`  | 37 | L0-L13 |  |
 | `MMCA.ADC.UI.Web.Tests`  | 12 | L14-L15 |  |
 | `MMCA.Common.AI.Tests`  | 54 | L0-L4 |  |
-| `MMCA.Common.API.Tests`  | 427 | L0-L18 |  |
+| `MMCA.Common.API.Tests`  | 429 | L0-L18 |  |
 | `MMCA.Common.Application.Tests`  | 624 | L0-L15 |  |
-| `MMCA.Common.Architecture.Tests` **(infra)** | 660 | L0-L15 |  |
+| `MMCA.Common.Architecture.Tests` **(infra)** | 663 | L0-L15 |  |
 | `MMCA.Common.Aspire.Hosting.Tests`  | 17 | L0-L9 |  |
 | `MMCA.Common.Aspire.Tests`  | 72 | L0-L6 |  |
 | `MMCA.Common.Aws.LocalStack.Tests`  | 19 | L0-L11 |  |
@@ -3672,7 +3672,7 @@ infrastructure assemblies (sectioned in full in the chapter) are marked **(infra
 | `MMCA.Common.Azure.ServiceBusEmulator.Tests`  | 10 | L3-L7 |  |
 | `MMCA.Common.Azure.Startup.Tests`  | 9 | L0-L2 |  |
 | `MMCA.Common.Azure.Tests`  | 34 | L0-L8 |  |
-| `MMCA.Common.Benchmarks`  | 7 | L0-L7 |  |
+| `MMCA.Common.Benchmarks`  | 15 | L0-L12 |  |
 | `MMCA.Common.Domain.Tests`  | 84 | L0-L8 |  |
 | `MMCA.Common.Gateway.Tests`  | 24 | L0-L4 |  |
 | `MMCA.Common.Gcp.Emulator.Tests`  | 7 | L0-L4 |  |
@@ -3703,6 +3703,6 @@ infrastructure assemblies (sectioned in full in the chapter) are marked **(infra
 | `MMCA.Common.Tests.Shared` **(infra)** | 23 | L0-L10 |  |
 | `MMCA.Common.UI.E2E.Tests`  | 45 | L0-L14 |  |
 | `MMCA.Common.UI.Gallery` **(infra)** | 14 | L0-L9 |  |
-| `MMCA.Common.UI.Tests`  | 483 | L0-L10 |  |
-| `MMCA.Common.UI.Web.Tests`  | 63 | L0-L8 |  |
+| `MMCA.Common.UI.Tests`  | 484 | L0-L10 |  |
+| `MMCA.Common.UI.Web.Tests`  | 65 | L0-L8 |  |
 
