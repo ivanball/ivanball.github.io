@@ -53,7 +53,8 @@ outbound webhook that leaves the process on a delivery lane of its own.
 ## Data and persistence
 
 How the data layer is built so a module owns its own database, and even its own storage engine, and can
-become its own service later without a rewrite.
+become its own service later without a rewrite, plus the stored bytes and columns it guards: managed file
+storage with untrusted-upload handling, and PII columns encrypted at rest.
 
 - 10 · [Database-per-service inside a monolith (and why)](database-per-service.md)
 - 11 · [One entity model, four databases: polyglot persistence behind a single attribute](polyglot-persistence.md)
@@ -61,13 +62,15 @@ become its own service later without a rewrite.
 - 13 · [Optimistic concurrency with a required If-Match: RowVersion from the database to a 412](optimistic-concurrency-rowversion.md)
 - 14 · [Self-ordering modules: discovered, Kahn-ordered, and extractable](self-ordering-modules.md)
 - 15 · [Event-schema versioning: never silently reshape an event](event-schema-versioning.md)
+- 43 · [Managed file storage: uploads you don't have to trust](managed-file-storage-avatars.md)
+- 46 · [Field-Level Encryption in EF Core: AES-GCM for PII Columns](field-level-encryption-ef-core.md)
 
 ## Auth, the API edge, and cross-cutting
 
 The concerns that sit across every module: authentication between services, authorization (by role, by
 permission, and by row ownership), password storage, safe retries, caching, error contracts,
 notifications, DTO mapping, browser session auth, the generic REST surface, defending the edge,
-encrypting PII columns at rest, the hardened response headers every host stamps, the optional
+provable HTTP API versioning, the hardened response headers every host stamps, the optional
 second factor, email-confirmation gate, stored permission grants, Terms of Service acceptance and
 password reset that complete the identity story, and the borrowed and machine identities: read-only
 view-as support access and OAuth client credentials.
@@ -87,7 +90,7 @@ view-as support access and OAuth client credentials.
 - 28 · [Generic entity controllers and the dynamic query contract (ADR-034)](generic-entity-controllers.md)
 - 29 · [Resource-ownership authorization: which rows you may touch, not just which actions](resource-ownership-authorization.md)
 - 30 · [Defending the API edge: three controls that cover the whole surface](rate-limiting-brute-force-protection.md)
-- 46 · [Field-Level Encryption in EF Core: AES-GCM for PII Columns](field-level-encryption-ef-core.md)
+- 44 · [HTTP API versioning, proven not just claimed](http-api-versioning.md)
 - 47 · [Security Headers and CSP for Blazor: One Middleware, Every Host](security-headers-csp-blazor.md)
 - 52 · [Finishing Identity: Second Factor, Email Confirmation and Stored Permission Grants](identity-completions.md)
 - 54 · [Borrowed and Machine Identities: Read-Only View-As and OAuth Client Credentials](borrowed-and-machine-identities.md)
@@ -114,10 +117,8 @@ governed LLM boundary, then the cloud-neutral core, then the MCP endpoint.
 The evidence that the patterns hold (fitness functions, the test pyramid, the erasure pathway), the
 reusable Blazor UI framework and the internationalization and theming that ride on it, the hands-on
 path from `dotnet new mmca-app` to your first module, your first fitness test, and the two real apps
-that run on all of it, the
-device-capability layer that lets one Blazor UI run in a browser and inside a native phone app, and two
-later additions that round out the framework surface: managed file storage with untrusted-upload
-handling, and provable HTTP API versioning.
+that run on all of it, and the
+device-capability layer that lets one Blazor UI run in a browser and inside a native phone app.
 
 - 34 · [Architecture fitness functions: rules that fail the build, not a wiki page](architecture-fitness-functions.md)
 - 35 · [The test pyramid, not the ice-cream cone: 15,000 fast tests, zero Docker](test-pyramid.md)
@@ -128,8 +129,6 @@ handling, and provable HTTP API versioning.
 - 40 · [Write your first architecture fitness test](write-your-first-fitness-test.md)
 - 41 · [Two real apps on one framework: a conference platform and a store](two-real-apps-case-study.md)
 - 42 · [One Blazor UI, two hosts: a device-capability layer that stays resolvable everywhere](device-capability-abstraction.md)
-- 43 · [Managed file storage: uploads you don't have to trust](managed-file-storage-avatars.md)
-- 44 · [HTTP API versioning, proven not just claimed](http-api-versioning.md)
 
 ## Where to go next
 
@@ -167,7 +166,7 @@ framework leg (15,444 `net11.0` and 15,441 `net10.0`) in the `build-and-test` jo
 `Website/docs-src/governance/common-ArchitectureScorecard.md:78`) reads about 10,000
 `[Fact]`/`[Theory]`, the same order of magnitude as Article 35's attribute count. This hub asserts no
 test count, scorecard index, package count or fitness-method count of its own beyond that link text.
-Re-anchored this run: the README index row (`README.md:67`) and the scorecard row 14 (`:78`). Placement
+Re-anchored this run: the README index row (`README.md:67`) and the scorecard row 14 (`:78`). Re-placed 2026-12-18 by the same header-Group rule, to agree with each entry's `cat` in `Website/assets/data/articles.js`: Article 43 (`managed-file-storage-avatars.md:3`, Group G07) and Article 46 (`field-level-encryption-ef-core.md:3`, Group G07, Persistence and EF Core) moved to "Data and persistence"; Article 44 (`http-api-versioning.md:3`, Groups G12,G13, API hosting) moved to "Auth, the API edge, and cross-cutting" beside 18, 20, 23 and 28. Placement
 of Articles 54 to 56 follows each file's own header Group: Article 54
 (`borrowed-and-machine-identities.md:3`, Group G08, ADR-137/140) in "Auth, the API edge, and
 cross-cutting"; Article 55 (`app-as-mcp-server.md:3`, Group G28, ADR-138) in "Run, extract, and
