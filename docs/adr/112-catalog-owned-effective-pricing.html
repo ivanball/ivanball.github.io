@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -286,9 +287,11 @@
           service host edits moved them.</p>
           <p>Revised 2026-12-08: anchors refreshed after the <code>Order</code> aggregate split into partial files moved
           <code>ApplyCharges</code> into <code>Order.Checkout.cs</code> and shifted the order total and savings properties.</p>
+          <p>Revised 2026-12-18: anchors refreshed after the <code>ProductVariant</code>, products controller, checkout and
+          checkout-session edits moved them.</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Store sells product variants, and a variant&#39;s price is one <code>Money</code> on the variant row
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs:30</code>).
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs:38</code>).
           Merchandising wants to run a sale: a percentage off, or a fixed special price, on one variant or
           across a whole product, optionally bounded by a start and an end.</p>
           <p>Two things constrain the answer. First, Catalog and Sales are separate services with separate
@@ -329,7 +332,7 @@
           <code>ProductVariant.Price</code> stays the list price whatever the discount says, so clearing a discount
           restores the original price with no bookkeeping. <code>ProductVariant.GetEffectivePrice(now)</code> and its
           static twin <code>ResolveEffectivePrice</code> are the rule written as C#
-          (<code>ProductVariant.cs:191-192,203-211</code>): they return the list price when there is no discount, when the window
+          (<code>ProductVariant.cs:199-200,211-219</code>): they return the list price when there is no discount, when the window
           does not cover <code>now</code>, and when the stored pairing no longer resolves. Every in-memory caller goes
           through it: the DTO mapper for the read model
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/DTOs/ProductVariantDTOMapper.cs:48-49</code>)
@@ -365,7 +368,7 @@
           <code>UnitPrice</code> is money owed for the merchandise: the line total and the order <code>Subtotal</code> follow from it
           alone. The payment total is <code>Order.Total</code>, which adds the shipping and tax quoted at checkout to the
           subtotal (<code>Order.cs:138-147</code>, <code>ApplyCharges</code> at <code>Order.Checkout.cs:55-90</code>; quoted at <code>CheckOutHandler.cs:100-102</code> and
-          applied at <code>:183</code>), so the amount charged follows from the frozen unit prices plus that quote.</p>
+          applied at <code>:179</code>), so the amount charged follows from the frozen unit prices plus that quote.</p>
           <p><strong>What the order saved is derived, not stored.</strong> <code>OrderLine.Savings</code> and <code>Order.TotalSavings</code> are
           computed on read from the frozen pair and excluded from the EF mapping (<code>OrderLine.cs:68</code>,
           <code>Order.cs:168</code>; ignored at <code>OrderLineConfiguration.cs:47</code> and <code>OrderConfiguration.cs:119</code>): a stored total could only ever disagree with the two numbers it restates. Both places
@@ -401,21 +404,21 @@
           <p><strong>The effective price must stay above zero.</strong> Sales allows a zero line price
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/OrderInvariants.cs:42-44</code>) but refuses
           an order whose total the payment provider cannot charge, a zero total included, before anything is
-          written (<code>CheckOutHandler.cs:190</code>, before <code>AddAsync</code> at <code>:195</code>; the guest checkout and the
+          written (<code>CheckOutHandler.cs:186</code>, before <code>AddAsync</code> at <code>:191</code>; the guest checkout and the
           checkout-session creation run the same check at <code>GuestCheckOutHandler.cs:107</code> and
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:129</code>), so a discount that resolves to zero would produce a variant
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:139</code>), so a discount that resolves to zero would produce a variant
           that can be added to a cart and fails checkout whenever it leaves the order unchargeable. Catalog refuses that pairing at the write instead: <code>VariantDiscount.ApplyTo</code> fails with
           <code>EffectivePriceNotPositive</code> (<code>VariantDiscount.cs:70-71</code>, <code>ApplyTo</code> at <code>:215</code>, returned at
           <code>:235,256</code>), which in practice means a
           zero-priced variant cannot carry an active or scheduled discount. A discount whose window has ended
-          is not re-checked when the list price changes (<code>ProductVariant.cs:131-132</code>) and stays on the row
-          (<code>:139</code>), so a variant repriced to zero can still hold an ended one, which prices nothing.</p>
+          is not re-checked when the list price changes (<code>ProductVariant.cs:139-140</code>) and stays on the row
+          (<code>:147</code>), so a variant repriced to zero can still hold an ended one, which prices nothing.</p>
           <p>The three write endpoints are gated on <code>catalog:pricing:manage</code>
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Authorization/CatalogPermissions.cs:29</code>,
           <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductVariantsController.cs:132-133,149-150</code>,
-          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductsController.cs:157-158</code>), a narrower
+          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductsController.cs:160-161</code>), a narrower
           permission than variant management. All three take the product ETag in <code>If-Match</code> (ADR-035,
-          <code>ProductVariantsController.cs:133,150</code>, <code>ProductsController.cs:158</code>); the two variant endpoints also carry the variant row version in the
+          <code>ProductVariantsController.cs:133,150</code>, <code>ProductsController.cs:161</code>); the two variant endpoints also carry the variant row version in the
           body for ADR-035&#39;s <code>IRowVersioned</code> child overload (<code>ProductVariantSetDiscountRequest.cs:20</code>,
           <code>ProductVariantClearDiscountRequest.cs:18</code>), while the product-wide request carries none
           (<code>ProductSetDiscountRequest.cs:15-34</code>).</p>
@@ -456,12 +459,12 @@
           <code>StorefrontPriceExpressions</code> is where a price is decided.</li>
           <li><strong>A discount cannot be applied to a free variant, and the list price of a variant with an active or
           scheduled discount cannot be changed to an inconsistent value.</strong> <code>ChangePrice(price, now)</code> fails
-          rather than silently dropping the discount (<code>ProductVariant.cs:125-142</code>, the re-check at <code>:134</code> and
-          the failure at <code>:135-136</code>), so an admin repricing such a variant to a value the discount no longer
+          rather than silently dropping the discount (<code>ProductVariant.cs:133-150</code>, the re-check at <code>:142</code> and
+          the failure at <code>:143-144</code>), so an admin repricing such a variant to a value the discount no longer
           resolves against has to clear the discount first; a reprice the discount still resolves against
-          succeeds and keeps it (<code>:139</code>). A
-          discount whose window has already ended prices nothing and is skipped (<code>ProductVariant.cs:131-132</code>,
-          documented at <code>:116-120</code>),
+          succeeds and keeps it (<code>:147</code>). A
+          discount whose window has already ended prices nothing and is skipped (<code>ProductVariant.cs:139-140</code>,
+          documented at <code>:125-128</code>),
           so an expired promotion never blocks a list-price change. Failing loudly beats repricing a
           storefront nobody asked to reprice.</li>
           <li><strong>Two clocks answer the same question.</strong> The DTO&#39;s <code>IsActive</code> flag and the checkout price are both
@@ -667,6 +670,24 @@
           <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.Checkout.cs:55-90</code>
           (<code>ApplyCharges</code>, which sets <code>ShippingCost</code>, <code>TaxAmount</code> and <code>Total</code> at <code>:84-87</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision, the effective-price rule, the ended-discount
+          exemption, the pricing permission, the chargeable-total refusal and its position before the order is
+          added are unchanged; only anchors in the live sections moved. Anchors inside the earlier dated
+          revisions stay as written.</p>
+          <ol>
+          <li>Anchors re-verified against current source:
+          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs:38</code>
+          (<code>Price</code>, the list price), <code>:133-150</code> (<code>ChangePrice</code>: ended-window check <code>:139</code>, guard <code>:140</code>,
+          re-check <code>:142</code>, failure <code>:143-144</code>, assignment that keeps the discount <code>:147</code>, documented at
+          <code>:125-128</code>) and <code>:199-200,211-219</code> (<code>GetEffectivePrice</code>, <code>ResolveEffectivePrice</code>);
+          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductsController.cs:160-161</code>
+          (<code>PricingManage</code>, <code>SupportsIfMatch</code>), with <code>ProductVariantsController.cs:132-133,149-150</code>
+          unchanged; <code>CheckOutHandler.cs:179</code> (<code>OrderQuoteApplier.Apply</code>) and <code>:186</code> (<code>EnsureChargeable</code>,
+          comment <code>:183-185</code>, before <code>AddAsync</code> at <code>:191</code>), with <code>:89-91</code> (<code>ResolveAsync</code>) and <code>:100-102</code>
+          (<code>QuoteChargesAsync</code>) unchanged; and <code>CreateCheckoutSessionHandler.cs:139</code> (<code>EnsureChargeable</code>),
+          with <code>GuestCheckOutHandler.cs:107</code> unchanged.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <ul>
           <li><a href="006-database-per-service.html">ADR-006</a>, <a href="008-service-extraction-topology.html">ADR-008</a>: each service
@@ -706,6 +727,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

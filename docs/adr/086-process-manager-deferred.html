@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -292,7 +293,9 @@
           machine below&quot;): what stays deferred for workflow state that fits no aggregate is the framework-native
           coordinator the Decision describes. Revised 2026-12-08: anchors refreshed after MMCA.Store split
           <code>Order</code> into partial files and the MMCA.Common changelog, upgrade guide and package pins grew; the
-          deferral and its trigger stand.</p>
+          deferral and its trigger stand. Revised 2026-12-18: the Related entry for in-process background work
+          now points at ADR-121, which supersedes ADR-052, and the broker-registration, changelog and
+          package-pin anchors are refreshed; the deferral and its trigger stand.</p>
           <h2 id="context">Context</h2>
           <p><a href="054-saga-compensation-and-reconciliation.html">ADR-054</a> decided how this workspace achieves
           cross-boundary consistency without two-phase commit: <strong>choreography</strong>. Each step of a workflow raises
@@ -361,9 +364,9 @@
           <code>IBrokerTransport</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs:23</code>):
           RabbitMQ and PostgreSQL are built in
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:216-223</code>) and
-          any other provider is an adapter registered through <code>AddBrokerTransport</code> (<code>:189-198</code>). The
-          <code>InProcess</code> provider returns early (<code>:72-75</code>) and leaves <code>InProcessMessageBus</code> dispatching through
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:235-243</code>) and
+          any other provider is an adapter registered through <code>AddBrokerTransport</code> (<code>:208-220</code>). The
+          <code>InProcess</code> provider returns early (<code>:75-78</code>) and leaves <code>InProcessMessageBus</code> dispatching through
           <code>IDomainEventDispatcher</code> (<code>.../Messaging/InProcessMessageBus.cs:18</code>). Every provider sits behind the
           same <code>IMessageBus</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Messaging/IMessageBus.cs:30</code>),
           so a coordinator driven by its steps&#39; integration events needs no second bus under any provider,
@@ -394,10 +397,10 @@
           </ul>
           <h3 id="the-constraint-that-shapes-the-technology-choice">The constraint that shapes the technology choice</h3>
           <p>MassTransit is <strong>banned</strong>, not pinned. MMCA.Common removed it in v1.316.0
-          (<code>MMCA.Common/CHANGELOG.md:646-648</code>, <a href="118-message-transport-library-policy.html">ADR-118</a>), and the
+          (<code>MMCA.Common/CHANGELOG.md:754-756</code>, <a href="118-message-transport-library-policy.html">ADR-118</a>), and the
           build gate refuses any PackageVersion whose id starts with <code>MassTransit</code>, a prefix rule rather than a
           fixed list (<code>DependencyVersionTestsBase.cs:13-18</code>). No MassTransit version is declared in
-          MMCA.Common (<code>MMCA.Common/Directory.Packages.props:166-169</code> is a comment stating the ban) or in
+          MMCA.Common (<code>MMCA.Common/Directory.Packages.props:172-175</code> is a comment stating the ban) or in
           MMCA.Store (<code>MMCA.Store/Directory.Packages.props:113-115</code>). The record&#39;s original technology choice,
           a v8 saga state machine with an EF Core saga repository, is therefore closed by a build gate and
           not only by the v9 commercial license. The coordinator is framework code instead and adds no
@@ -810,6 +813,36 @@
           process-manager upgrade steps are <code>MMCA.Common/UPGRADING.md:916-934</code> under the heading at <code>:912</code>
           (was <code>:837-855</code> under <code>:833</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The deferral, its three-part trigger, the single-aggregate
+          resolution of 2026-11-12, the MassTransit ban and the absence evidence are unchanged. One Related
+          entry pointed at a superseded record and is corrected in place, and the Decision&#39;s moved anchors are
+          re-pointed; the earlier Revisions are kept as written.</p>
+          <ol>
+          <li><strong>The in-process alternative is ADR-121, not ADR-052.</strong>
+          <a href="121-ephemeral-in-process-work-queue.html">ADR-121</a> supersedes
+          <a href="052-background-job-execution.html">ADR-052</a> and scopes the in-process queue to ephemeral,
+          best-effort work; work that must run goes to ADR-114&#39;s durable internal commands, which is where
+          the unpaid-order deadline already sits. The Related entry also no longer places the reconciliation
+          sweep in that record&#39;s family: neither ADR-052 nor ADR-121 covers it, and the sweep is a
+          <code>PeriodicBackgroundService</code> recorded by ADR-054.</li>
+          <li>Anchors re-verified against current source: in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code> the built-in
+          RabbitMQ and PostgreSQL transports are resolved at <code>:235-243</code> (was <code>:216-223</code>),
+          <code>AddBrokerTransport</code> is at <code>:208-220</code> (was <code>:189-198</code>) and the <code>InProcess</code> early return at
+          <code>:75-78</code> (was <code>:72-75</code>). MMCA.Common&#39;s v1.316.0 heading is at <code>MMCA.Common/CHANGELOG.md:754</code> with
+          the MassTransit exit at <code>:756</code> (was <code>:646</code> and <code>:648</code>), and the comment stating the ban is at
+          <code>MMCA.Common/Directory.Packages.props:172-175</code> (was <code>:166-169</code>), while
+          <code>MMCA.Store/Directory.Packages.props:113-115</code> and <code>DependencyVersionTestsBase.cs:12-18</code> hold. The
+          seven <code>PeriodicBackgroundService</code> subclasses cited in the Context hold at their anchors. The
+          process-manager upgrade steps are <code>MMCA.Common/UPGRADING.md:1096-1114</code> under the heading at
+          <code>:1092</code> (was <code>:916-934</code> under <code>:912</code>). <code>CheckOutHandler.cs</code> injects the finalizer at <code>:49</code>, runs
+          <code>ExecuteInTransactionAsync</code> at <code>:105</code>, declares <code>WriteAsync</code> at <code>:149</code> (called at <code>:106</code>), and
+          calls <code>StartPaymentWindow</code> at <code>:202</code> and <code>FinalizeAsync</code> at <code>:209</code> (2026-11-23 cited <code>:48</code>,
+          <code>:106</code>, <code>:150</code>, <code>:206</code> and <code>:213</code>). A sweep of the C# files in the four
+          <code>Source</code> trees for <code>MassTransitStateMachine</code>, <code>SagaStateMachineInstance</code>, <code>ISaga</code> and
+          <code>InMemorySagaRepository</code> still returns no match.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="054-saga-compensation-and-reconciliation.html">ADR-054</a> (the accepted mechanism this record defers an
           alternative to: choreographed compensation, the persisted aggregate marker, and the reconciliation
@@ -823,8 +856,9 @@
           record first described), <a href="006-database-per-service.html">ADR-006</a> (where the correlation state would live:
           the owning service&#39;s own database, beside its outbox and inbox),
           <a href="021-consumer-inbox-idempotency.html">ADR-021</a> (consume-edge dedup, which a saga needs exactly as much
-          as a handler does), <a href="052-background-job-execution.html">ADR-052</a> (the hosted-service family the
-          reconciliation sweep belongs to, and the in-process alternative a per-instance deadline is not),
+          as a handler does), <a href="121-ephemeral-in-process-work-queue.html">ADR-121</a> (the ephemeral in-process work
+          queue, which supersedes <a href="052-background-job-execution.html">ADR-052</a>: the best-effort in-process
+          alternative that a durable per-instance deadline is not),
           <a href="084-stripe-webhook-ingress.html">ADR-084</a> (the third-party ingress whose unreliability is the specific
           thing no coordinator can fix), <a href="114-internal-commands-durable-job-queue.html">ADR-114</a> (the durable internal-command
           queue that carries the first per-instance deadline, one aggregate id at a time, without a
@@ -855,6 +889,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

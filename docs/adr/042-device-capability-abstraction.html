@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -281,7 +282,9 @@
           <code>AddMauiDeviceCapabilities</code>, which now requires a staging folder name), and <code>AttachMmcaAppLifecycle</code>
           applies app-switcher snapshot protection, so a head with no lifecycle notifier is no longer a no-op.
           Revised 2026-12-08: <code>AddMauiDeviceCapabilities</code> also registers the MAUI-only <code>IStagedFileViewer</code>
-          (a further non-capability service, outside the 27 contracts), and anchors are refreshed.</p>
+          (a further non-capability service, outside the 27 contracts), and anchors are refreshed.
+          Revised 2026-12-18: the package-reference bullet names every MAUI package reference, not only two, and the
+          <code>Directory.Packages.props</code> and <code>release.yml</code> anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>The consumer apps ship the same Blazor component set through three heads: MAUI Blazor Hybrid
           (Android/iOS/MacCatalyst/Windows), Blazor Server SSR, and WebAssembly. Native device capabilities
@@ -378,18 +381,21 @@
           maccatalyst and windows10.0.19041.0 once per .NET line, net10.0 and net11.0, for eight TFMs
           (<code>Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj:18</code>), references
           <code>MMCA.Common.UI</code> plus <code>Microsoft.Maui.Controls</code> (on the per-line <code>MmcaMauiVersion</code>,
-          <code>Directory.Packages.props:49</code>, <code>:60</code>; <code>PackageVersion</code> at <code>:284</code>) and <code>Plugin.LocalNotification</code>
-          (one fixed pin serving both lines, <code>Directory.Packages.props:287</code>, pin comment <code>:285-286</code>), and
+          <code>Directory.Packages.props:49</code>, <code>:60</code>; <code>PackageVersion</code> at <code>:290</code>), <code>Plugin.LocalNotification</code>
+          (one fixed pin serving both lines, <code>Directory.Packages.props:293</code>, pin comment <code>:291-292</code>),
+          <code>Microsoft.AspNetCore.Components.WebView.Maui</code>, <code>CommunityToolkit.Maui</code> and
+          <code>ZXing.Net.Maui.Controls</code> (<code>MMCA.Common.UI.Maui.csproj:59</code>, <code>:61</code>, <code>:65</code>), and on android only
+          <code>Xamarin.AndroidX.Biometric</code> and <code>Xamarin.Firebase.Messaging</code> (<code>:69</code>, <code>:73</code>), and
           stays OUT of <code>MMCA.Common.slnx</code>, the same mechanism that keeps
           the UI gallery and E2E projects out of the ubuntu unit run. A dedicated windows job builds it
           (<code>ci.yml</code> <code>build-maui</code>, <code>.github/workflows/ci.yml:298</code>, a required gate per the comment at
           <code>:295</code>) and another packs it with its own SBOM gate (<code>release.yml</code> <code>pack-maui</code>,
-          <code>.github/workflows/release.yml:327</code>, SBOM gate <code>:421-436</code>, same tag); the ubuntu <code>publish-maui</code>
-          job (<code>release.yml:448</code>) only attests and pushes, with no restore, build or test
-          (<code>release.yml:451</code>, attestation step <code>:477</code>), after both pack jobs and behind the <code>release</code>
-          environment approval (<code>release.yml:449</code>, <code>:455</code>), so the lockstep release stays whole. The
-          <code>github-release</code> job (<code>release.yml:266</code>) runs after both publish jobs and refuses to create the
-          release without both CycloneDX SBOMs (<code>:318</code>). Layer rule: UI + Shared only
+          <code>.github/workflows/release.yml:329</code>, SBOM gate <code>:423-438</code>, same tag); the ubuntu <code>publish-maui</code>
+          job (<code>release.yml:450</code>) only attests and pushes, with no restore, build or test
+          (<code>release.yml:453</code>, attestation step <code>:479</code>), after both pack jobs and behind the <code>release</code>
+          environment approval (<code>release.yml:451</code>, <code>:457</code>), so the lockstep release stays whole. The
+          <code>github-release</code> job (<code>release.yml:268</code>) runs after both publish jobs and refuses to create the
+          release without both CycloneDX SBOMs (<code>:319-320</code>). Layer rule: UI + Shared only
           (<code>Source/Build/MMCA.Common.LayerEnforcement.targets</code>, <code>EnforceUIMauiLayerBoundary</code>); it is
           deliberately absent from the ubuntu runtime architecture map because its assemblies cannot load
           there, and the compile-time target is the enforcement.</p>
@@ -614,6 +620,27 @@
           comment <code>:285-286</code>), and <code>ci.yml</code> <code>build-maui</code> <code>:298</code> (windows-latest <code>:301</code>, required-gate
           comment <code>:295</code>). The 2026-12-06 section keeps the values verified that day.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision is unchanged: 27 default contracts, 22 overridden
+          by <code>AddMauiDeviceCapabilities</code>, five outside it, and one MAUI-TFM package built and packed on
+          windows. What moved is the completeness of the package-reference list and the line anchors into
+          <code>Directory.Packages.props</code> and <code>release.yml</code>.</p>
+          <ol>
+          <li>The Decision bullet on <code>MMCA.Common.UI.Maui</code> named only <code>Microsoft.Maui.Controls</code> and
+          <code>Plugin.LocalNotification</code> beside <code>MMCA.Common.UI</code>, which read as the full list. The project also
+          references <code>Microsoft.AspNetCore.Components.WebView.Maui</code>
+          (<code>Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj:59</code>),
+          <code>CommunityToolkit.Maui</code> (<code>:61</code>) and <code>ZXing.Net.Maui.Controls</code> (<code>:65</code>), and on the android target
+          frameworks <code>Xamarin.AndroidX.Biometric</code> (<code>:69</code>) and <code>Xamarin.Firebase.Messaging</code> (<code>:73</code>). The
+          bullet now names them.</li>
+          <li>Anchors re-verified against current source: <code>MMCA.Common/Directory.Packages.props</code>
+          <code>Microsoft.Maui.Controls</code> <code>:290</code>, <code>Plugin.LocalNotification</code> <code>14.2.0</code> <code>:293</code> (pin comment
+          <code>:291-292</code>), <code>MmcaMauiVersion</code> unchanged at <code>:49</code> and <code>:60</code>; and <code>.github/workflows/release.yml</code>
+          <code>github-release</code> <code>:268</code> (needs <code>:269</code>, two-SBOM check and refusal <code>:319-320</code>), <code>pack-maui</code> <code>:329</code>
+          (windows-latest <code>:330</code>, SBOM gate <code>:423-438</code>), <code>publish-maui</code> <code>:450</code> (needs <code>:451</code>, no-restore
+          comment <code>:453</code>, environment <code>:457</code>, <code>attestations: write</code> <code>:462</code>, attestation step <code>:479</code>). The
+          2026-12-06 and 2026-12-08 sections keep the values verified on their dates.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -635,6 +662,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

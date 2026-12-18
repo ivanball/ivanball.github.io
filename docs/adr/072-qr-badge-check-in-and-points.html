@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -277,7 +278,8 @@
           Revised 2026-10-26: the two self-service check-ins now record that they refuse an erased account and an unpublished event, a lost concurrent opt-out answers as success, the <code>UserDeleted</code> consumer also erases the attendee badge (so the display name is not the only data it reaches), the five pre-redelivery retries are exponential (1 to 30 seconds) rather than immediate, and anchors are refreshed.
           Revised 2026-10-28: the points awarder awards nothing to an erased account and the leaderboard join refuses an erased account up front, and anchors are refreshed.
           Revised 2026-11-23: the Engagement service registers six broker consumers through <code>EngagementBrokerConsumers.Register</code> (<code>UserRegistered</code> and <code>UserEmailVerified</code> joined for ticket linking), the <code>UserDeleted</code> consumer also runs a ticket erasure handler that anonymizes ticket holder fields and clears the link, the GDPR export also carries <code>tickets</code>, the duplicate-key detector&#39;s text fallback is described as running for every link the error number did not classify, and anchors are refreshed.
-          Revised 2026-12-06: the <code>Engagement.Points</code> flag now stops the ledger as well as the surface (the awarder writes nothing with the game off and the room response reports points paused), both self-service check-ins require a verified participant while <code>Engagement:RequireVerifiedParticipant</code> is on (the default), the room check-in code is optional and a wrong or required-but-missing one answers <code>RoomCodeRejected</code>, <code>PointsEntry</code> raises no domain event, only the two batch handlers raise the feedback events, the duplicate-key detector classifies SQLite and PostgreSQL by code and runs its text fallback on every link the code did not classify (its type summary still says otherwise for a coded non-SQL-Server link), four of the controller&#39;s six POST actions carry <code>[Idempotent]</code>, and anchors are refreshed.</p>
+          Revised 2026-12-06: the <code>Engagement.Points</code> flag now stops the ledger as well as the surface (the awarder writes nothing with the game off and the room response reports points paused), both self-service check-ins require a verified participant while <code>Engagement:RequireVerifiedParticipant</code> is on (the default), the room check-in code is optional and a wrong or required-but-missing one answers <code>RoomCodeRejected</code>, <code>PointsEntry</code> raises no domain event, only the two batch handlers raise the feedback events, the duplicate-key detector classifies SQLite and PostgreSQL by code and runs its text fallback on every link the code did not classify (its type summary still says otherwise for a coded non-SQL-Server link), four of the controller&#39;s six POST actions carry <code>[Idempotent]</code>, and anchors are refreshed.
+          Revised 2026-12-18: <code>GET my-badge</code> reads an existing badge through a query and mints only when there is none and the caller is not in a read-only &quot;View as&quot; session, the <code>engagement:checkin:manage</code> requests are checked again by the authorization decorator, the check-in and points controllers refuse machine clients, the self-service flags can be flipped at runtime by a stored override, and anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>ADC wanted two conference-day capabilities that turn out to be one mechanism. Organizers want to know
           who actually attended which session, which the schedule cannot tell them: a bookmark is an intention and
@@ -309,9 +311,13 @@
           <h2 id="decision">Decision</h2>
           <h3 id="the-badge-credential-is-an-opaque-server-verified-handle">The badge credential is an opaque, server-verified handle</h3>
           <p><code>AttendeeBadge</code> (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/Badges/AttendeeBadge.cs:17-24</code>)
-          is one row per user holding a single <code>Guid Credential</code>, minted on first read of <code>/my-badge</code> by a
-          get-or-create command rather than a query
-          (<code>.../Engagement.Application/CheckIns/UseCases/GetOrCreateMyBadge/GetOrCreateMyBadgeHandler.cs</code>). Two
+          is one row per user holding a single <code>Guid Credential</code>, minted on first use of <code>/my-badge</code> by a
+          get-or-create command
+          (<code>.../Engagement.Application/CheckIns/UseCases/GetOrCreateMyBadge/GetOrCreateMyBadgeHandler.cs</code>).
+          <code>GET /checkins/my-badge</code> first reads the existing badge through <code>GetMyBadgeQuery</code>, which never writes
+          (<code>.../Engagement.API/Controllers/CheckInsController.cs:74-81</code>), and dispatches the command only when
+          that query answers NotFound and the caller is not in a read-only &quot;View as&quot; session (<code>:83-91</code>): such a
+          session sees the attendee&#39;s existing badge or a 404, and never mints one. Two
           unique indexes cover it, on <code>UserId</code> and on <code>Credential</code>
           (<code>.../Engagement.Infrastructure/Persistence/EntityConfiguration/CheckIns/AttendeeBadgeConfiguration.cs:31-36</code>).</p>
           <ul>
@@ -329,20 +335,29 @@
           <p><code>/check-in</code> (<code>.../Engagement.UI/Pages/CheckIns/CheckInScan.razor:1-2</code>) is <code>[Authorize(Roles = RoleNames.Organizer)]</code>
           and its writes carry <code>[HasPermission(EngagementPermissions.CheckInManage)]</code>
           (<code>&quot;engagement:checkin:manage&quot;</code>, <code>.../Engagement.Shared/Authorization/EngagementPermissions.cs:24</code>,
-          applied to the scan and manual writes at <code>.../Engagement.API/Controllers/CheckInsController.cs:155</code> and
-          <code>:179</code>, to the organizer&#39;s badge reissue at <code>:123</code>, and on the attendance stats read at <code>:263</code>). The
-          attendee&#39;s page
-          <code>/my-badge</code> is authenticated-only and displays, never writes. Every <code>CheckIn</code> row therefore records both
+          applied to the scan and manual writes at <code>.../Engagement.API/Controllers/CheckInsController.cs:157</code> and
+          <code>:181</code>, to the organizer&#39;s badge reissue at <code>:125</code>, and on the attendance stats read at <code>:265</code>). The
+          four requests behind those endpoints also implement <code>IRequiresPermission</code>, so the authorization
+          decorator checks the same permission again on every path to the handler
+          (<code>.../CheckIns/UseCases/CheckInAttendee/CheckInAttendeeCommand.cs:14</code>, <code>ManualCheckInCommand.cs:14</code>,
+          <code>RegenerateAttendeeBadgeCommand.cs:12</code>, <code>GetAttendanceStatsQuery.cs:11</code>). The whole controller is
+          <code>[RefuseMachineClients]</code> (<code>CheckInsController.cs:46</code>), as is the points one
+          (<code>PointsController.cs:37</code>): a machine client&#39;s token (ADR-140) is answered 403. The
+          attendee&#39;s page <code>/my-badge</code> is authenticated-only and never writes a <code>CheckIn</code> row. What it can write
+          is the attendee&#39;s own badge: its first load can mint one (above), and its reissue button, after a
+          confirmation, rotates the credential
+          (<code>.../Engagement.UI/Pages/CheckIns/MyBadge.razor:50-73</code>, <code>MyBadge.razor.cs:95-107</code>, served by
+          <code>CheckInsController.cs:103-118</code>). Every <code>CheckIn</code> row records both
           parties: <code>UserId</code> (<code>.../Engagement.Domain/CheckIns/CheckIn.cs:31</code>) and <code>CheckedInByUserId</code> (<code>:49</code>).</p>
           <p>Two later endpoints on the same controller are the exception, and are deliberately built as one: they
           are attendee scans of a <strong>printed</strong> QR and carry no <code>[HasPermission]</code> at all.
-          <code>POST /checkins/sponsor-visits</code> (<code>CheckInsController.cs:208-223</code>) records a booth visit behind
-          <code>[FeatureGate(EngagementFeatures.SponsorVisits)]</code> (<code>:210</code>), and <code>POST /checkins/room-visits</code>
-          (<code>:243-258</code>) checks the caller into whatever session a room is hosting behind
-          <code>[FeatureGate(EngagementFeatures.RoomCheckIn)]</code> (<code>:245</code>). Neither takes an attendee from the request:
+          <code>POST /checkins/sponsor-visits</code> (<code>CheckInsController.cs:210-225</code>) records a booth visit behind
+          <code>[FeatureGate(EngagementFeatures.SponsorVisits)]</code> (<code>:212</code>), and <code>POST /checkins/room-visits</code>
+          (<code>:245-260</code>) checks the caller into whatever session a room is hosting behind
+          <code>[FeatureGate(EngagementFeatures.RoomCheckIn)]</code> (<code>:247</code>). Neither takes an attendee from the request:
           the identity comes from the token, as on <code>/my-badge</code>, and the room endpoint resolves the session
           server-side from the room plus a configured grace window rather than accepting a session id
-          (<code>:229-230</code>; <code>CheckInSettings.RoomCheckInGraceMinutes</code>, 15 by default at
+          (<code>:231-232</code>; <code>CheckInSettings.RoomCheckInGraceMinutes</code>, 15 by default at
           <code>.../Engagement.Shared/CheckIns/CheckInSettings.cs:21</code>, read at
           <code>.../CheckIns/UseCases/RecordRoomCheckIn/RecordRoomCheckInHandler.cs:84-88</code>). The room request also
           carries the scanned room code when the QR has one (<code>:21-22</code>, passed to Conference at <code>:85</code>). When
@@ -365,12 +380,12 @@
           as its own <code>NotPublished</code> state (<code>RoomCheckIn.razor:81-83</code>).
           Badge minting applies the same erased-account guard (<code>GetOrCreateMyBadgeHandler.cs:40</code>). For these
           rows the two parties are the same person, which the aggregate says outright (<code>CheckIn.cs:46-49</code>). Four of
-          the controller&#39;s six POST actions carry <code>[Idempotent]</code> (scan <code>:154</code>, manual <code>:178</code>, sponsor visits
-          <code>:209</code>, room visits <code>:244</code>), since a repeat already answers 200 and a replay says the same thing; the
-          two badge reissues are <code>[NonIdempotent]</code> (<code>:102</code>, <code>:124</code>), because each call rotates the credential.</p>
+          the controller&#39;s six POST actions carry <code>[Idempotent]</code> (scan <code>:156</code>, manual <code>:180</code>, sponsor visits
+          <code>:211</code>, room visits <code>:246</code>), since a repeat already answers 200 and a replay says the same thing; the
+          two badge reissues are <code>[NonIdempotent]</code> (<code>:104</code>, <code>:126</code>), because each call rotates the credential.</p>
           <p>The room response tells the attendee whether this check-in earns points
           (<code>RecordRoomCheckInHandler.cs:135-143</code>, <code>EarnsPoints</code> and <code>PointsPaused</code> at <code>:141-142</code>, documented at
-          <code>CheckInsController.cs:233-236</code>, which names only the <code>Points:SessionCheckIn</code> case of the pause).
+          <code>CheckInsController.cs:235-238</code>, which names only the <code>Points:SessionCheckIn</code> case of the pause).
           <code>PointsPaused</code> is true when <code>PointsSwitch.GetAwardAsync</code> answers 0
           for a session check-in (<code>RecordRoomCheckInHandler.cs:98</code>): <code>Points:SessionCheckIn</code> configured to 0 or
           below, or the whole points game switched off through the <code>Engagement.Points</code> flag
@@ -587,7 +602,7 @@
           (<code>SumByAsync</code>, <code>:55-59</code>, filtered to the opted-in ids at <code>:58</code>), then orders by total and display name
           (<code>:68-69</code>) and assigns distinct sequential ranks (<code>:73</code>).</p>
           <p><code>Engagement.CheckIn</code> and <code>Engagement.Points</code> are feature flags enforced with <code>[FeatureGate]</code> at the
-          controllers (<code>CheckInsController.cs:42</code>, <code>PointsController.cs:35</code>, ADR-031), and the two self-service
+          controllers (<code>CheckInsController.cs:44</code>, <code>PointsController.cs:35</code>, ADR-031), and the two self-service
           surfaces added two more, gated per action rather than per controller so each printed artifact can be
           retired on its own: <code>Engagement.SponsorVisits</code> (<code>.../Engagement.Shared/EngagementFeatures.cs:62</code>) and
           <code>Engagement.RoomCheckIn</code> (<code>:74</code>). GDPR export is extended in the
@@ -619,8 +634,13 @@
           (<code>EngagementFeatures.cs:62</code>, <code>:74</code>), and the row still records both parties even when they are the
           same person (<code>CheckIn.cs:46-49</code>), so a self-recorded row is identifiable as one rather than
           indistinguishable from an organizer scan. Both flags ship on
-          (<code>.../MMCA.ADC.Engagement.Service/appsettings.json:21-22</code>), so the exception is live, not dormant:
-          turning either off is a configuration change that restores the original posture for that surface.</li>
+          (<code>.../MMCA.ADC.Engagement.Service/appsettings.json:21-22</code>), so the exception is live, not dormant.
+          Those values are defaults: the service layers stored overrides over them
+          (<code>AddReloadableFeatureFlags</code>, <code>.../MMCA.ADC.Engagement.Service/Program.cs:131-137</code>, ADR-031), so
+          turning either off is a configuration change or a runtime override, set with <code>features:manage</code>
+          through <code>Admin/Engagement/FeatureFlags</code>
+          (<code>.../Engagement.API/Controllers/AdminFeatureFlagsController.cs:20-24</code>) with no new revision. Either
+          one restores the original posture for that surface.</li>
           <li><strong>Session-first respects the product that already owns the door.</strong> TicketLeap is the system of record
           for admission, and a second arrival check-in would create a disagreement rather than a capability. The
           scope enum leaves event check-in modelled and available without ADC asserting ownership of it.</li>
@@ -696,7 +716,7 @@
           <code>CastVoteHandler.cs:26</code>, <code>ToggleUpvoteHandler.cs:24</code>). The check-in write path reaches the same
           detector without injecting it: <code>CheckInProcessor</code> classifies its lost insert race through
           <code>unitOfWork is IUniqueConstraintViolationDetector</code> (<code>CheckInProcessor.cs:95-96</code>), which MMCA.Common&#39;s
-          <code>UnitOfWork</code> implements (<code>MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:24</code>). The registered
+          <code>UnitOfWork</code> implements (<code>MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:33</code>). The registered
           implementation walks the inner exception chain and classifies each link by <strong>provider code first</strong>
           (<code>MMCA.Common.Infrastructure/Persistence/SqlServerUniqueConstraintViolationDetector.cs:93-99</code>):
           SQL Server error numbers 2601 and 2627 (<code>:40</code>, <code>:43</code>, <code>:95</code>), SQLite extended result codes 2067
@@ -1038,6 +1058,39 @@
           <code>:108</code>, default redelivery <code>:197</code>, configured redelivery <code>:220</code>; <code>IBrokerTransport.cs:36</code>;
           <code>AzureServiceBusTransport.cs:62</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The opaque credential, the scoped <code>CheckIn</code> aggregate, the ledger
+          index, the once-per-time-slot rule, the ADC-local ledger and the opt-in leaderboard are unchanged.
+          Items 1 to 4 correct or complete content in place; item 5 re-points the anchors that moved.</p>
+          <ol>
+          <li><strong>Reading a badge and minting one are separate steps.</strong> <code>GET /checkins/my-badge</code> runs
+          <code>GetMyBadgeQuery</code> first (<code>CheckInsController.cs:74-81</code>) and dispatches <code>GetOrCreateMyBadgeCommand</code>
+          only when the query answers NotFound and the caller is not in a &quot;View as&quot; session (<code>:83-91</code>,
+          documented at <code>:61-66</code>). A &quot;View as&quot; session with no badge to show gets 404 and never mints. The
+          Decision no longer says the read itself is a command, nor that <code>/my-badge</code> never writes: the page
+          can mint the badge on first load and reissue it (<code>MyBadge.razor.cs:95-107</code>), and what it never
+          writes is a <code>CheckIn</code> row.</li>
+          <li>The scan, manual, organizer reissue and stats requests implement <code>IRequiresPermission</code>
+          (<code>CheckInAttendeeCommand.cs:14</code>, <code>ManualCheckInCommand.cs:14</code>, <code>RegenerateAttendeeBadgeCommand.cs:12</code>,
+          <code>GetAttendanceStatsQuery.cs:11</code>), so <code>engagement:checkin:manage</code> is enforced by the authorization
+          decorator (<code>MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:47-48</code>) as well as by
+          <code>[HasPermission]</code> on the endpoint.</li>
+          <li><code>CheckInsController</code> and <code>PointsController</code> carry <code>[RefuseMachineClients]</code>
+          (<code>CheckInsController.cs:46</code>, <code>PointsController.cs:37</code>), so a machine client&#39;s token is answered 403
+          whatever its role (<code>MMCA.Common.API/Authorization/RefuseMachineClientsAttribute.cs:34-50</code>).</li>
+          <li>The <code>Engagement.*</code> flag values in <code>appsettings.json</code> are defaults, not necessarily the effective
+          state: <code>AddReloadableFeatureFlags</code> layers stored overrides over them
+          (<code>Source/Services/MMCA.ADC.Engagement.Service/Program.cs:131-137</code>), and an organizer holding
+          <code>features:manage</code> (<code>EngagementPermissionGrants.cs:42</code>) sets one through
+          <code>Admin/Engagement/FeatureFlags</code> (<code>AdminFeatureFlagsController.cs:20-24</code>). The Rationale now says a
+          self-service surface can be turned off either way.</li>
+          <li>Anchors re-verified against current source: <code>CheckInsController.cs</code> class <code>[FeatureGate]</code> <code>:44</code>,
+          <code>[HasPermission]</code> <code>:125</code>, <code>:157</code>, <code>:181</code>, <code>:265</code>, <code>[Idempotent]</code> <code>:156</code>, <code>:180</code>, <code>:211</code>, <code>:246</code>,
+          <code>[NonIdempotent]</code> <code>:104</code>, <code>:126</code>, sponsor-visits <code>:210-225</code> (<code>[FeatureGate]</code> <code>:212</code>), room-visits
+          <code>:245-260</code> (<code>[FeatureGate]</code> <code>:247</code>), server-side resolution <code>:231-232</code>,
+          <code>EarnsPoints</code>/<code>PointsPaused</code> doc <code>:235-238</code>; <code>MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs</code>
+          interface list <code>:33</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="071-barcode-scanning-and-qr-display.html">ADR-071</a> (the framework halves this consumes: the QR component on
           <code>/my-badge</code> and the scanner capability behind <code>/check-in</code>),
@@ -1075,6 +1128,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-01">Revision (2026-12-01)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

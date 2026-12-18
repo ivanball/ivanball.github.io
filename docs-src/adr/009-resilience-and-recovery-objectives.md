@@ -64,6 +64,8 @@ corrected, and anchors are refreshed. See the Revision (2026-12-06) at the end.
 
 Revised 2026-12-08: anchors refreshed after the v1.340.0 release.
 
+Revised 2026-12-18: anchors refreshed after the v1.346.0 release.
+
 ## Context
 The framework already supplies the *mechanisms* for surviving partial failure: a standard Polly
 resilience handler (timeout / retry / circuit breaker), the outbox for at-least-once delivery
@@ -88,14 +90,14 @@ resilience handler (timeout / retry / circuit breaker), the outbox for at-least-
    only when `MmcaGateway:Retry:Enabled` is set
    (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:108-111`), and
    that registration throws at startup when the host already registered a different forwarder
-   factory (`:137-146`); [ADR-088](088-gateway-edge-responsibilities.md) records no Polly pipeline
+   factory (`:145-154`); [ADR-088](088-gateway-edge-responsibilities.md) records no Polly pipeline
    on that hop. Two
    factory-created clients are outside it on purpose. The outbound webhook client clears every
    additional handler a host default adds, the resilience pipeline included
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:106`,
-   reasoning at `:49-51`), because its retries are the internal-command attempts of the webhook
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:108`,
+   reasoning at `:50-52`), because its retries are the internal-command attempts of the webhook
    delivery lane rather than Polly retries, and it is bounded by its own `Webhooks:TimeoutSeconds`
-   (`:92-93`); [ADR-142](142-outbound-webhooks-and-delivery-lane.md) owns the lane's rules. The
+   (`:94-95`); [ADR-142](142-outbound-webhooks-and-delivery-lane.md) owns the lane's rules. The
    gateway's downstream health-probe client removes every resilience handler, because a retry inside
    its probe budget would turn a healthy downstream into a timed-out one
    (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayHealthCheckExtensions.cs:194`,
@@ -114,7 +116,7 @@ resilience handler (timeout / retry / circuit breaker), the outbox for at-least-
    twice (`Extensions.cs:108-113`, the condition at `:111`). The
    framework no longer ships a typed HTTP service-client helper: `AddTypedServiceClient` was removed
    in v1.254.0, gRPC through `AddTypedGrpcClient` is the supported cross-service client, and a host
-   that wants a typed `HttpClient` registers it itself (`MMCA.Common/CHANGELOG.md:1811`).
+   that wants a typed `HttpClient` registers it itself (`MMCA.Common/CHANGELOG.md:1919`).
    `AddTypedGrpcClient` reads the `Grpc`-prefixed members of the same `HttpResilienceDefaults`
    (`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:190-225`). It first
    strips the host default's resilience handler, so the client carries exactly one pipeline, its
@@ -764,3 +766,19 @@ positions moved.
    `failure-key-job-prefix: 'drill ('` at `:1361`), with Store's at
    `MMCA.Store/.github/workflows/deploy.yml:1116-1132` (pinned to v1.340.0 at `:1124`, window at
    `:1128`, prefix at `:1130`). Citations inside the earlier Revision sections are left as recorded.
+
+## Revision (2026-12-18)
+Re-verified against current source. The Decision's three points, the reference objectives, the HTTP
+and gRPC resilience values, the two factory-created clients outside the standard handler, the opt-in
+YARP connect retry, the removal of `AddTypedServiceClient` and both consumers' 8-day `dr-freshness`
+gates stand as recorded. Only line positions moved.
+
+1. Anchors re-verified against current source: the connect-retry registration's refusal of a foreign
+   forwarder factory at
+   `MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:145-154` (the
+   `MmcaGateway:Retry:Enabled` condition unchanged at `:108-111`); the webhook client's
+   `handlers.Clear()` at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:108`
+   (reasoning `:50-52`, timeout `:94-95`); and the `AddTypedServiceClient` removal at
+   `MMCA.Common/CHANGELOG.md:1919`, under the `## [1.254.0] - 2026-10-24` section at `:1904`.
+   Citations inside the earlier Revision sections are left as recorded.

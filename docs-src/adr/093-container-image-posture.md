@@ -44,6 +44,10 @@ and two `buildcache` steps, and every Dockerfile, workflow and Bicep anchor is r
 Revision (2026-12-06).
 Revised 2026-12-08: anchors refreshed after further `deploy.yml` growth (+17 in the build job) and
 `main.bicep` growth (+6 to +19) in ADC; no decision or posture changed. See Revision (2026-12-08).
+Revised 2026-12-18: every final stage declares `HEALTHCHECK NONE`, now recorded in decision 4;
+decision 4 also states that the four Gateway and web-host images expose 8080 alone and that Store
+Sales runs the same mixed port profile as ADC Notification; and ADC's Dockerfile `USER` and
+`main.bicep` sizing and port anchors are refreshed. See Revision (2026-12-18).
 ## Context
 Eleven Dockerfiles produce every deployable container in the two Azure-hosted applications: six in
 MMCA.ADC (four services, the Gateway, the Blazor web host) and five in MMCA.Store (three services,
@@ -63,8 +67,10 @@ and `final` (`:94`). net11.0 is the production line and net10.0 the rollback lin
 `runtime` input of the deploy workflow (`MMCA.ADC/.github/workflows/deploy.yml:21-29`, `:38`). The
 other differences between files are the project path, the `COPY` granularity (the two web-host
 images also copy the `.slnx`, and the seven service images open with a pinned
-`# syntax=docker/dockerfile:1.29.0` directive, `:1`, for the `COPY --parents` restore layer), and one
-publish property (`PublishReadyToRun=true`, `.../MMCA.ADC.Conference.Service/Dockerfile:92`), plus
+`# syntax=docker/dockerfile:1.29.0` directive, `:1`, for the `COPY --parents` restore layer), one
+publish property (`PublishReadyToRun=true`, `.../MMCA.ADC.Conference.Service/Dockerfile:92`), and the
+exposed ports (8080 and 8081 in the seven service images, 8080 alone in the four Gateway and web-host
+images, see decision 4), plus
 one in the ADC Notification image alone: its base stage also exposes the 8082 probe port, under a
 three-line port comment (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Dockerfile:26-31`),
 which shifts its later lines by four against Conference. The
@@ -180,27 +186,41 @@ Blazor web hosts do not (`.../MMCA.ADC.UI.Web/Dockerfile:84`,
 scale-out replicas skip first-request JIT (`.../MMCA.ADC.Conference.Service/Dockerfile:82-83`), and
 the containers those replicas land on are fractional-vCPU Container Apps. Outside conference mode
 all six ADC apps (identity, conference, engagement, notification, gateway, ui) run on 0.25 vCPU /
-0.5 GiB: notification declares it literally (`MMCA.ADC/infra/main.bicep:3283`), and the other five
-take it as the baseline branch of `conferenceScaledResources` (`:230`; conference `:2953`,
-engagement `:3107`, gateway `:3482`, ui `:3633`) or `conferenceIdentityResources` (`:235`;
-identity `:2654`). The `conferenceMode` parameter (`:199`) lifts those four to 0.5 vCPU / 1 GiB and
-Identity to 1.0 vCPU / 2 GiB for conference day (rationale `:222-235`). On that much CPU, JIT time
+0.5 GiB: notification declares it literally (`MMCA.ADC/infra/main.bicep:3357`), and the other five
+take it as the baseline branch of `conferenceScaledResources` (`:234`; conference `:3019`,
+engagement `:3177`, gateway `:3559`, ui `:3717`) or `conferenceIdentityResources` (`:239`;
+identity `:2711`). The `conferenceMode` parameter (`:199`) lifts those four to 0.5 vCPU / 1 GiB and
+Identity to 1.0 vCPU / 2 GiB for conference day (rationale `:222-238`). On that much CPU, JIT time
 is not noise.
 
 **4. Every image is published with `UseAppHost=false` and started through the shared runtime.** The
 `final` stage is the `base` stage plus the publish output, `ENV ASPNETCORE_ENVIRONMENT=Production`,
-`USER $APP_UID` (added 2026-09-07, see the revision below) and `ENTRYPOINT ["dotnet", "<Host>.dll"]`
-(`.../MMCA.ADC.Conference.Service/Dockerfile:94-107`, `UseAppHost=false` at `:92`); the base stage
-exposes 8080 and 8081 (`:26-27`), and Notification's also exposes its 8082 probe port
-(`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Dockerfile:29-31`, port comment `:26-28`).
-`EXPOSE` is documentation only: Container Apps reaches the ports the Bicep names. For Identity, Conference and Engagement, 8080 is the h2c ingress
+`HEALTHCHECK NONE`, `USER $APP_UID` (added 2026-09-07, see the revision below) and
+`ENTRYPOINT ["dotnet", "<Host>.dll"]`
+(`.../MMCA.ADC.Conference.Service/Dockerfile:94-111`, `UseAppHost=false` at `:92`). The base stage of
+the seven service images exposes 8080 and 8081 (`:26-27`;
+`.../MMCA.Store.Sales.Service/Dockerfile:13-14`), and ADC Notification's also exposes its 8082 probe
+port (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Dockerfile:29-31`, port comment
+`:26-28`). The four Gateway and web-host images expose 8080 alone, the one listener that serves both
+traffic and the health probes (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Dockerfile:24`, reason
+`:22-23`; `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Dockerfile:24`;
+`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Dockerfile:11`;
+`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Dockerfile:11`).
+`EXPOSE` is documentation only: Container Apps reaches the ports the Bicep names. For ADC's Identity,
+Conference and Engagement, 8080 is the h2c ingress
 endpoint and 8081 the HTTP/1.1 health-probe listener (Identity
-`MMCA.ADC/infra/main.bicep:2625,2628,2671`, Conference `:2925,2928,2968`, Engagement
-`:3088,3091,3122`); only Notification serves h2c gRPC on 8081, the ADR-012 mixed profile, behind an
-`http` main ingress on 8080, with its probe listener on 8082
-(`MMCA.ADC/infra/main.bicep:3250,3252,3261-3262,3302`). No image installs a package, adds
-a shell script, or runs a health-check command of its own: liveness is the Container Apps probe
-configured in Bicep.
+`MMCA.ADC/infra/main.bicep:2681,2684,2729`, Conference `:2990,2993,3035`, Engagement
+`:3157,3160,3193`), and Store's Identity and Catalog are the same
+(`MMCA.Store/infra/main.bicep:2375,2378,2559` and `:2607,2610,2695`). One service in each application
+serves h2c gRPC on 8081 instead, the ADR-012 mixed profile, behind an `http` main ingress on 8080:
+ADC Notification, with its probe listener on 8082
+(`MMCA.ADC/infra/main.bicep:3323,3325,3334-3335,3377`), and Store Sales, which is probed on 8080
+(`MMCA.Store/infra/main.bicep:2744,2747,2754-2760`, probes `:2890-2892`). No image installs a package, adds
+a shell script, or runs a health-check command of its own: all eleven say so with
+`HEALTHCHECK NONE` (`.../MMCA.ADC.Conference.Service/Dockerfile:101`, reason `:98-100`;
+`.../MMCA.Store.Sales.Service/Dockerfile:97`, reason `:94-96`), because the chiseled base has no shell
+or HTTP client to run a check and Container Apps ignores the instruction. Liveness and readiness are
+the Container Apps probes configured in Bicep.
 
 ## Runtime postures (closed 2026-09-07)
 **The base image is pinned by digest.** All eleven images name every runtime and SDK image by
@@ -218,13 +238,15 @@ to deploy an image with no pinned digest (ADC `MMCA.ADC/.github/workflows/deploy
 `image_ref()` `:1895-1903`, calls `:1904-1909`; Store `MMCA.Store/.github/workflows/deploy.yml:1407-1447`, `image_ref()`
 `:1619-1629`). See Revision (2026-09-07) item 1 and Revision (2026-12-06).
 
-**Every image drops privileges.** `USER $APP_UID` is the last instruction before the entrypoint in
-all eleven (ADC Conference, Engagement and Identity `Dockerfile:106`, ADC Notification `:110`, ADC
-Gateway `:104`, ADC UI.Web `:98`, Store services `:93`, Store Gateway `:90`, Store UI.Web `:81`), and the .NET base image is what defines the uid. The
+**Every image drops privileges.** `USER $APP_UID` comes after every `COPY` in the final stage of
+all eleven (ADC Conference, Engagement and Identity `Dockerfile:110`, ADC Notification `:114`, ADC
+Gateway `:108`, ADC UI.Web `:102`, Store services `:93`, Store Gateway `:90`, Store UI.Web `:81`). It
+is the last instruction before the entrypoint in ADC; in Store only `HEALTHCHECK NONE` sits between
+them. The .NET base image is what defines the uid. The
 comment above the line records what kept the change to one line per file: nothing in these images
 writes to the container filesystem at runtime, and every port the host binds is 8080 or higher,
 outside the range a non-root user cannot bind
-(`.../MMCA.ADC.Conference.Service/Dockerfile:98-105`). See Revision (2026-09-07) item 2.
+(`.../MMCA.ADC.Conference.Service/Dockerfile:102-109`). See Revision (2026-09-07) item 2.
 
 **The image scan gates the deploy.** Each deploy scans every leg's image with Trivy by the same
 digest the deploy job rolls out (`image-ref` `...@<digest>`, ADC
@@ -838,3 +860,43 @@ The earlier Revision sections keep the anchors they recorded on their dates.
    conference `:2953`, engagement `:3107`, gateway `:3482`, ui `:3633`, identity `:2654`, Identity
    ports `:2625,2628,2671`, Conference `:2925,2928,2968`, Engagement `:3088,3091,3122`, Notification
    `:3250,3252,3261-3262,3302`.
+
+## Revision (2026-12-18)
+
+Re-verified against current source. The three build decisions, decision 4's shared-runtime
+entrypoint, the digest-pinned chiseled bases, the non-root user in all eleven images, the
+`conferenceMode` sizing (0.25 / 0.5Gi baseline, 0.5 / 1Gi scaled, 1.0 / 2Gi Identity) and ADC's
+Bicep port topology all read as recorded. What moved is one explicit directive the record did not
+mention, the instruction order in Store's final stages, two port statements that did not hold for all
+eleven images, and the ADC Dockerfile final-stage and `main.bicep` anchors. Context, Decisions 3 and 4
+and Runtime postures are updated in place. The earlier Revision sections keep the anchors they recorded on their dates.
+
+1. **Every final stage declares `HEALTHCHECK NONE`.** ADC Conference, Engagement and Identity
+   `Dockerfile:101` (reason `:98-100`), ADC Notification `:105`, ADC Gateway `:98`, ADC UI.Web
+   `:93`, Store services `:97` (reason `:94-96`), Store Gateway `:94`, Store UI.Web `:85`. The
+   chiseled base has no shell or HTTP client to run a check, and Container Apps ignores the
+   instruction and uses the probes in Bicep, so the behavior is unchanged: the directive states the
+   absence instead of leaving it unset.
+2. **`USER $APP_UID` is not the last instruction before the entrypoint in Store.** Store places
+   `HEALTHCHECK NONE` after `USER`
+   (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Dockerfile:93,97,98`); ADC places it before
+   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Dockerfile:101,110,111`). Runtime postures
+   now says so. The process runs as the same non-root user either way.
+3. **The Gateway and web-host images expose 8080 alone.** Decision 4 gave 8080 and 8081 for every
+   image; that holds for the seven service images only. The other four have one listener for traffic
+   and probes (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Dockerfile:22-24`,
+   `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Dockerfile:22-24`,
+   `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Dockerfile:11`,
+   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Dockerfile:11`). Context lists the difference too.
+4. **Notification is not the only mixed-profile service.** Store Sales also serves h2c gRPC on 8081
+   behind an `http` ingress on 8080 (`MMCA.Store/infra/main.bicep:2744,2747,2754-2760`). It has no
+   separate probe listener: its probes use 8080 (`:2890-2892`). Decision 4 now names both services,
+   and gives the Store Identity and Catalog ports (`:2375,2378,2559` and `:2607,2610,2695`).
+5. Anchors re-verified against current source: `USER $APP_UID` ADC Conference, Engagement and
+   Identity `:110`, ADC Notification `:114`, ADC Gateway `:108`, ADC UI.Web `:102` (Store services
+   `:93`, Store Gateway `:90` and Store UI.Web `:81` unchanged); ADC Conference final stage
+   `:94-111`, `USER` comment `:102-109`. ADC `main.bicep` `conferenceMode` `:199` (unchanged),
+   `conferenceScaledResources` `:234`, `conferenceIdentityResources` `:239` (rationale `:222-238`),
+   notification literal `:3357`, conference `:3019`, engagement `:3177`, gateway `:3559`, ui
+   `:3717`, identity `:2711`, Identity ports `:2681,2684,2729`, Conference `:2990,2993,3035`,
+   Engagement `:3157,3160,3193`, Notification `:3323,3325,3334-3335,3377`.

@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -302,7 +303,8 @@
           Revised 2026-11-23: both apps now pin the shared freshness-gate action (and every other MMCA.Common action) to a release-tag commit instead of <code>@main</code>, and every anchor is re-pointed.
           Revised 2026-12-02: the shared freshness-gate action takes an optional <code>failure-key-job-prefix</code>, and both apps&#39; <code>dr-freshness</code> step sets it to <code>drill (</code> so a failed drill of one database blocks deploys until that database drills green (see the Revision below).
           Revised 2026-12-06: the shared freshness-gate action is now pinned to the MMCA.Common v1.335.0 release-tag commit, and every anchor is re-pointed.
-          Revised 2026-12-08: the shared freshness-gate action is now pinned to the MMCA.Common v1.340.0 release-tag commit, and the ADC <code>deploy.yml</code>, ADC <code>cross-service-tests.yml</code>, ADC <code>CONTRIBUTING.md</code>, Helpdesk and MMCA.Common <code>load-tests.yml</code> anchors are re-pointed.</p>
+          Revised 2026-12-08: the shared freshness-gate action is now pinned to the MMCA.Common v1.340.0 release-tag commit, and the ADC <code>deploy.yml</code>, ADC <code>cross-service-tests.yml</code>, ADC <code>CONTRIBUTING.md</code>, Helpdesk and MMCA.Common <code>load-tests.yml</code> anchors are re-pointed.
+          Revised 2026-12-18: the shared freshness-gate action is now pinned to the MMCA.Common v1.343.0 release-tag commit, and the ADC <code>load-test.yml</code>, ADC <code>dr-drill.yml</code> and both <code>CONTRIBUTING.md</code> anchors are re-pointed.</p>
           <h2 id="context">Context</h2>
           <p>A production rollout in both deployed apps waits on a list of jobs in <code>deploy.needs</code>
           (<code>MMCA.ADC/.github/workflows/deploy.yml:1729</code>, <code>MMCA.Store/.github/workflows/deploy.yml:1483</code>). Most of
@@ -323,7 +325,7 @@
           <code>MMCA.Store/.github/workflows/deploy.yml:1181-1183</code>). Each therefore lives on its own schedule: weekly
           Monday for the drill (<code>MMCA.ADC/.github/workflows/dr-drill.yml:39</code>,
           <code>MMCA.Store/.github/workflows/dr-drill.yml:33</code>), monthly for the load test
-          (<code>load-test.yml:23</code>, Store <code>:21</code>), weeknights for the broker tier
+          (<code>load-test.yml:32</code>, Store <code>:21</code>), weeknights for the broker tier
           (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml:41</code>,
           <code>MMCA.Store/.github/workflows/cross-service-tests.yml:35</code>), and alternating weekly crons for the two
           non-chromium engines, Monday firefox and Thursday webkit
@@ -354,7 +356,7 @@
           (<code>MMCA.ADC/.github/workflows/deploy.yml:1372,1393,1432</code>,
           <code>MMCA.Store/.github/workflows/deploy.yml:1141,1160,1191</code>). Every step calls one shared composite
           action, <code>ivanball/MMCA.Common/.github/actions/freshness-gate</code>, pinned in both apps to the commit of
-          an MMCA.Common release tag with a <code># v1.340.0</code> trailer rather than a branch ref
+          an MMCA.Common release tag with a <code># v1.343.0</code> trailer rather than a branch ref
           (<code>MMCA.ADC/.github/workflows/deploy.yml:1355,1375,1398,1438</code>,
           <code>MMCA.Store/.github/workflows/deploy.yml:1124,1144,1165,1197</code>), so the gate logic has one
           implementation (<code>MMCA.Common/.github/actions/freshness-gate/action.yml</code>) and a change to it reaches
@@ -471,12 +473,12 @@
           <li><p><strong>Deploy-time only, and deliberately not a required merge check.</strong> Both repos document the
           <code>freshness</code> job (the four gates) as push-only, run after merge and never added to branch protection,
           since a job that never runs on a pull request would block every merge
-          (<code>MMCA.ADC/CONTRIBUTING.md:43-46,126-127</code>, <code>MMCA.Store/CONTRIBUTING.md:42-45,122-123</code>). In both
+          (<code>MMCA.ADC/CONTRIBUTING.md:44-47,128-129</code>, <code>MMCA.Store/CONTRIBUTING.md:44-47,129-130</code>). In both
           files the push-only half is the earlier passage and the &quot;do not require these jobs&quot; sentence is the
           later one. Both match the workflow: the earlier passage names the single <code>freshness</code> job and all
           four of its steps (<code>dr-freshness</code>, <code>load-freshness</code>, <code>cross-service-freshness</code> and
           <code>cross-browser-freshness</code>), and the later sentence lists <code>freshness</code> among the push-only jobs
-          (<code>MMCA.ADC/CONTRIBUTING.md:126</code>, <code>MMCA.Store/CONTRIBUTING.md:122</code>), which is the one job that runs
+          (<code>MMCA.ADC/CONTRIBUTING.md:128</code>, <code>MMCA.Store/CONTRIBUTING.md:129</code>), which is the one job that runs
           (<code>MMCA.ADC/.github/workflows/deploy.yml:1334</code>, <code>MMCA.Store/.github/workflows/deploy.yml:1102</code>).</p>
           </li>
           </ul>
@@ -572,7 +574,7 @@
           proofs too.</li>
           <li><strong>Recency is not relevance.</strong> The DR drill rotates across the live per-service databases by ISO week
           (four in ADC, three in Store), so a &quot;fresh&quot; recovery proof may belong to a database this deploy does
-          not touch (<code>MMCA.ADC/.github/workflows/dr-drill.yml:7-11</code>,
+          not touch (<code>MMCA.ADC/.github/workflows/dr-drill.yml:7-12</code>,
           <code>MMCA.Store/.github/workflows/dr-drill.yml:7-13</code>). The same applies to the other three: the newest k6
           run, the newest round-trip and the newest firefox and webkit legs proved an earlier commit, not this
           one. The cross-browser window is the widest, so a UI change can ship against an engine proof up to
@@ -929,6 +931,26 @@
           <code>MMCA.Helpdesk/.github/workflows/release-templates.yml:25</code>. The MMCA.Common load run&#39;s trigger
           block, schedule and manual dispatch, is <code>MMCA.Common/.github/workflows/load-tests.yml:16-20</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The four gates, their windows (<code>8</code>, <code>35</code>, <code>5</code>, <code>10</code>), scan
+          bounds (25 for the broker gate; 40 in ADC and 50 in Store for the cross-browser gate), job timeouts
+          (5 minutes in ADC, 10 in Store), the <code>deploy.needs</code> lists and counts (8 in ADC, 7 in Store), the
+          deploy condition, the <code>failure-key-job-prefix</code> wiring and the break-glass contract are unchanged. One
+          description moved: the release the shared action is pinned to.</p>
+          <ol>
+          <li>Both apps pin every freshness step to MMCA.Common commit
+          <code>ae9340d3faca629d08b068f0e3099f6f497299ec</code> with a <code># v1.343.0</code> trailer, the commit the <code>v1.343.0</code>
+          tag resolves to (<code>MMCA.ADC/.github/workflows/deploy.yml:1355,1375,1398,1438</code>,
+          <code>MMCA.Store/.github/workflows/deploy.yml:1124,1144,1165,1197</code>), so the Decision now names the
+          <code># v1.343.0</code> trailer in place of <code># v1.340.0</code>. The pin is still a release-tag commit, not a
+          branch ref.</li>
+          <li>Anchors re-verified against current source: the ADC monthly load-test cron is
+          <code>MMCA.ADC/.github/workflows/load-test.yml:32</code> (Store <code>:21</code> unchanged); the ADC drill-rotation
+          comment is <code>MMCA.ADC/.github/workflows/dr-drill.yml:7-12</code> (Store <code>7-13</code> unchanged); the push-only
+          passage is <code>MMCA.ADC/CONTRIBUTING.md:44-47</code> and <code>MMCA.Store/CONTRIBUTING.md:44-47</code>; and the &quot;do not
+          require&quot; sentence is <code>MMCA.ADC/CONTRIBUTING.md:128-129</code> and <code>MMCA.Store/CONTRIBUTING.md:129-130</code>.
+          The <code>deploy.yml</code> anchors in both apps are unchanged.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-009 (states the recovery objectives and requires that a restore be drilled and recorded; this
           record decides that a deploy is blocked on how recently that drill, and the capacity and broker proofs
@@ -959,6 +981,7 @@
             <li><a href="#revision-2026-12-02">Revision (2026-12-02)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

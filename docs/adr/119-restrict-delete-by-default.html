@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -272,7 +273,9 @@
           refreshed after MMCA.Common moved the convention registration, the batched retention sweeps and the
           internal-command hard delete. Revised 2026-12-08: the Context list adds the inbox revoke hard
           delete, and anchors refreshed after MMCA.Common v1.340.0 moved the convention registration into the
-          <code>ApplicationDbContext.Model.cs</code> partial.</p>
+          <code>ApplicationDbContext.Model.cs</code> partial. Revised 2026-12-18: the Context list adds the PostgreSQL broker
+          transport&#39;s raw SQL deletes, and anchors refreshed after MMCA.Common v1.343.0 moved the convention
+          registration.</p>
           <h2 id="context">Context</h2>
           <p>EF Core picks a delete behavior for you. A required relationship gets <code>Cascade</code>, an optional one gets
           <code>ClientSetNull</code>, and neither choice appears anywhere a reviewer reads. The consequence is a database
@@ -303,7 +306,11 @@
           <code>.../Persistence/Auth/EFPasskeyCredentialStore.cs:79</code>, internal commands at
           <code>.../Persistence/InternalCommands/Administration/InternalCommandAdministration.cs:229</code>, and a
           consumer&#39;s inbox row revoked after its handler fails at
-          <code>.../Persistence/Inbox/EfInboxRecorder.cs:77-80</code>), ADC&#39;s
+          <code>.../Persistence/Inbox/EfInboxRecorder.cs:77-80</code>), the built-in PostgreSQL broker transport&#39;s raw SQL
+          deletes from its own <code>messages</code> and <code>dead_letters</code> tables, which sit outside every EF model and declare
+          no foreign keys
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlTransportSql.cs:74</code>,
+          <code>:83</code> and <code>:100</code>), ADC&#39;s
           session-score replacement
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/SessionScoringRunner.cs:169</code>),
           and Store&#39;s product image blob removal
@@ -342,8 +349,8 @@
           </li>
           <li><p><strong>It is registered on the one base context, after the other two finalizing conventions.</strong>
           <code>ApplicationDbContext.ConfigureConventions</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:112</code>)
-          adds it at <code>:134</code>, deliberately last of the three, so it never stamps a relationship the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:119</code>)
+          adds it at <code>:141</code>, deliberately last of the three, so it never stamps a relationship the
           cross-source degrade convention has already removed. Because there is one context class per engine
           over one abstract base (<a href="006-database-per-service.html">ADR-006</a>), that single registration reaches
           every module, every database and every repo.</p>
@@ -555,6 +562,22 @@
           Server model <code>:35-51</code>, every-optional-table facts <code>:57-76</code> and <code>:78-94</code>, opt-ins <code>:149-157</code>).
           The earlier dated revisions keep the anchors that were accurate on their own dates.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. No decision, rationale or trade-off changed: the convention is
+          still registered once, last of the three finalizing conventions, and every cited hard delete still
+          targets a leaf table. The Context list gains one omitted set of framework hard deletes, and the
+          convention registration moved within its file.</p>
+          <ol>
+          <li>The Context list now names the built-in PostgreSQL broker transport&#39;s raw SQL deletes
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlTransportSql.cs</code>):
+          a handled message is deleted (<code>:74</code>), a dead-lettered one is moved from <code>messages</code> to
+          <code>dead_letters</code> in one statement (<code>:83</code>), and expired dead letters are purged in batches (<code>:100</code>).
+          The transport creates its tables with its own DDL (<code>:224-252</code>), which declares no foreign key, so
+          they are in no EF model, the convention never sees them, and no delete there can cascade.</li>
+          <li>Anchors re-verified against current source: <code>ApplicationDbContext.Model.cs:119</code> with the
+          registration at <code>:141</code> (degrade <code>:128</code>, soft-delete unique index <code>:134</code>). The earlier dated
+          revisions keep the anchors that were accurate on their own dates.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="006-database-per-service.html">ADR-006</a> (one context class per engine over one abstract base, which is
           what makes this a single registration),
@@ -587,6 +610,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

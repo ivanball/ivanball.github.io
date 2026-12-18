@@ -19,6 +19,7 @@ Revised 2026-10-28: the Store guest order-received email is recorded as an inlin
 Revised 2026-11-23: the native-push leg is recorded as also storing its per-platform outcome on the `PushNotification` audit row, `AddPushNotifications` as also registering a startup warning when no `IChannelJoinAuthorizer` is registered, and anchors refreshed.
 Revised 2026-12-06: delivery is recorded as an asynchronous keyset-paged internal-command walk (the send request saves the audit row, queues the first page and returns `Pending`; each page is its own transaction), the recipient provider as required with no null default, channel joins as failing closed without an `IChannelJoinAuthorizer`, a dead-lettered page as truncating the walk and marking the notification `Failed`, the native outcome as accumulated per page through `AddNativePushOutcome`, and anchors refreshed.
 Revised 2026-12-08: the framework password-reset and email-confirmation workflows are recorded as only scheduling an ADR-114 internal command inline and sending in the scheduled run, where a failed send propagates and the row is retried and dead-lettered (password reset no longer swallows a failed send), the Store guest order-received notifier as the one remaining swallow-on-failure email call site and as skipping a send its hourly per-recipient throttle refuses, and anchors refreshed.
+Revised 2026-12-18: inbox durability is recorded as bounded by a retention sweep (90 days by default), the send command as requiring the `notifications:manage` permission in the handler pipeline, hub connections as optionally closing when their access token expires (on in ADC), the ADC ticket-invitation email as an app-level durable send, and anchors refreshed.
 ## Context
 The framework needs to deliver user-facing notifications (an organizer broadcasting a schedule change,
 a per-user alert). Two delivery models each fail on their own. A pure real-time push over a WebSocket
@@ -50,16 +51,32 @@ recipient policy both behind abstractions.
   idempotent `MarkAsRead`) and saves them (`DeliverPushNotificationPageInternalCommandHandler.cs:140-143`),
   and only then dispatches the live push for that page (`:145`). The last page (shorter than a full
   page) moves a still-pending notification to `Sent` (`:86-89`, `:223-228`); otherwise the page
-  schedules the next one (`:92-94`). The inbox is the durable source of truth; the push is the
-  best-effort live layer over it. There are two transactional units. `SendPushNotificationCommand` is
-  `ITransactional` (`SendPushNotificationCommand.cs:23`) and holds only the audit row and the first
+  schedules the next one (`:92-94`). The inbox is the durable source of truth, kept for a bounded
+  retention window (below); the push is the best-effort live layer over it. There are two
+  transactional units. `SendPushNotificationCommand` is
+  `ITransactional` (`SendPushNotificationCommand.cs:24`) and holds only the audit row and the first
   page's queue row, so a committed notification always has its delivery queued; no sender call runs
-  inside it (`:12-18`, `SendPushNotificationHandler.cs:22-30`). Each page is its own `ITransactional`
-  internal command (`DeliverPushNotificationPageInternalCommand.cs:13-15`, `:25`): its inbox rows, its
+  inside it (`:13-19`, `SendPushNotificationHandler.cs:22-30`). Each page is its own `ITransactional`
+  internal command (`DeliverPushNotificationPageInternalCommand.cs:13-15`, `:26`): its inbox rows, its
   outcome on the notification row and the next page's schedule commit together (page save at
   `DeliverPushNotificationPageInternalCommandHandler.cs:102`). A re-run of an already committed page
   finds an inbox row past its cursor and does nothing (`:73-77`, `:110-118`), so per page the live and
   native legs are at-least-once and the inbox rows exactly-once (`:24-30`).
+- **Inbox rows are kept for a retention window, not forever.** `NotificationCleanupService`
+  soft-deletes every inbox row, read or unread, created more than `Notifications:RetentionDays` ago
+  (default 90), then every sent notification past the same cutoff that no live inbox row still points
+  at (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationCleanupService.cs:151-164`;
+  `NotificationSettings.cs:37`). `AddNotificationInfrastructure` registers it unless
+  `Notifications:RetentionEnabled` is false (`DependencyInjection.Notifications.cs:45-48`; default true,
+  `NotificationSettings.cs:29`), and it runs every `CleanupIntervalHours` (default 24, `:41`).
+- **Sending requires a permission in the pipeline as well as at the endpoint.**
+  `SendPushNotificationCommand` implements `IRequiresPermission` with `NotificationPermissions.Manage`
+  (`SendPushNotificationCommand.cs:24`, `:30`), the capability the notifications controller already
+  requires (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Notifications/NotificationsController.cs:29`),
+  so the ADR-014 authorization decorator checks it whichever transport the command arrives through.
+  The delivery page command is marked `[AuthorizationNotRequired]`
+  (`DeliverPushNotificationPageInternalCommand.cs:23`): it is system work, scheduled only by the send
+  and by the page before it.
 - **A send is idempotent only when the caller opts in.** The command may carry a `DedupKey`; when it is
   present and not whitespace the handler scopes it to the sender (the stored key is the hex SHA-256 of
   `{sentByUserId}:{clientKey}`, `SendPushNotificationHandler.cs:131-133`, whitespace treated as absent
@@ -145,6 +162,14 @@ recipient policy both behind abstractions.
   refuses every channel join
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/ChannelJoinAuthorizerMissingWarningService.cs:38`;
   the per-join refusal is logged at `NotificationHub.cs:219`).
+- **A hub connection can be made to end with its access token.** A connection is authenticated once,
+  when it opens, so by default a user who is locked or revoked keeps receiving pushes until it drops.
+  With `PushNotifications:CloseConnectionsOnTokenExpiry` on (default false,
+  `PushNotificationSettings.cs:100`), `MapNotificationHub()` sets `CloseOnAuthenticationExpiration` on
+  the hub endpoint (`SignalRExtensions.cs:31-33`) and the cut-off is bounded by the access-token
+  lifetime, not immediate. Each replica enforces it on its own connections, so it needs no session
+  affinity, and the shipped client reconnects with a fresh token. ADC turns it on
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/appsettings.json:39`).
 - **The hub client connects WebSockets-only, with no negotiate request.** `NotificationHubService`
   sets `SkipNegotiation = true` and `Transports = HttpTransportType.WebSockets` before branching on
   the connection mode (`NotificationHubService.cs:592-593`, method at `:588`, the same-origin-proxy
@@ -159,8 +184,9 @@ recipient policy both behind abstractions.
   backplane's job (above). There is no Server-Sent Events or long-polling fallback (`NotificationHubService.cs:565-571`).
 
 ## Rationale
-- **Each channel covers the other's failure mode.** The inbox guarantees eventual delivery to offline
-  users; the push gives connected users immediacy. Saving a page's inbox rows before pushing, inside
+- **Each channel covers the other's failure mode.** The inbox holds each delivered row for offline
+  users until the retention window closes; the push gives connected users immediacy. Saving a page's
+  inbox rows before pushing, inside
   that page's transactional unit, means a crash before commit rolls the page back for a retry rather
   than leaving a pushed notification with no inbox row, and a failed push never takes the inbox rows
   with it. Keeping the sender calls out of the request's transaction means a large audience neither
@@ -183,6 +209,10 @@ recipient policy both behind abstractions.
   removed while the walk runs is delivered or skipped when the walk reaches it, while
   `PushNotification.RecipientCount` stays the count taken at send time
   (`DeliverPushNotificationPageInternalCommandHandler.cs:33-37`).
+- **The inbox is not an archive.** A user who stays away longer than `Notifications:RetentionDays`
+  never sees a notification the sweep has retired, and it also leaves the unread count and the send
+  history. The rows are soft-deleted, not erased (`NotificationCleanupService.cs:23-29`), so audit
+  still has them while the tables keep growing.
 - **Silent no-op by default.** Because `NullPushNotificationSender` is the default, a host that forgets
   `AddPushNotifications` sends nothing live and shows no error. The behavior is intentional (inert until
   opted in) but is a discoverability foot-gun.
@@ -233,15 +263,18 @@ Two bounds were added under the delivery model, from the 2026-09-07 security rev
 ADR-003 (the outbox dual-dispatch path, which is distinct: that carries service-to-service integration
 events, this carries user-facing notifications), ADR-004 (the `/hubs` `access_token` query-string auth
 a browser client connecting to the gateway directly relies on), ADR-008 (extraction: ADC runs a dedicated `MMCA.ADC.Notification.Service` built on
-these boundaries), ADR-012 (that Notification service is now a mixed-endpoint host: its default endpoint
+these boundaries), ADR-014 (the pipeline whose authorization decorator enforces the send command's
+permission), ADR-015 (the fitness rule behind the delivery page command's
+`[AuthorizationNotRequired]` declaration), ADR-012 (that Notification service is now a mixed-endpoint host: its default endpoint
 stays Profile-B `Http1AndHttp2` for the SignalR WebSocket/HTTP/1.1 path, and since 2026-07-09 it also
 serves an inbound `Http2`-only h2c gRPC edge on a dedicated named endpoint per ADR-039), ADR-022 (the
 browser-edge auth context the UI client runs in), ADR-044 (the optional OS-level native-push channel
 each delivery page fires after its inbox and SignalR legs, defaulting to `NullNativePushSender`),
 ADR-069 (the record of the Identity service running with no session affinity; the WebSockets-only,
 negotiate-free hub client gives the hub the same posture), ADR-114 (the durable internal-command
-processor the Store order emails other than the inline guest order-received mail, and the framework
-password-reset, email-confirmation and sign-in-link emails, are scheduled through, which is where
+processor the Store order emails other than the inline guest order-received mail, the ADC
+ticket-invitation email, and the framework password-reset, email-confirmation and sign-in-link
+emails, are scheduled through, which is where
 their retry and dead-letter posture comes from),
 ADR-135 (One Application Namespace Isolates Shared
 Infrastructure Keyspaces: the record that owns the application-namespace decision behind the
@@ -723,3 +756,59 @@ send are superseded by this one.
    `signalr-backplane-errors` entry key at `:714`, and `TwoReplicaHubFanOutTests.cs:34` (as
    recorded). The 2026-12-06 statement that its list gave current locations is superseded by this
    one for the anchors above.
+
+## Revision (2026-12-18)
+Re-verified against current source. The two-channel decision, the paged delivery walk, the transport
+abstraction, the opt-in sender-scoped dedup, the WebSockets-only hub client, the backplane and the
+ADC scale block's behavior are unchanged. What moved is three behaviors the record did not carry (a
+retention bound on the inbox, a permission on the send command, and an optional token-expiry cut-off
+on hub connections), one app-level email call site it did not name, and several anchors.
+
+1. **The inbox is retained for a bounded window.** `NotificationCleanupService`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationCleanupService.cs:46`)
+   soft-deletes inbox rows created before the cutoff, whether read or not, then the sent notifications
+   past it that no live inbox row points at (`:151-164`), in batches of 1000 (`:55`). Its settings are
+   `RetentionEnabled` (default true), `RetentionDays` (default 90, `[Range(1, 3650)]`) and
+   `CleanupIntervalHours` (default 24)
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/NotificationSettings.cs:29`,
+   `:36-37`, `:40-41`). `AddNotificationInfrastructure` registers it
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:45-48`),
+   which ADC calls
+   (`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/DependencyInjection.cs:33`). The
+   Rationale no longer says the inbox guarantees eventual delivery without a bound, and the Trade-offs
+   record the cost.
+2. **The send command requires a permission in the handler pipeline.** `SendPushNotificationCommand`
+   implements `IRequiresPermission` and returns `NotificationPermissions.Manage`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationCommand.cs:24`,
+   `:30`; the value is `notifications:manage`,
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/Notifications/NotificationPermissions.cs:10`), the same
+   capability the endpoint requires. The page command carries `[AuthorizationNotRequired]` with its
+   reason (`DeliverPushNotificationPageInternalCommand.cs:23`). ADR-014 owns the permission check in the
+   pipeline; ADR-015 owns the fitness rule that makes every command and query declare one or the
+   other, and it is now linked under Related.
+3. **Hub connections can close when their access token expires.** `MapNotificationHub` sets
+   `CloseOnAuthenticationExpiration` from `CloseConnectionsOnTokenExpiry`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/SignalRExtensions.cs:27-33`), which is off
+   by default
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs:100`,
+   remarks `:90-99`) and on in ADC
+   (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/appsettings.json:39`).
+4. **ADC has an app-level direct send too.** The 2026-08-07 item 3 reading that the app-level
+   `IEmailSender` call sites are the Store Sales order emails is extended:
+   `SendSignInLinkInternalCommandHandler` sends the ADC ticket invitation
+   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkInternalCommandHandler.cs:41`,
+   `IEmailSender` at `:43`, the send at `:106-113`). It has the durable ADR-114 posture: the send is
+   not wrapped, so a relay fault propagates and the row is retried (remarks `:27-33`). A sent marker
+   written to the shared cache after the send (`:115`, checked at `:79-87`) makes a repeat execution
+   complete without a second email, and a crash between the two re-sends. It is scheduled from
+   `TicketHolderInvitedHandler.cs:58` and, for a re-issued invitation, `SendSignInLinkHandler.cs:97`.
+   The count of seven `IEmailSender` call sites in Store Sales holds.
+5. Anchors re-verified against current source: `ITransactional` on `SendPushNotificationCommand.cs:24`
+   (remarks `:13-19`) and on `DeliverPushNotificationPageInternalCommand.cs:26` (remarks `:13-15` as
+   recorded). Current locations for facts in earlier Revisions (those sections are left as recorded):
+   the ADC Notification scale comment at `MMCA.ADC/infra/main.bicep:3480-3498` ("more than one replica
+   safe" `:3483`, preconditions `:3484-3491`, cap back to 1 `:3492-3493`, the backplane-errors alert
+   `:3494-3495`, "not a backplane limit" `:3496`, the `conferenceScaledMaxReplicas` note
+   `:3497-3498`), the scale rule (`maxReplicas: 2`) at `:3499`, and the `signalr-backplane-errors`
+   alert entry at `:726-731` (key at `:727`). The 2026-12-08 statement that its list gave current
+   locations is superseded by this one for the anchors above.

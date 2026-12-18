@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -258,7 +259,7 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-105-the-published-data-residency-claim-as-a-build-gate">ADR-105: The Published Data-Residency Claim as a Build Gate</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-09-01). Revised 2026-10-01 (region matching is a whole-token comparison rather than plain containment; see Revision below). Revised 2026-10-06: the gate runs only on a code diff, so a Markdown-only pull request skipped it at the time. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: rubric section 30 title corrected and anchors refreshed after the ADC deploy workflow, the ADC and Store privacy policies and the shipped API baseline moved. Revised 2026-10-26: anchors refreshed after the ADC deploy workflow, the ADC architecture-tests project and the shipped API baseline moved. Revised 2026-11-23: both repos now classify <code>PRIVACY.md</code> (and in Store <code>infra/DISASTER-RECOVERY.md</code>) as code, so an edit to a residency input alone runs the gate; anchors refreshed after both deploy workflows, the ADC privacy policy, <code>FindRepoRoot</code> and the shipped API baseline moved. Revised 2026-12-06: ADC&#39;s SQL region is a committed <code>SQL_LOCATION</code> literal with no repository-variable override, and its extractor asserts the override is absent and the quoted <code>SQL_LOCATION=&quot;</code> marker appears exactly once; anchors refreshed after both deploy workflows, the Store privacy policy, the Helpdesk tests project and the shipped API baseline moved. Revised 2026-12-08: anchors refreshed after the ADC deploy workflow and the shipped API baseline moved.</p>
+          <p>Accepted (2026-09-01). Revised 2026-10-01 (region matching is a whole-token comparison rather than plain containment; see Revision below). Revised 2026-10-06: the gate runs only on a code diff, so a Markdown-only pull request skipped it at the time. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: rubric section 30 title corrected and anchors refreshed after the ADC deploy workflow, the ADC and Store privacy policies and the shipped API baseline moved. Revised 2026-10-26: anchors refreshed after the ADC deploy workflow, the ADC architecture-tests project and the shipped API baseline moved. Revised 2026-11-23: both repos now classify <code>PRIVACY.md</code> (and in Store <code>infra/DISASTER-RECOVERY.md</code>) as code, so an edit to a residency input alone runs the gate; anchors refreshed after both deploy workflows, the ADC privacy policy, <code>FindRepoRoot</code> and the shipped API baseline moved. Revised 2026-12-06: ADC&#39;s SQL region is a committed <code>SQL_LOCATION</code> literal with no repository-variable override, and its extractor asserts the override is absent and the quoted <code>SQL_LOCATION=&quot;</code> marker appears exactly once; anchors refreshed after both deploy workflows, the Store privacy policy, the Helpdesk tests project and the shipped API baseline moved. Revised 2026-12-08: anchors refreshed after the ADC deploy workflow and the shipped API baseline moved. Revised 2026-12-18: anchors refreshed after the v1.342.0 to v1.345.0 releases moved the shipped API baseline.</p>
           <h2 id="context">Context</h2>
           <p>Both deployed apps publish a privacy policy at their repo root, and each has a section that tells a
           user where their personal data is stored (<code>MMCA.ADC/PRIVACY.md:108-110</code>, <code>MMCA.Store/PRIVACY.md:57-59</code>).
@@ -378,7 +379,7 @@
           and <code>ExtractDeployedRegion</code>, the static <code>ContainsRegionClaim</code>, and the virtual
           <code>ForbiddenResidencyClaims</code> are all in the package&#39;s
           shipped baseline
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/PublicAPI.Shipped.txt:121-123,504-505,780,828</code>),
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/PublicAPI.Shipped.txt:121-123,519-520,802,851</code>),
           so reshaping the extension point is a reviewable text diff and a breaking change under ADR-015.</p>
           </li>
           </ol>
@@ -589,6 +590,18 @@
           abstract <code>ExtractDeployedRegion</code> and <code>Map</code> at <code>:504-505</code>, static <code>ContainsRegionClaim</code> at <code>:780</code>,
           virtual <code>ForbiddenResidencyClaims</code> at <code>:828</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision, the shared base, both extractors, the committed
+          ADC <code>SQL_LOCATION=&quot;westus2&quot;</code> literal, the code-diff gating of the test step, the residency carve-out
+          in both change classifiers and every shipped API member are unchanged; only the shipped API baseline
+          lines moved, and they are re-pointed in Decision 11.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the shipped API entries for <code>DataResidencyTestsBase</code>
+          (abstract <code>ExtractDeployedRegion</code> and <code>Map</code> at
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/PublicAPI.Shipped.txt:519-520</code>,
+          static <code>ContainsRegionClaim</code> at <code>:802</code>, virtual <code>ForbiddenResidencyClaims</code> at <code>:851</code>; the type,
+          constructor and <code>[Fact]</code> are unchanged at <code>:121-123</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="009-resilience-and-recovery-objectives.html">ADR-009</a> (the single-region acceptance a consumer must
           declare: this record is what keeps the published claim honest about which region that is),
@@ -627,6 +640,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

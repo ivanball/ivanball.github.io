@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -278,7 +279,10 @@
           comparison script no longer passes (the consumer props block differs), and the props, <code>.editorconfig</code>
           and workflow anchors are re-pointed.
           Revised 2026-12-08: SonarAnalyzer moves to <code>10.38.0.16364</code> in Common, ADC and Store (Helpdesk
-          stays on <code>10.37.0.15768</code>), and the props and workflow anchors are re-pointed.</p>
+          stays on <code>10.37.0.15768</code>), and the props and workflow anchors are re-pointed.
+          Revised 2026-12-18: Meziantou, Threading and Roslynator move and Helpdesk&#39;s SonarAnalyzer catches
+          up, so all five shared analyzer pins match in the four repos, and the CRAP-score ratchet is recorded
+          as a required check in Common, ADC and Store.</p>
           <h2 id="context">Context</h2>
           <p>Four repos (<code>MMCA.Common</code>, <code>MMCA.ADC</code>, <code>MMCA.Store</code>, <code>MMCA.Helpdesk</code>) share one framework, one set of
           conventions, and a large share of their code is written or edited by agents. A convention that lives
@@ -321,12 +325,11 @@
           (<code>MMCA.Common/build/facts/facts.csproj:5</code>) and turn off <code>TreatWarningsAsErrors</code>,
           <code>EnforceCodeStyleInBuild</code> and <code>RunAnalyzers</code> (<code>MMCA.Common/build/facts/facts.csproj:14-16</code>,
           <code>MMCA.Common/build/perfgate/perfgate.csproj:14-16</code>). The packages are pinned
-          through Central Package Management (<code>MMCA.Common/Directory.Packages.props:319</code>, <code>:325-328</code>, PublicApiAnalyzers at <code>:324</code>;
+          through Central Package Management (<code>MMCA.Common/Directory.Packages.props:325</code>, <code>:331-334</code>, PublicApiAnalyzers at <code>:330</code>;
           <code>MMCA.ADC/Directory.Packages.props:94-98</code>; <code>MMCA.Store/Directory.Packages.props:83-86</code>, <code>:95</code>;
           <code>MMCA.Helpdesk/Directory.Packages.props:31-35</code>). The pins are per repo and are not required to
-          match; today all four carry the same Meziantou <code>3.0.344</code>, Threading <code>18.12.1</code>, Roslynator
-          <code>5.0.1</code> and StyleCop <code>1.3.180</code> (a stable release), and differ on SonarAnalyzer: <code>10.38.0.16364</code>
-          in Common, ADC and Store, <code>10.37.0.15768</code> in Helpdesk.</li>
+          match; today all four carry the same five: Meziantou <code>3.0.357</code>, Threading <code>18.13.4</code>, Roslynator
+          <code>5.1.0</code>, SonarAnalyzer <code>10.38.0.16364</code> and StyleCop <code>1.3.180</code> (a stable release).</li>
           <li><strong>Every analyzer diagnostic defaults to error severity.</strong> The shared <code>.editorconfig</code> block sets
           <code>dotnet_analyzer_diagnostic.severity = error</code> (<code>MMCA.Common/.editorconfig:314</code>, the same line in
           <code>MMCA.ADC/.editorconfig:314</code>, <code>MMCA.Store/.editorconfig:314</code> and <code>MMCA.Helpdesk/.editorconfig:314</code>);
@@ -347,7 +350,7 @@
           (<code>:59-88</code>), and whole-file identity, line endings ignored, of <code>global.json</code> in all four repos and
           of <code>Directory.Build.targets</code>, <code>nuget.config</code> and <code>local.props.template</code> in ADC and Store
           (<code>:90-106</code>). Any of the three failing exits <code>1</code> (<code>:110</code>), otherwise it exits <code>0</code> (<code>:114</code>). A run
-          on 2026-12-06 fails: the <code>.editorconfig</code> and whole-file checks pass, but the consumer props block
+          on 2026-12-18 fails: the <code>.editorconfig</code> and whole-file checks pass, but the consumer props block
           differs at block line 57, a comment that reads differently in ADC and Store
           (<code>MMCA.ADC/Directory.Build.props:76</code>, <code>MMCA.Store/Directory.Build.props:73</code>). The <code>.editorconfig</code>
           check is line-set equality, not byte equality (<code>:12-13</code>): reading by line drops line endings, and
@@ -406,10 +409,13 @@
           (<code>MMCA.Store/.github/workflows/deploy.yml:937</code>, filter <code>:929</code>, at least five assemblies <code>:932</code>,
           rationale <code>:913-918</code>). Every consumer floor fails closed when its coverage file is missing
           (<code>MMCA.ADC/.github/workflows/deploy.yml:538-540</code>, <code>:568-570</code>, <code>:1153-1155</code>;
-          <code>MMCA.Store/.github/workflows/deploy.yml:462</code>, <code>:489</code>, <code>:922-924</code>). Common also runs a
-          non-required CRAP-score risk ratchet over the unit and Testcontainers reports
-          (<code>MMCA.Common/.github/workflows/ci.yml:661-667</code>, job at <code>:668</code>, step at <code>:695</code>, ADR-147), which is outside this
-          floor policy.
+          <code>MMCA.Store/.github/workflows/deploy.yml:462</code>, <code>:489</code>, <code>:922-924</code>). Common, ADC
+          and Store also run a CRAP-score risk ratchet, <code>coverage-risk</code>, over their unit and integration
+          reports (<code>MMCA.Common/.github/workflows/ci.yml:661-667</code>, job at <code>:668</code>, step at <code>:695</code>;
+          <code>MMCA.ADC/.github/workflows/deploy.yml:1229</code>, step at <code>:1251</code>;
+          <code>MMCA.Store/.github/workflows/deploy.yml:998</code>, step at <code>:1020</code>). It is a required status check on
+          <code>main</code> in all three, but it fails on new risk rather than on a percentage, so it is outside this
+          floor policy and belongs to <a href="147-test-gaps-risk-ratchets-and-traceability.html">ADR-147</a>.
           Helpdesk has no coverage floor in its CI. The
           values are configuration and change by ratchet; current test counts and measured coverage belong
           to <code>MMCA.Common/FACTS.md</code> and are not restated here.</li>
@@ -451,7 +457,7 @@
           hook only reminds; it does not block.</li>
           <li><strong>Analyzer pins can drift between repos.</strong> The baseline is shared but the package versions are
           pinned per repo, so a bump in one repo lets a rule behave differently there until the others
-          follow. The four pins match today, kept aligned by the one-pass bump rule in <code>/nuget-audit</code>
+          follow. All five pins match today, kept aligned by the one-pass bump rule in <code>/nuget-audit</code>
           (<code>.claude/commands/nuget-audit.md:27</code>, with the analyzer group a lockstep family at <code>:47</code>). Its
           inventory script reports cross-repo version divergence per package
           (<code>Tools/Scripts/nuget-audit-inventory.ps1:165</code>, count printed at <code>:201</code>), but only when the audit
@@ -707,6 +713,34 @@
           and the ADC unit coverage anchors <code>:538-540</code>, <code>:545</code>, <code>:547</code>, <code>:549</code>, <code>:568-570</code>, <code>:574</code>,
           <code>:577</code>, <code>:583</code>, <code>:585</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The policy shape and every count and coverage floor value are
+          unchanged: warnings as errors, five analyzer packages on every non-<code>.dcproj</code> project, Common&#39;s
+          source-only PublicApiAnalyzers group, error-by-default severity, the shared <code>.editorconfig</code> block
+          above the marker, and the floors recorded in the 2026-12-06 revision. What moved is four analyzer
+          pins and the standing of the CRAP-score ratchet.</p>
+          <ol>
+          <li>Meziantou.Analyzer is now <code>3.0.357</code>, Microsoft.VisualStudio.Threading.Analyzers <code>18.13.4</code> and
+          Roslynator.Analyzers <code>5.1.0</code> in all four repos, and Helpdesk joins the others on
+          SonarAnalyzer.CSharp <code>10.38.0.16364</code> (<code>MMCA.Helpdesk/Directory.Packages.props:34</code>). With StyleCop
+          unchanged, all five shared pins are identical again (<code>MMCA.Common/Directory.Packages.props:325</code>,
+          <code>:331-334</code>; <code>MMCA.ADC/Directory.Packages.props:94-98</code>;
+          <code>MMCA.Store/Directory.Packages.props:83-86</code>, <code>:95</code>; <code>MMCA.Helpdesk/Directory.Packages.props:31-35</code>).
+          Decision 2 and the Trade-offs bullet on pin drift record it; the pins stay per repo.</li>
+          <li>The CRAP-score ratchet <code>coverage-risk</code> is a required status check on <code>main</code> in Common, ADC and
+          Store (<code>MMCA.Common/CONTRIBUTING.md:217</code>, <code>MMCA.ADC/CONTRIBUTING.md:110</code>,
+          <code>MMCA.Store/CONTRIBUTING.md:110</code>, matching live branch protection on this date). Decision 7 no
+          longer calls it non-required or Common-only.</li>
+          <li><code>Tools/Scripts/compare-analyzer-config.ps1</code> still exits <code>1</code> on 2026-12-18 for the same single
+          reason, the comment at block line 57 of the ADC/Store shared <code>Directory.Build.props</code> block.
+          Decision 5 carries the new run date.</li>
+          <li>Anchors re-verified against current source: <code>MMCA.Common/Directory.Packages.props:325</code>,
+          <code>:331-334</code>, PublicApiAnalyzers <code>5.6.0</code> at <code>:330</code>; ratchet jobs
+          <code>MMCA.ADC/.github/workflows/deploy.yml:1229</code>, step <code>:1251</code>, and
+          <code>MMCA.Store/.github/workflows/deploy.yml:998</code>, step <code>:1020</code>. Unchanged and confirmed: the
+          Decision 1 anchors, the analyzer item groups, the severity line <code>:314</code> and marker <code>:798</code> in all
+          four <code>.editorconfig</code> files, and the count and coverage floor lines in Decisions 6 and 7.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="015-architecture-fitness-functions.html">ADR-015</a> (fitness tests, the other executable-convention
           layer), <a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a> (lockstep package versioning, which
@@ -736,6 +770,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

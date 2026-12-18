@@ -6,7 +6,8 @@ citations). The implementation lands in the MMCA.Common "enterprise capability w
 and is opt-in at three gates: `AddAuditTrail(configuration)` registers the interceptor, the settings, the
 reader and the retention job, `AuditTrail:Enabled` (default false) maps the table and turns capture on, and
 an entity is audited only when it carries the `IAuditedEntity` marker. Absent registration the interceptor
-is not resolved and the whole feature is a no-op.
+is not resolved and, while `AuditTrail:Enabled` is off, the whole feature is a no-op; turning it on
+without the registration fails startup.
 Revised 2026-09-07 (Store pins the reverse `[Pii]` convention with a fitness test, and deployed SQL
 auditing backstops the in-database trail).
 Revised 2026-09-25 (both apps' SQL auditing now records UPDATE and DELETE statements against the trail
@@ -21,6 +22,7 @@ Revised 2026-11-12: the framework ships an opt-in viewer (the `AuditHistoryContr
 Revised 2026-11-23: redaction also covers every column of an owned value object behind a `[Pii]` navigation and the `ITwoFactorUserState` credentials (with `IsTwoFactorEnabled` kept readable), ADC's audited `Ticket` also takes the store-generated-key `UPDATE`, and anchors are refreshed after the later Common, Store and ADC releases.
 Revised 2026-12-06: the key fix-up is batched (one `CASE`-valued `UPDATE` per up to 256 rows) and commits with the insert in a transaction the context opens when the caller has none (unless automatic transactions are switched off), the tracked key sync runs once after the last batch, the table is mapped by `AuditTrailModelContributor` (ADR-148) instead of a `ConfigureAuditTrail` method, `AuditTrailWriter` also writes app-defined event rows, and anchors are refreshed.
 Revised 2026-12-08: the Decision now also names the existing ambient `System.Transactions` case in which the context opens no fix-up transaction of its own, and anchors are refreshed after `ApplicationDbContext` was split into partial files by concern.
+Revised 2026-12-18: the origin-signing interceptor ([ADR-150](150-authenticated-origin-on-background-hops.md)) runs between the domain-event interceptor and the trail, absent registration is a no-op only while `AuditTrail:Enabled` is off (`AuditTrail:Enabled=true` without `AddAuditTrail` fails startup), Store's viewer also serves `ProductVariant` and `InventoryItem`, and anchors are refreshed.
 ## Context
 The framework already answers "who touched this row last". Every `AuditableBaseEntity` carries
 `CreatedOn/By` and `LastModifiedOn/By`, stamped by `AuditSaveChangesInterceptor` on the way into
@@ -48,26 +50,36 @@ Several questions had no recorded answer:
 
 ## Decision
 
-### A fourth `SaveChangesInterceptor`, resolved optionally, running last
+### A `SaveChangesInterceptor` of its own, resolved optionally, running last
 `AuditTrailSaveChangesInterceptor` (Infrastructure `Persistence/AuditTrail/`) joins the interceptors
 `ApplicationDbContext.OnConfiguring` already passes to `optionsBuilder.AddInterceptors`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:19`,
 where `AuditSaveChangesInterceptor` and `DomainEventSaveChangesInterceptor` are resolved with
-`GetRequiredService` (`:26-27`) and the tenant and audit-trail interceptors with `GetService` (`:34`,
-`:48`)). The new one is resolved with `GetService`, not `GetRequiredService` (`:48`, added on its own at
-`:50`, which also records that the trail is registered, `:51`): a host that never calls `AddAuditTrail`
-resolves null, nothing is added to the pipeline, and the feature costs nothing.
+`GetRequiredService` (`:26-27`) and the tenant, origin-signing and audit-trail interceptors with
+`GetService` (`:34`, `:45`, `:55`)). The trail's is added on its own at `:57`, which is followed by the
+flag recording that the trail is registered (`:58`): a host that never calls `AddAuditTrail` resolves
+null, nothing is added to the pipeline, and the feature costs nothing. Such a host must also leave
+`AuditTrail:Enabled` off: turning it on without the `AddAuditTrail` call fails startup with a message
+naming the call, through the `AddInfrastructure` startup tripwire
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:107-114`,
+registered at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:289-291`).
 
-**Registration order is execution order and it is load-bearing.** After the wave the sequence is
+**Registration order is execution order and it is load-bearing.** The sequence is
 `AuditSaveChangesInterceptor` (stamps `CreatedBy/On` and `LastModifiedBy/On`), then
 `TenantSaveChangesInterceptor` (ADR-073, stamps `TenantId`), then `DomainEventSaveChangesInterceptor`
-(writes the outbox rows), then `AuditTrailSaveChangesInterceptor` last, so the diff it captures sees the
-final stamped values rather than a half-populated entity. The audit-trail rows it adds are themselves
-never audited. `DesignTimeDbContextHelper` registers all four
+(writes the outbox rows), then `OriginSigningSaveChangesInterceptor`
+([ADR-150](150-authenticated-origin-on-background-hops.md)), then `AuditTrailSaveChangesInterceptor`
+last, so the diff it captures sees the final stamped values rather than a half-populated entity. The
+signing interceptor touches only newly added outbox and internal-command rows
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/OriginSigningSaveChangesInterceptor.cs:54`,
+`:66`), which are not audited entities, so it does not change what the trail captures. The audit-trail
+rows the last interceptor adds are themselves never audited. `DesignTimeDbContextHelper` registers four
+of the five, all but the origin-signing one
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:166-167`,
 `:173`, `:180`). Only the two `GetRequiredService` interceptors are hard requirements for `dotnet ef`; the
-context resolves the tenant and audit-trail ones with `GetService` (`.../ApplicationDbContext.Model.cs:34`,
-`:48`), so omitting either would still work (the helper's own comment says so for the audit-trail one,
+context resolves the other three with `GetService` (`.../ApplicationDbContext.Model.cs:34`, `:45`,
+`:55`), so a design-time context builds without the origin-signing one, and omitting the tenant or
+audit-trail one would still work too (the helper's own comment says so for the audit-trail one,
 `DesignTimeDbContextHelper.cs:175-177`).
 
 ### `AuditTrailEntry` is deliberately not an auditable entity
@@ -167,8 +179,8 @@ and maps a `dbo.AuditTrailEntries` table (`:29`) with two indexes: `IX_AuditTrai
 `(EntityType, EntityKey, ChangedOn)` for the read path (`:40-41`) and `IX_AuditTrailEntries_ChangedOn`
 for the retention sweep (`:46-47`). `ApplicationDbContext` resolves the contributors when it is
 configured, for relational engines only and ordered by phase
-(`.../DbContexts/ApplicationDbContext.Model.cs:57-61`), and `OnModelCreating` (`:151`) applies them by
-phase (`:156`, `:173`, `ApplyModelContributors` `:182`).
+(`.../DbContexts/ApplicationDbContext.Model.cs:64-68`), and `OnModelCreating` (`:158`) applies them by
+phase (`:163`, `:180`, `ApplyModelContributors` `:189`).
 A same-transaction write requires the table in the same database as
 the data, which is the outbox precedent (ADR-006) and the reason the trail is not one central store.
 Cosmos skips it: the `CosmosDbContext` `OnModelCreating` override
@@ -193,8 +205,8 @@ The DTO lives in Shared (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auditing/Au
 `:13`), the same type the UI panel renders
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auditing/AuditHistoryPanel.razor.cs:5`, `:24`),
 and carries the trail row's columns except `TenantId` (`AuditHistoryEntryDTO.cs:15-54`). It replaces
-`MMCA.Common.Application.Auditing.AuditTrailEntryDTO`, a Breaking entry (`MMCA.Common/CHANGELOG.md:1196`, under 1.289.0 at `:1192`)
-with its mechanical fix in `MMCA.Common/UPGRADING.md:740-750`.
+`MMCA.Common.Application.Auditing.AuditTrailEntryDTO`, a Breaking entry (`MMCA.Common/CHANGELOG.md:1304`, under 1.289.0 at `:1300`)
+with its mechanical fix in `MMCA.Common/UPGRADING.md:920-930`.
 
 Exposure is opt-in in three further pieces, each of which a host can leave out:
 
@@ -234,10 +246,11 @@ adopts separately rather than sharing one database), and Helpdesk's Tickets.
 
 The viewer is adopted in all three consumers:
 
-- **Store** mounts one `AuditHistoryController` per service: Catalog serves `Product` and `ProductReview`
+- **Store** mounts one `AuditHistoryController` per service: Catalog serves `Product`,
+  `ProductVariant` and `ProductReview`
   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/AuditHistoryController.cs:18`,
-  `:21`), Sales `Order` and `ShoppingCart`
-  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/AuditHistoryController.cs:18`, `:21`)
+  `:21`), Sales `Order`, `ShoppingCart` and `InventoryItem`
+  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/AuditHistoryController.cs:19`, `:22`)
   and Identity `User` and `Customer`
   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/AuditHistoryController.cs:18`,
   `:21`). It grants `audit:view` to Admin only
@@ -265,7 +278,7 @@ The viewer is adopted in all three consumers:
   `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Api/AuditViewGrantTests.cs:20-36`), and renders
   the panel on the event and session detail pages
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Events/EventDetail.razor:209-212`,
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sessions/SessionDetail.razor:205-208`).
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Sessions/SessionDetail.razor:206-209`).
 - **Helpdesk** mounts the endpoint only, for `Ticket`
   (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/AuditHistoryController.cs:22`,
   `:29-30`). The seed ships without an identity issuer, so the controller is `[AllowAnonymous]` until one
@@ -320,7 +333,7 @@ The viewer is adopted in all three consumers:
   has except its concurrency token, including the ones nobody wanted a history of; a redacted property
   still gets a row, with the redacted token in both value columns.
 - **Nothing enforces the interceptor ordering.** It is registration order held by review, with no fitness
-  test asserting it, and a fifth interceptor inserted in the wrong position silently changes what the
+  test asserting it, and another interceptor inserted in the wrong position silently changes what the
   trail sees rather than failing anything.
 - **Retention is a purge, not an archive.** Rows past `RetentionDays` are deleted with no cold-storage
   path in v1, so the answer to a question older than the window is that there is no answer.
@@ -707,12 +720,54 @@ when the context opens its own fix-up transaction (the ambient-transaction check
    `UPDATE` and `DELETE` actions `:1648-1649`. The anchors in the dated revisions above are left as
    recorded.
 
+## Revision (2026-12-18): a fifth interceptor, the startup tripwire, two more types in Store's viewer, and current anchors
+Re-verified against current source. The trail still runs last, and the same-transaction capture, the row
+shape, the batched key fix-up, the redaction rule, the Cosmos skip and both apps' SQL-auditing content
+are unchanged. What moved is the interceptor sequence, what an enabled but unregistered trail does, the
+types Store's viewer serves, and the anchors.
+
+1. **Five interceptors, the trail still last.** `OriginSigningSaveChangesInterceptor`
+   ([ADR-150](150-authenticated-origin-on-background-hops.md)) is resolved with `GetService` after the
+   domain-event interceptor and before the trail
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:45`,
+   `:47`). It signs only added outbox and internal-command rows
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Interceptors/OriginSigningSaveChangesInterceptor.cs:54`,
+   `:66`), so the captured diff is unaffected. `DesignTimeDbContextHelper` does not register it. The
+   Decision now says so, and Related gains an ADR-150 entry. The ordering Trade-off and the ADR-073
+   entry under Related are reworded so that neither depends on the old count or adjacency.
+2. **An enabled trail that was never registered fails startup.** The Status and the Decision described
+   absent registration as a plain no-op. That holds only while `AuditTrail:Enabled` is off: when it is
+   true and `AddAuditTrail` was not called, the startup tripwire fails the host and names the call
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:107-114`,
+   registered at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:289-291`;
+   `MMCA.Common/CHANGELOG.md:140`, under 1.339.0).
+3. **Store's viewer serves two more audited types.** Catalog adds `ProductVariant`
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/AuditHistoryController.cs:21`;
+   marker at
+   `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs:24`) and
+   Sales adds `InventoryItem`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/AuditHistoryController.cs:22`;
+   marker at `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Inventory/InventoryItem.cs:22`).
+4. Anchors re-verified against current source: `ApplicationDbContext.Model.cs` audit-trail `GetService`
+   `:55`, `AddInterceptors` `:57`, registered flag `:58`, contributor resolution `:64-68`,
+   `OnModelCreating` `:158` (phases `:163`, `:180`), `ApplyModelContributors` `:189`
+   (`GetRequiredService` `:26-27` and the tenant `GetService` `:34` are unchanged);
+   `MMCA.Common/CHANGELOG.md:1304` (1.289.0 at `:1300`) and `MMCA.Common/UPGRADING.md:920-930`; Store's
+   Sales `AuditHistoryController.cs` route `:19`; ADC `SessionDetail.razor:206-209`; ADC
+   `MMCA.ADC/infra/main.bicep`: `sqlServerAuditing` `:1479` (groups `:1485-1493`, no statement group),
+   the trail-DML note `:1627` (it still says "one UPDATE per row", stale against the batched fix-up),
+   `auditTrailDatabaseNames` `:1636`, `auditTrailDiagnostics` `:1642`, `auditTrailDmlAuditing`
+   `:1660`, `UPDATE` and `DELETE` actions `:1668-1669`; Store `MMCA.Store/infra/main.bicep`:
+   `sqlAuditDiagnostics` `:1410`, `sqlAuditingSettings` `:1426`, `BATCH_COMPLETED_GROUP` `:1436`, the
+   two authentication groups `:1437-1438`. The anchors in the dated revisions above are left as
+   recorded.
+
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the same-transaction write this copies wholesale, including the
 retry-discard and the `Add`-only mutation rule),
 [ADR-005](005-soft-delete-vs-erasure.md) (soft-delete, `[Pii]` and erasure: why the trail redacts at
 capture and why its rows are purged rather than soft-deleted),
-[ADR-073](073-multi-tenancy-model.md) (the interceptor that runs immediately before this one, and the
+[ADR-073](073-multi-tenancy-model.md) (an interceptor that runs before this one, and the
 source of the nullable `TenantId` column), [ADR-074](074-recurring-job-scheduler.md) (the scheduler that
 runs the retention purge, and its first consumer),
 [ADR-070](070-fail-fast-configuration-contract.md) (the validating chain `AuditTrailSettings` binds
@@ -721,4 +776,6 @@ than once), [ADR-018](018-polyglot-persistence.md) (the engine axis, and why a C
 out), [ADR-035](035-optimistic-concurrency.md) (the `RowVersion` token that makes a diffed update
 deterministic: without it two concurrent writers can produce a history that never happened),
 [ADR-148](148-model-contributors-for-optional-framework-tables.md) (the model-contributor extension
-point that maps the trail table).
+point that maps the trail table),
+[ADR-150](150-authenticated-origin-on-background-hops.md) (the origin-signing interceptor that runs
+between the outbox write and this one).

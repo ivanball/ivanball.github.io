@@ -46,6 +46,7 @@ Revised 2026-11-23: both apps now pin the shared freshness-gate action (and ever
 Revised 2026-12-02: the shared freshness-gate action takes an optional `failure-key-job-prefix`, and both apps' `dr-freshness` step sets it to `drill (` so a failed drill of one database blocks deploys until that database drills green (see the Revision below).
 Revised 2026-12-06: the shared freshness-gate action is now pinned to the MMCA.Common v1.335.0 release-tag commit, and every anchor is re-pointed.
 Revised 2026-12-08: the shared freshness-gate action is now pinned to the MMCA.Common v1.340.0 release-tag commit, and the ADC `deploy.yml`, ADC `cross-service-tests.yml`, ADC `CONTRIBUTING.md`, Helpdesk and MMCA.Common `load-tests.yml` anchors are re-pointed.
+Revised 2026-12-18: the shared freshness-gate action is now pinned to the MMCA.Common v1.343.0 release-tag commit, and the ADC `load-test.yml`, ADC `dr-drill.yml` and both `CONTRIBUTING.md` anchors are re-pointed.
 
 ## Context
 A production rollout in both deployed apps waits on a list of jobs in `deploy.needs`
@@ -68,7 +69,7 @@ leaving the deploy-path `e2e-gate` chromium-only
 `MMCA.Store/.github/workflows/deploy.yml:1181-1183`). Each therefore lives on its own schedule: weekly
 Monday for the drill (`MMCA.ADC/.github/workflows/dr-drill.yml:39`,
 `MMCA.Store/.github/workflows/dr-drill.yml:33`), monthly for the load test
-(`load-test.yml:23`, Store `:21`), weeknights for the broker tier
+(`load-test.yml:32`, Store `:21`), weeknights for the broker tier
 (`MMCA.ADC/.github/workflows/cross-service-tests.yml:41`,
 `MMCA.Store/.github/workflows/cross-service-tests.yml:35`), and alternating weekly crons for the two
 non-chromium engines, Monday firefox and Thursday webkit
@@ -101,7 +102,7 @@ real run on each non-chromium browser engine happened recently enough to still m
   (`MMCA.ADC/.github/workflows/deploy.yml:1372,1393,1432`,
   `MMCA.Store/.github/workflows/deploy.yml:1141,1160,1191`). Every step calls one shared composite
   action, `ivanball/MMCA.Common/.github/actions/freshness-gate`, pinned in both apps to the commit of
-  an MMCA.Common release tag with a `# v1.340.0` trailer rather than a branch ref
+  an MMCA.Common release tag with a `# v1.343.0` trailer rather than a branch ref
   (`MMCA.ADC/.github/workflows/deploy.yml:1355,1375,1398,1438`,
   `MMCA.Store/.github/workflows/deploy.yml:1124,1144,1165,1197`), so the gate logic has one
   implementation (`MMCA.Common/.github/actions/freshness-gate/action.yml`) and a change to it reaches
@@ -218,12 +219,12 @@ real run on each non-chromium browser engine happened recently enough to still m
 - **Deploy-time only, and deliberately not a required merge check.** Both repos document the
   `freshness` job (the four gates) as push-only, run after merge and never added to branch protection,
   since a job that never runs on a pull request would block every merge
-  (`MMCA.ADC/CONTRIBUTING.md:43-46,126-127`, `MMCA.Store/CONTRIBUTING.md:42-45,122-123`). In both
+  (`MMCA.ADC/CONTRIBUTING.md:44-47,128-129`, `MMCA.Store/CONTRIBUTING.md:44-47,129-130`). In both
   files the push-only half is the earlier passage and the "do not require these jobs" sentence is the
   later one. Both match the workflow: the earlier passage names the single `freshness` job and all
   four of its steps (`dr-freshness`, `load-freshness`, `cross-service-freshness` and
   `cross-browser-freshness`), and the later sentence lists `freshness` among the push-only jobs
-  (`MMCA.ADC/CONTRIBUTING.md:126`, `MMCA.Store/CONTRIBUTING.md:122`), which is the one job that runs
+  (`MMCA.ADC/CONTRIBUTING.md:128`, `MMCA.Store/CONTRIBUTING.md:129`), which is the one job that runs
   (`MMCA.ADC/.github/workflows/deploy.yml:1334`, `MMCA.Store/.github/workflows/deploy.yml:1102`).
 
 **Adoption is the two deployed apps, and all four gates are the same shape in both.** The
@@ -317,7 +318,7 @@ packages on a tag rather than deploying a service, and none of those files runs 
   proofs too.
 - **Recency is not relevance.** The DR drill rotates across the live per-service databases by ISO week
   (four in ADC, three in Store), so a "fresh" recovery proof may belong to a database this deploy does
-  not touch (`MMCA.ADC/.github/workflows/dr-drill.yml:7-11`,
+  not touch (`MMCA.ADC/.github/workflows/dr-drill.yml:7-12`,
   `MMCA.Store/.github/workflows/dr-drill.yml:7-13`). The same applies to the other three: the newest k6
   run, the newest round-trip and the newest firefox and webkit legs proved an earlier commit, not this
   one. The cross-browser window is the widest, so a UI change can ship against an engine proof up to
@@ -673,6 +674,26 @@ contract are unchanged. One description moved: the release the shared action is 
    `postgres:17` `:263`), and the `templates-v*` tag trigger is
    `MMCA.Helpdesk/.github/workflows/release-templates.yml:25`. The MMCA.Common load run's trigger
    block, schedule and manual dispatch, is `MMCA.Common/.github/workflows/load-tests.yml:16-20`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The four gates, their windows (`8`, `35`, `5`, `10`), scan
+bounds (25 for the broker gate; 40 in ADC and 50 in Store for the cross-browser gate), job timeouts
+(5 minutes in ADC, 10 in Store), the `deploy.needs` lists and counts (8 in ADC, 7 in Store), the
+deploy condition, the `failure-key-job-prefix` wiring and the break-glass contract are unchanged. One
+description moved: the release the shared action is pinned to.
+
+1. Both apps pin every freshness step to MMCA.Common commit
+   `ae9340d3faca629d08b068f0e3099f6f497299ec` with a `# v1.343.0` trailer, the commit the `v1.343.0`
+   tag resolves to (`MMCA.ADC/.github/workflows/deploy.yml:1355,1375,1398,1438`,
+   `MMCA.Store/.github/workflows/deploy.yml:1124,1144,1165,1197`), so the Decision now names the
+   `# v1.343.0` trailer in place of `# v1.340.0`. The pin is still a release-tag commit, not a
+   branch ref.
+2. Anchors re-verified against current source: the ADC monthly load-test cron is
+   `MMCA.ADC/.github/workflows/load-test.yml:32` (Store `:21` unchanged); the ADC drill-rotation
+   comment is `MMCA.ADC/.github/workflows/dr-drill.yml:7-12` (Store `7-13` unchanged); the push-only
+   passage is `MMCA.ADC/CONTRIBUTING.md:44-47` and `MMCA.Store/CONTRIBUTING.md:44-47`; and the "do not
+   require" sentence is `MMCA.ADC/CONTRIBUTING.md:128-129` and `MMCA.Store/CONTRIBUTING.md:129-130`.
+   The `deploy.yml` anchors in both apps are unchanged.
 
 ## Related
 ADR-009 (states the recovery objectives and requires that a restore be drilled and recorded; this

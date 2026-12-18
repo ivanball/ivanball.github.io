@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -286,13 +287,15 @@
           ninth being the framework&#39;s <code>PermissionRoleEditUnit</code>; <code>OAuthControllerBase</code> now requires the lock and
           has no unlocked path; anchors refreshed.
           Revised 2026-12-08: anchors refreshed after the <code>OutboxProcessor</code> split into partial files, the
-          <code>AddInfrastructure</code> shift and the ADC Bicep line shifts.</p>
+          <code>AddInfrastructure</code> shift and the ADC Bicep line shifts.
+          Revised 2026-12-18: anchors refreshed after the public API baseline, <code>DependencyInjection.Auth.cs</code> and
+          ADC Bicep line shifts.</p>
           <h2 id="context">Context</h2>
           <p>Both deployed apps run more than one replica of every service. ADC&#39;s Conference container app
-          (<code>MMCA.ADC/infra/main.bicep:2909</code>) scales with <code>minReplicas: 1</code> and
-          <code>maxReplicas: conferenceScaledMaxReplicas</code> (scale at <code>:3064</code>), which is 2 by default and 4 in
-          conference mode (<code>:241</code>); Identity and Engagement scale the same way (<code>:2901</code>, <code>:3226</code>) and
-          Notification at a fixed <code>maxReplicas: 2</code> (<code>:3422</code>). Anything in the framework that
+          (<code>MMCA.ADC/infra/main.bicep:2974</code>) scales with <code>minReplicas: 1</code> and
+          <code>maxReplicas: conferenceScaledMaxReplicas</code> (scale at <code>:3133</code>), which is 2 by default and 4 in
+          conference mode (<code>:245</code>); Identity and Engagement scale the same way (<code>:2966</code>, <code>:3299</code>) and
+          Notification at a fixed <code>maxReplicas: 2</code> (<code>:3499</code>). Anything in the framework that
           relies on &quot;only one of these runs at a time&quot; therefore runs once per replica unless the exclusion
           lives somewhere all the replicas can see.</p>
           <p>The in-process tools do not reach that far. A <code>SemaphoreSlim</code>, or the striped <code>KeyedSemaphoreStripe</code>
@@ -327,7 +330,7 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IDistributedLock.cs:30</code>) exposes only
           <code>TryAcquireAsync(string key, TimeSpan ttl, TimeSpan wait, CancellationToken)</code> returning
           <code>Task&lt;IAsyncDisposable?&gt;</code> (<code>:59-63</code>). The interface is public and frozen in the API baseline
-          (<code>Application/PublicAPI.Shipped.txt:626-627</code>); both implementations are <code>internal sealed</code> in
+          (<code>Application/PublicAPI.Shipped.txt:630-631</code>); both implementations are <code>internal sealed</code> in
           Infrastructure, so a consumer binds to the contract and never to a backend.</p>
           </li>
           <li><p><strong>Best-effort, stated on the type.</strong> The contract documents itself as &quot;a best-effort lock, not a
@@ -462,8 +465,8 @@
           TTL, or a host on the process-local fallback of point 7, is not excluded across replicas), and a
           submission on either path that cannot take the lock is answered as an invalid code, never as a
           second success (<code>:179-182</code>, <code>:125-128</code>). Only the opt-in <code>AddTwoFactorAuthentication</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:48</code>) registers
-          <code>TwoFactorAuthenticator</code> (<code>:66</code>). Store&#39;s Identity service calls it
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49</code>) registers
+          <code>TwoFactorAuthenticator</code> (<code>:68</code>). Store&#39;s Identity service calls it
           (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:97</code>); no host in MMCA.ADC or
           MMCA.Helpdesk does.
           The eighth is the framework&#39;s passkey challenge store: <code>PasskeyChallenges</code> (in
@@ -485,7 +488,7 @@
           30 second TTL (<code>:28</code>) and a 5 second wait (<code>:31</code>), inside one transaction, so two administrators
           editing the same role cannot each diff against rows the other is rewriting; an edit that cannot
           take the lock is answered with a <code>PermissionGrant.RoleBusy</code> conflict (<code>:51-61</code>). Only the opt-in
-          <code>AddStoredPermissionGrants</code> (<code>DependencyInjection.Auth.cs:183</code>) registers it (<code>:205</code>). ADC&#39;s
+          <code>AddStoredPermissionGrants</code> (<code>DependencyInjection.Auth.cs:185</code>) registers it (<code>:207</code>). ADC&#39;s
           Identity service calls it
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:233</code>), and so does Store&#39;s
           (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:112</code>); no host in
@@ -544,7 +547,7 @@
           (<code>RedisDistributedLock.cs:19-23</code>), so a primary loss between acquire and replicate is a window in
           which two replicas both believe they hold the key. That is why point 2 is a contract term and not a
           caveat. ADC&#39;s instance has no replica to fail over to (<code>highAvailability: &#39;Disabled&#39;</code>,
-          <code>MMCA.ADC/infra/main.bicep:2162</code>), so there the same loss arrives by a different route: a node loss
+          <code>MMCA.ADC/infra/main.bicep:2186</code>), so there the same loss arrives by a different route: a node loss
           drops the stored lock keys, and a new caller can acquire a key whose previous holder is still
           working.</li>
           <li><strong>The fallback is correct only at one replica.</strong> A multi-replica host with no Redis connection gets
@@ -568,8 +571,8 @@
           <code>adc</code> and the same <code>Cache:KeyPrefix</code> of <code>adc:</code>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:49</code>, <code>:56</code>, and the same in the
           Identity, Engagement and Notification service hosts) and share one Redis instance
-          (<code>MMCA.ADC/infra/main.bicep:2154</code>, injected per app as <code>ConnectionStrings__redis</code> at <code>:2702</code>,
-          <code>:2988</code>, <code>:3142</code>, <code>:3317</code>). Two ADC
+          (<code>MMCA.ADC/infra/main.bicep:2178</code>, injected per app as <code>ConnectionStrings__redis</code> at <code>:2760</code>,
+          <code>:3055</code>, <code>:3213</code>, <code>:3392</code>). Two ADC
           services choosing the same logical key would collide, and today only the callers&#39; key shapes
           prevent it.</li>
           <li><strong>409 is a real cost to a caller.</strong> The idempotency filter answers a duplicate whose original is
@@ -874,6 +877,24 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The primitive, its contract, both implementations, the
+          registration, the nine direct call sites, the cycle lock and the choose-between rule are unchanged;
+          only anchors moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source:<ul>
+          <li>Public API baseline (point 1): <code>Application/PublicAPI.Shipped.txt:630-631</code>.</li>
+          <li>Opt-in registrations (point 12): <code>AddTwoFactorAuthentication</code> at
+          <code>DependencyInjection.Auth.cs:49</code> with <code>TwoFactorAuthenticator</code> registered at <code>:68</code>, and
+          <code>AddStoredPermissionGrants</code> at <code>:185</code> with <code>PermissionRoleEditUnit</code> registered at <code>:207</code>.</li>
+          <li>ADC Bicep (Context, Trade-offs): <code>conferenceScaledMaxReplicas</code> at <code>main.bicep:245</code>, the
+          Conference app at <code>:2974</code> with its scale at <code>:3133</code>, the Identity and Engagement scale lines at
+          <code>:2966</code> and <code>:3299</code>, Notification&#39;s fixed <code>maxReplicas: 2</code> at <code>:3499</code>, the Redis resource at
+          <code>:2178</code> with <code>highAvailability: &#39;Disabled&#39;</code> at <code>:2186</code>, and the per-app
+          <code>ConnectionStrings__redis</code> injections at <code>:2760</code>, <code>:3055</code>, <code>:3213</code> and <code>:3392</code>.</li>
+          </ul>
+          </li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="017-request-idempotency.html">ADR-017</a> (the HTTP idempotency filter, the first consumer, whose
           409-on-lock-miss this record explains), <a href="026-caching-strategy.html">ADR-026</a> (the cache registration
@@ -911,6 +932,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

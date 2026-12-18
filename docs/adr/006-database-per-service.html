@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -288,7 +289,8 @@
           Revised 2026-12-08: anchors refreshed after <code>infra/main.bicep</code> grew above the database
           declarations.
           Revised 2026-12-17: all four ADC databases, not two, now move to S2 Standard while
-          <code>conferenceMode</code> is on (ADC #423); anchors refreshed (see the Revision (2026-12-17)).</p>
+          <code>conferenceMode</code> is on (ADC #423); anchors refreshed (see the Revision (2026-12-17)).
+          Revised 2026-12-18: the <code>infra/main.bicep</code> archive-note and LTR anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>When the modules were first extracted into independently-deployable services, all services in an
           app still pointed at a <strong>single shared SQL database</strong> with a single <code>OutboxMessages</code> table. That
@@ -325,7 +327,7 @@
           longer declares it. That bacpac was itself deleted permanently on 2026-10-03 (blob soft delete and
           versioning were off), so there is no restore path to the pre-cutover <code>AtlDevCon</code> data; its contents
           had already been copied into the per-service databases at cutover, and those four databases keep
-          their own PITR plus LTR (<code>MMCA.ADC/infra/main.bicep:1522-1528</code>, <code>MMCA.ADC/infra/main.bicep:1574</code>,
+          their own PITR plus LTR (<code>MMCA.ADC/infra/main.bicep:1541-1547</code>, <code>MMCA.ADC/infra/main.bicep:1594</code>,
           <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code>). The downgrade, export and drop runbook that carried out
           the archive is retired, with git history keeping it (<code>MMCA.ADC/infra/DISASTER-RECOVERY.md:31-32</code>).</li>
           <li><strong>Per-source outbox.</strong> Each database has its own <code>OutboxMessages</code>; the <code>OutboxProcessor</code> drains
@@ -560,6 +562,21 @@
           sign-in and token refresh on Identity, push and in-app notifications on Notification. ADC #423
           made the change.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine,
+          one instance per database, no module DbContext class, and four per-service <code>ADC_*</code> databases with
+          PITR plus LTR as the only restore path (all four at S2 Standard while <code>conferenceMode</code> is on). Only
+          the <code>infra/main.bicep</code> archive-note and LTR anchors cited in the Decision bullet moved. The earlier
+          revisions keep the anchors they recorded.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the <code>AtlDevCon</code> archived-and-dropped note at
+          <code>MMCA.ADC/infra/main.bicep:1541-1547</code> (was <code>:1522-1528</code>), with the 2026-10-03 bacpac deletion
+          sentence at <code>:1546-1547</code> and the second mention in the LTR comment at <code>:1592-1593</code>; the
+          <code>serviceDatabaseLtr</code> policy at <code>MMCA.ADC/infra/main.bicep:1594</code> (was <code>:1574</code>), weekly <code>P4W</code>,
+          monthly <code>P12M</code>, yearly <code>P1Y</code> at <code>:1599-1601</code> (values unchanged);
+          <code>conferenceScaledDatabaseNames</code> at <code>:246-251</code>, the sku expression at <code>:1579-1581</code>, and
+          <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code> and <code>:31-32</code> are unchanged.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -585,6 +602,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-17">Revision (2026-12-17)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

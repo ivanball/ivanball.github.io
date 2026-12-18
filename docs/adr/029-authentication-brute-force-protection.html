@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -304,22 +305,31 @@
           than failing open; the timing burn derives at the current 210,000 iterations again; an account claim
           is a sixth framework call site; <code>auth-ip</code> covers two OAuth endpoints; see Revision (2026-12-06).
           Revised 2026-12-08: anchors refreshed after Common #870 split <code>AuthenticationServiceBase</code> into
-          partial files.</p>
+          partial files.
+          Revised 2026-12-18: the login lockout counts each failure in two scopes since Common v1.343.0, the account
+          on one client network (<code>MaxFailedAttempts</code>, 5) and the account on every network
+          (<code>MaxFailedAttemptsPerAccount</code>, 50), so a lockout tripped from one network no longer refuses another; a
+          counter-store marker lets lockouts keep applying per replica through a cache outage; the lockout meter
+          is tagged by scope; a password reset no longer lifts a lockout on a known network;
+          ADR-019&#39;s global limiter meters anonymous callers per address by default; see Revision (2026-12-18).</p>
           <h2 id="context">Context</h2>
-          <p>ADR-019&#39;s global rate limiter is <strong>principal-keyed</strong>: it caps requests per authenticated principal,
-          and anonymous traffic is exempt with one metered exception, the configured real-time hub path
-          prefixes, where an unauthenticated request counts per client IP instead. The highest-value anonymous
-          attack surface (the login and registration endpoints) is not that exception, so it still gets nothing
-          from <em>that</em> limiter (credential stuffing, password spraying, registration spam). ADR-019 now puts a
-          second, narrower limiter directly on those two endpoints: the named <code>RateLimitPolicyAuthIp</code>
+          <p>ADR-019&#39;s global rate limiter caps requests per authenticated principal and, by framework default,
+          anonymous requests per client address: <code>RateLimiting:AnonymousPermitLimit</code>, 300 a minute, with null or 0
+          turning that window off
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:128</code>,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:53-83</code>).
+          That window is sized for browsing, not for credential guessing, and every ADC and Store service sets it
+          to 0 because it is reached only through the gateway (<code>MMCA.ADC/infra/main.bicep:2776</code>,
+          <code>MMCA.Store/infra/main.bicep:2194</code>), so it is no answer to credential stuffing, password spraying or
+          registration spam on the highest-value anonymous surface, the login and registration endpoints. ADR-019
+          puts a second, narrower limiter directly on those two endpoints: the named <code>RateLimitPolicyAuthIp</code>
           (<code>&quot;auth-ip&quot;</code>) policy, a one-minute window keyed on the client IP (default 30 requests, <code>429</code> on
           overage), which <code>AuthControllerBase</code> applies to login and register by default. That window is
           fixed by default and sliding when <code>RateLimiting:Algorithm</code> selects it, so the counting shape is
-          configuration, not a constant. That caps how fast <em>one source address</em> can hammer the auth surface;
-          it does not
-          cap guesses against <em>one account</em>, since an attacker spreading a run across addresses gets a fresh
-          bucket per address, and its response is a middleware <code>429</code> rather than an auth outcome. Two of those
-          defences also cannot live in a per-principal limiter at all:
+          configuration, not a constant. Both windows cap how fast <em>one source address</em> can hammer the auth
+          surface; neither caps guesses against <em>one account</em>, since an attacker spreading a run across addresses
+          gets a fresh bucket per address, and their response is a middleware <code>429</code> rather than an auth outcome.
+          Two of those defences also cannot live in a per-principal limiter at all:
           at login time there is <strong>no principal yet</strong>, so account lockout must key on the <em>submitted</em> identity
           (email) and the client IP, not on an authenticated user. We needed a small, always-available service
           that the Identity flow calls to throttle these pre-authentication paths.</p>
@@ -330,54 +340,89 @@
           every host that wires infrastructure has it. Its state lives in two stores, never in a table: the
           failed-attempt and registration counters in <code>ICounterStore</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICounterStore.cs:23</code>), and the lockout
-          flag and its expiry in <code>ICacheService</code> (ADR-026;
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:16-17</code>, constructor
-          <code>:42-47</code>).</p>
+          flag and its expiry in <code>ICacheService</code> (ADR-026), with a marker for each lockout kept in the counter
+          store as well
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:15-16</code>, <code>:27-33</code>,
+          constructor <code>:44-49</code>). The lockout half of the class is the partial file
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs</code>.</p>
           <ul>
-          <li><strong>Login lockout (email-keyed).</strong> <code>IncrementFailedAttemptsAsync(email)</code> counts failures in a fixed
-          window anchored to the first one (<code>FailedAttemptWindowMinutes</code>, default 30;
-          <code>LoginProtectionService.cs:155-158</code>). Once <code>MaxFailedAttempts</code> (default 5) is reached it
-          writes a lockout key with <strong>exponential backoff</strong>
-          <code>Math.Min(1 &lt;&lt; Math.Min(excessAttempts, 30), MaxLockoutSeconds)</code> (cap default 300s, <code>:174</code>). The inner clamp
-          on the exponent is load-bearing: C# masks int shift counts to 5 bits, so an unclamped <code>1 &lt;&lt; 31</code> is
+          <li><p><strong>Login lockout, in two scopes.</strong> <code>IncrementFailedAttemptsAsync(email, clientIpAddress)</code> counts every
+          failure twice (<code>LoginProtectionService.Lockout.cs:87-88</code>), and each scope locks on its own threshold:</p>
+          <ul>
+          <li><strong>Network scope</strong>: the account on one client network, locked after <code>MaxFailedAttempts</code> (default 5,
+          <code>LoginProtectionSettings.cs:20</code>). A network is an IPv4 /24 or an IPv6 /64, and an IPv4-mapped
+          address counts as its IPv4 form (<code>LoginProtectionService.Lockout.cs:318-344</code>). A lockout here refuses
+          only that network, so knowing an address is not enough to keep its owner out from elsewhere. A
+          missing or unparseable address counts in one &quot;unknown network&quot; bucket per account, which never
+          stands in for a known network (<code>:14-18</code>).</li>
+          <li><strong>Account scope</strong>: the account on every network, locked after <code>MaxFailedAttemptsPerAccount</code> (default
+          50, <code>LoginProtectionSettings.cs:29-30</code>), the backstop against guessing spread across many networks.</li>
+          </ul>
+          <p>Both scopes share the rest of the model. Failures count in a fixed window anchored to the first one
+          (<code>FailedAttemptWindowMinutes</code>, default 30; <code>LoginProtectionService.Lockout.cs:212-215</code>). At the
+          threshold (<code>:217</code>) the scope locks with <strong>exponential backoff</strong>
+          <code>Math.Min(1 &lt;&lt; Math.Min(excessAttempts, 30), MaxLockoutSeconds)</code> (cap default 300s, <code>:238</code>). The inner
+          clamp on the exponent is load-bearing: C# masks int shift counts to 5 bits, so an unclamped <code>1 &lt;&lt; 31</code> is
           negative and <code>1 &lt;&lt; 32</code> wraps back to 1, silently shrinking (or negating) the lockout TTL for a
           sufficiently persistent attacker. <code>1 &lt;&lt; 30</code> already exceeds any permitted <code>MaxLockoutSeconds</code>, so deep
-          excess always lands on the cap. <code>CheckLockoutAsync(email)</code> returns <code>Result.Failure(Error.TooManyRequests( &quot;Auth.TooManyAttempts&quot;, ...))</code> while locked
-          (<code>LoginProtectionService.cs:125-128</code>), which the
-          edge answers as <code>429</code>. The error carries a <code>RetryAfter</code> (<code>:129</code>) computed from a separate
-          lockout-until key (<code>:91</code>) that the trip writes beside the lockout flag with the same TTL
-          (<code>:176-181</code>). The attempt that first reaches the threshold also adds one to the untagged
-          <code>mmca.auth.lockout</code> meter counter (<code>:64-67</code>, added at <code>:190</code>). <code>ResetFailedAttemptsAsync(email)</code>
-          clears all three keys on a successful login: the attempts counter through
-          <code>ICounterStore.ResetAsync</code> (<code>:205</code>), and the lockout flag and lockout-until through
-          <code>ICacheService.RemoveAsync</code> (<code>:206-207</code>).</li>
-          <li><strong>Registration throttle (IP-keyed).</strong> <code>CheckRegistrationRateLimitAsync(ip)</code> fails with
-          <code>Error.TooManyRequests(&quot;Auth.RegistrationRateLimitExceeded&quot;, ...)</code> (<code>LoginProtectionService.cs:239-242</code>,
+          excess always lands on the cap. Each lockout writes three records with the same lifetime: a marker
+          counter in <code>ICounterStore</code> first, then the flag and the lockout-until instant in <code>ICacheService</code>
+          (<code>:244-251</code>).</p>
+          </li>
+          <li><p><strong>The check and the reset cover the same two scopes.</strong> <code>CheckLockoutAsync(email, clientIpAddress)</code> reads
+          the network scope, then the account scope (<code>LoginProtectionService.Lockout.cs:45-58</code>), and returns
+          <code>Result.Failure(Error.TooManyRequests(&quot;Auth.TooManyAttempts&quot;, ...))</code> while either is locked
+          (<code>:70-74</code>), which the edge answers as <code>429</code>. A scope is locked when its flag or its marker says so
+          (<code>:161</code>). The error carries a <code>RetryAfter</code> computed from the lockout-until key (<code>:148-152</code>,
+          <code>:187-196</code>); a lockout known only from its marker (the cache is down or answered a miss) has no
+          <code>RetryAfter</code>. <code>ResetFailedAttemptsAsync(email, clientIpAddress)</code>, called on a successful login, clears
+          four keys in each of two scopes, the caller&#39;s own network and the account (<code>:113-114</code>): the attempts
+          counter and the marker through <code>ICounterStore.ResetAsync</code>, the flag and lockout-until through
+          <code>ICacheService.RemoveAsync</code> (<code>:268-271</code>). A lockout on another network is not lifted; it expires on
+          its own, within <code>MaxLockoutSeconds</code>.</p>
+          </li>
+          <li><p><strong>The first lockout of a window is counted, once per scope.</strong> The attempt that first reaches a scope&#39;s threshold
+          adds one to the <code>mmca.auth.lockout</code> meter counter (<code>LoginProtectionService.cs:67-70</code>), tagged
+          <code>mmca.auth.lockout.scope</code> = <code>network</code> or <code>account</code> and nothing that identifies a person
+          (<code>LoginProtectionService.Lockout.cs:256-260</code>).</p>
+          </li>
+          <li><p><strong>Email-only overloads are obsolete.</strong> The <code>ILoginProtectionService</code> members without
+          <code>clientIpAddress</code> are <code>[Obsolete]</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ILoginProtectionService.cs:32</code>, <code>:59</code>, <code>:81</code>);
+          on <code>LoginProtectionService</code> they forward a null address. The address-taking overloads default to the
+          email-only ones (<code>:47-49</code>, <code>:70-72</code>, <code>:96-98</code>), so an implementation written against the earlier
+          interface compiles and keeps its email-only behavior.</p>
+          </li>
+          <li><p><strong>Registration throttle (IP-keyed).</strong> <code>CheckRegistrationRateLimitAsync(ip)</code> fails with
+          <code>Error.TooManyRequests(&quot;Auth.RegistrationRateLimitExceeded&quot;, ...)</code> (<code>LoginProtectionService.cs:100-103</code>,
           so <code>429</code>) once <code>MaxRegistrationsPerIpPerHour</code>
           (default 10) registrations from one IP land inside <code>RegistrationRateLimitWindowMinutes</code> (default 60).
-          The error carries that whole window as its <code>RetryAfter</code> (<code>:244</code>), not the time left in it, so the
+          The error carries that whole window as its <code>RetryAfter</code> (<code>:105</code>), not the time left in it, so the
           <code>Retry-After</code> header never tells a client to come back too early.
           <code>IncrementRegistrationCountAsync(ip)</code> bumps the per-IP counter in a fixed window anchored to the
-          first registration (<code>:257-263</code>). The key carries a SHA-256 of the client&#39;s partition key, never the
-          address, and that partition key counts an IPv6 address as its /64 (<code>:271-287</code>). A missing/empty IP
-          is a deliberate <strong>no-op (fail-open)</strong> in both the check and the increment (<code>:218-221</code>, <code>:252-255</code>).</li>
-          <li><strong>Keyed by submitted email / client IP, not by principal</strong>, so it works before authentication: the
+          first registration (<code>:118-124</code>). The key carries a SHA-256 of the client&#39;s partition key, never the
+          address, and that partition key counts an IPv6 address as its /64 (<code>:132-148</code>). A missing/empty IP
+          is a deliberate <strong>no-op (fail-open)</strong> in both the check and the increment (<code>:79-82</code>, <code>:113-116</code>).</p>
+          </li>
+          <li><p><strong>Keyed by submitted email / client IP, not by principal</strong>, so it works before authentication: the
           gap a per-principal limiter cannot fill. The principal-keyed uses are the authenticated flows. The
           change-password flow keys its counter on <code>password-change:{userId}</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:144-145</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:146-147</code>)
           because the user has no address to key on there, and a separate key keeps a change-password lockout
           from locking the owner out of sign-in. The three two-factor management flows share a second
           principal key, <code>two-factor:{userId}</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/TwoFactorAttemptKey.cs:20-21</code>).</li>
-          <li><strong>The email key is the normalized address, not the raw request string.</strong> Keys route through the same
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/TwoFactorAttemptKey.cs:20-21</code>).</p>
+          </li>
+          <li><p><strong>The email key is the normalized address, not the raw request string.</strong> Keys route through the same
           <code>Email</code> value-object normalization (trim, lowercase) the user lookup uses, so every spelling that
-          resolves to one account shares one counter and one lockout. Building keys from raw input made the
+          resolves to one account shares one set of counters and lockouts. Building keys from raw input made the
           backoff bypassable by varying capitalization or padding: <code>User@x.com</code>, <code>user@x.com</code> and a padded
           variant targeted the same account but got three independent counters. A malformed address, which
           never matches a user but still increments a counter, falls back to the same trim-and-lowercase shape
-          so its variants collapse too.</li>
-          <li><strong>Counter increments are atomic, in a fixed window.</strong> Since Common v1.325.0
-          (<code>MMCA.Common/CHANGELOG.md:470</code>, heading <code>:464</code>) the counters run on <code>ICounterStore</code>, whose
+          so its variants collapse too.</p>
+          </li>
+          <li><p><strong>Counter increments are atomic, in a fixed window.</strong> Since Common v1.325.0
+          (<code>MMCA.Common/CHANGELOG.md:578</code>, heading <code>:572</code>) the counters run on <code>ICounterStore</code>, whose
           <code>IncrementAsync(key, window)</code> (<code>ICounterStore.cs:34</code>) returns the new count and lets only the
           increment that creates a counter set its lifetime, so later increments never extend the window
           (<code>:11-13</code>). This reverses the earlier decision to keep the counters a non-atomic read-modify-write
@@ -395,15 +440,17 @@
           window open. <code>HybridCacheService</code> keeps no counters at all
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/HybridCacheService.cs:43-44</code>). The
           checks read the shared state: the lockout flag and lockout-until through
-          <code>GetFromSharedStoreAsync</code> (<code>LoginProtectionService.cs:104</code>, <code>:110</code>), which never answers from L1
-          (<code>HybridCacheService.cs:265</code>), and the registration count through <code>ICounterStore.GetAsync</code>
-          (<code>LoginProtectionService.cs:227</code>).</li>
-          <li><strong>State is TTL-bounded.</strong> The counters expire when their window ends and the lockout flag and
+          <code>GetFromSharedStoreAsync</code> (<code>LoginProtectionService.Lockout.cs:145</code>, <code>:150</code>), which never answers from L1
+          (<code>HybridCacheService.cs:265</code>), and the lockout marker and the registration count through
+          <code>ICounterStore.GetAsync</code> (<code>LoginProtectionService.Lockout.cs:174</code>, <code>LoginProtectionService.cs:88</code>).</p>
+          </li>
+          <li><p><strong>State is TTL-bounded.</strong> The counters expire when their window ends and the lockout flag, marker and
           lockout-until expire with the lockout&#39;s TTL, so a lockout is inherently ephemeral and expiry <em>is</em>
-          the reset. The counters are shared across replicas when Redis is registered and process-local
-          otherwise; the lockout flag rides the swappable <code>ICacheService</code> substrate of ADR-026 (in-process
-          memory in the monolith, the two-level cache when Redis is wired).</li>
-          <li><strong>Returns <code>Result</code> (ADR-013)</strong>, so the HTTP edge maps each failure by its error type without the
+          the reset. The counters and the marker are shared across replicas when Redis is registered and
+          process-local otherwise; the lockout flag rides the swappable <code>ICacheService</code> substrate of ADR-026
+          (in-process memory in the monolith, the two-level cache when Redis is wired).</p>
+          </li>
+          <li><p><strong>Returns <code>Result</code> (ADR-013)</strong>, so the HTTP edge maps each failure by its error type without the
           endpoint special-casing it: <code>AuthenticationServiceBase</code> passes the lockout error through unchanged
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:46</code>,
           returned through <code>SignInFailed</code> at <code>:49</code>) and
@@ -414,63 +461,75 @@
           both answer <code>429</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:33</code>). A <code>429</code> whose
           <code>TooManyRequests</code> error carries a <code>RetryAfter</code> also gets a <code>Retry-After</code> header
-          (<code>ApiControllerBase.cs:75</code>, <code>:89-112</code>), so a locked-out client learns when the lockout ends; the
-          same method sends the header on a <code>503</code> whose <code>Unavailable</code> error carries one (<code>:96-98</code>).</li>
-          <li><strong>Centralized in framework code, not in consumer code.</strong> The login and registration call sequence
+          (<code>ApiControllerBase.cs:75</code>, <code>:89-112</code>), so a locked-out client normally learns when the lockout ends
+          (a marker-only lockout, or one whose expiry is missing, already passed or unreadable, carries no
+          header: <code>LoginProtectionService.Lockout.cs:148-157</code>, <code>:187-196</code>); the same method sends the header on a
+          <code>503</code> whose <code>Unavailable</code> error carries one (<code>ApiControllerBase.cs:96-98</code>).</p>
+          </li>
+          <li><p><strong>Centralized in framework code, not in consumer code.</strong> The login and registration call sequence
           lives in <code>AuthenticationServiceBase&lt;TUser&gt;</code> (<code>MMCA.Common.Application.Auth</code>, a partial class whose
           login, sign-in-gate and registration parts sit in <code>AuthenticationServiceBase.Login.cs</code>,
           <code>AuthenticationServiceBase.SignInGates.cs</code> and <code>AuthenticationServiceBase.Registration.cs</code>):
           <code>CheckLockoutAsync</code> before credential validation, <code>IncrementFailedAttemptsAsync</code> on each failed
           attempt (a wrong password, and also a wrong second-factor code, <code>TwoFactorInvalidCode</code>, which bumps
-          the same email-keyed counter: <code>AuthenticationServiceBase.SignInGates.cs:68</code>, check <code>:75</code>, increment
-          <code>:77</code>), <code>ResetFailedAttemptsAsync</code> on a successful login (<code>AuthenticationServiceBase.Login.cs:144</code>),
+          the same two counters: <code>AuthenticationServiceBase.SignInGates.cs:69</code>, check <code>:77</code>, increment
+          <code>:79</code>), <code>ResetFailedAttemptsAsync</code> on a successful login (<code>AuthenticationServiceBase.Login.cs:144</code>),
+          every one of them with the client address,
           and <code>CheckRegistrationRateLimitAsync</code> / <code>IncrementRegistrationCountAsync</code> around sign-up
           (<code>AuthenticationServiceBase.Registration.cs:41</code>, <code>:104</code>). The password branch treats a machine
           client&#39;s service account (ADR-140) like an account with no stored credential: burn, count, generic
           <code>401</code> (<code>AuthenticationServiceBase.Login.cs:70</code>, burn <code>:72</code>, increment <code>:73</code>,
           <code>CanSignInWithPassword</code> <code>:180</code>); a wrong password increments at <code>:83</code>. Six further framework call sites
-          sit outside that base. <code>ResetPasswordHandlerBase</code> takes <code>ILoginProtectionService</code> as a constructor
+          sit outside that base. None of them has a client address to pass, so each passes
+          <code>clientIpAddress: null</code> and acts on its key&#39;s unknown-network bucket plus the account scope.
+          <code>ResetPasswordHandlerBase</code> takes <code>ILoginProtectionService</code> as a constructor
           dependency (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:46</code>)
-          and calls <code>ResetFailedAttemptsAsync(request.Email)</code> once the new credential is persisted (<code>:120</code>),
-          so a user who reset the password <em>because</em> of a lockout is not left locked out by it.
+          and calls <code>ResetFailedAttemptsAsync</code> once the new credential is persisted (<code>:122</code>). That lifts an
+          account-wide lockout; a lockout on the user&#39;s own known network is not lifted and expires within
+          <code>MaxLockoutSeconds</code> (<code>:120-121</code>).
           <code>AccountClaimService</code> takes it too
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/EmailConfirmation/AccountClaimService.cs:22</code>):
-          its current-password proof runs an email-keyed <code>CheckLockoutAsync</code> (<code>:36</code>) and
-          <code>IncrementFailedAttemptsAsync</code> on a wrong password (<code>:47</code>), and its <code>ClearFailedAttemptsAsync</code>
-          calls <code>ResetFailedAttemptsAsync</code> (<code>:85-86</code>).
+          its current-password proof runs an email-keyed <code>CheckLockoutAsync</code> (<code>:39</code>) and
+          <code>IncrementFailedAttemptsAsync</code> on a wrong password (<code>:50</code>), and its <code>ClearFailedAttemptsAsync</code>
+          calls <code>ResetFailedAttemptsAsync</code> (<code>:88-89</code>), with the same limit on what it lifts.
           <code>ChangePasswordHandlerBase</code> takes it as well (<code>ChangePasswordHandlerBase.cs:60</code>) and runs the full
-          sequence on its own key: <code>CheckLockoutAsync</code> before the current-password verify (<code>:102</code>),
-          <code>IncrementFailedAttemptsAsync</code> on a wrong current password (<code>:110</code>) and <code>ResetFailedAttemptsAsync</code>
-          on a correct one (<code>:115</code>), so the endpoint is not an unthrottled password oracle for anyone holding
+          sequence on its own key: <code>CheckLockoutAsync</code> before the current-password verify (<code>:104</code>),
+          <code>IncrementFailedAttemptsAsync</code> on a wrong current password (<code>:112</code>) and <code>ResetFailedAttemptsAsync</code>
+          on a correct one (<code>:117</code>), so the endpoint is not an unthrottled password oracle for anyone holding
           a session. Ahead of the lockout check it rejects an account with no stored credential with
           <code>Auth.InvalidCurrentPassword</code> and no counter increment (<code>:95-99</code>), since such an account has no
           current password to prove. Store and ADC <code>ChangePasswordHandler</code> subclass it and inject the
           service. The three two-factor management bases run the same check, increment and reset sequence
           on <code>two-factor:{userId}</code>: <code>ConfirmTwoFactorEnrollmentHandlerBase</code> (constructor <code>:43</code>, sequence
-          <code>:76-91</code>), <code>DisableTwoFactorHandlerBase</code> (<code>:39</code>, <code>:55-82</code>) and <code>RegenerateRecoveryCodesHandlerBase</code>
-          (<code>:40</code>, <code>:58-83</code>), all under <code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/</code>.
+          <code>:78-93</code>), <code>DisableTwoFactorHandlerBase</code> (<code>:39</code>, <code>:57-84</code>) and <code>RegenerateRecoveryCodesHandlerBase</code>
+          (<code>:40</code>, <code>:60-85</code>), all under <code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/</code>.
           Store subclasses all three (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/TwoFactor/</code>);
           ADC subclasses none of them. Store and ADC
           <code>AuthenticationService</code> are sealed
           subclasses that inject <code>ILoginProtectionService</code> into the base constructor and inherit those calls;
           neither app invokes the protection methods directly. Settings bind from the <code>&quot;LoginProtection&quot;</code>
-          section.</li>
+          section.</p>
+          </li>
           </ul>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Complements ADR-019 rather than duplicating it.</strong> ADR-019 carries two limiter layers and this is
-          the third on top of them: its global limiter caps authenticated <em>throughput</em> per principal, its
-          <code>auth-ip</code> policy caps <em>request rate per source IP</em> on login and register, and this caps <em>attempts
-          against one account</em> (keyed on the submitted email, so it holds however many addresses the attempts
-          come from) plus signups per IP over an hour rather than a minute. The keys differ and so does the
+          the third on top of them: its global limiter caps <em>throughput</em> per principal (and per address for
+          anonymous callers, where that window is on), its <code>auth-ip</code> policy caps <em>request rate per source IP</em>
+          on login and register, and this caps <em>failed attempts against one account</em>, per client network and
+          across all networks, plus signups per IP over an hour rather than a minute. Only the account scope
+          holds however many networks the attempts come from. The keys differ and so does the
           response shape: the limiters reject at the middleware with <code>429</code> and no auth outcome, while these
           checks return a <code>Result</code> failure carrying an auth error code (<code>Auth.TooManyAttempts</code> and
-          <code>Auth.RegistrationRateLimitExceeded</code>, both answered <code>429</code> with a <code>Retry-After</code> header). Three
-          mechanisms by design, not one.</li>
-          <li><strong>Counter store and cache, no new table.</strong> The counters ride <code>ICounterStore</code> and the lockout flag
-          ADR-026&#39;s substrate, both chosen by registration (Redis when wired, in-process otherwise), so the
-          protection scales from monolith to distributed with no schema and no per-handler branching, and a
-          lockout&#39;s natural lifetime is a TTL, not a row to clean up.</li>
+          <code>Auth.RegistrationRateLimitExceeded</code>, both answered <code>429</code>). Three mechanisms by design, not one.</li>
+          <li><strong>Two scopes, because one cannot serve both ends.</strong> A low threshold on the account alone lets anyone
+          who knows an address keep its owner out; a low threshold per network alone lets a guesser spread
+          across networks run without end. The low threshold therefore applies where the failures came from,
+          and the account-wide one sits well above it.</li>
+          <li><strong>Counter store and cache, no new table.</strong> The counters and lockout markers ride <code>ICounterStore</code> and
+          the lockout flag ADR-026&#39;s substrate, both chosen by registration (Redis when wired, in-process
+          otherwise), so the protection scales from monolith to distributed with no schema and no per-handler
+          branching, and a lockout&#39;s natural lifetime is a TTL, not a row to clean up.</li>
           <li><strong>Exponential backoff</strong> frustrates automated guessing (each excess attempt doubles the wait) while a
           legitimate user&#39;s brief lockout self-heals within the cap.</li>
           </ul>
@@ -490,20 +549,29 @@
           <code>DependencyInjection.Caching.cs:264</code>, guard <code>:270</code>, call <code>:272</code>), which puts the lockout flag in the
           two-level cache. A host that registers a distributed cache without that cache service fails when
           <code>ICacheService</code> resolves (<code>DependencyInjection.Caching.cs:94-97</code>).</li>
-          <li><strong>A Redis fault degrades the counters to per-replica counting, and the lockout flag fails open.</strong>
+          <li><strong>A Redis fault degrades the protection to per-replica enforcement.</strong>
           <code>RedisCounterStore</code> never fails the caller: it counts in an in-process <code>InMemoryCounterStore</code> until
-          Redis answers again (<code>RedisCounterStore.cs:24-28</code>, <code>:96-100</code>), so the limits keep applying per
-          replica through an outage (<code>LoginProtectionService.cs:29-31</code>). The lockout flag has no such
-          fallback: a cache failure on its read answers success and on its write is logged and skipped
-          (<code>LoginProtectionService.cs:114-118</code>, <code>:194-197</code>), so a lockout already in force is not enforced
-          while the cache is down.</li>
-          <li><strong>Normalization widens the DoS lever slightly.</strong> Collapsing every spelling onto one counter is what
+          Redis answers again (<code>RedisCounterStore.cs:24-28</code>, <code>:96-100</code>), so counting continues per replica
+          through an outage. The lockout holds the same way: the check honors the counter-store marker when the
+          cache answers a miss or throws (<code>LoginProtectionService.Lockout.cs:159-163</code>), and the marker is
+          written before the flag, so a flag write that throws still leaves a lockout (<code>:241-245</code>). The limit is
+          that a marker written to Redis before the fault is not in any replica&#39;s in-process store, so a
+          replica applies only the lockouts it records itself during the outage. Only when the counter store
+          fails too does the check fail open (<code>:166-180</code>). An unlocked check costs one extra counter-store read
+          per scope.</li>
+          <li><strong>Normalization widens the DoS lever slightly.</strong> Collapsing every spelling onto one key is what
           makes the lockout enforceable, and it also means an attacker no longer needs to guess the exact
           spelling the victim uses to lock them out. That is the same targeted-DoS trade below, not a new one:
           the alternative was a lockout that did not hold at all.</li>
-          <li><strong>Email-keyed lockout is a targeted-DoS lever.</strong> An attacker can lock a <em>known</em> account out by
-          deliberately failing its logins. The short backoff cap (default 300s) bounds the
-          harm, but it is an accepted availability-for-security trade.</li>
+          <li><strong>The account-wide ceiling is a targeted-DoS lever, much reduced.</strong> Five failures lock only the network
+          they came from, so an attacker elsewhere cannot cheaply lock a <em>known</em> account out. Two levers
+          remain: 50 failures inside the window, from any networks, lock the account everywhere
+          (<code>LoginProtectionSettings.cs:25-27</code> says so), and an attacker inside the victim&#39;s own /24 or /64 shares
+          the victim&#39;s network bucket. The short backoff cap (default 300s) bounds the harm of both; it is an
+          accepted availability-for-security trade.</li>
+          <li><strong>A guesser spread across networks gets more guesses.</strong> Each new /24 or /64 starts a fresh count of 5,
+          so it is the ceiling of 50, not the threshold of 5, that bounds a distributed run against one account
+          before the account-wide backoff begins.</li>
           <li><strong>IP-keyed registration throttle is coarse.</strong> Shared NAT/proxy IPs throttle innocents together, and
           per-attacker IP rotation evades it; it is fail-open on a missing IP. It raises the cost of bulk signup,
           it does not stop a determined distributed attacker.</li>
@@ -1001,6 +1069,70 @@
           is at <code>MMCA.Common/CHANGELOG.md:470</code> (heading <code>:464</code>); the Decision and Alternatives rejected
           anchors were re-pointed.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The atomic fixed-window counters, the backoff formula and its cap,
+          the failed-attempt window, the per-IP registration throttle, the <code>429</code> answers and the login step order
+          are unchanged. What moved is what a lockout is counted against: Common v1.343.0
+          (<code>MMCA.Common/CHANGELOG.md:74</code>, heading <code>:50</code>) replaced the single email-keyed lockout with two scopes,
+          and the same release made lockouts keep applying, per replica, through a cache outage. The live Context, Decision, Rationale,
+          Trade-offs, Alternatives rejected and Related text was corrected; the dated revisions above, including
+          the fail-open lockout flag and the &quot;untagged&quot; meter counter of the 2026-12-06 pass, record the code as
+          it stood then.</p>
+          <ol>
+          <li><strong>The lockout counts in two scopes.</strong> Each failure counts against the account on the client&#39;s network
+          (IPv4 /24, IPv6 /64, threshold <code>MaxFailedAttempts</code>, default 5) and against the account on every
+          network (threshold <code>MaxFailedAttemptsPerAccount</code>, a new setting, range 1 to 100000, default 50)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:87-88</code>,
+          scopes <code>:285-310</code>, network key <code>:318-344</code>;
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionSettings.cs:20</code>, <code>:29-30</code>). A
+          network lockout refuses only that network. The unknown-network bucket keeps the earlier key shape,
+          <code>login:attempts:{account}</code>; a known network appends <code>:net:{hash}</code>, and the account scope has
+          <code>login:account-*</code> keys of its own. ADC, Store and Helpdesk override neither threshold.</li>
+          <li><strong>The targeted-DoS trade-off narrows and the distributed-guessing bound rises.</strong> Locking an owner out
+          from another network now takes 50 failures, not 5; in exchange, a guesser spread across networks
+          is bounded by 50, not 5. The Rationale&#39;s claim that the low threshold holds however many addresses
+          the attempts come from was corrected.</li>
+          <li><strong>The interface takes the client address.</strong> <code>ILoginProtectionService</code> gained <code>clientIpAddress</code>
+          overloads and marked the email-only ones <code>[Obsolete]</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ILoginProtectionService.cs:32</code>, <code>:47</code>, <code>:59</code>,
+          <code>:70</code>, <code>:81</code>, <code>:96</code>). The login path passes the address; change-password, password reset, account
+          claim and the three two-factor bases pass null.</li>
+          <li><strong>A password reset or an account claim no longer lifts every lockout.</strong> Both clear the account scope
+          and the unknown-network bucket; a lockout on a known network expires on its own
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:120-122</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/EmailConfirmation/AccountClaimService.cs:88-89</code>).</li>
+          <li><strong>Lockouts keep applying through a cache outage, per replica.</strong> A lockout is also recorded as a marker counter in <code>ICounterStore</code>,
+          and the check honors either record (<code>LoginProtectionService.Lockout.cs:159-163</code>, <code>:170-180</code>, written
+          at <code>:244-245</code>; <code>MMCA.Common/CHANGELOG.md:76</code>). On a Redis fault the marker is read from the
+          replica&#39;s in-process store, so a lockout recorded in Redis before the fault is not carried over
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/RedisCounterStore.cs:104-124</code>). The
+          check fails open only when the counter store fails too. A reset therefore clears
+          four keys per scope (<code>LoginProtectionService.Lockout.cs:268-271</code>), and a lockout known only from its
+          marker answers <code>429</code> without a <code>Retry-After</code> header.</li>
+          <li><strong>The lockout signals carry the scope.</strong> <code>mmca.auth.lockout</code> is tagged <code>mmca.auth.lockout.scope</code>
+          (<code>LoginProtectionService.Lockout.cs:33-35</code>, <code>:259</code>), and the lockout Warning ends with
+          <code>({LockoutScope} scope)</code> (<code>LoginProtectionService.cs:174</code>). Both fire once per scope at its threshold,
+          so one account can produce one line per locked network plus one for the account. The per-attempt
+          Information line carries the network-scope count, and is skipped when that count is unavailable
+          (<code>LoginProtectionService.Lockout.cs:94-100</code>).</li>
+          <li><strong>ADR-019&#39;s global limiter meters anonymous callers.</strong> It counts them per client address at
+          <code>RateLimiting:AnonymousPermitLimit</code>, 300 a minute by framework default
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:128</code>;
+          <code>MMCA.Common/CHANGELOG.md:72</code>); ADC and Store services set it to 0
+          (<code>MMCA.ADC/infra/main.bicep:2776</code>, <code>MMCA.Store/infra/main.bicep:2194</code>). The Context and Related text
+          that called anonymous traffic exempt was corrected.</li>
+          <li>Anchors re-verified against current source: <code>LoginProtectionService.cs</code> store split <code>:15-16</code>,
+          constructor <code>:44-49</code>, <code>LogKeyHashLength</code> <code>:52</code>, meter <code>:67-70</code>, registration check <code>:77-108</code>,
+          registration increment <code>:111-130</code>, registration key <code>:132-148</code>, <code>LogKeyHash</code> <code>:163</code>;
+          <code>LoginProtectionService.Lockout.cs</code> check <code>:45-75</code>, shared-store reads <code>:145</code> and <code>:150</code>, window
+          <code>:212-215</code>, backoff <code>:238</code>, lockout writes <code>:244-251</code>, reset <code>:268-271</code>;
+          <code>AuthenticationServiceBase.SignInGates.cs</code> <code>:69</code>, <code>:77</code>, <code>:79</code>; <code>ChangePasswordHandlerBase.cs</code> check
+          <code>:104</code>, increment <code>:112</code>, reset <code>:117</code>, key <code>:146-147</code>; <code>AccountClaimService.cs</code> <code>:39</code>, <code>:50</code>,
+          <code>:88-89</code>; the two-factor sequences <code>ConfirmTwoFactorEnrollmentHandlerBase.cs:78-93</code>,
+          <code>DisableTwoFactorHandlerBase.cs:57-84</code> and <code>RegenerateRecoveryCodesHandlerBase.cs:60-85</code>; the Common
+          1.325.0 counter entry <code>MMCA.Common/CHANGELOG.md:578</code> (heading <code>:572</code>).
+          <code>AuthenticationServiceBase.Login.cs</code> (<code>:46</code>, <code>:73</code>, <code>:83</code>, <code>:144</code>) is unchanged.</li>
+          </ol>
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
           <ul>
           <li><strong>Keeping the counters a non-atomic read-modify-write on <code>ICacheService</code>.</strong> The counters were a get,
@@ -1011,19 +1143,20 @@
           increments and stay under <code>MaxFailedAttempts</code>, and it slid every window forward on each write.
           Common v1.325.0 rejected it in favor of both remedies the 2026-07-25 pass had declined: the
           counters left <code>IDistributedCache</code> for their own <code>ctr:</code> keyspace of plain Redis strings, and the
-          increment became a Lua script (<code>MMCA.Common/CHANGELOG.md:470</code>;
+          increment became a Lua script (<code>MMCA.Common/CHANGELOG.md:578</code>;
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICounterStore.cs:4-8</code>;
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/RedisCounterStore.cs:10-13</code>). Because
           the counter keys never meet a cache entry, the <code>WRONGTYPE</code> failure that motivated the
           read-modify-write cannot recur.</li>
           </ul>
           <h2 id="related">Related</h2>
-          <p>ADR-019 (the layered limiter: a principal-keyed global cap that exempts this anonymous surface, its
-          one metered anonymous exception being the real-time hub paths, plus the per-IP <code>auth-ip</code> window that
+          <p>ADR-019 (the layered limiter: a global cap per principal and, where its anonymous window is on, per
+          client address, plus the per-IP <code>auth-ip</code> window that
           now sits on these two endpoints, on the password-reset pair, the two email-confirmation endpoints,
           the machine-token endpoint, two OAuth endpoints, two passkey endpoints and the two sign-in-link
           endpoints),
-          ADR-026 (the <code>ICacheService</code> substrate the lockout flag lives in; the counters live in <code>ICounterStore</code>),
+          ADR-026 (the <code>ICacheService</code> substrate the lockout flag lives in; the counters and lockout markers live
+          in <code>ICounterStore</code>),
           ADR-013 (the <code>Result</code> / <code>Error</code> the checks return),
           ADR-022 (the browser session-cookie auth flow these endpoints sit behind).</p>
           
@@ -1055,6 +1188,7 @@
             <li><a href="#revision-2026-12-02">Revision (2026-12-02)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#alternatives-rejected">Alternatives rejected</a></li>
             <li><a href="#related">Related</a></li>
             </ul>

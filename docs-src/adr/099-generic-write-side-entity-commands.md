@@ -37,6 +37,10 @@ Revised 2026-12-06: the kept update handlers are eight (Store Sales' third inven
 `UpdateSpeakerHandler`), Decision 2's hand-written-command example moves to MMCA.Helpdesk after Store
 dropped its cache markers, Decision 5 names the framework's own decoration helper instead of Scrutor,
 and Decision 7's ADC ratio is 14 helper calls across 12 controllers against 18 conditional actions.
+Revised 2026-12-18: by default the PUT refuses a write outside the caller's read scope before it
+dispatches (a controller can opt out), the generic update and delete handlers apply a registered
+scope provider's scope in their own load, in which case the PUT skips its check, and the adoption
+paragraph names Store Sales' three inventory update handlers among the eight kept.
 
 ## Context
 ADR-034 records the read side of the generic resource layer and stops one verb short. Its
@@ -111,9 +115,9 @@ Ship the generic write side as four additive pieces plus a registration helper.
      (`Source/Core/MMCA.Common.Application/UseCases/Crud/DeleteEntityCommand.cs:14`, `:24`).
    - A hand-written command takes the entity-keyed form instead. `ICacheInvalidating<TEntity>`
      supplies the same prefix as a default interface member, so the command names its aggregate
-     and carries no `CachePrefix` getter (`ICacheInvalidating.cs:39-43`), as MMCA.Helpdesk's ticket
+     and carries no `CachePrefix` getter (`ICacheInvalidating.cs:40-43`), as MMCA.Helpdesk's ticket
      commands do
-     (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/Tickets/UseCases/ChangeStatus/ChangeTicketStatusCommand.cs:13`).
+     (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/Tickets/UseCases/ChangeStatus/ChangeTicketStatusCommand.cs:15-16`).
      `CacheInvalidationConventionTestsBase`
      (`Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/CacheInvalidationConventionTestsBase.cs:20`,
      rule at `Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Cqrs/ArchitectureRules.CacheInvalidation.cs:37`)
@@ -153,7 +157,7 @@ Ship the generic write side as four additive pieces plus a registration helper.
    - **Closed, not open-generic**, because the framework's own decoration helper wraps closed
      service types (`:45-47`): an open `ICommandHandler<,>` registration can never be wrapped, because
      the container has no open generic factories, so `VerifyDecoratorPipeline()` reports it as
-     undecorated (`DependencyInjection.cs:320-322`, `:340-353`).
+     undecorated (`DependencyInjection.cs:320-322`, `:349-363`).
    - **`TryAdd`, not `Add`**, so an aggregate that outgrows one verb (a create needing a retry loop,
      a delete that must load its children first) registers its own handler for that verb before this
      call and keeps the generic pair for the other two.
@@ -170,9 +174,16 @@ Ship the generic write side as four additive pieces plus a registration helper.
    `[SupportsIfMatch]` (`:91`, ADR-035), so the PUT is conditional: the filter decodes the caller's
    `If-Match` header, refuses a request that states no precondition with 428, and the action reads
    the decoded token with `SupportsIfMatchAttribute.RequiredToken(HttpContext)` and hands it to the
-   command (`:104`). A failed precondition is answered with 412 rather than 409. The request body
-   carries no token. On success the refreshed token is emitted as a weak `ETag` through
-   `SetConcurrencyETag` (`:113`), which the entity and use-case controllers inherit from
+   command (`:113-115`, token read `:104`). A failed precondition is answered with 412 rather than
+   409. The request body carries no token. Before it dispatches, the action refuses a write to an
+   entity outside the caller's read scope through the inherited `RefuseOutOfScopeWriteAsync`
+   (`:106-111`), unless the controller overrides `ScopeWritesToReadSpecification` (default `true`,
+   `AggregateRootEntityControllerBase.cs:136`) to `false`. The action skips that check when a scope
+   provider is registered, because the generic update and delete handlers then apply the scope in
+   their own load (`MutateEntityHandlerBase.cs:152-160`, `DeleteEntityHandler.cs:102-123`; ADR-033,
+   ADR-034).
+   On success the refreshed token is emitted as a weak `ETag` through
+   `SetConcurrencyETag` (`:120`), which the entity and use-case controllers inherit from
    `ApiControllerBase` (`Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:136`; the
    OAuth and service-info bases derive `ControllerBase` directly, `OAuthControllerBase.cs:56`,
    `ServiceInfoControllerBase.cs:30`), so a client can
@@ -300,7 +311,15 @@ Ship the generic write side as four additive pieces plus a registration helper.
   named in the comment at `.../MMCA.ADC.Conference.Application/DependencyInjection.cs:150`) beside
   `AddEntityCrud`, and `UpdateSpeakerHandler`
   (`.../Speakers/UseCases/Update/UpdateSpeakerHandler.cs:17`, base `UpdateEntityCommandHandler`
-  `:22`) beside `AddEntityUpdate` (`DependencyInjection.cs:165`). An
+  `:22`) beside `AddEntityUpdate` (`DependencyInjection.cs:165`). Store's Sales module keeps three
+  more beside its `AddEntityUpdateVerb` calls for `InventoryItem`
+  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:106`,
+  `:107`, `:112`, scan `:90`), each a subclass of the verb-discriminated `UpdateEntityHandler`:
+  `IncreaseInventoryHandler`
+  (`.../Inventory/UseCases/Adjust/IncreaseInventoryHandler.cs:38`, base `:44`),
+  `DecreaseInventoryHandler` (`.../Adjust/DecreaseInventoryHandler.cs:23`, base `:29`) and
+  `SetInventoryHandler` (`.../Inventory/UseCases/Set/SetInventoryHandler.cs:39`, base `:45`). That
+  makes eight kept update handlers in all. An
   aggregate whose lifecycle is guarded rather than plain CRUD keeps its own handlers, and no
   migration is asked of anyone.
 - **A gated read cannot live on a `[PublicCachedReads]` controller.** The attribute matches an
@@ -743,3 +762,48 @@ framework and the consumer registrations. Anchors inside the earlier Revisions a
    base `:347`, payload base `:415`, `BuildResult` `:446`); ADC `UpdateSessionHandler.cs:19` (base
    `:23`), `UpdateEventHandler.cs:19` (base `:23`), `AddRoomHandler.cs:24` (base `:29`); Store
    `ProcessPaymentWebhookHandler.cs:30` (still a direct `ICommandHandler`, `:34`).
+
+## Revision (2026-12-18)
+
+Re-verified against current source. No decision changed: the generic commands, the registration
+helpers and the conditional-write helpers behave as recorded. What moved is the PUT action, which
+carries a read-scope check this record did not describe, the default load of the update and delete
+handlers, which applies a registered caller scope, the body's list of kept update handlers, and line
+positions. Anchors inside the earlier Revisions are left as recorded.
+
+1. **The PUT honors the caller's read scope.** `CrudEntityControllerBase.UpdateAsync` calls the
+   inherited `RefuseOutOfScopeWriteAsync` before it dispatches the command
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/CrudEntityControllerBase.cs:106-111`;
+   declared at
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AggregateRootEntityControllerBase.cs:170`),
+   so a write to an entity the read specification excludes answers the same 404 as `GET {id}`. A
+   controller whose writes are deliberately broader than its reads overrides
+   `ScopeWritesToReadSpecification` (default `true`, `:136`) to `false`, and the check then lets the
+   write proceed (`:172-175`). When an `IEntityScopeProvider<TEntity, TIdentifierType>` is registered
+   for the entity, the action skips the check (`HandlersApplyScope`, `:144-145`) because the handler
+   applies the scope (item 2). Decision 6 now says so.
+2. **The update and delete handlers load inside a registered scope.** The default `LoadAsync` of the
+   mutate workflow
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:152-160`)
+   and of `DeleteEntityHandler`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/DeleteEntityHandler.cs:102-123`)
+   goes through `EntityScope.LoadAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/Scoping/EntityScope.cs:73-97`),
+   which filters by the id and the caller's scope in one query, so an out-of-scope target answers
+   `NotFound` like a missing one. With no scope for the caller, the handler's own by-id load runs
+   unchanged (`:88-89`). The scope itself is recorded in ADR-033 and ADR-034.
+3. **The Trade-offs list names all eight kept update handlers.** It listed the four beside
+   `AddEntityCrud` and ADC's `UpdateSpeakerHandler`, while the Status and the 2026-12-06 Revision
+   count eight. It now adds Store Sales' `IncreaseInventoryHandler`, `DecreaseInventoryHandler` and
+   `SetInventoryHandler`, which keep their verbs beside `AddEntityUpdateVerb`. The count is
+   unchanged.
+4. Anchors re-verified against current source: the entity-keyed marker
+   (`ICacheInvalidating.cs:40-43`); Helpdesk `ChangeTicketStatusCommand.cs:15-16`; the undecorated
+   check in `VerifyDecoratorPipeline()` (`DependencyInjection.cs:349-363`, method `:325`); the PUT's
+   dispatch and `SetConcurrencyETag` (`CrudEntityControllerBase.cs:113-115`, `:120`); Store Sales
+   `AddEntityUpdateVerb` (`MMCA.Store.Sales.Application/DependencyInjection.cs:106`, `:107`, `:112`,
+   scan `:90`), now cited in the Trade-offs. Line positions unchanged: the mutate workflow's
+   `MutateCoreAsync` (`MutateEntityHandlerBase.cs:285`, stamp `:299-310`, touch `:327-328`, save
+   `:330`). Current locations for `DeleteEntityHandler` members recorded in earlier Revisions:
+   `DeleteEntityHandler.cs:68` `HandleAsync`, `HandlerName` `:51`, `Includes` `:59`, `AsTracking`
+   `:65`, `LoadAsync` `:102`, `OnDeletingAsync` `:135`, `LogDeleted` `:147`, `UnitOfWork` `:44`.

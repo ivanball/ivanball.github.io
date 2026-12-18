@@ -4,7 +4,7 @@
 Accepted (2026-09-12). Extends [ADR-045](045-managed-file-storage-and-avatars.md) from images to
 documents: the framework gains a document content sniffer, a blob-name sanitizer and stored response
 headers, and ADC gains a `SessionAsset` aggregate that uses them. ADR-045's avatar-only scope
-statement ("no other managed uploads exist") is superseded by this record. Revised 2026-10-01 (the upload-options overload is abstract and the template then enabled on-upload malware scanning by default, reversed 2026-10-28; see Revision below). Revised 2026-10-06: all three delete paths schedule blob removal inside the delete's transaction, so there is no post-commit tail. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: the file upload action now runs a claim-level pre-check that refuses a caller with neither a speaker_id claim nor the manage capability before the handler (the per-session decision stays in the handler), and anchors were refreshed. Revised 2026-10-26: the Azure storage implementation now lives in the MMCA.Common.Azure adapter and the S3 and GCS adapters implement the same abstract options overload, and anchors were refreshed. Revised 2026-10-28: the template now writes Defender for Storage, on-upload malware scanning included, off by default as a 2026-10-26 cost decision, the parameter switches the whole plan, and scanning also needs a subscription-level plan only the subscription owner can enable, so Part 5 and the scanning trade-off were rewritten and anchors refreshed. Revised 2026-11-23: the gateway's path-scoped body-size raise is now a dedicated YARP route with a per-route MaxRequestBodySize rather than Program.cs code, the duplicated-literal trade-off counts the gateway and UI.Web copies, and anchors were refreshed. Revised 2026-12-06: Part 5 no longer claims an account-scoped data-plane grant in the template covers the session-assets container (the template declares none; bootstrap-identities.ps1 grants Storage Blob Data Contributor per identity and per container), the UI.Web literal's test is named correctly as SameOriginApiProxySettingsTests, and anchors were refreshed. Revised 2026-12-08: anchors refreshed after the template's storage, data-plane comment and Defender settings blocks and the identifier alias moved.
+statement ("no other managed uploads exist") is superseded by this record. Revised 2026-10-01 (the upload-options overload is abstract and the template then enabled on-upload malware scanning by default, reversed 2026-10-28; see Revision below). Revised 2026-10-06: all three delete paths schedule blob removal inside the delete's transaction, so there is no post-commit tail. Revised 2026-10-07: anchors refreshed after the v1.233.0 release. Revised 2026-10-21: the file upload action now runs a claim-level pre-check that refuses a caller with neither a speaker_id claim nor the manage capability before the handler (the per-session decision stays in the handler), and anchors were refreshed. Revised 2026-10-26: the Azure storage implementation now lives in the MMCA.Common.Azure adapter and the S3 and GCS adapters implement the same abstract options overload, and anchors were refreshed. Revised 2026-10-28: the template now writes Defender for Storage, on-upload malware scanning included, off by default as a 2026-10-26 cost decision, the parameter switches the whole plan, and scanning also needs a subscription-level plan only the subscription owner can enable, so Part 5 and the scanning trade-off were rewritten and anchors refreshed. Revised 2026-11-23: the gateway's path-scoped body-size raise is now a dedicated YARP route with a per-route MaxRequestBodySize rather than Program.cs code, the duplicated-literal trade-off counts the gateway and UI.Web copies, and anchors were refreshed. Revised 2026-12-06: Part 5 no longer claims an account-scoped data-plane grant in the template covers the session-assets container (the template declares none; bootstrap-identities.ps1 grants Storage Blob Data Contributor per identity and per container), the UI.Web literal's test is named correctly as SameOriginApiProxySettingsTests, and anchors were refreshed. Revised 2026-12-08: anchors refreshed after the template's storage, data-plane comment and Defender settings blocks and the identifier alias moved. Revised 2026-12-18: anchors refreshed after the Conference host, the Bicep template, the identity bootstrap script and two delete command files shifted lines.
 
 ## Context
 A speaker finishes a talk and forty people want the deck. Until now ADC's only answer was
@@ -136,14 +136,14 @@ safe precisely because a blob name carries a fresh asset id and therefore never 
 
 **5. Storage reuses ADR-045 with its own container, and downloads go straight to the blob.** The
 Conference service registers the same `AddAzureBlobFileStorage`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:280`) against a new **public-read
-`session-assets` container** on the existing storage account (`MMCA.ADC/infra/main.bicep:2063-2069`,
-container name injected at `:3026`). The template declares no data-plane role assignment for it,
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:284`) against a new **public-read
+`session-assets` container** on the existing storage account (`MMCA.ADC/infra/main.bicep:2083-2089`,
+container name injected at `:3095`). The template declares no data-plane role assignment for it,
 or for any container: the deploy identity lacks `roleAssignments/write` (ADR-061), so
 `MMCA.ADC/scripts/security/bootstrap-identities.ps1` grants Storage Blob Data Contributor per
-identity and per container, the Conference identity on `session-assets` alone (`:21-22`, `:94`,
-grant `:259`; template comment `main.bicep:2085-2090`). The older app-setting comment above the
-container-name injection (`main.bicep:3022-3024`) still mentions an account-scoped grant covering
+identity and per container, the Conference identity on `session-assets` alone (`:21-22`, `:96`,
+grant `:262`; template comment `main.bicep:2105-2110`). The older app-setting comment above the
+container-name injection (`main.bicep:3091-3093`) still mentions an account-scoped grant covering
 both containers; no such resource remains in the template. The blob name is
 `{eventId}/{sessionId}/{assetId}/{sanitized-file-name}`
 (`UploadSessionAssetHandler.cs:93-95`), which is what makes a public container acceptable: the GUID
@@ -154,10 +154,10 @@ Where storage is not configured, the null default stands and an upload fails wit
 posture. Microsoft Defender for Storage, on-upload malware scanning included, is switched as a whole
 by the bicep parameter `enableSessionAssetMalwareScanning`, **defaulting to false** since 2026-10-26
 as a cost decision (`MMCA.ADC/infra/main.bicep:162-163`). The settings resource is declared
-unconditionally (`:2102-2118`) and writes both the plan's `isEnabled` (`:2106`) and
-`malwareScanning.onUpload.isEnabled` (`:2109`) from that parameter, so the default actively writes
-the plan off instead of leaving an earlier plan running under an incremental deploy (`:2096-2098`);
-when it is on, the per-GB scanning cost is bounded by a 50 GB monthly cap (`:2110`). The parameter
+unconditionally (`:2122-2138`) and writes both the plan's `isEnabled` (`:2126`) and
+`malwareScanning.onUpload.isEnabled` (`:2129`) from that parameter, so the default actively writes
+the plan off instead of leaving an earlier plan running under an incremental deploy (`:2116-2118`);
+when it is on, the per-GB scanning cost is bounded by a 50 GB monthly cap (`:2130`). The parameter
 alone does not give scanning: its description records that on-upload scanning never activated on
 this subscription because it needs the subscription-level DefenderForStorageV2 plan, which only the
 subscription owner can enable, and says to set it true only together with that plan (`:162`). The
@@ -166,11 +166,11 @@ content gate is the control; malware scanning, where enabled, is defence in dept
 **6. Blob removal is an internal command scheduled in the delete's transaction.** Deleting the row and deleting the bytes are
 two different systems, so the second is scheduled as the durable internal command
 `Conference.DeleteSessionAssetBlob.v1`
-(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/SessionAssets/UseCases/DeleteSessionAssetBlob/DeleteSessionAssetBlobInternalCommand.cs:28-29`)
+(`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/SessionAssets/UseCases/DeleteSessionAssetBlob/DeleteSessionAssetBlobInternalCommand.cs:30-32`)
 on [ADR-114](114-internal-commands-durable-job-queue.md)'s queue, mirroring what Identity already
 does for avatars. Four paths schedule it: an asset delete
 (`.../SessionAssets/UseCases/Delete/DeleteSessionAssetHandler.cs:63-74`, before the save at `:76`;
-the command is `ITransactional`, `DeleteSessionAssetCommand.cs:16`), a session delete
+the command is `ITransactional`, `DeleteSessionAssetCommand.cs:17`), a session delete
 (`.../Sessions/UseCases/Delete/DeleteSessionHandler.cs:44-47` opens the transaction, and
 `OnDeletingAsync` at `:56-92` soft-deletes the assets in the same save, `:71-79`, and schedules their
 blobs, `:81-89`), an event delete
@@ -276,7 +276,7 @@ an attendee "materials posted" notification on a bookmarked session.
   a stored deck has been transformed, so a payload the sniffer's format rules admit is a payload the
   container serves. The sniffer bounds the format, not the content; Defender for Storage exists for
   exactly that residue, but the template writes it off by default as a cost decision
-  (`MMCA.ADC/infra/main.bicep:163`, `:2106`, `:2109`), and on-upload scanning also needs a
+  (`MMCA.ADC/infra/main.bicep:163`, `:2126`, `:2129`), and on-upload scanning also needs a
   subscription-level plan only the subscription owner can enable (`:162`), so the posture the
   template deploys is format-checked but not malware-scanned.
 - **Blob cleanup is eventually consistent.** Every delete path commits the blob-removal row with the
@@ -562,6 +562,26 @@ data-plane grants in the operator script are unchanged; only the anchors below m
    `onUpload.isEnabled` `:2109`, cap `:2110`, comment `:2095-2101` with the incremental-deploy
    sentence `:2096-2098`). The Conference service registration
    `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:280` is unmoved.
+
+## Revision (2026-12-18)
+Re-verified against current source. The audited claims hold in substance: the public-read container,
+the per-identity, per-container data-plane grants in the operator script, the template's Defender for
+Storage default (off) with the 50 GB cap, and the durable blob-removal command are unchanged. Only
+the anchors below moved, so the 2026-12-08 list no longer holds for them.
+
+1. Anchors re-verified against current source: the Conference service registration
+   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:284` (comment `:280-283`); the
+   public-read container `MMCA.ADC/infra/main.bicep:2083-2089` (name `:2085`, `publicAccess: 'Blob'`
+   `:2087`), its container name injected at `:3095` with the stale account-scoped grant comment at
+   `:3091-3093`; the no-role-assignment comment `:2105-2110` (ADR-061 `:2107`); the scanning
+   parameter `:163` and its description `:162` (unmoved); the settings resource `:2122-2138`
+   (`isEnabled` `:2126`, `onUpload.isEnabled` `:2129`, cap `:2130`, comment `:2115-2121` with the
+   incremental-deploy sentence `:2116-2118`); in
+   `MMCA.ADC/scripts/security/bootstrap-identities.ps1` the Conference container entry `:96` and the
+   container grant `:262` (header `:21-22` unmoved); the internal command
+   `DeleteSessionAssetBlobInternalCommand.cs:30-32` (name attribute `:30`, record `:32`) and
+   `ITransactional` on `DeleteSessionAssetCommand.cs:17`; and the v1.210.0 breaking change at
+   `MMCA.Common/CHANGELOG.md:3000-3001` (release heading `:2938`).
 
 ## Related
 [ADR-045](045-managed-file-storage-and-avatars.md) (the storage abstraction, the image path this

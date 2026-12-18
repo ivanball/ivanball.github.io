@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -291,7 +292,11 @@
           routes &quot;the only two&quot; (the comment half stays ungated), and anchors are
           refreshed after the gateway, AppHost, bicep, <code>GatewaySettings</code> and <code>RouteMapTests</code> edits that moved
           them. Revised 2026-12-08: anchors refreshed after the ADC bicep edits that moved the gateway address
-          book.</p>
+          book. Revised 2026-12-18: the Trade-offs now record three framework request transforms rather than
+          one (a trace-header stamp and two header removals) and align with the header-only transforms ADR-088
+          accepts, the Context and section 2 limit the single-owner rule to the path-prefix-to-cluster mapping,
+          and anchors are refreshed after the <code>GatewaySettings</code>, Store AppHost and bicep edits that
+          moved them.</p>
           <h2 id="context">Context</h2>
           <p>Before this record, both gateways built their route table by hand, in code. ADC made 26
           <code>MapForwarder</code> calls and Store made 10. Neither host called <code>AddReverseProxy</code> or <code>LoadFromConfig</code>, and neither <code>appsettings.json</code> had
@@ -324,10 +329,10 @@
           because it is the duplication a reader assumes exists. The Aspire AppHost holds references and
           start-ordering, expressed as one <code>WithMmcaGateway(6001, ...)</code> call naming the services the gateway
           references and waits for (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:364-367</code>,
-          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:311-320</code>), and the bicep templates hold
+          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:312-321</code>), and the bicep templates hold
           <code>services__&lt;name&gt;__http__0</code> environment variables on the gateway container app
-          (<code>MMCA.ADC/infra/main.bicep:3502-3505</code>, <code>MMCA.Store/infra/main.bicep:2927-2929</code>). Both are <strong>address
-          books</strong>: service name to URL, with no path prefix anywhere in them. They answer &quot;where does
+          (<code>MMCA.ADC/infra/main.bicep:3579-3582</code>, <code>MMCA.Store/infra/main.bicep:2979-2981</code>). Both are <strong>address
+          books</strong>: service name to URL, with no mapping of paths to services. They answer &quot;where does
           <code>conference</code> resolve&quot; and never &quot;what reaches conference&quot;, so neither is a second route table and
           neither should become one.</p>
           <p>Per-route behavior was hand-written too, and that is where the two repositories had silently diverged.
@@ -367,14 +372,25 @@
           deployable.</p>
           <h3 id="2-what-stays-where-stated-so-it-stops-being-rediscovered">2. What stays where, stated so it stops being rediscovered</h3>
           <ul>
-          <li><strong><code>ReverseProxy</code> configuration owns the routes.</strong> It is the only place a path prefix appears.</li>
-          <li><strong>The AppHost owns dev orchestration.</strong> References and <code>WaitFor</code> ordering for local F5, nothing about
-          paths.</li>
+          <li><strong><code>ReverseProxy</code> configuration owns the routes.</strong> It is the only place a path prefix is mapped to a
+          cluster.</li>
+          <li><strong>The AppHost owns dev orchestration.</strong> References and <code>WaitFor</code> ordering for local F5, no code that
+          maps paths to services.</li>
           <li><strong>bicep owns deployment topology.</strong> The <code>services__&lt;name&gt;__http__0</code> variables that make the
-          service-discovery names resolve in Azure Container Apps, nothing about paths.</li>
+          service-discovery names resolve in Azure Container Apps, no setting that maps paths to
+          services.</li>
           </ul>
-          <p>The rule is that a path prefix belongs to exactly one file per gateway. An address book is not a route
-          table, and the two must not converge.</p>
+          <p>The rule is that the mapping of a path prefix to a cluster belongs to exactly one file per gateway. An
+          address book is not a route table, and the two must not converge. A path can still be named elsewhere
+          for another purpose without becoming a second table: <code>GatewayRateLimiting:BypassPathPrefixes</code> lists
+          <code>/hubs</code> in ADC (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:25</code>) and <code>/Payments</code> in Store
+          (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:20</code>) to exempt them from the edge
+          limiter, and Store&#39;s AppHost gives the Stripe CLI the gateway&#39;s <code>/Payments/webhook</code> URL as its forward
+          target (<code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:109</code>). None of those settings decides
+          which service a path reaches. AppHost comments do describe it in prose: Store&#39;s says the Gateway routes
+          <code>/Payments/*</code> to Sales (<code>:230-232</code>), and ADC&#39;s ties <code>/hubs/notifications</code> to the Notification service
+          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:124-125</code>). Those comments route nothing, and like
+          every comment about the table they are ungated.</p>
           <h3 id="3-routemaptests-is-the-drift-gate-in-both-repositories">3. <code>RouteMapTests</code> is the drift gate, in both repositories</h3>
           <p>ADC&#39;s <code>RouteMapTests</code> is the enumeration of the configured table rather than a hand-typed parallel
           list, and it covers every route rather than 23 of 26. A behavioral theory drives each pinned route
@@ -416,10 +432,10 @@
           <code>MmcaGateway:ClusterRequestOverrides[clusterId]</code>, then <code>MmcaGateway:ClusterRequestDefaults</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/Configuration/GatewayClusterProfileConfigFilter.cs:59-74</code>,
           precedence stated at <code>:9-17</code>). A <code>GatewayClusterRequestProfile</code> carries <code>Version</code>, <code>VersionPolicy</code>,
-          <code>ActivityTimeout</code> and <code>AllowResponseBuffering</code> (<code>.../MMCA.Common.Gateway/GatewaySettings.cs:88</code>, <code>:94</code>,
-          <code>:97</code>, <code>:100</code>), declared once in <code>ClusterRequestDefaults</code> (<code>:23</code>) and narrowed per cluster in
+          <code>ActivityTimeout</code> and <code>AllowResponseBuffering</code> (<code>.../MMCA.Common.Gateway/GatewaySettings.cs:97</code>, <code>:103</code>,
+          <code>:106</code>, <code>:109</code>), declared once in <code>ClusterRequestDefaults</code> (<code>:23</code>) and narrowed per cluster in
           <code>ClusterRequestOverrides</code> (<code>:30</code>). The version pair is text rather than typed, so a mistyped value
-          fails at startup with a message naming the cluster instead of binding to a silent default (<code>:102-141</code>).
+          fails at startup with a message naming the cluster instead of binding to a silent default (<code>:111-150</code>).
           Whatever the merge resolves reaches the forwarder as stated: dropping one cluster to HTTP/1.1 is a
           statement in that cluster&#39;s own profile, never a switch applied over the loaded table
           (<code>GatewayClusterProfileConfigFilter.cs:18-22</code>). Both gateways declare their shared profile in that
@@ -510,12 +526,16 @@
           most likely to behave subtly differently, and they are also the two routes whose failure is least
           visible: a websocket that will not upgrade and a webhook that Stripe silently retries.</li>
           <li><strong>YARP config exposes transforms the code path never used.</strong> A richer surface is available at the
-          moment the table becomes easy to edit, and header or path transforms at the gateway are exactly the
-          edge behavior <a href="088-gateway-edge-responsibilities.html">ADR-088</a> declines to own. Nothing prevents one
-          from appearing in a route entry. (2026-08-27: one framework transform now exists, stamping the
-          selected route and cluster onto the forwarded request, and ADR-088 narrows its decline to name it
-          as the one deliberate exception. The residual stands for route-entry transforms, which are still
-          ungated.)</li>
+          moment the table becomes easy to edit. <a href="088-gateway-edge-responsibilities.html">ADR-088</a> declines path
+          rewriting, body rewriting and response shaping at the gateway, and accepts header-only request
+          transforms where each has a stated reason. Nothing prevents any other transform from appearing in a
+          route entry. The framework itself installs request transforms through <code>AddMmcaGateway</code>, three by
+          default: one stamps the selected route and cluster onto the forwarded request, one removes the
+          edge limiter&#39;s bypass headers, and one removes a client-supplied tenant header unless
+          <code>MmcaGateway:ForwardTenantHeader</code> is true
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:119-126</code>). Only
+          the first adds headers, and these three are the ones ADR-088 accepts. The residual stands for
+          route-entry transforms, which are still ungated.</li>
           <li><strong>Two repositories must land the same shape or the divergence simply moves.</strong> The Store timeout gap
           was the proof that a per-gateway habit does not propagate. Both landed the shape, and one smaller
           difference survived it: Store&#39;s route-map suite had no <code>IProxyConfig</code> completeness check, closed by
@@ -750,6 +770,42 @@
           <code>:100</code>) and both <code>RouteMapTests</code> anchors still hold. The 2026-12-06 revision&#39;s ADC bicep anchors
           are superseded by these.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. No decision changed: both gateways still call
+          <code>AddReverseProxy().LoadFromConfig(...)</code> with <code>AddMmcaGateway</code> and
+          <code>AddServiceDiscoveryDestinationResolver</code>, the tables still hold 45 ADC routes over five clusters and
+          18 Store routes over three, <code>HttpResilienceDefaults.TotalRequestTimeout</code> is still 90 seconds under the
+          shared 100-second <code>ActivityTimeout</code>, and both bicep gateway address books still carry bare
+          <code>http://&lt;app&gt;</code> destinations with no path prefix. Two statements moved.</p>
+          <ol>
+          <li>The Trade-offs said one framework transform exists. <code>AddMmcaGateway</code> installs three by default:
+          <code>GatewayTraceHeaderTransformProvider</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:119</code>), which
+          stamps the route and cluster; <code>GatewayBypassHeaderTransformProvider</code> (<code>:120</code>), which removes the
+          edge limiter&#39;s trusted-caller and synthetic-traffic headers; and
+          <code>GatewayTenantHeaderTransformProvider</code> (<code>:123-126</code>), which removes the client&#39;s tenant header
+          (<code>Tenancy:HeaderName</code>, default <code>X-Tenant-Id</code>) unless <code>MmcaGateway:ForwardTenantHeader</code> is true
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:59</code>, false by default). The
+          tenant removal is recorded under 1.342.0 (<code>MMCA.Common/CHANGELOG.md:108</code>), both consumers pin
+          1.346.0 (<code>MMCA.ADC/Directory.Packages.props:186</code>, <code>MMCA.Store/Directory.Packages.props:45</code>), and
+          neither gateway&#39;s <code>appsettings.json</code> sets the opt-out. The Trade-offs also no longer say ADR-088
+          declines header transforms as such: it declines path rewriting, body rewriting and response
+          shaping, and accepts these three header-only transforms.</li>
+          <li>Section 2 said <code>ReverseProxy</code> configuration is the only place a path prefix appears. What it
+          exclusively owns is the mapping from prefix to cluster, and the section now says so, naming the
+          rate-limit bypass prefixes and Store&#39;s Stripe CLI forward target as paths that appear elsewhere
+          without routing anything, and the AppHost comments that describe a route in prose. The Context&#39;s
+          description of the AppHost and bicep as holding no path prefix anywhere is narrowed the same way:
+          they hold no mapping of paths to services, though bicep alert queries also name gateway paths
+          (<code>MMCA.ADC/infra/main.bicep:495</code>, <code>:988</code>; <code>MMCA.Store/infra/main.bicep:410</code>, <code>:771</code>).</li>
+          <li>Anchors re-verified against current source: <code>GatewayClusterRequestProfile</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:97</code>, <code>:103</code>, <code>:106</code>, <code>:109</code>,
+          parse errors at <code>:111-150</code>); the Store AppHost gateway block
+          (<code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:312-321</code>); and the bicep gateway address
+          books (<code>MMCA.ADC/infra/main.bicep:3579-3582</code>, inside <code>gatewayApp</code> at <code>:3511</code>;
+          <code>MMCA.Store/infra/main.bicep:2979-2981</code>, inside <code>gatewayApp</code> at <code>:2908</code>). The 2026-12-06 and
+          2026-12-08 revisions&#39; anchors for these are superseded.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="008-service-extraction-topology.html">ADR-008</a> (amended: the Gateway keeps the route-to-service map it
           was given, now expressed as configuration rather than as forwarder registrations),
@@ -791,6 +847,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

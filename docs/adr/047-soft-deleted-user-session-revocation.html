@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -293,7 +294,7 @@
           marker write is confirmed by a shared-store read-back that throws after one retry, a lock whose
           marker did not land answers 503, <code>ICacheService.GetFromSharedStoreAsync</code> has no default body, and
           anchors are refreshed. Revised 2026-12-08: anchors refreshed after a one-line shift in the pipeline
-          builder.</p>
+          builder. Revised 2026-12-18: anchors refreshed after the MMCA.Common v1.343.0 adoption in the apps.</p>
           <h2 id="context">Context</h2>
           <p>Soft-delete is the framework&#39;s default deletion model (ADR-005): <code>AuditableBaseEntity.Delete()</code> sets
           <code>IsDeleted = true</code> and EF global query filters hide the row, but the record survives for audit,
@@ -427,7 +428,7 @@
           (<code>SoftDeletedUserMiddleware.cs:119-126</code>; the method remarks at <code>:51-67</code>): Identity is the source of
           truth. Resolving the validator as a constructor/parameter dependency would instead 500 every
           request in those services. MMCA.Helpdesk wires the same pipeline
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:160</code>) but hosts only a Tickets module and
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:163</code>) but hosts only a Tickets module and
           registers no validator, so it takes the same marker-only path.</li>
           <li><strong>The marker also carries a lock, and only the marker rejects a locked user&#39;s issued tokens.</strong> The
           same key means &quot;deleted or locked&quot; (<code>SoftDeletedUserCache.cs:6-12</code>). An administrator&#39;s lock writes
@@ -506,10 +507,10 @@
           the commit only when the command is not <code>ITransactional</code>; under an <code>ITransactional</code> command the
           marker and the <code>afterCommit</code> actions run before the transaction commits (the base summary,
           <code>DeleteUserHandlerBase.cs:22-25</code>). Both apps&#39; <code>DeleteUserCommand</code> is <code>ITransactional</code>, ADC&#39;s
-          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:21</code>)
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:22</code>)
           and Store&#39;s
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:24</code>,
-          its remarks at <code>:10-17</code>), so in both the marker precedes the commit. The base&#39;s own
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:27</code>,
+          its remarks at <code>:12-19</code>), so in both the marker precedes the commit. The base&#39;s own
           remarks give the reason (<code>:40-43</code>): the post-save <code>afterCommit</code> tail is unbounded app work
           (deleting a blob, calling storage) that can be slow or throw, and every second it takes is a second
           the deleted account&#39;s token still works, so revoking first bounds the exposure to the cache round
@@ -1130,6 +1131,18 @@
           invariant between this step and <code>RateLimiting</code>, <code>ViewAsGuard</code> or <code>Authorization</code>, so those stay
           held only by the fitness function.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision, the marker-only path on Helpdesk and the
+          <code>ITransactional</code> delete commands in both apps are unchanged. Only line anchors in the consumer repos
+          moved.</p>
+          <ol>
+          <li><strong>Anchors re-verified against current source:</strong> Helpdesk <code>app.UseCommonMiddlewarePipeline()</code>
+          <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:163</code> (from <code>:160</code>; Helpdesk still
+          registers no <code>ISoftDeletedUserValidator</code>); the <code>ITransactional</code> marker on <code>DeleteUserCommand</code>, ADC
+          <code>MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:22</code> (from <code>:21</code>) and
+          Store <code>MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:27</code> (from
+          <code>:24</code>), with Store&#39;s remarks at <code>:12-19</code> (from <code>:10-17</code>).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1158,6 +1171,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -290,7 +291,9 @@
           2026-12-06: both FeatureGate decorators delegate to the shared internal <code>FeatureFlagGate</code>, and the
           <code>FeatureFlagOverrides</code> table is mapped by a registered model contributor (ADR-148) rather than a
           gate inside <code>ApplicationDbContext</code>; anchors refreshed. Revised 2026-12-08: anchors refreshed after
-          <code>ApplicationDbContext</code> was split into partial files and the package, UI and changelog lines moved.</p>
+          <code>ApplicationDbContext</code> was split into partial files and the package, UI and changelog lines moved.
+          Revised 2026-12-18: anchors refreshed after the <code>AddAPI</code> registration, the
+          model-contributor enumeration and the release-note headings moved.</p>
           <h2 id="context">Context</h2>
           <p>The apps need to decouple <em>release</em> from <em>deploy</em>: ship code dark, flip a kill switch, or roll a feature
           out to a percentage of users without a redeploy. A flag has to be enforceable at <strong>two</strong> different points
@@ -303,7 +306,7 @@
           <h2 id="decision">Decision</h2>
           <p>Standardize on <strong><code>Microsoft.FeatureManagement</code></strong>, configured from the <code>&quot;FeatureManagement&quot;</code> configuration
           section and registered once in <code>AddAPI</code>
-          (<code>services.AddFeatureManagement()</code> + <code>services.AddSingleton&lt;IDisabledFeaturesHandler, DisabledFeatureHandler&gt;()</code>, <code>MMCA.Common.API/DependencyInjection.cs:109-112</code>), with the built-in
+          (<code>services.AddFeatureManagement()</code> + <code>services.AddSingleton&lt;IDisabledFeaturesHandler, DisabledFeatureHandler&gt;()</code>, <code>MMCA.Common.API/DependencyInjection.cs:110-113</code>), with the built-in
           <strong>Percentage / TimeWindow / Targeting</strong> filters available for progressive rollout. The same flag <em>name</em>
           is enforced at two independent surfaces:</p>
           <ul>
@@ -369,7 +372,7 @@
           off only while no override exists for it.</li>
           <li><strong>Only the Targeting filter is sticky per user.</strong> Filters are evaluated locally in each process.
           <code>AddAPI</code> registers <code>CurrentUserTargetingContextAccessor</code> through <code>WithTargeting</code> unconditionally
-          (<code>MMCA.Common.API/DependencyInjection.cs:110-111</code>), so in a host that goes through <code>AddAPI</code> a
+          (<code>MMCA.Common.API/DependencyInjection.cs:111-112</code>), so in a host that goes through <code>AddAPI</code> a
           Targeting-filter rollout gives a signed-in user the same answer across requests and replicas, keyed
           on the targeting id: the <code>sub</code> (or mapped <code>NameIdentifier</code>) claim, falling back to <code>Identity.Name</code>
           when a principal carries neither (<code>MMCA.Common.API/FeatureManagement/CurrentUserTargetingContextAccessor.cs:116</code>).
@@ -758,6 +761,25 @@
           <code>:125-126</code>), the role groups are built at <code>:110-112</code> and the targeting id is at <code>:116</code>. The stale
           anchors inside the earlier Revisions stay as written.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision is unchanged: both surfaces answer <code>404</code>, the edge
+          writes its own &quot;Feature not available&quot; ProblemDetails, both decorators delegate to <code>FeatureFlagGate</code>,
+          <code>AddAPI</code> wires the targeting context unconditionally, and the override layer stays opt-in. No behavior
+          moved; only anchors did, and the earlier Revisions stay as written.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the <code>AddAPI</code> registration at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:110-113</code>
+          (<code>AddHttpContextAccessor</code> <code>:110</code>, <code>WithTargeting</code> <code>:111-112</code>, <code>DisabledFeatureHandler</code> <code>:113</code>,
+          singleton rationale <code>:104-109</code>). <code>ApplicationDbContext</code> enumerates the registered
+          <code>IModelContributor</code> services at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:64-68</code>
+          (relational engines only, filtered by <code>AppliesTo</code>, ordered by <code>Phase</code>) and applies them in
+          <code>ApplyModelContributors</code> at <code>:189-196</code>, called at <code>:163</code> for the before-entity-passes phase the
+          override contributor uses and at <code>:180</code> for the after-entity-passes phase. The release notes are
+          the <code>[1.281.0]</code> sections, at <code>MMCA.Common/CHANGELOG.md:1484</code> and <code>MMCA.Common/UPGRADING.md:1152</code>
+          (the reloadable-feature-flags block at <code>:1189</code>, its steps from <code>:1192</code>); both move with every
+          release, so find them by version heading.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -785,6 +807,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

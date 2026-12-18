@@ -26,7 +26,8 @@ also needs an enum value, a context, configuration types, connection-string sett
 case and a design-time method), and anchors refreshed after the v1.337.0 release. Revised
 2026-12-08: decision 9 lists the whole PostgreSQL tier (outbox partial indexes, batched delete,
 internal-command lane, broker transport and lease renewal), the namespace-cycle note describes the
-scheduler's model contributor, and anchors refreshed after the v1.341.0 release.
+scheduler's model contributor, and anchors refreshed after the v1.341.0 release. Revised 2026-12-18:
+anchors refreshed after the v1.346.0 release.
 
 ## Context
 The framework has shipped three database engines since its first release: SQL Server, Azure Cosmos DB
@@ -93,7 +94,7 @@ and differing from it only where the server forces a difference.**
    `PhysicalDbContextFactory` delegates to its `CreateDbContext`
    (`.../DbContexts/Factory/PhysicalDbContextFactory.cs:32`, `PostgreSQLDataSourceEngine.cs:85`) and
    `ApplyConfigurationsForEntitiesInContext` reads its `EntityConfigurationInterface`
-   (`.../DbContexts/ApplicationDbContext.Model.cs:200`, `PostgreSQLDataSourceEngine.cs:30`). When an
+   (`.../DbContexts/ApplicationDbContext.Model.cs:207`, `PostgreSQLDataSourceEngine.cs:30`). When an
    `INpgsqlDataSourceConfigurator` is registered, `UseNpgsql` receives the shared `NpgsqlDataSource`
    for the physical source's connection string instead of the string itself; with none registered the
    connection-string call is unchanged
@@ -253,12 +254,12 @@ and differing from it only where the server forces a difference.**
     60, while Npgsql reuses whatever it was handed for the whole interval (`:16-21`). Both send the token
     as the password, so both reject a connection string below `SSL Mode=Require`
     (`RdsIamAuthenticationConfigurator.cs:110-117`, `CloudSqlIamAuthenticationConfigurator.cs:100-107`)
-    and expect no password in it (`MMCA.Common/CHANGELOG.md:1738`, `:1744`). Neither reaches SQL Server:
+    and expect no password in it (`MMCA.Common/CHANGELOG.md:1846`, `:1852`). Neither reaches SQL Server:
     RDS and Cloud SQL offer no IAM database authentication for it
     (`AwsServiceCollectionExtensions.cs:99-100`, `GcpServiceCollectionExtensions.cs:89-90`), so an RDS
-    SQL Server password connection string stays in Secrets Manager (`MMCA.Common/CHANGELOG.md:1738`).
+    SQL Server password connection string stays in Secrets Manager (`MMCA.Common/CHANGELOG.md:1846`).
     The PostgreSQL tier covers a periodic password provider and the PostgreSql broker transport
-    (`MMCA.Common/CHANGELOG.md:1751`).
+    (`MMCA.Common/CHANGELOG.md:1859`).
 
 ### Rollout: the Helpdesk canary and the template axis
 Both live in MMCA.Helpdesk, outside the framework: a framework capability lands in a release, and a
@@ -319,13 +320,13 @@ The shape follows from the alternatives that were weighed and declined:
 - **Every consumer's package graph gains `Npgsql.EntityFrameworkCore.PostgreSQL`.** It is referenced
   unconditionally from `MMCA.Common.Infrastructure`, exactly as the Cosmos, SQLite and SQL Server
   providers are: a host that configures no PostgreSQL connection string never builds the context, so
-  the cost is one entry in a lock file (`MMCA.Common.Infrastructure.csproj:67`). A direct `Npgsql`
+  the cost is one entry in a lock file (`MMCA.Common.Infrastructure.csproj:69`). A direct `Npgsql`
   reference lands on `MMCA.Common.Aspire` for its own readiness check
-  (`MMCA.Common.Aspire.csproj:32`, pinned at `MMCA.Common/Directory.Packages.props:429`; it takes
-  no third-party health-check package directly, `:422-428`), and `Aspire.Hosting.PostgreSQL` on
-  `MMCA.Common.Aspire.Hosting` for the resource type (`MMCA.Common.Aspire.Hosting.csproj:25`).
+  (`MMCA.Common.Aspire.csproj:34`, pinned at `MMCA.Common/Directory.Packages.props:435`; it takes
+  no third-party health-check package directly, `:428-434`), and `Aspire.Hosting.PostgreSQL` on
+  `MMCA.Common.Aspire.Hosting` for the resource type (`MMCA.Common.Aspire.Hosting.csproj:27`).
   That integration still brings `AspNetCore.HealthChecks.NpgSql` 9.0.0 in transitively
-  (`MMCA.Common.Aspire.Hosting/packages.lock.json:139`, `:1471`), so an AppHost's package graph
+  (`MMCA.Common.Aspire.Hosting/packages.lock.json:139`, `:1472`), so an AppHost's package graph
   carries it even though no framework code calls it.
 - **Npgsql versions on its own cadence.** One `MmcaNpgsqlVersion` property versions both `Npgsql`
   and the EF provider and follows the EF Core MAJOR per target framework: 10.0.4 on net10.0 and
@@ -350,7 +351,7 @@ The shape follows from the alternatives that were weighed and declined:
   `ScheduledJobModelContributor.Configure(ModelBuilder, DataSource engine)` in the Scheduling
   namespace (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobModelContributor.cs:30-51`),
   which receives the engine as a value from the context's contributor loop
-  (`.../DbContexts/ApplicationDbContext.Model.cs:182-189`, the call at `:187`), so no lambda on the
+  (`.../DbContexts/ApplicationDbContext.Model.cs:189-196`, the call at `:194`), so no lambda on the
   context captures it. The note is kept so the next engine passes the engine as a value too.
 - **No shipped application runs on PostgreSQL.** The framework's own tier proves the provider and
   the advisory Helpdesk canary above proves a generated `--database postgresql` app builds and
@@ -570,6 +571,21 @@ note describes the current scheduler mapping.
    `:1738` (`AddAwsRdsIamAuthentication`), `:1744` (`AddCloudSqlIamAuthentication`) and `:1751`
    (PostgreSQL tier); `MMCA.Common/Directory.Packages.props:48`, `:59` (`MmcaNpgsqlVersion`), `:429`
    (`Npgsql`), `:422-428` (readiness-check drivers note), `:18-21` unchanged.
+
+## Revision (2026-12-18)
+Re-verified against current source. The engine decision, its mapping, its timestamp handling, its
+readiness check and its rationale are unchanged; only line anchors moved after the v1.342.0 to
+v1.346.0 releases.
+
+1. Anchors re-verified against current source: `ApplicationDbContext.Model.cs:207`
+   (`EntityConfigurationInterface`, read inside `ApplyConfigurationsForEntitiesInContext` at `:205`,
+   Decision 2) and `:189-196` (the contributor loop, its `Configure` call at `:194`, Trade-offs);
+   the v1.257.0 entries (section at `MMCA.Common/CHANGELOG.md:1838`) at `:1846`
+   (`AddAwsRdsIamAuthentication`), `:1852` (`AddCloudSqlIamAuthentication`) and `:1859` (PostgreSQL
+   tier), Decision 10; `MMCA.Common/Directory.Packages.props:435` (`Npgsql`) and `:428-434`
+   (readiness-check drivers note); `MMCA.Common.Infrastructure.csproj:69`,
+   `MMCA.Common.Aspire.csproj:34` and `MMCA.Common.Aspire.Hosting.csproj:27` (the three package
+   references); `MMCA.Common.Aspire.Hosting/packages.lock.json:1472` (`:139` unchanged), Trade-offs.
 
 ## Related
 [ADR-006](006-database-per-service.md) (one sealed context per engine, one instance per database),

@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -276,6 +277,8 @@
           adopted by ADC&#39;s check-in page), the never-throws contract now rethrows the caller&#39;s own callback
           exception, and the scanner, package and check-in anchors are refreshed. Revised 2026-12-08: the MAUI
           continuous session is recorded as applying the same <code>RepeatScanFilter</code> as the default body, and the
+          package anchors are refreshed. Revised 2026-12-18: <code>MMCA.Common.UI</code> is recorded as multi-targeting
+          <code>net10.0</code> and <code>net11.0</code>, the licensing rationale no longer cites a live MassTransit pin, and the
           package anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>ADC&#39;s badge check-in feature (<a href="072-qr-badge-check-in-and-points.html">ADR-072</a>) needs two things that
@@ -292,9 +295,10 @@
           still has to be completable. And a camera is the first capability whose mere availability costs
           something outside the code, since Android <code>CAMERA</code> and iOS <code>NSCameraUsageDescription</code> are declarations
           an app store reviewer reads.</p>
-          <p>Two constraints bound the implementation. <code>MMCA.Common.UI</code> is a single-target net10.0 Razor class
-          library that must stay WebAssembly-compatible, so a QR generator that reaches for <code>System.Drawing</code> or a
-          native imaging asset is not available to it. And the pair is not conference-specific: a loyalty or
+          <p>Two constraints bound the implementation. <code>MMCA.Common.UI</code> is a Razor class library that
+          builds for <code>net10.0</code> and <code>net11.0</code> (<a href="141-two-framework-lines-from-one-tree.html">ADR-141</a>) and must stay
+          WebAssembly-compatible on both, so a QR generator that reaches for <code>System.Drawing</code> or a native imaging
+          asset is not available to it. And the pair is not conference-specific: a loyalty or
           ticket-redemption flow in MMCA.Store would want the identical two halves, so building them inside ADC
           would be the app-local duplication ADR-042 exists to prevent.</p>
           <h2 id="decision">Decision</h2>
@@ -389,7 +393,7 @@
           </ul>
           <p>Packaging follows ADR-042 exactly: <code>QRCoder</code> 1.9.0 is a <code>MMCA.Common.UI</code> dependency and
           <code>ZXing.Net.Maui.Controls</code> 0.10.4 (MIT) a <code>MMCA.Common.UI.Maui</code> one, both pinned in
-          <code>MMCA.Common/Directory.Packages.props</code> (<code>:280</code>, <code>:317</code>), and the MAUI package keeps its
+          <code>MMCA.Common/Directory.Packages.props</code> (<code>:286</code>, <code>:323</code>), and the MAUI package keeps its
           windows-job build and pack.</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -413,9 +417,12 @@
           infrastructure belongs to the framework and app-specific behavior stays in the app. A QR display
           component and a barcode reader are the former by construction: ADC&#39;s check-in feature supplies only the
           payload format and the verification, both of which stay in ADC (ADR-072).</li>
-          <li><strong>ZXing.Net.MAUI is MIT and is the maintained option.</strong> Licensing is a decided axis in this workspace
-          (ADR-016 pins MassTransit to v8 precisely because v9 is commercial), and a permissive license on a
-          package that ships inside a published framework package is not negotiable. The alternative,
+          <li><strong>ZXing.Net.MAUI is MIT and is the maintained option.</strong> Licensing is a decided axis in this workspace:
+          ADR-016 keeps the pattern of holding a dependency below the major where its license turns commercial
+          (MassTransit v8 was the last instance, and none applies today), and
+          <a href="118-message-transport-library-policy.html">ADR-118</a> records the removal of MassTransit and the ban on
+          it. A permissive license on a package that ships inside a published framework package is not
+          negotiable. The alternative,
           hand-writing a camera preview and decoder per platform, is a large amount of code to own for a feature
           measured in one screen.</li>
           </ul>
@@ -585,6 +592,23 @@
           <li>Anchors re-verified against current source: <code>MMCA.Common/Directory.Packages.props:280</code> (QRCoder
           1.9.0) and <code>:317</code> (ZXing.Net.Maui.Controls 0.10.4).</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. No decision changed, and both package versions are unchanged
+          (QRCoder 1.9.0, ZXing.Net.Maui.Controls 0.10.4); the Context&#39;s target-framework statement and the
+          licensing example in the Rationale are corrected, and the package anchors moved.</p>
+          <ol>
+          <li>The Context now states that <code>MMCA.Common.UI</code> builds for <code>net10.0</code> and <code>net11.0</code>. The project sets
+          no target framework of its own (<code>MMCA.Common.UI.csproj:2-7</code>) and is on neither exception list
+          (<code>MMCA.Common/build/Frameworks.props:27</code>, <code>:33</code>), so it takes <code>MmcaNetVersions</code> (<code>:23</code>) through
+          <code>MMCA.Common/Directory.Build.props:6-8</code> (ADR-141). The WebAssembly constraint is unchanged
+          (<code>MMCA.Common.UI.csproj:10</code>, <code>:52-53</code>).</li>
+          <li>The ZXing rationale no longer says that ADR-016 pins MassTransit to v8. MassTransit is banned by
+          <code>MassTransit_MustNotBeReferenced</code> (<code>DependencyVersionTestsBase.cs:13</code>, ADR-118), and ADR-016 keeps
+          the license-boundary pattern with no current instance. The licensing argument for ZXing is
+          unaffected.</li>
+          <li>Anchors re-verified against current source: <code>MMCA.Common/Directory.Packages.props:286</code> (QRCoder
+          1.9.0) and <code>:323</code> (ZXing.Net.Maui.Controls 0.10.4).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="042-device-capability-abstraction.html">ADR-042</a> (the capability pattern this extends: contract in
           <code>MMCA.Common.UI</code>, native implementation in <code>MMCA.Common.UI.Maui</code>, override after <code>AddUIShared</code>),
@@ -617,6 +641,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

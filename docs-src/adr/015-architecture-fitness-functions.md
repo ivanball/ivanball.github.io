@@ -87,6 +87,11 @@ allowed with a reason. See Amendment (2026-12-07, MMCA.Common 1.339.0) at the en
 Revised 2026-12-08: `build-and-test` is one of twelve required merge gates on MMCA.Common `main`, not
 eight as the 2026-08-18 entry counts; the consumer build guard anchor is refreshed. See Revision
 (2026-12-08) at the end.
+Revised 2026-12-18: `build-and-test` is one of thirteen required merge gates, `coverage-risk`
+([ADR-147](147-test-gaps-risk-ratchets-and-traceability.md)) being the thirteenth; four shipped
+additions to the rule library are recorded (source-file length, entity read scope, request
+authorization and reserved log-template names), and the shipped public API baselines are re-counted
+at v1.346.0. See Revision (2026-12-18) at the end.
 
 ## Context
 The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
@@ -1275,6 +1280,59 @@ longer holds, and one anchor in the Decision moved.
    `MmcaEnforceConsumerLayerBoundaries` still at
    `MMCA.Common/Source/Build/MMCA.Common.Shared.targets:67`. The `:91` cite inside the Revision
    (2026-12-06) entry stays as recorded.
+
+## Revision (2026-12-18): four rule-library additions, thirteen required gates, re-counted baselines
+
+Re-verified against current source. The four enforcement layers the Decision describes are unchanged.
+The rule library gained three test bases, and one rule that an existing base runs, since v1.339.0. The
+required-gate count moved again, and the shipped public API baselines grew.
+
+1. **Four additions to the rule library (v1.340.0 to v1.345.0).** Paths are relative to
+   `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/`.
+   - **Source-file length** (v1.340.0). `SourceFileLengthTestsBase`
+     (`Bases/Governance/Layout/SourceFileLengthTestsBase.cs:11`) fails on a hand-written `.cs` file
+     under `Source/` longer than `MaxLines`, 400 by default (`:20`), through
+     `ArchitectureRules.SourceFilesStayShort`
+     (`Rules/Governance/Layout/ArchitectureRules.SourceFileLength.cs:34`). A repo may list its existing
+     offenders in a baseline file (`BaselinePath`, `:26`) that only shrinks. All four repos subclass it:
+     MMCA.Common, MMCA.ADC and MMCA.Store with a baseline, MMCA.Helpdesk with none.
+   - **Entity read scope** (v1.342.0). `EntityReadScopeDeclarationTestsBase`
+     (`Bases/Api/EntityReadScopeDeclarationTestsBase.cs:31`) fails on a concrete controller built on
+     `EntityControllerBase` that never says who may read its rows (`:72`). A controller declares it by
+     overriding a read-scope hook, by `[PublicCachedReads]`, by a reviewed entry or, since v1.343.0, by
+     an `IEntityScopeProvider` for its entity (`:48`, `:126`). A stale reviewed entry fails (`:84`),
+     and so does a scan below the repo's floor (`:98`). MMCA.ADC, MMCA.Store and MMCA.Helpdesk
+     subclass it; MMCA.Common covers the base with fixture self-tests only
+     (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Api/EntityReadScopeDeclarationTestsBaseTests.cs:130`).
+   - **Request authorization** (v1.343.0). `RequestAuthorizationDeclarationTestsBase`
+     (`Bases/Security/RequestAuthorizationDeclarationTestsBase.cs:24`) fails on a concrete command or
+     query that neither implements `IRequiresPermission` nor carries
+     `[AuthorizationNotRequired("reason")]`, or that declares both (`:51`), with the same stale-entry
+     and floor facts (`:68`, `:82`). The authorization decorators deny only requests with the
+     permission marker, so a request with no declaration runs for any caller a gRPC service, an event
+     handler or an internal command admits. All four repos subclass it.
+   - **Reserved log-template names** (v1.345.0).
+     `ArchitectureRules.LogTemplatesAvoidReservedPropertyNames`
+     (`Rules/Observability/ArchitectureRules.LogTemplates.cs:26`) fails on a `[LoggerMessage]` template
+     that uses `{EventId}`, which the logger's own `EventId` overwrites. It runs as a fact of
+     `NamingConventionTestsBase` (`Bases/Governance/NamingConventionTestsBase.cs:44`), so MMCA.ADC,
+     MMCA.Store and MMCA.Helpdesk inherit it through their existing subclasses. MMCA.Common does not
+     subclass that base and calls the rule directly
+     (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/LogTemplateReservedNameTests.cs:18`).
+2. **`build-and-test` is one of thirteen required gates, not twelve.** `MMCA.Common/CONTRIBUTING.md:60`
+   reads "The thirteen required merge gates are:" and still lists `build-and-test` first (`:61`). The
+   added gate is `coverage-risk` (`CONTRIBUTING.md:72-74`, job at
+   `MMCA.Common/.github/workflows/ci.yml:668`), recorded in
+   [ADR-147](147-test-gaps-risk-ratchets-and-traceability.md). This supersedes the count in the
+   Revision (2026-12-08), which stays as recorded.
+3. **The public API baselines hold 12,332 shipped declarations at v1.346.0**, still across 29 projects
+   and with every unshipped file header-only. This supersedes the 11,665 figure of the Revision
+   (2026-11-23).
+4. Anchors re-verified against current source: the architecture counts `MMCA.Common/FACTS.md:98` and
+   `:101` (the `:51` / `:54` and `:81` / `:84` pointers in earlier Status sentences land elsewhere in
+   that file); the `[1.336.0]` and `[1.335.0]` entries the Revision (2026-12-06) cites, now at
+   `MMCA.Common/CHANGELOG.md:218` and `:240`. The anchors in the Decision still resolve. Anchors inside
+   earlier dated sections stay as recorded.
 
 ## Related
 ADR-009 (resilience gate), ADR-010 (event-version gate), ADR-016 (MassTransit pin gate, and the

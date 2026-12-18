@@ -33,7 +33,9 @@ Revised 2026-12-06: the analyzers-off note is scoped to the ubuntu pack job (the
 analyzers on the tag), the Trade-offs add the tag-format, CHANGELOG, MAUI workload-pin and two-SBOM
 gates and drop the stale audit remark, the Helpdesk exchange is recorded as SHA-pinned and
 owner-guarded, and every `release.yml` anchor is re-pinned. Revised 2026-12-08: anchors refreshed
-after the `ci.yml` canaries moved to `:717` and `:958`.
+after the `ci.yml` canaries moved to `:717` and `:958`. Revised 2026-12-18: the GitHub Packages
+mirror note no longer claims prerelease restores (`release.yml` refuses a prerelease tag), and the
+`release.yml` anchors are refreshed after the exact-SDK pin in the publish jobs (v1.343.0).
 
 ## Context
 The `MMCA.Common.*` packages have shipped to GitHub Packages since the first release (the package
@@ -66,25 +68,25 @@ Every release publishes to **both** registries, from the same tag, in the same w
 pack jobs that gate, then two publish jobs that push, see Trade-offs).
 
 - `release.yml` keeps its `dotnet nuget push` to `https://nuget.pkg.github.com/ivanball/index.json`
-  (`release.yml:235`, `:494`), and adds a second push to `https://api.nuget.org/v3/index.json`
-  with `--skip-duplicate` (`release.yml:257`, `:511`). The workflow runs in two stages
+  (`release.yml:237`, `:498`), and adds a second push to `https://api.nuget.org/v3/index.json`
+  with `--skip-duplicate` (`release.yml:259`, `:515`). The workflow runs in two stages
   (`release.yml:13-22`): a `pack` job (ubuntu, `release.yml:24-25`) and a `pack-maui` job
-  (windows, `release.yml:327-328`) hold `contents: read` only (`release.yml:30-31`, `:333-334`)
+  (windows, `release.yml:329-330`) hold `contents: read` only (`release.yml:30-31`, `:335-336`)
   and run every step that runs repository or package code (`release.yml:13-15`), then hand the
   packed files as an artifact to `publish` (`release.yml:185`) and `publish-maui`
-  (`release.yml:448`). Both publish jobs run on ubuntu (`release.yml:187`, `:450`), check out and
+  (`release.yml:450`). Both publish jobs run on ubuntu (`release.yml:187`, `:452`), check out and
   build nothing, and only download, attest and push.
   Both publish jobs push to both registries, so when both succeed (see Trade-offs) the lockstep
   release stays whole across every published id: the packable projects in `MMCA.Common.slnx`
   (`MMCA.Common.slnx:12-52`) pack in the ubuntu job, and `MMCA.Common.UI.Maui` packs in the windows
   job (ADR-042 splits the MAUI package into its own job) and is pushed from ubuntu by
-  `publish-maui` (`release.yml:446-450`). `MMCA.Common/FACTS.md:20-52` is the source of truth for
+  `publish-maui` (`release.yml:448-452`). `MMCA.Common/FACTS.md:20-52` is the source of truth for
   that set, and the workflow comment that introduces the MAUI pack job points at it rather than
-  restating a count (`release.yml:323-326`). A `github-release` job (`release.yml:266-267`) needs
+  restating a count (`release.yml:325-328`). A `github-release` job (`release.yml:268-269`) needs
   both publish jobs, so the GitHub release is created only after every push succeeded.
 - **Authentication to nuget.org is trusted publishing, not a stored API key.** Each publishing job
   requests a GitHub OIDC token (`permissions: id-token: write`) and exchanges it through
-  `NuGet/login`, pinned by commit SHA with a `# v1` comment (`release.yml:248`, `:502`), for an API
+  `NuGet/login`, pinned by commit SHA with a `# v1` comment (`release.yml:250`, `:506`), for an API
   key valid for one hour, immediately before the push. No long-lived credential exists in the
   repository. nuget.org itself now marks API keys "Not recommended" and
   redirects its own API-keys page to trusted publishing.
@@ -95,10 +97,10 @@ pack jobs that gate, then two publish jobs that push, see Trade-offs).
 - **One policy covers both jobs**, because it keys on the workflow file rather than the job. Each
   job still needs its own `id-token: write` permission and its own exchange: a short-lived key is
   single-use and cannot cross a job boundary.
-- The nuget.org steps are guarded by `github.repository_owner == 'ivanball'` (`release.yml:247`,
-  `:254`, `:501`, `:508`), so a fork skips the trusted-publishing exchange it can never satisfy
+- The nuget.org steps are guarded by `github.repository_owner == 'ivanball'` (`release.yml:249`,
+  `:256`, `:505`, `:512`), so a fork skips the trusted-publishing exchange it can never satisfy
   instead of failing on it. The guard covers the nuget.org steps only. The GitHub Packages push
-  target is hardcoded to the `ivanball` namespace (`release.yml:235`, `:494`), which a fork's own
+  target is hardcoded to the `ivanball` namespace (`release.yml:237`, `:498`), which a fork's own
   `GITHUB_TOKEN` has no write scope for, so a fork's run reaches that push and fails there. Releasing
   from a fork is therefore not a path this workflow supports on either registry.
 - **The `MMCA.` ID prefix reservation has been granted** (2026-07-28), so the ids are protected from
@@ -110,7 +112,8 @@ pack jobs that gate, then two publish jobs that push, see Trade-offs).
 - **nuget.org is the documented install path.** The README already installs with a plain
   `dotnet add package` and carries the nuget.org badges, and the getting-started guide is moved onto
   the same path in this change. GitHub Packages is retained as a mirror, not deprecated: it is where
-  prerelease and internal-consumer restores keep working with no change.
+  internal-consumer restores keep working with no change (MMCA.ADC and MMCA.Store map `MMCA.*` to
+  it in their `nuget.config`).
 - Package listing metadata is treated as part of the deliverable, not an afterthought:
   `PackageProjectUrl`, `PackageIcon`, and `PackageTags` are set once in `Directory.Build.props`,
   which also packs the icon and sets `PackageReadmeFile`. Each package's `Description` and its
@@ -124,10 +127,10 @@ pack jobs that gate, then two publish jobs that push, see Trade-offs).
   documentation, because the reader concludes the project is broken rather than that the registry is
   unusual. Every other adoption improvement is downstream of this one.
 - **Publishing to both costs one workflow step.** There is no maintenance split: the nupkgs from
-  each pack job's one pack step (`release.yml:152-155`, `:416-419`) are the bytes its publish job
+  each pack job's one pack step (`release.yml:152-155`, `:418-421`) are the bytes its publish job
   sends to both feeds, so the registries receive identical content whenever both pushes succeed.
-  Each publish job pushes to GitHub Packages (`release.yml:235`, `:494`) before the nuget.org login
-  and push (`release.yml:246-257`, `:500-511`), so a failed nuget.org step leaves GitHub Packages
+  Each publish job pushes to GitHub Packages (`release.yml:237`, `:498`) before the nuget.org login
+  and push (`release.yml:248-259`, `:504-515`), so a failed nuget.org step leaves GitHub Packages
   ahead until the release is re-run.
 - **A credential that cannot be stored cannot be leaked.** A stored key would also have carried a
   365-day maximum lifetime, and expiry is the failure mode a presence check cannot catch: the secret
@@ -146,40 +149,40 @@ pack jobs that gate, then two publish jobs that push, see Trade-offs).
 ## Trade-offs
 - **A published version can never be withdrawn.** nuget.org allows unlisting, not deletion. A bad
   release is now permanent public history, which raises the stakes on the release gates. Inside
-  `release.yml`, both publishing jobs declare `environment: release` (`release.yml:193`, `:455`), so
+  `release.yml`, both publishing jobs declare `environment: release` (`release.yml:193`, `:457`), so
   each waits on that environment's protection rules (a required reviewer and a `v*` deployment
   policy, stated in the `publish` comment at `release.yml:190-192`), which are configured in
   repository settings and are therefore not reviewable from this repository. Both pack jobs first
-  refuse any tag that is not exactly `vMAJOR.MINOR.PATCH` (`release.yml:37-47`, `:337-348`), and
+  refuse any tag that is not exactly `vMAJOR.MINOR.PATCH` (`release.yml:37-47`, `:339-350`), and
   both refuse to continue unless the tagged commit is an
-  ancestor of `origin/main` (`release.yml:62-70`, `:363-372`), because a `v*` tag is the one ref
+  ancestor of `origin/main` (`release.yml:62-70`, `:365-374`), because a `v*` tag is the one ref
   pushed outside the branch-protection flow; both restore `--locked-mode` (`release.yml:117`,
-  `:399`), so an irreversible push cannot carry a transitive version nobody reviewed; both run
-  the same fail-closed vulnerability audit action (`release.yml:131-136`, `:403-408`); and both run
-  the SBOM hard gate (`release.yml:161-167`, `:421-429`). The ubuntu pack job also refuses a tag
+  `:401`), so an irreversible push cannot carry a transitive version nobody reviewed; both run
+  the same fail-closed vulnerability audit action (`release.yml:131-136`, `:405-410`); and both run
+  the SBOM hard gate (`release.yml:161-167`, `:423-431`). The ubuntu pack job also refuses a tag
   whose version has no non-empty `CHANGELOG.md` section (`release.yml:78-93`) and adds a test floor
   of `--minimum-expected-tests 22500` (`release.yml:150`); `pack-maui` runs no tests, and installs
-  the MAUI workload at the version pinned in `MAUI_WORKLOAD_VERSION` (`release.yml:9-11`, `:392`).
+  the MAUI workload at the version pinned in `MAUI_WORKLOAD_VERSION` (`release.yml:9-11`, `:394`).
   Both publish jobs attest build provenance on the bytes they push (`release.yml:217-222`,
-  `:477-482`). The ubuntu pack build turns analyzers off (`release.yml:125`), so for the main set
+  `:479-484`). The ubuntu pack build turns analyzers off (`release.yml:125`), so for the main set
   the analyzers and the remaining gates run on the merged pull request rather than on the tag; the
-  MAUI build does not pass that switch (`release.yml:414`), so its analyzers do run on the tag. The
+  MAUI build does not pass that switch (`release.yml:416`), so its analyzers do run on the tag. The
   ancestry assertion is what makes the PR-only checks cover the tagged tree: its comment names the
   FACTS drift gate, the Helpdesk consumer canary (`ci.yml:717`, `consumer-source-build`), the
   package-consumption canary (`ci.yml:958`, `package-consumption`), ui-e2e and the perf gate
-  (`release.yml:54-61`, `:355-362`), and lists the vulnerability audit among the checks the tag
+  (`release.yml:54-61`, `:357-364`), and lists the vulnerability audit among the checks the tag
   re-runs. The `github-release` job repeats the tag-format and CHANGELOG checks
-  (`release.yml:295-298`, `:304-314`) and refuses to create a release without exactly two SBOMs
-  (`release.yml:315-320`), but it runs after the pushes, so those checks guard the GitHub release
+  (`release.yml:297-300`, `:306-316`) and refuses to create a release without exactly two SBOMs
+  (`release.yml:317-322`), but it runs after the pushes, so those checks guard the GitHub release
   only, not the registries.
 - **A gate failure blocks every push, but a push failure can still leave a release
   half-published.** `publish` and `publish-maui` both declare `needs: [pack, pack-maui]`
-  (`release.yml:186`, `:449`), so no registry receives any package of the lockstep set until every
+  (`release.yml:186`, `:451`), so no registry receives any package of the lockstep set until every
   gate in both pack jobs has passed. The two publish jobs do not need each other, so they run in
   parallel after both pack jobs, and each waits on its own `release` approval (`release.yml:193`,
-  `:455`): a push failure in one, or one approval withheld, does not stop the other's pushes. The
+  `:457`): a push failure in one, or one approval withheld, does not stop the other's pushes. The
   lockstep release is whole only when both publish jobs succeed, which is also the condition for the
-  `github-release` job (`release.yml:266-267`).
+  `github-release` job (`release.yml:268-269`).
 - **Two registries can report different availability.** nuget.org indexing lags a push by minutes,
   so immediately after a release the two feeds disagree briefly. Consumers pinned to exact versions
   are unaffected; anyone restoring the newest version within that window may not see it yet.
@@ -389,6 +392,32 @@ reservation live on nuget.org and are not re-verified from source.
 1. Anchors re-verified against current source: the Helpdesk consumer canary (`ci.yml:717`,
    `consumer-source-build`) and the package-consumption canary (`ci.yml:958`,
    `package-consumption`), re-pointed in the Trade-offs.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision is unchanged: every release still gates in two
+pack jobs that both publish jobs need, then pushes to GitHub Packages and, behind the owner guard,
+logs in through the SHA-pinned `NuGet/login` and pushes to nuget.org with `--skip-duplicate`. What
+moved is line numbers in `release.yml`, where the comment on the exact SDK pin in each publish job
+(`release.yml:224-230`, `:486-492`) grew by two lines in v1.343.0, plus one statement of detail. The
+trusted-publishing policy details and the prefix reservation live on nuget.org and are not
+re-verified from source.
+
+1. The Decision no longer says GitHub Packages serves prerelease restores: both pack jobs refuse any
+   tag that is not exactly `vMAJOR.MINOR.PATCH` (`release.yml:43`, `:346`), so the workflow publishes
+   no prerelease to either registry. The internal-consumer half holds: MMCA.ADC
+   (`nuget.config:17-18`) and MMCA.Store (`nuget.config:17-18`) map `MMCA.*` to GitHub Packages.
+2. Anchors re-verified against current source: the GitHub Packages pushes (`release.yml:237`,
+   `:498`), the SHA-pinned `NuGet/login` lines (`:250`, `:506`), the owner guards (`:249`, `:256`,
+   `:505`, `:512`), the login and push pairs (`:248-259`, `:504-515`), the nuget.org pushes (`:259`,
+   `:515`), `github-release` (`:268-269`) with its tag, CHANGELOG and two-SBOM checks (`:297-300`,
+   `:306-316`, `:317-322`), the MAUI pack job comment (`:325-328`), `pack-maui` (`:329-330`) with
+   its `contents: read` (`:335-336`), tag-format check (`:339-350`), ancestry comment and assertion
+   (`:357-364`, `:365-374`), workload install (`:394`), locked-mode restore (`:401`), vulnerability
+   audit (`:405-410`), build (`:416`), pack step (`:418-421`) and SBOM gate (`:423-431`), and
+   `publish-maui` (`:448-452`) with its environment declaration (`:457`) and provenance attestation
+   (`:479-484`). Unchanged: every `release.yml` anchor up to `:222`, the CI canaries (`ci.yml:717`,
+   `:958`), the published set (`MMCA.Common/FACTS.md:20-52`), the packable projects
+   (`MMCA.Common.slnx:12-52`) and the Helpdesk exchange (`release-templates.yml:153-162`).
 
 ## Related
 ADR-016 (lockstep versioning: every package ships at one version, so both registries receive the

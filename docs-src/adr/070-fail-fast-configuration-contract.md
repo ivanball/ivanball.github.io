@@ -64,6 +64,11 @@ consumer hosts take the escape seven times and no consumer module does (`Session
 the chain); ADC's Application layer names eighteen `IOptions` injections across sixteen classes;
 `SmtpEmailSender` has one constructor; ADC's web host reaches `/client-config` through
 `UseMmcaBlazorWebPipeline`; source citations re-anchored.
+Revised 2026-12-18: inventory re-counted to fifty-one framework registrations and eighteen custom
+validators (`OriginSigningSettings` added, reaching every host; ADR-150 owns it); `McpSettings` is read
+through `IOptionsMonitor<T>`, so its per-tool entries (not `Mcp:Enabled`) take effect on a reload; more
+setter-bearing types are named, as are the overloads that take settings built in code; source citations
+re-anchored.
 
 ## Context
 Every host in the workspace reads a dozen or more configuration sections: connection strings, SMTP,
@@ -85,7 +90,8 @@ hosting concerns taking an `IOptions<T>` constructor parameter drags that pipeli
 
 ## Decision
 **Bind every settings section through a validating chain that runs at startup, and read the bound
-value through `IOptions<T>` of the concrete settings class.**
+value through `IOptions<T>` of the concrete settings class** (one section, `McpSettings`, is read through
+`IOptionsMonitor<T>` instead; see below).
 
 - **One binding shape, used everywhere.**
   `AddOptions<T>().Bind(configuration.GetSection(T.SectionName)).ValidateDataAnnotations().ValidateOnStart()`
@@ -96,15 +102,16 @@ value through `IOptions<T>` of the concrete settings class.**
   `:62-65`, `:67-70`, `:72-75`, `:77-80`).
   `ValidateOnStart()` is the load-bearing link: without it the annotations are evaluated lazily on first
   resolution, which is exactly the first-use failure the contract exists to prevent.
-- **The framework owns the base set.** Twenty-seven sections are bound on this chain in the
-  Infrastructure package (two, `MachineClientSettings` and `CacheKeyPrefixOptions`, drop
-  `ValidateDataAnnotations()` and rely on a validator; see Rationale). Twenty-six sit in its `DependencyInjection` partial class, which spans nine files:
+- **The framework owns the base set.** Twenty-eight sections are bound on this chain in the
+  Infrastructure package (three, `MachineClientSettings`, `CacheKeyPrefixOptions` and
+  `OriginSigningSettings`, drop `ValidateDataAnnotations()` and rely on a validator; see Rationale).
+  Twenty-six sit in its `DependencyInjection` partial class, which spans nine files:
   `DependencyInjection.cs` and its `.Caching`, `.Auth`, `.Jobs`, `.Notifications`, `.FeatureFlags`,
   `.MachineClients`, `.Persistence` and `.Messaging` parts (the last holds `AddBrokerMessaging`,
-  `DependencyInjection.Messaging.cs:63`, which registers no options chain of its own and reads the
-  `MessageBus` section back with a plain `Get<MessageBusSettings>()` at `:69` to pick the transport; the
-  validated chain for that section is the one in `AddInfrastructure`), and the twenty-seventh sits in the
-  package's webhook registration (below). Eleven sit directly inside `AddInfrastructure`
+  `DependencyInjection.Messaging.cs:66`, which reads the `MessageBus` section back with a plain
+  `Get<MessageBusSettings>()` at `:72-73` to pick the transport; the validated chain for that section is
+  the one in `AddInfrastructure`). The other two sit in the package's webhook registration and its origin
+  signing registration (both below). Eleven sit directly inside `AddInfrastructure`
   (the method starting at
   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:60`; `ConnectionStringSettings`
   `:80-83`, `SmtpSettings` `:106-109`, `PersistenceSettings` `:157-160`, `OutboxSettings` `:162-165`,
@@ -112,11 +119,19 @@ value through `IOptions<T>` of the concrete settings class.**
   `RefreshSessionSettings` `:193-196`, `ViewAsSettings` `:223-226`, `MessageBusSettings` `:253-256`,
   `JwksSettings` `:258-261`), a twelfth arrives through the
   private `AddInternalCommands` helper that `AddInfrastructure` calls (`:320`): `InternalCommandsSettings`
-  (`DependencyInjection.Jobs.cs:153-157`, the helper starting at `:151`), and three more arrive through the
+  (`DependencyInjection.Jobs.cs:157-161`, the helper starting at `:151`), a thirteenth, `OriginSigningSettings`
+  (`Messaging/OriginSigning/OriginSigningRegistration.cs:27-29`), arrives through the `AddOriginSigning` call
+  that the same helper makes first (`DependencyInjection.Jobs.cs:155`), and three more arrive through the
   `services.AddCaching(configuration)` call that `AddInfrastructure` itself makes (`:153`):
   `CacheKeyPrefixOptions` (`DependencyInjection.Caching.cs:47-49`, its validator registered at `:50-51`),
   `CacheSettings` (`:53-56`) and `QueryCachePipelineSettings` (`:58-61`).
-  Those fifteen reach every host that registers the package, and so does a twenty-eighth Infrastructure
+  `AddBrokerMessaging` makes the same `AddOriginSigning` call on a broker provider
+  (`DependencyInjection.Messaging.cs:106`), and the helper returns early when the signer is already
+  registered (`OriginSigningRegistration.cs:22-25`), so the chain is registered once.
+  [ADR-150](150-authenticated-origin-on-background-hops.md) owns origin signing; the consequence here is
+  that an unusable signing configuration stops the host at startup instead of surfacing on the first
+  background hop.
+  Those sixteen reach every host that registers the package, and so does a twenty-ninth Infrastructure
   registration that binds no section: `AddInfrastructure` puts a `CloudAdapterTripwireOptions` marker on
   the chain (`DependencyInjection.cs:289`, its validator registered at `:290-291`, the reason at
   `:284-288`, the passkey, machine-client and audit-trail reasons at
@@ -128,10 +143,10 @@ value through `IOptions<T>` of the concrete settings class.**
   `AuditTrailSaveChangesInterceptor` is not registered (`CloudAdapterTripwire.cs:107-114`). The remaining twelve sit in opt-in registration
   methods a host calls only when it wants the feature: `SchedulerSettings` in `AddScheduledJobs`
   (`DependencyInjection.Jobs.cs:39-42`), `TwoFactorSettings` in `AddTwoFactorAuthentication`
-  (`DependencyInjection.Auth.cs:50-53`), `EmailConfirmationSettings` in `AddEmailConfirmation`
-  (`DependencyInjection.Auth.cs:85-88`), `SignInLinkSettings` in `AddSignInLinks`
-  (`DependencyInjection.Auth.cs:117-120`, the method starting at `:115`), `PermissionGrantSettings` in
-  `AddStoredPermissionGrants` (`DependencyInjection.Auth.cs:185-188`), `AuditTrailSettings` in `AddAuditTrail`
+  (`DependencyInjection.Auth.cs:51-54`), `EmailConfirmationSettings` in `AddEmailConfirmation`
+  (`DependencyInjection.Auth.cs:87-90`), `SignInLinkSettings` in `AddSignInLinks`
+  (`DependencyInjection.Auth.cs:119-122`, the method starting at `:117`), `PermissionGrantSettings` in
+  `AddStoredPermissionGrants` (`DependencyInjection.Auth.cs:187-190`), `AuditTrailSettings` in `AddAuditTrail`
   (`DependencyInjection.Jobs.cs:115-118`), `TenancySettings` in `AddMultiTenancy`
   (`DependencyInjection.cs:373-379`, the method starting at `:366`), `NotificationSettings` in
   `AddNotificationInfrastructure` (`DependencyInjection.Notifications.cs:37-40`, the method starting at
@@ -141,19 +156,19 @@ value through `IOptions<T>` of the concrete settings class.**
   (`DependencyInjection.FeatureFlags.cs:67-70`, the method starting at `:49`), `MachineClientSettings`
   in `AddMachineClients` (`DependencyInjection.MachineClients.cs:42-44`, the method starting at `:38`),
   and `WebhookSettings` in `AddWebhooks`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:72-75`,
-  the method starting at `:68`). The three cache sections take the chain only when the
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:73-76`,
+  the method starting at `:69`). The three cache sections take the chain only when the
   caller passes configuration: `AddCaching` takes an optional `IConfiguration`
   (`DependencyInjection.Caching.cs:29`) and, called without one, registers `CacheSettings` and
   `QueryCachePipelineSettings` unbound (`:65-66`) and no `CacheKeyPrefixOptions` at all, so
   `IOptions<T>` resolves to the compiled-in defaults instead of failing a caller that configures no cache
   section at all. Twenty-two more registrations sit outside the Infrastructure package, eighteen of them
   on a bound section: `IdempotencySettings`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:80-83`), `JwtSettings`, bound
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:81-84`), `JwtSettings`, bound
   inside `AddCommonAuthentication`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:144-147`,
   the method starting at `:142`), `RateLimitingSettings`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:462`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:420`),
   `ApiSettings` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:56-58`, the method
   starting at `:46`),
   `SecurityHeadersSettings`, bound by the Aspire hosting package's `AddCommonSecurityHeaders`
@@ -210,10 +225,12 @@ value through `IOptions<T>` of the concrete settings class.**
   `HostIntegrationTripwireOptions` marker on it
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:65`, its validator registered at
   `:66-67`, the reason at `:61-64`) so that configuration asking for a vendor integration whose adapter
-  call was never made (an Application Insights connection string with no exporter, a vault URI with no
-  configuration source, a key-ring blob with no DataProtection sink) fails the host at startup
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs:17`).
-  Fifty framework registrations in all (the two `WebhookSettings` registrations name one options
+  call was never made (for example an Application Insights connection string with no exporter,
+  a vault URI with no configuration source, a key-ring blob with no DataProtection sink) fails the host
+  at startup
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs:17`, its thirteen
+  integration checks at `:91-156`).
+  Fifty-one framework registrations in all (the two `WebhookSettings` registrations name one options
   type and one section, and so do the two `NotificationSettings` registrations).
 - **Each service host adds one of its own**, `ApplicationSettings`, and all eight hosts across the three
   application repos reach it through one shared framework call rather than an inline copy:
@@ -223,7 +240,7 @@ value through `IOptions<T>` of the concrete settings class.**
   `Get<ModulesSettings>()` (`:71-73`) and returns it in the `ModuleHostContext` (`:81-86`), from which the
   caller hands it to `AddAPI`
   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:147`,
-  `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:117`); the `ModuleLoader` it builds at
+  `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:120`); the `ModuleLoader` it builds at
   `:75-77` takes no settings. It never registers
   `IOptions<ModulesSettings>`, since nothing resolves it and the type carries no annotations (the reason
   at `:69-70`), so like the other registration-time reads below it sits outside the exception inventory.
@@ -244,8 +261,8 @@ value through `IOptions<T>` of the concrete settings class.**
   demands a `SecretForKey` that is Base64 decoding to at least 32 bytes (`:112-134`).
   `ValidateDataAnnotations()` invokes that method, so a host configured for
   RS256 with no private key fails to boot rather than failing to sign its first token.
-- **`IOptions<T>` of the concrete settings class is the one resolution surface.** Code that needs a
-  bound section takes it at the point of use: `TokenService` takes `IOptions<JwtSettings>`
+- **`IOptions<T>` of the concrete settings class is the resolution surface, with one exception.** Code
+  that needs a bound section takes it at the point of use: `TokenService` takes `IOptions<JwtSettings>`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:75`) beside an optional
   `IOptions<JwksSettings>` that names the signing key in the token's `kid` header (`:79`),
   `SmtpEmailSender`'s single constructor (`.../Mail/SmtpEmailSender.cs:28`) takes `IOptions<SmtpSettings>`
@@ -254,31 +271,50 @@ value through `IOptions<T>` of the concrete settings class.**
   (`.../Persistence/Repositories/Factory/RepositoryFactory.cs:15`), and `EntityControllerBase` resolves
   the same options per request in its `MaxPageSize` and `MaxExportRows` accessors
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:63` and `:83`).
-  Settings classes declare `get`/`init` members
+  The exception is `McpSettings`: the MCP tool filters read
+  `IOptionsMonitor<McpSettings>.CurrentValue` on every `tools/list` and `tools/call`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs:34` and `:63`), so a configuration
+  reload that disables a tool or changes its permit count takes effect without a restart. Only the `Tools`
+  entries reload: `Mcp:Enabled` is read once, at registration (`McpHostingExtensions.cs:65-68`), and
+  decides whether the endpoint is mapped (`:119-128`), so a reload cannot turn the endpoint on or off.
+  Most settings classes declare `get`/`init` members
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Mail/SmtpSettings.cs:18-59`), so the value a
   consumer reads is one it cannot rebind, and there is no second type per section to keep in step with
-  the class the chain binds and validates. Three bound framework types keep a public setter:
+  the class the chain binds and validates. Seven bound framework types keep a public setter:
   `ModuleSettings.RemoteDependencies`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Settings/ModuleSettings.cs:37`, with no analyzer
   suppression in the file because CA2227 is off repo-wide, `MMCA.Common/.editorconfig:352-353`), every scalar member of
   `SameOriginApiProxySettings`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxySettings.cs:39`,
-  `:47`, `:83`, `:90`, `:98`; its two collections, `AdditionalTokenIssuingPaths` at `:53` and
-  `MaxRequestBodySizeByPath` at `:76`, are get-only; `GatewayAddress` is filled in by a `PostConfigure` at
-  `SameOriginApiProxyServiceExtensions.cs:60-63`), and `RegistrationSettings.CollectAddress`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/RegistrationSettings.cs:18`). Three
-  code-configured options types that bind no section also carry setters: `SessionCookieSettings`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieSettings.cs:19`, `:29`,
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxySettings.cs:40`,
+  `:48`, `:84`, `:91`, `:99`, `:108`, `:116`; its two collections, `AdditionalTokenIssuingPaths` at `:54` and
+  `MaxRequestBodySizeByPath` at `:77`, are get-only; `GatewayAddress` is filled in by a `PostConfigure` at
+  `SameOriginApiProxyServiceExtensions.cs:60-63`), `RegistrationSettings.CollectAddress`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/RegistrationSettings.cs:18`),
+  `SignInSettings` (`.../Common/Settings/SignInSettings.cs:23`, `:31`, `:37`), `SecurityHeadersSettings`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:25`, `:28`, `:31`, `:34`,
+  `:51`, `:67`, `:72`), `McpSettings.Enabled`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpSettings.cs:25`, with both members of its nested
+  `McpToolSettings`, `McpToolSettings.cs:10` and `:19`), and the three scalar members of
+  `OriginSigningSettings`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningSettings.cs:34`,
+  `:41`, `:44`). Six
+  options types that are registered with `AddOptions` but bind no section, because a host sets them in
+  code, also carry setters: `SessionCookieSettings`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieSettings.cs:19`, `:28`,
   `:38`), the three members of `OwnerOrAdminFilterOptions`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/OwnerOrAdminFilterOptions.cs:16`,
-  `:24`, `:31`), which a host sets with `services.Configure` in code, and `FallbackAuthorizationOptions.Enabled`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationOptions.cs:52`).
+  `:24`, `:31`), which a host sets with `services.Configure` in code, `FallbackAuthorizationOptions.Enabled`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/Fallback/FallbackAuthorizationOptions.cs:52`),
+  `InAppDiagnosticsOptions`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Diagnostics/InAppDiagnosticsOptions.cs:20`,
+  `:26`), `OfflineWriteQueueOptions` (`.../Services/Offline/OfflineWriteQueueOptions.cs:7`, `:14`, `:17`)
+  and `FeatureFlagAdminUIOptions.Sources` (`.../Services/Administration/FeatureFlagAdminUIOptions.cs:12`).
   Consumer settings follow the same split: ADC's `SpeakerPhotoSettings` binds `SpeakerPhotoAllowedHosts`
   as `init`
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Speakers/SpeakerPhotoSettings.cs:26`)
   but keeps a public setter on `StorageServiceUri` (`:33`), which the Conference service host fills in
   with a `Configure` from `FileStorage:ServiceUri`
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:302-306`).
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:306-310`).
 - **Fifteen exceptions in the framework, eleven of them on one shared reason: an absent section is a
   working default, not a misconfiguration.**
   `LayoutSettings` binds with `AddOptions().Bind()` and nothing after it for that reason: it is
@@ -290,10 +326,10 @@ value through `IOptions<T>` of the concrete settings class.**
   offers no new sign-in action, the reason at `:75-76`), and `NotificationBellOptions` (`:81-82`, an
   absent section leaves the compiled-in defaults, the reason at `:80`). `LegalAcceptanceOptions` binds
   the same way inside the opt-in `AddLegalAcceptance`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:153-154`), because
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:155-156`), because
   its one setting has no invalid value (any version string turns the feature on, null or whitespace
-  turns it off); the reason sits in a comment at the call (`:150-152`), and the method's XML remarks
-  (`:144-145`) add that registration asks for acceptance only while `Legal:CurrentTermsVersion` is set.
+  turns it off); the reason sits in a comment at the call (`:152-154`), and the method's XML remarks
+  (`:146-147`) add that registration asks for acceptance only while `Legal:CurrentTermsVersion` is set.
   The cloud adapter packages bind their six vendor sections with a bare `AddOptions<T>().Bind(...)` and
   no validation, in one of two orders. The four file-storage and hub methods bind first and then read
   the section back: `AzureBlobFileStorageSettings`
@@ -327,22 +363,32 @@ value through `IOptions<T>` of the concrete settings class.**
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:95-97`, the reason at
   `:93-94`), and it still counts because the result is registered for runtime resolution (`:98`). A
   plain `Get<T>()` that a registration method uses only to decide what to register, and never puts in
-  the container, is not an exception: like the `Get<MessageBusSettings>()` above, the reads of
-  `RdsIamAuthenticationSettings`
+  the container, is not an exception. Like the `Get<MessageBusSettings>()` above, such reads run while the
+  host registers its services, among them those of `RdsIamAuthenticationSettings`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:112`),
   `CloudSqlIamAuthenticationSettings`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:103`) and
-  `AmazonSqsTransportSettings`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:119`) run while the
-  host registers its services, so whatever they check (a half-set key pair, a connection string that
-  would send a token in clear) fails registration rather than first use.
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:103`),
+  `AzurePostgreSqlEntraAuthenticationSettings` and `AzureRedisEntraAuthenticationSettings`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:187-189` and
+  `:236-238`), and the broker transport settings `AmazonSqsTransportSettings`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:119`),
+  `AzureServiceBusTransportSettings`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:175`) and
+  `PostgreSqlTransportSettings`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:115`).
+  What the registration method itself checks (a half-set key pair, a Service Bus transport with no
+  namespace, a PostgreSQL connection string that would send a token in clear,
+  `AzureServiceCollectionExtensions.cs:195-197`) therefore fails registration rather than first use. The
+  Redis method checks no connection string: one that carries a password or sets `ssl=false` fails later,
+  when its connection is configured
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Redis/AzureRedisEntraAuthenticationConfigurator.cs:45-61`).
   `OwnerOrAdminFilterOptions` is the thirteenth and keeps more of the chain than the rest: it binds no
   section (hosts set it in code), is registered with `ValidateDataAnnotations()` and drops only
   `ValidateOnStart`, because its required `BypassRole` has no
   framework default (the framework knows no role names), so validating at startup would fail every host
   that never applies the filter, while validating on first resolve puts the annotation message in front of
   the host that actually uses it
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:96-97`, the reason at `:92-95`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:97-98`, the reason at `:93-96`).
   `InAppDiagnosticsOptions` is the fourteenth and takes a similar posture: it binds no section
   (`AddInAppDiagnostics` takes an optional configure callback), and its source-generated
   `InAppDiagnosticsOptionsValidator` checks the `[Range]` on `Capacity` when the options are first read,
@@ -364,9 +410,9 @@ value through `IOptions<T>` of the concrete settings class.**
   working values and, for points, an explicit zero is the documented per-rule kill switch, so no value
   an organizer could set should stop that host from booting mid-conference. ADC's Conference service binds
   `RoomCheckInSettings` the same way
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:293-294`, the reason at `:290-292`)
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:297-298`, the reason at `:294-296`)
   and `SpeakerPhotoSettings` with a `Bind` and a `Configure` that adds the service's own blob host
-  (`:300-306`, the reason at `:296-299`: a missing section is the safe default), and its Identity service
+  (`:304-310`, the reason at `:300-303`: a missing section is the safe default), and its Identity service
   binds `InviteEmailSettings`
   (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:187-188`, the reason at `:185-186`: an
   unset app-store link is left out of the invitation email). No consumer module takes the escape: ADC's
@@ -377,18 +423,18 @@ value through `IOptions<T>` of the concrete settings class.**
   section has no invalid value, and the reason belongs in a comment beside the binding rather than left
   to be inferred from its absence.
 
-**Every layer reads a bound section the same way.** Inside Infrastructure and API that is a constructor
-or per-request `IOptions<T>`: `OutboxProcessor`
+**Every layer reads a bound section the same way**, the MCP tool filters above aside.
+Inside Infrastructure and API that is a constructor or per-request `IOptions<T>`: `OutboxProcessor`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:57`),
 `BrokerEventBus` (`.../Messaging/BrokerEventBus.cs:35`), `LoginProtectionService`
-(`.../Auth/LoginProtectionService.cs:45`), `RsaJwksProvider` (`.../Auth/RsaJwksProvider.cs:24`),
+(`.../Auth/LoginProtectionService.cs:47`), `RsaJwksProvider` (`.../Auth/RsaJwksProvider.cs:24`),
 `SQLServerDbContext` (`.../Persistence/DbContexts/SQLServerDbContext.cs:36`), and `IdempotencyFilter`,
 which resolves `IOptions<IdempotencySettings>` per request
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:494`), and so does the
 framework's `/client-config` minimal-API handler, which reads `IOptions<ApiSettings>`
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs:85`)
 and which the shared Blazor web pipeline maps
-(`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:211`) when ADC's
+(`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:226`) when ADC's
 web host calls `app.UseMmcaBlazorWebPipeline`
 (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:120`). Consumer code reads its own sections the
 same way: Store's Sales Infrastructure in `StripeClientFactory.cs:38`, `StripePaymentService.cs:61` (and
@@ -430,7 +476,7 @@ constructor
 and the rest of Identity adds `ForgotPasswordHandler`
 (`.../Users/UseCases/ForgotPassword/ForgotPasswordHandler.cs:26`), `SendEmailConfirmationHandler`
 (`.../Users/UseCases/SendEmailConfirmation/SendEmailConfirmationHandler.cs:33`), `SendSignInLinkHandler`
-(`.../Users/UseCases/SendSignInLink/SendSignInLinkHandler.cs:48`), and two classes that take two each,
+(`.../Users/UseCases/SendSignInLink/SendSignInLinkHandler.cs:50`), and two classes that take two each,
 `RedeemSignInLinkHandler` (`IOptions<SignInLinkSettings>` and `IOptions<LegalAcceptanceOptions>`,
 `.../Users/UseCases/RedeemSignInLink/RedeemSignInLinkHandler.cs:50-51`) and
 `SendSignInLinkInternalCommandHandler` (`IOptions<SignInLinkSettings>` and
@@ -490,8 +536,9 @@ Only Helpdesk's Application layer names no `IOptions` at all.
 
 The contract is therefore one rule rather than two: the **fail-fast chain is mandatory for every
 section** other than the exceptions recorded above, and **`IOptions<T>` at the point of consumption is
-how every layer reads the result**, Application included. The injections listed above are conformant,
-not debt. `PasswordResetSettings` shows what the single surface buys: the framework's own base class
+how every layer reads the result** (`McpSettings` excepted), Application included. The
+injections listed above are conformant, not debt. `PasswordResetSettings` shows what reading
+the bound class directly buys: the framework's own base class
 takes it and both consumer handlers forward their `IOptions<PasswordResetSettings>` straight into that
 base constructor (ADC at
 `.../MMCA.ADC.Identity.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandler.cs:28`, Store at
@@ -510,12 +557,26 @@ between to fall out of step with it.
 - **Validation belongs on the settings type.** Annotations plus `IValidatableObject` keep the rule next
   to the property it constrains, so `JwtSettings` can express "RS256 requires a private key" once instead
   of every host re-checking it.
-- **One options surface, validated once.** A read-only alias interface per settings class would be a
+- **One options type per section, validated at boot.** A read-only alias interface per settings class would be a
   second type to keep in step with the class the chain binds, and a second way for a reader to ask the
-  same question. `IOptions<T>` of the concrete class is the one surface a consumer sees, the `init`-only
+  same question. `IOptions<T>` of the concrete class is the surface a consumer sees (`McpSettings` alone is
+  read through `IOptionsMonitor<T>`), the `init`-only
   members (everywhere but the setter-bearing types named above) are what make the value unwritable
   at the point of use, and the validation that ran at boot
-  covers every reader because there is only one bound instance to read.
+  covers every `IOptions<T>` reader because they all read one bound instance. `McpSettings` is the
+  exception there too: after a reload the monitor builds a new instance and validates it then, so the boot
+  validation covers only the first one. The overloads that take settings built in code stay off the chain.
+  `AddMmcaGateway(GatewaySettings)` registers the instance with `Options.Create`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:82-93`) and checks its
+  nested objects while services are registered (`:105`), and `AddGatewayRoutePolicies(GatewaySettings)`,
+  which it calls (`:106`), checks each named policy there as well
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/RateLimiting/GatewayRoutePolicyExtensions.cs:61`, `:73`).
+  `AddGatewayRateLimiting(GatewayRateLimitingSettings)` validates the annotations at registration
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:374`, `:382`).
+  `AddCommonRateLimiting(RateLimitingSettings)` checks only for null
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:436-438`),
+  and the permit-count overload forwards to it (`:398-403`), so an out-of-range value passed in code is not
+  caught at startup. The consumer hosts call the configuration overloads, which are on the chain.
 - **One shape makes the contract auditable.** Because every chain ends in `ValidateOnStart()`,
   even where it varies (`BlazorCspSettings` drops `ValidateDataAnnotations()`,
   `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:77-79`, and so does
@@ -524,11 +585,12 @@ between to fall out of step with it.
   `ApiSettingsValidator`, which needs no reflection on a WebAssembly client,
   `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:53-59`;
   `CacheKeyPrefixOptions` drops it and relies on its validator,
-  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:47-51`;
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:47-51`, and so does
+  `OriginSigningSettings`, `OriginSigningRegistration.cs:27-31`;
   `SecurityHeadersSettings` calls `.Bind` only when
   configuration was supplied, `SecurityHeaders.cs:276-281`; `RateLimitingSettings`
   writes the chain on one line,
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:462`;
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:420`;
   `AiSettings` inserts a `PostConfigure`, `MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs:124-129`;
   `McpSettings` carries an inline `.Validate(...)` delegate in place of `ValidateDataAnnotations()`,
   `MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs:58-63`;
@@ -555,7 +617,7 @@ between to fall out of step with it.
   `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Webhooks.cs:98` and
   `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:98`), a grep for
   `ValidateOnStart` is a complete inventory of what a host validates at boot: the
-  fifty framework registrations, plus whatever the host and its modules add. Moving the host-owned
+  fifty-one framework registrations, plus whatever the host and its modules add. Moving the host-owned
   `ApplicationSettings` chain into `AddModuleHost` shortens that inventory rather than hiding it, since
   the section is now bound once in the framework instead of eight times across the repos.
 
@@ -577,13 +639,14 @@ between to fall out of step with it.
   required value never reaches the warm-up and readiness machinery of ADR-025: it terminates at host build.
   That is the intended trade (no half-configured replica serves traffic), but it means a configuration
   mistake takes the whole rollout rather than one code path.
-- **The options pipeline reaches every layer.** With `IOptions<T>` as the one surface,
+- **The options pipeline reaches every layer.** With `IOptions<T>` (and, for
+  `McpSettings`, `IOptionsMonitor<T>`) read directly at the point of use,
   `Microsoft.Extensions.Options` appears in Application-layer constructor signatures as readily as in
   Infrastructure ones. The alternative buys that purity with an alias type per settings class, and this
   record takes the pipeline over the second type.
 - **Data annotations are the vocabulary.** Anything richer needs `IValidatableObject` or a custom
   `IValidateOptions<T>`, and both escape hatches are in use in the framework: the former five times, the
-  latter seventeen times. `JwtSettings` implements `IValidatableObject`
+  latter eighteen times. `JwtSettings` implements `IValidatableObject`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs:20`), and so do `AiSettings`
   (`MMCA.Common/Source/Core/MMCA.Common.AI/AiSettings.cs:23`), whose section is bound with the full chain
   (`MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs:124-129`), `ContentPolicySettings`
@@ -594,9 +657,9 @@ between to fall out of step with it.
   section is bound with the full chain (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:258-261`)
   and which fails startup on an additional key with a missing, over-long or repeated `kid` (the
   current `KeyId` included) or with key material that is absent or does not load (`Validate` at `:91`).
-  Seventeen validator
+  Eighteen validator
   classes are registered with `TryAddEnumerable`, so two modules calling the same registration method
-  cannot run the validation twice; sixteen of them sit beside a chain instead, and the seventeenth,
+  cannot run the validation twice; seventeen of them sit beside a chain instead, and the eighteenth,
   `InAppDiagnosticsOptionsValidator`, guards options that have no chain and are validated only on first
   read (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Diagnostics/DependencyInjection.cs:29-38`,
   one of the exceptions above).
@@ -639,7 +702,7 @@ between to fall out of step with it.
   `MachineClientSettingsValidator`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/MachineClients/MachineClientSettingsValidator.cs:15`,
   registered at `DependencyInjection.MachineClients.cs:45-46`) and `PasskeySettingsValidator`
-  (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs:12`, registered at
+  (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs:20`, registered at
   `PasskeysServiceCollectionExtensions.cs:44`) validate sections whose chains carry no
   `ValidateDataAnnotations()`, and `WebhookRegistrationValidator`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Webhooks/WebhookRegistrationValidator.cs:13`,
@@ -652,7 +715,10 @@ between to fall out of step with it.
   recipient provider is registered. `CacheKeyPrefixOptionsValidator`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:63`, registered at
   `DependencyInjection.Caching.cs:50-51`) checks that a non-empty prefix ends in `:`, since the prefix is
-  concatenated verbatim (`:45-46`). `JwtKeyStrengthValidator`
+  concatenated verbatim (`:45-46`). `OriginSigningSettingsValidator`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningSettingsValidator.cs:9`,
+  registered at `OriginSigningRegistration.cs:30-31`) checks rules that span the section's entries, which
+  ADR-150 describes. `JwtKeyStrengthValidator`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Auth/JwtKeyStrengthValidator.cs:24`) and
   `JwksKeyStrengthValidator` (`.../Startup/Auth/JwksKeyStrengthValidator.cs:23`) are registered beside the
   `JwtSettings` chain
@@ -674,8 +740,9 @@ between to fall out of step with it.
   inline `.Validate(...)` delegate on the `StoreTimeZoneSettings` chain
   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/CatalogModule.cs:26`).
 - **A bound value is a snapshot.** `IOptions<T>` captures the instance built at binding time and never
-  observes a configuration reload. A section that genuinely needs reload would have to move to
-  `IOptionsMonitor<T>`, and none does today.
+  observes a configuration reload. A section that genuinely needs reload moves to `IOptionsMonitor<T>`, and
+  `McpSettings` is the only one that does today
+  (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs:34` and `:63`).
 
 ## Revision (2026-10-01)
 No decision or rationale changed; the inventory and several descriptions were brought back in line with
@@ -1109,9 +1176,58 @@ inventory grew, and most Infrastructure anchors shifted.
    `AuthenticationService.cs:60`, `ForgotPasswordHandler.cs` (`:26`, base forward `:28`) and
    `SendEmailConfirmationHandler.cs:33`.
 
+## Revision (2026-12-18)
+Re-verified against current source. The decision, the fifteen framework exceptions, the seven
+consumer-host escapes, the five `IValidatableObject` types and ADC's eighteen Application injections are
+unchanged. The inventory gained one section, one section is recorded as read through the monitor, and the
+lists of setter-bearing types were incomplete. A grep now finds 52 `ValidateOnStart()` calls in 31 files
+under `MMCA.Common/Source`; less the one in `ModuleHostExtensions.cs:64` that is fifty-one framework
+registrations (twenty-nine in Infrastructure, twenty-two outside).
+1. `OriginSigningSettings` joins the chain
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningRegistration.cs:27-29`),
+   without `ValidateDataAnnotations()`. `AddInternalCommands` registers it
+   (`DependencyInjection.Jobs.cs:155`), so sixteen sections reach every host and twelve stay opt-in.
+   `AddBrokerMessaging` makes the same idempotent call (`DependencyInjection.Messaging.cs:106`), so the
+   Decision no longer says that method registers no options chain.
+   [ADR-150](150-authenticated-origin-on-background-hops.md) owns origin signing.
+2. Custom validators are eighteen: `OriginSigningSettingsValidator`
+   (`.../Messaging/OriginSigning/OriginSigningSettingsValidator.cs:9`, registered at
+   `OriginSigningRegistration.cs:30-31`) is new.
+3. `McpSettings` is read through `IOptionsMonitor<McpSettings>.CurrentValue`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs:34`, `:63`), so the Decision, the
+   Rationale and the Trade-offs no longer say that `IOptions<T>` is the only surface, that the boot
+   validation covers every reader, or that no section uses the monitor. Only the `Tools` entries reload:
+   `Mcp:Enabled` is read once at registration (`McpHostingExtensions.cs:65-68`).
+4. Seven bound framework types keep a public setter rather than three: `SignInSettings`,
+   `SecurityHeadersSettings`, `McpSettings` and `OriginSigningSettings` are added. Six types registered
+   with `AddOptions` and set in code do rather than three: `InAppDiagnosticsOptions`, `OfflineWriteQueueOptions` and
+   `FeatureFlagAdminUIOptions` are added. `SameOriginApiProxySettings` has seven scalar setters.
+5. Three descriptions were extended. The registration-time reads also name the two Azure Entra settings
+   (`AzureServiceCollectionExtensions.cs:187-189`, `:236-238`) and the Azure Service Bus and PostgreSQL
+   transport settings (`AzureServiceBusTransport.cs:175`, `PostgreSqlBrokerTransport.cs:115`), and say that
+   the Redis connection-string checks run when the connection is configured, not at registration. The
+   `HostIntegrationTripwire` cases are marked as examples of its thirteen checks
+   (`HostIntegrationTripwire.cs:91-156`). The Rationale names the overloads that take settings built in code
+   and stay off the chain: the gateway ones validate at registration
+   (`GatewayReverseProxyExtensions.cs:82-93`, `:105`; `GatewayRoutePolicyExtensions.cs:73`;
+   `GatewayRateLimitingExtensions.cs:382`), while `AddCommonRateLimiting(RateLimitingSettings)` checks only
+   for null (`WebApplicationBuilderExtensions.RateLimiting.cs:436-438`).
+6. Anchors re-verified against current source: `DependencyInjection.Auth.cs` (`:51-54`, `:87-90`,
+   `:119-122`, `:117`, `:187-190`, `LegalAcceptanceOptions` `:155-156`, `:152-154`, `:146-147`);
+   `DependencyInjection.Jobs.cs:157-161`; `DependencyInjection.Messaging.cs` (`:66`, `:72-73`);
+   `WebhookServiceCollectionExtensions.cs` (`:73-76`, `:69`);
+   `WebApplicationBuilderExtensions.RateLimiting.cs:420`; the API `DependencyInjection.cs` (`:81-84`,
+   `:97-98`, `:93-96`); `SameOriginApiProxySettings.cs` (`:40`, `:48`, `:84`, `:91`, `:99`, `:108`,
+   `:116`, `:54`, `:77`); `SessionCookieSettings.cs:28`; `PasskeySettingsValidator.cs:20`;
+   `LoginProtectionService.cs:47`; `BlazorWebHostExtensions.cs:226`; ADC Conference `Program.cs`
+   (`:297-298`, `:294-296`, `:304-310`, `:300-303`, `:306-310`) and `SendSignInLinkHandler.cs:50`;
+   Helpdesk `Program.cs:120`.
+
 ## Related
 ADR-025 (startup warm-up and readiness gating: this contract decides what happens *before* a host reaches
 that machinery), ADR-031 (feature flags read from configuration, whose section this contract governs the
 binding of), ADR-061 (where a secret value comes from at runtime; this decides what the host does when it
 does not arrive), ADR-015 (architecture fitness functions, the enforcement mechanism this contract
-currently lacks).
+currently lacks),
+[ADR-150](150-authenticated-origin-on-background-hops.md) (authenticated origin on background hops, whose
+settings section this contract validates at startup).

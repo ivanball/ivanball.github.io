@@ -4,7 +4,7 @@
 Accepted (2026-08-13). **Amends [ADR-026](026-caching-strategy.md)**: Tier 1's substrate gains a third
 implementation beside `MemoryCacheService` and `DistributedCacheService`. It is opt-in through
 `AddCommonHybridCache(...)`; with no call the default path is byte-identical to today, so the release is
-non-breaking. Revised 2026-10-01 (single-use records read through an L1-bypassing `GetFromSharedStoreAsync`, and consumers opt in through a Redis-guarded wrapper; see Revision below). Revised 2026-10-06: the ADR-029 registration counter also reads through `GetFromSharedStoreAsync`, so the member is no longer single-use-only. Revised 2026-10-07: the login-lockout flag and the soft-deleted-user marker also read through `GetFromSharedStoreAsync` (seven callers), and the source anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the `HybridCacheService` `TryGetAsync` override (presence probe flags and thrown miss sentinel) is now recorded, and the source anchors are refreshed against current source. Revised 2026-10-26: anchors refreshed after the Common releases since 2026-10-21 shifted `ICacheService`, `HybridCacheService`, three caller files and two consumer `Program.cs` files. Revised 2026-10-28: anchors refreshed after v1.262.0 shifted `DependencyInjection.Caching.cs`. Revised 2026-11-04 (Common v1.277.0): `HybridCacheService` is the only shared-store substrate (`DistributedCacheService` and `RedisPrefixScanner` are removed, so every `DistributedCacheService` named in this record is the removed type), prefix invalidation is a generation-token write instead of a SCAN, and `HybridCache.RemoveByTagAsync` is rejected on evidence; see Revision (2026-11-04). Revised 2026-11-23: `GetFromSharedStoreAsync` has eleven call sites (passkey challenge, sign-in link, lockout expiry and view-as-ended marker added), cross-service `xsvc:` keys carry no generation token and the constructor takes a sixth optional cross-service namespace, the soft-deleted-user marker now means "deleted or locked", consumers opt in through `AddMmcaServiceHost` rather than calling the wrapper themselves, and the "byte-identical" claim above holds only for a memory-only host; see Revision (2026-11-23). Revised 2026-12-06: counters moved off `ICacheService` to the atomic `ICounterStore` in v1.325.0 (so `IncrementAsync` and its L1 bypass are gone from this record), `GetOrCreateAsync`, `TryGetAsync` and `GetFromSharedStoreAsync` are abstract members rather than default interface members, `AddCommonHybridCache` throws unless a shared distributed cache is registered before it, the registration-limit read leaves the `GetFromSharedStoreAsync` call sites (the soft-deleted marker read-back joins them), and every anchor is refreshed; see Revision (2026-12-06). Revised 2026-12-08: anchors refreshed after later Common releases moved the v1.325.0 `CHANGELOG.md` breaking note.
+non-breaking. Revised 2026-10-01 (single-use records read through an L1-bypassing `GetFromSharedStoreAsync`, and consumers opt in through a Redis-guarded wrapper; see Revision below). Revised 2026-10-06: the ADR-029 registration counter also reads through `GetFromSharedStoreAsync`, so the member is no longer single-use-only. Revised 2026-10-07: the login-lockout flag and the soft-deleted-user marker also read through `GetFromSharedStoreAsync` (seven callers), and the source anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the `HybridCacheService` `TryGetAsync` override (presence probe flags and thrown miss sentinel) is now recorded, and the source anchors are refreshed against current source. Revised 2026-10-26: anchors refreshed after the Common releases since 2026-10-21 shifted `ICacheService`, `HybridCacheService`, three caller files and two consumer `Program.cs` files. Revised 2026-10-28: anchors refreshed after v1.262.0 shifted `DependencyInjection.Caching.cs`. Revised 2026-11-04 (Common v1.277.0): `HybridCacheService` is the only shared-store substrate (`DistributedCacheService` and `RedisPrefixScanner` are removed, so every `DistributedCacheService` named in this record is the removed type), prefix invalidation is a generation-token write instead of a SCAN, and `HybridCache.RemoveByTagAsync` is rejected on evidence; see Revision (2026-11-04). Revised 2026-11-23: `GetFromSharedStoreAsync` has eleven call sites (passkey challenge, sign-in link, lockout expiry and view-as-ended marker added), cross-service `xsvc:` keys carry no generation token and the constructor takes a sixth optional cross-service namespace, the soft-deleted-user marker now means "deleted or locked", consumers opt in through `AddMmcaServiceHost` rather than calling the wrapper themselves, and the "byte-identical" claim above holds only for a memory-only host; see Revision (2026-11-23). Revised 2026-12-06: counters moved off `ICacheService` to the atomic `ICounterStore` in v1.325.0 (so `IncrementAsync` and its L1 bypass are gone from this record), `GetOrCreateAsync`, `TryGetAsync` and `GetFromSharedStoreAsync` are abstract members rather than default interface members, `AddCommonHybridCache` throws unless a shared distributed cache is registered before it, the registration-limit read leaves the `GetFromSharedStoreAsync` call sites (the soft-deleted marker read-back joins them), and every anchor is refreshed; see Revision (2026-12-06). Revised 2026-12-08: anchors refreshed after later Common releases moved the v1.325.0 `CHANGELOG.md` breaking note. Revised 2026-12-18: `GetFromSharedStoreAsync` has twelve call sites (the sign-in link service's non-consuming `HasOutstandingAsync` check added), the lockout flag it reads is no longer the only lockout evidence (an `ICounterStore` marker counts too), the `net11.0` pin of `Microsoft.Extensions.Caching.Hybrid` is 11.1.0, the query decorator reads value-type results through `TryGetAsync`, and the moved anchors are refreshed; see Revision (2026-12-18).
 
 **Scope note (2026-08-18).** This record is Tier 1 only: the Status and Context sections above scope it to
 ADR-026's Tier 1 substrate, and the Related entry for ADR-040 leaves the Tier 2 output-cache edge untouched.
@@ -89,7 +89,7 @@ writes it, every service reads it, and a prefix wipe in any one service cannot h
 `GetOrCreateAsync<T>(key, factory, expiration?, cancellationToken)` (`:130-134`) beside `TryGetAsync`
 (`:32`) and `GetFromSharedStoreAsync` (`:59`). All three are **abstract** members: they began as default
 interface members, and v1.325.0 removed the bodies, a breaking change for any hand-written
-`ICacheService` such as a test double (`MMCA.Common/CHANGELOG.md:470`). Each shipped store implements
+`ICacheService` such as a test double (`MMCA.Common/CHANGELOG.md:578`). Each shipped store implements
 them. `MemoryCacheService` does a presence check through `TryGetAsync`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/MemoryCacheService.cs:177`), so a cached
 `default(T)` counts as a hit, then takes the key's stripe (`:181`) from its own `KeyedSemaphoreStripe`
@@ -141,19 +141,23 @@ hand-written files.
 - **`GetFromSharedStoreAsync` reads from L2 alone.** The override (`:265-284`) uses
   `SharedStoreReadOptions` (`:91-96`), the read-only flag plus `DisableLocalCacheRead | DisableLocalCacheWrite`,
   so a record another replica already consumed (or a value another replica changed) is a miss or the shared
-  value here rather than a stale local copy. It has eleven call sites in `MMCA.Common/Source`. Six
+  value here rather than a stale local copy. It has twelve call sites in `MMCA.Common/Source`. Six
   single-use records read through it: the OAuth exchange code
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:363`), the
   password-reset token (`PasswordResetTokenService.cs:133`), the email-confirmation token
   (`EmailConfirmationTokenService.cs:123`), the two-factor time step
   (`Auth/TwoFactor/TwoFactorAuthenticator.cs:197`), the passkey challenge
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyChallenges.cs:74`) and the
-  sign-in link token (`Auth/SignInLinks/SignInLinkTokenService.cs:113`).
+  sign-in link token (`Auth/SignInLinks/SignInLinkTokenService.cs:113`, read a second time at `:154` by
+  `HasOutstandingAsync`, which reports whether a link is still outstanding without consuming it).
   Cross-replica flags read through it as well,
   because the replica that reads them may not be the one that cleared or set them: the ADR-029 login-lockout
   flag and its expiry
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:104`, `:110`), which
-  a reset clears only from the resetting replica's L1; the view-as-ended marker
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:145`,
+  `:150`), which a reset clears only from the resetting replica's L1 (the flag is not the only lockout
+  evidence: the check also honors an `ICounterStore` marker, `:161`, so during a Redis outage a replica
+  still applies the lockouts it records itself, while one written to Redis before the fault does not carry
+  over, see [ADR-029](029-authentication-brute-force-protection.md)); the view-as-ended marker
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ViewAsGuardMiddleware.cs:186`), itself a
   cross-service key that the grant-store host writes and every other service reads
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ViewAsEndedMarker.cs:35-41`); and the
@@ -167,7 +171,7 @@ hand-written files.
   itself is confirmed by reading it back through this member, retried once, because a two-level cache
   does not report a failed shared-store write (`SoftDeletedUserCache.cs:92-98`, the read-back at
   `:112`). The ADR-029 per-IP registration count no longer reads through the cache: it is an
-  `ICounterStore` read (`LoginProtectionService.cs:227`).
+  `ICounterStore` read (`LoginProtectionService.cs:88`).
 - **`RemoveByPrefixAsync` replaces one generation token** (revised 2026-11-04; the original SCAN through a
   shared `RedisPrefixScanner` is removed). Every `:` boundary of a key other than a cross-service `xsvc:`
   key (the empty root, then each prefix ending at `:`) carries a token, and the tokens in force are folded
@@ -191,7 +195,10 @@ successful `Result`s, and `HybridCache.GetOrCreateAsync` cannot express "store t
 one" without also caching failures, which would turn a transient handler failure into a cached one for the
 entry's lifetime. Switching buys nothing anyway: HybridCache's stampede protection is process-local,
 exactly like the stripe the decorator holds. The decorators keep their read/execute/write sequence and get
-the L1 benefit for free, because their reads go through `GetAsync`.
+the L1 benefit for free, because their reads go through `GetAsync`, or through `TryGetAsync` for a
+value-type result, whose `GetAsync` miss would look like a hit
+(`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingQueryDecorator.cs:224-230`);
+both promote an L2 hit into L1 (`HybridCacheService.cs:209-210`).
 
 ### Registration is one opt-in call
 `AddCommonHybridCache(Action<HybridCacheOptions>? configure = null)`
@@ -221,8 +228,8 @@ timestamp under `__MSFT_HCT__{tag}` in L2, but each process reads that timestamp
 meets the tag, and never refreshes it, so another replica that has already seen the tag keeps accepting the
 L2 payload after its L1 copy expires
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CachePrefixGenerations.cs:17-25`). That was
-observed in 10.11.0; the pinned 10.11.1 and 11.0.1 ship the same members and the behavior was not
-re-checked against them (`:18`). The
+observed in 10.11.0 and is not recorded as re-checked against the pinned versions, 10.11.1 on `net10.0`
+and 11.1.0 on `net11.0` (`MMCA.Common/Directory.Packages.props:52`, `:63`, `:121`). The
 generation token is the replacement. The Redis-tier test `HybridCacheCrossInstanceInvalidationTests`
 builds two independent cache instances over one Testcontainers Redis
 (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Redis.Tests/HybridCacheCrossInstanceInvalidationTests.cs:32`)
@@ -252,7 +259,7 @@ throw at `:94`).
 - **Each store implements `GetOrCreateAsync` itself.** The member entered as a default interface member
   so the first release broke no implementer; since v1.325.0 it is abstract, like `TryGetAsync` and
   `GetFromSharedStoreAsync`, so every store states its own presence and stampede behavior and a test
-  double has to implement all three (`MMCA.Common/CHANGELOG.md:470`).
+  double has to implement all three (`MMCA.Common/CHANGELOG.md:578`).
 - **`DisableUnderlyingData` makes `GetAsync` honest.** Without it, mapping `GetAsync` onto a get-or-create
   API would need a factory that fabricates a value, or would write on a read. The flag turns get-or-create
   into a pure read while keeping the L1 promotion that is the point of adopting HybridCache.
@@ -269,7 +276,7 @@ throw at `:94`).
   and a second cache layer to hosts that cannot benefit. The non-breaking property held for the first
   release only: since v1.277.0 a host with a distributed cache must make the call
   (`DependencyInjection.Caching.cs:91-98`), and v1.325.0 broke hand-written `ICacheService`
-  implementations (`MMCA.Common/CHANGELOG.md:470`).
+  implementations (`MMCA.Common/CHANGELOG.md:578`).
 - **A generation token makes invalidation constant-cost and convergent.** The removed SCAN walked every
   Redis primary on each invalidation, and a caching command invalidates twice (immediately and once more
   after a delay). A token write costs the same whatever the keyspace, and a random token rather than an
@@ -591,6 +598,37 @@ v1.325.0 breaking-change note moved.
    heading `:464`). The Decision and Rationale citations now point there. The `CHANGELOG.md:401` anchors
    inside Revision (2026-12-06) items 1 and 2 are left as written.
 
+## Revision (2026-12-18)
+Re-verified against current source. The disjoint `hc:` keyspace, the opt-in registration and its L2 check,
+the constructor shape, the generation-token invalidation, the cross-service `xsvc:` keys and the rejection
+of tags are unchanged. What moved is one `GetFromSharedStoreAsync` call site, the standing of the lockout
+flag, one package pin, the wording on the query decorator's read and a few anchors.
+1. **Twelve `GetFromSharedStoreAsync` call sites.** `SignInLinkTokenService.HasOutstandingAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:148-160`,
+   the read at `:154`) reads the sign-in link record without consuming it. The single-use records stay
+   six.
+2. **The lockout flag is not the only lockout evidence.** A lockout is also written as an `ICounterStore`
+   marker
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:244-245`),
+   and the check honors either (`:161`, `:174`), so a cache that answers a miss does not lift a lockout
+   while the counter store still holds its marker. In a Redis outage the counter store answers from an
+   in-process fallback
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/RedisCounterStore.cs:96-100`, `:109-124`),
+   so a replica applies only the lockouts it records itself during the outage, and a marker written to
+   Redis before the fault does not carry over.
+   [ADR-029](029-authentication-brute-force-protection.md) owns that design.
+3. **The `net11.0` pin is 11.1.0.** `Microsoft.Extensions.Caching.Hybrid` is 10.11.1 on `net10.0` and
+   11.1.0 on `net11.0` (`MMCA.Common/Directory.Packages.props:52`, `:63`, `:121`). The tag behavior was
+   observed in 10.11.0, and no re-check against 11.1.0 is recorded.
+4. **The query decorator reads through two members.** A reference-type result reads through `GetAsync`, a
+   value-type result through `TryGetAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingQueryDecorator.cs:224-230`,
+   remark `:204-212`). The L1 benefit holds for both.
+5. Anchors re-verified against current source: `LoginProtectionService.Lockout.cs:145` (lockout flag) and
+   `:150` (expiry), split out of `LoginProtectionService.cs`; `LoginProtectionService.cs:88` (registration
+   count); the v1.325.0 counters-and-caching breaking note at `MMCA.Common/CHANGELOG.md:578` (section
+   heading `:572`).
+
 ## Related
 [ADR-026](026-caching-strategy.md) (amended by this record: its Tier 1 substrate gains a third
 implementation, since 2026-11-04 its only shared-store one, its 30-second default TTL becomes the
@@ -598,7 +636,7 @@ local-cache bound as well, its prefix-invalidation model becomes a generation-to
 keyspace, and its `WRONGTYPE` counter failure is the
 specific case this keyspace decision generalizes), [ADR-014](014-cqrs-decorator-pipeline.md) (the caching
 decorators, which keep their own stampede protection and their cache-only-success rule and take the L1 win
-through `GetAsync`), [ADR-029](029-authentication-brute-force-protection.md) (the brute-force and rate-limit
+through `GetAsync`, or `TryGetAsync` for a value-type result), [ADR-029](029-authentication-brute-force-protection.md) (the brute-force and rate-limit
 counters, which live in `ICounterStore` outside this substrate since v1.325.0, and the login-lockout flag
 that reads through `GetFromSharedStoreAsync`), [ADR-017](017-request-idempotency.md) (the
 24-hour idempotency records, the longest-lived entries this substrate's prefix eviction has to reach),

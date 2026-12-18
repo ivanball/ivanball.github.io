@@ -53,6 +53,9 @@ recorded as a second `RetryAfter` producer, and the gRPC trailers carry `-source
 a per-type decoder that reads an unknown type as `Unexpected`; anchors refreshed after v1.338.0.
 Revised 2026-12-08: anchors refreshed after v1.339.0 (the `SharedResource.resx` `Http.*` keys and
 the CHANGELOG entries the catalog section cites).
+Revised 2026-12-18: anchors refreshed after v1.346.0 (the exception-handler registrations, the
+sign-in lockout's move into its own partial file, and the CHANGELOG entries the catalog section
+cites).
 
 ## Context
 Operations at every layer fail in *expected* ways: input is invalid, a domain invariant is broken, a
@@ -72,8 +75,9 @@ not exceptions.
   `TimeSpan? RetryAfter` a `TooManyRequests` or `Unavailable` producer sets when it knows how long
   the refusal lasts, `MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:31-38`; the
   sign-in lockout sets it from the time left on the lockout,
-  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:129`, and the
-  registration rate limit sets it to the configured window, `:244`).
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:74`,
+  and the registration rate limit sets it to the configured window,
+  `LoginProtectionService.cs:105`).
 - `ErrorType` is a **transport-agnostic** category: `Validation`, `Invariant`, `NotFound`, `Conflict`,
   `Unauthorized`, `Forbidden`, `UnprocessableEntity`, `Unexpected`, `TooManyRequests`, `Unavailable`.
   The domain never names an HTTP status, and there is no unclassified member: every error names a
@@ -173,8 +177,8 @@ not exceptions.
   (which stamps a `requestId` extension from the request's trace identifier), then registers the handlers
   in a load-bearing order; ASP.NET Core runs them in registration order and stops at the first handler
   that reports the exception handled, so most-specific-first placement is the mechanism, not a comment
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:159-170`, registrations at
-  lines 164-167):
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:160-171`, registrations at
+  lines 165-168):
   - `OperationCanceledExceptionHandler` (registered first) maps a client-disconnect
     `OperationCanceledException` to the non-standard HTTP 499 Client Closed Request, so monitoring can
     tell an abandoned request apart from a server fault
@@ -366,7 +370,7 @@ recognizes (`CollectErrorCodesIn` at `:249`, `IsErrorFactory` at `:324`, the rec
 `:48-61`) across every module layer of the map except UI: the per-module Domain, Application, Shared,
 API and Infrastructure assemblies (`:39-40`, the reason at `:33-38`), because a shared value type, a
 controller, an MCP reader or an infrastructure adapter hands its code to a client exactly as a handler
-does (since MMCA.Common v1.335.0, `MMCA.Common/CHANGELOG.md:132`). The recognized set covers every
+does (since MMCA.Common v1.335.0, `MMCA.Common/CHANGELOG.md:240`). The recognized set covers every
 code-first factory, `Error.TooManyRequests` included (`ArchitectureRules.ErrorCatalog.cs:57`, the factory at `Error.cs:112-113`),
 plus the primary constructor (`ArchitectureRules.ErrorCatalog.cs:60`, described at `:42-47`).
 Two other code sites are read from the caller's IL as well (`:80-84`): a `CommonInvariants.Ensure*`
@@ -374,7 +378,7 @@ helper, which receives the module's code and builds the `Error.Invariant` inside
 the `RequireUserId` caller guard (`:24-31`). A code passed to `RequireUserId` is the module's one
 "no caller" refusal, reused by every handler that guards a per-user operation, so it is exempt from
 uniqueness but still counts and still meets the prefix rule (`:86-89`; since MMCA.Common v1.336.0,
-`MMCA.Common/CHANGELOG.md:123`).
+`MMCA.Common/CHANGELOG.md:231`).
 `ErrorCodesAreUnique` (`:107`) fails the build when one literal code is constructed by more than one
 declaring type (`:66-68`, `:91-92`), and `ErrorCodesUseAnAllowedPrefix` (`:155`) requires the owning
 prefix. A code built at run time is reported as UNVERIFIABLE rather than passed or failed (`:98`,
@@ -405,7 +409,7 @@ do; MMCA.Common ships no module catalog and self-tests the rules against fixture
   `HandleFailure()` or an escaped exception caught by the handler chain, the client receives an
   RFC 9457 ProblemDetails body, so consumers parse one error shape regardless of which channel
   produced it. The shared `requestId` extension is stamped by the `AddProblemDetails`
-  customization (`DependencyInjection.cs:161-163`); on a non-empty error list `HandleFailure` builds
+  customization (`DependencyInjection.cs:162-164`); on a non-empty error list `HandleFailure` builds
   its body directly and returns it through `StatusCode(...)` (`ApiControllerBase.cs:65-77`), and the shared conformance
   base accepts either an `errors` list or a correlation id on that body
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/ProblemDetailsContractTestsBase.cs:76-80`),
@@ -460,7 +464,7 @@ do; MMCA.Common ships no module catalog and self-tests the rules against fixture
   handler that reports the exception handled, a mis-ordered registration (for example the catch-all
   `GlobalExceptionHandler` ahead of a specific handler) would swallow the more precise status;
   `GlobalExceptionHandler` must stay registered last
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:164-167`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:165-168`).
 
 ## Revision (2026-10-01)
 No decision or rationale changed. Citations were re-anchored to the current source after line
@@ -791,6 +795,19 @@ three releases were prepended to the CHANGELOG, so the live anchors into both fi
    `MMCA.Common/CHANGELOG.md:132` (the v1.335.0 heading) and `:123` (the v1.336.0 `RequireUserId`
    catalog entry), both cited by the catalog section. The dated entries above keep their anchors
    as written.
+
+## Revision (2026-12-18)
+Re-verified against current source (MMCA.Common v1.346.0, `MMCA.Common/CHANGELOG.md:7`). No
+decision, behavior or count changed: the exception handlers register in the same order, and the
+lockout and the registration rate limit set `RetryAfter` as described. The lockout code sits in its
+own partial file of `LoginProtectionService`, the handler registrations moved down one line, and
+later releases were prepended to the CHANGELOG, so the live anchors into those files moved.
+1. Anchors re-verified against current source: `DependencyInjection.cs:160-171`
+   (`AddProblemDetails` at `:162-164`, registrations `:165-168`, `GlobalExceptionHandler` last at
+   `:168`); `LoginProtectionService.Lockout.cs:74` (the lockout's `RetryAfter`, computed by
+   `RemainingLockout` at `:187-196`); `LoginProtectionService.cs:105` (the registration window);
+   `MMCA.Common/CHANGELOG.md:240` (the v1.335.0 heading) and `:231` (the v1.336.0 `RequireUserId`
+   catalog entry). The dated entries above keep their anchors as written.
 
 ## Related
 [ADR-007](007-grpc-extraction.md) (Result over the wire via gRPC, the second edge the shared severity

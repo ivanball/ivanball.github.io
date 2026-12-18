@@ -24,6 +24,10 @@ post-commit callers that keep their own token, and anchors are refreshed after t
 `Services/Resilience/`. Revised 2026-12-08: ADR-091 is no longer counted among the local
 leniencies (its reset email is a retried internal command whose failed send propagates), and the
 password-rehash anchors are refreshed after the authentication service split into partial files.
+Revised 2026-12-18: three Store Catalog actions add a method-level `[EvictOutputCache]` for the
+product-image tag, so a successful request to one of them makes two eviction-helper calls,
+seventeen ADC Conference controllers are recorded as adopters of the same attribute, and anchors are
+refreshed.
 
 ## Context
 A command that has already committed often has follow-up work attached to it: evict the output-cache
@@ -34,20 +38,20 @@ back, retry or 500 an operation whose real work already succeeded.
 
 Four records each answer that question locally, for their own feature, and each answer is right:
 ADR-024 makes a push delivery failure non-fatal per page and records `MarkAsFailed` instead
-(`024-push-notifications.md:103-113`), ADR-026 makes cross-service cache eviction best-effort so a broken
+(`024-push-notifications.md:120-130`), ADR-026 makes cross-service cache eviction best-effort so a broken
 eviction store cannot dead-letter a coherence hint, ADR-076 degrades a data-subject export per section
-rather than failing the package (`076-data-subject-export.md:122-129`), and ADR-054 makes compensation
-best-effort per order line (`054-saga-compensation-and-reconciliation.md:329-340`). ADR-091 is not a
+rather than failing the package (`076-data-subject-export.md:124-131`), and ADR-054 makes compensation
+best-effort per order line (`054-saga-compensation-and-reconciliation.md:339-350`). ADR-091 is not a
 swallow: its forgot-password send runs as a retried internal command and is not wrapped, so a failed
-send propagates and the row is retried with backoff (`091-cache-backed-password-reset.md:129-131`;
+send propagates and the row is retried with backoff (`091-cache-backed-password-reset.md:147-149`;
 `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:136`,
 no catch around it), the durable alternative to swallowing. What none of the four decides is the **policy**:
 which failures may be swallowed at all, at what severity, whether cancellation counts as one of them,
 and how a swallow is made visible to somebody who is not reading the log. Answered per call site, that
 produces a repo full of hand-rolled `catch (Exception)` blocks, each choosing its own severity, its
 own treatment of cancellation and its own decision to count nothing. ADR-041 records the counter this
-record's helper emits and notes that it is wired to no alert (`041-observability-and-telemetry.md:377-386`,
-`:404-407`), but it records the instrument, not the contract behind it.
+record's helper emits and notes that it is wired to no alert (`041-observability-and-telemetry.md:385-394`,
+`:412-415`), but it records the instrument, not the contract behind it.
 
 ## Decision
 One framework helper defines the contract, and a swallow that does not go through it is a deliberate,
@@ -71,7 +75,7 @@ documented exception.
   `MMCA.Common.Cqrs`, because best-effort dispatch is not part of the CQRS pipeline and an operator can
   drop or keep it independently of the RED metrics (`:95-98`). The Aspire service defaults subscribe it:
   the name is listed in `FrameworkMeterNames`
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:69`), which is passed to
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:67`), which is passed to
   `AddMeter` (`:353`).
 - **The operation name is a low-cardinality constant.** It becomes a metric tag (`:21-22`), so call sites
   pass a `const` or a fixed prefix plus a value from a small fixed set. A blank name throws
@@ -180,8 +184,18 @@ Store Catalog applies
 that attribute at class level on seven controllers, each naming fixed low-cardinality cache tags,
 and every one of them evicts `catalog:products` and `catalog:categories` together:
 `Controllers/CategoriesController.cs:33`, `ProductsController.cs:46`, `ProductVariantsController.cs:38`,
-`ProductImagesController.cs:39`, `ReviewsController.cs:54`, `ReviewModerationController.cs:47` and
-`ProductAttributesController.cs:42`.
+`ProductImagesController.cs:47`, `ReviewsController.cs:54`, `ReviewModerationController.cs:47` and
+`ProductAttributesController.cs:42`. Three actions add a method-level instance naming
+`catalog:product-images`, the tag carried by the image blobs alone
+(`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Caching/CatalogCacheTags.cs:27`):
+product delete (`ProductsController.cs:149`), image upload (`ProductImagesController.cs:133`) and
+image delete (`:152`). That tag is not among the class-level ones, so a successful request to one of
+those three makes two `TryEvictTagsAsync` calls, and every other successful write makes one. ADC
+Conference applies the attribute on seventeen controllers: fifteen at class level (for example
+`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:47`),
+one of which adds a method-level instance (`.../Categories/CategoryItemsController.cs:64`, `:132`),
+and two at method level only (`.../Events/EventsController.cs:158`, `:181`, `:217` and
+`.../Events/EventLifecycleController.cs:61`, `:91`, `:127`).
 
 Three cache-eviction swallows inside the framework stay hand-rolled. They are not the only
 hand-rolled best-effort catch-alls there: the session-cookie revoke
@@ -197,9 +211,9 @@ suppress CA1031 and log without the helper, and this record does not inventory t
 `cache.eviction.failed` on the `MMCA.Common.OutputCache` meter
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheEvictionHandler.cs:51-63`): it is
 the one non-reuse of this helper that another record documents. The rationale ADR-026 first recorded for it
-(`026-caching-strategy.md:672-677`) does not match source, and ADR-026 has since withdrawn it itself
+(`026-caching-strategy.md:695-700`) does not match source, and ADR-026 has since withdrawn it itself
 (its Status note at `026-caching-strategy.md:67-68` and its Revision (2026-11-23) item 6 at
-`:1261-1270`), naming the dedicated eviction-failure counter, not a missing reference, as what keeps
+`:1283-1292`), naming the dedicated eviction-failure counter, not a missing reference, as what keeps
 the handler apart. That first rationale said the API package cannot reach `BestEffort` without either
 a layer-crossing reference or a duplicated meter name; yet the same package's `TryEvictTagsAsync`
 imports `MMCA.Common.Application.Services.Resilience` and calls `BestEffort.ExecuteAsync` on the
@@ -230,7 +244,7 @@ command, `PublishProductVariantChangedInternalCommand`, carrying the `ProductId`
 `ProductVariantId`, with `CancellationToken.None` so the follow-up outlives a caller
 that has walked away
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/AddVariant/AddVariantHandler.cs:91-94`).
-The command is `ITransactional` (`AddVariantCommand.cs:24`), so the scheduler only enrolls the row and
+The command is `ITransactional` (`AddVariantCommand.cs:28`), so the scheduler only enrolls the row and
 the transactional pipeline saves it just before the commit: the row commits with the variant
 (`AddVariantHandler.cs:76`, `:78-81`, `:96-97`).
 The scheduled row is the durable record, so a broker fault retries with backoff instead of stranding the
@@ -279,9 +293,9 @@ the inventory record by hand (`:98-99`, the `[LoggerMessage]` at `:109-112`).
   (`.../Submit/SubmitQuestionHandler.cs:210-212`).
 - **The counter is failure-only and alerts on nothing.** A healthy system emits zero, and zero is
   indistinguishable from a host that never wired the meter. ADR-041 puts it in exactly that gap
-  (`041-observability-and-telemetry.md:404-407`).
+  (`041-observability-and-telemetry.md:412-415`).
 - **The meter name is a duplicated literal.** `MMCA.Common.Aspire` subscribes it by string because that
-  package has no reference to Application (`BestEffort.cs:92-93`, `Extensions.Telemetry.cs:69`), so a
+  package has no reference to Application (`BestEffort.cs:92-93`, `Extensions.Telemetry.cs:67`), so a
   rename has to move in two places. A rename that moves only one fails the build rather than silently
   dropping the export: `FrameworkMeterExportTests` collects every `MeterName` constant and static
   `Meter` across the `MMCA.Common.*` assemblies and requires that set and `FrameworkMeterNames` to
@@ -523,6 +537,31 @@ anchors moved after the authentication service was split into partial files.
    issuance (`:165`); and the ADR-024 (`:103-113`), ADR-026 (`:672-677`, Revision (2026-11-23) item 6
    at `:1261-1270`), ADR-041 (`:377-386`, `:404-407`), ADR-054 (`:329-340`) and ADR-076 (`:122-129`)
    cross-references.
+
+## Revision (2026-12-18)
+Re-verified against current source. No decision or rationale changed: the helper's Warning, counter,
+cancellation rule and argument checks read as before, adoption is still fifteen call sites, and all
+seven Store Catalog controllers still evict both catalog tags through a class-level attribute. The
+attribute's consumer use is described more fully, and anchors moved.
+1. Three Store Catalog actions carry a method-level `[EvictOutputCache(CatalogCacheTags.ProductImages)]`
+   beside the class-level instance: product delete
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductsController.cs:149`),
+   image upload and image delete (`.../Controllers/ProductImagesController.cs:133`, `:152`). The tag
+   `catalog:product-images` (`.../MMCA.Store.Catalog.Shared/Caching/CatalogCacheTags.cs:27`) is not a
+   class-level one, so a successful request to one of them makes two `TryEvictTagsAsync` calls
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/EvictOutputCacheAttribute.cs:100-105`,
+   `:114`). The Revision (2026-11-23) statement that no method-level instance exists, "one call per
+   Store request", no longer holds for those three; each tag is still evicted at most once per request.
+2. ADC Conference is recorded as an adopter of the attribute, on seventeen controllers: fifteen at
+   class level and two at method level only
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventsController.cs:158`,
+   `.../Events/EventLifecycleController.cs:61`). This adds no call site to the count, because every use
+   reaches the helper through the framework's own `TryEvictTagsAsync`.
+3. Anchors re-verified against current source: the Aspire meter name (`Extensions.Telemetry.cs:67`,
+   `AddMeter` still at `:353`); `ProductImagesController.cs:47`; `AddVariantCommand.cs:28`; and the
+   ADR-024 (`:120-130`), ADR-026 (`:66-68`, `:694-699`, Revision (2026-11-23) item 6 at
+   `:1283-1292`), ADR-041 (`:385-394`, `:412-415`), ADR-054 (`:339-350`), ADR-076 (`:124-131`) and
+   ADR-091 (`:142-144`) cross-references.
 
 ## Related
 [ADR-024](024-push-notifications.md) (push delivery failure is non-fatal and recorded rather than

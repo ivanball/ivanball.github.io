@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -260,7 +261,7 @@
           <h2 id="status">Status</h2>
           <p>Accepted (2026-07-20; measurements re-anchored 2026-08-07, 2026-08-14, 2026-08-18, 2026-08-23,
           2026-08-31, 2026-09-01, 2026-09-03, 2026-09-11, 2026-09-19, 2026-10-01, 2026-10-06, 2026-10-07, 2026-10-21,
-          2026-10-26, 2026-10-28, 2026-11-23, 2026-12-06 and 2026-12-08).
+          2026-10-26, 2026-10-28, 2026-11-23, 2026-12-06, 2026-12-08 and 2026-12-18).
           Revised 2026-09-19: the framework site counts and the consumer-scale upper bound are re-measured, and
           the occurrence-versus-line delta still turns on the same two ADC handler lines. The policy, the gate
           and the exemption are unchanged.
@@ -287,7 +288,11 @@
           refreshed.
           Revised 2026-12-08: the framework site counts (2,284, 236 exempt, 2,048 gated) and the
           consumer-scale upper bound (2,422 combined, ADC 1,560) are re-measured, and the calls are
-          re-measured to 2,047 gated and 234 exempt.</p>
+          re-measured to 2,047 gated and 234 exempt.
+          Revised 2026-12-18: the gate is described as requiring an explicit <code>ConfigureAwait</code> choice, which four
+          awaits in <code>MMCA.Common.Testing.UI</code> make with <code>ConfigureAwait(true)</code>, and the framework site counts
+          (2,313, 239 exempt, 2,074 gated) and the consumer-scale upper bound (2,437 combined, Store 871, ADC
+          1,566) are re-measured.</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common ships as NuGet packages consumed by host applications, not as an application itself.
           Library code that awaits without <code>ConfigureAwait(false)</code> captures the caller&#39;s <code>SynchronizationContext</code>
@@ -302,14 +307,16 @@
           context-hopping cost. Until now the framework relied on the ASP.NET-only assumption instead of the
           standard .NET library guidance (libraries call <code>ConfigureAwait(false)</code>; applications do not need to).</p>
           <h2 id="decision">Decision</h2>
-          <p>Packaged non-UI framework code awaits with <code>ConfigureAwait(false)</code>; UI component packages and
-          application code do not.</p>
+          <p>Packaged non-UI framework code awaits with an explicit <code>ConfigureAwait</code> call, <code>ConfigureAwait(false)</code>
+          by default; UI component packages and application code are not held to this.</p>
           <ul>
-          <li><strong>Enforcement is a build gate, not a convention.</strong> The MMCA.Common <code>.editorconfig</code> repo-delta
-          section raises <code>CA2007</code> to <code>warning</code> for <code>[Source/**.cs]</code> (a build error under
-          <code>TreatWarningsAsErrors</code>), scoped back to <code>none</code> for <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code>.
-          Tests keep the baseline (xUnit has no synchronization context worth preserving, and test code is
-          not shipped).</li>
+          <li><strong>The explicit call is enforced by a build gate; choosing <code>false</code> is a convention.</strong> The
+          MMCA.Common <code>.editorconfig</code> repo-delta section raises <code>CA2007</code> to <code>warning</code> for <code>[Source/**.cs]</code> (a
+          build error under <code>TreatWarningsAsErrors</code>), scoped back to <code>none</code> for
+          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code>. CA2007 rejects an await that omits <code>ConfigureAwait</code>
+          and accepts either argument, so a <code>ConfigureAwait(true)</code> is left to review (Trade-offs names the
+          four that exist). Tests keep the baseline (xUnit has no synchronization context worth preserving,
+          and test code is not shipped).</li>
           <li><strong>UI component packages are excluded deliberately.</strong> The exemption glob covers the whole
           <code>MMCA.Common.UI*</code> family, which is three packaged projects, not two: <code>MMCA.Common.UI</code> (the Blazor
           component library), <code>MMCA.Common.UI.Web</code> (the Blazor Web host services) and <code>MMCA.Common.UI.Maui</code>
@@ -334,22 +341,30 @@
           <li><strong>Standard .NET library guidance, applied at the boundary where it holds.</strong> The rule is scoped to
           exactly the code that ships in packages; it is not blanket-applied to the apps, where it would be
           360+ sites of pure noise (measured across Store/ADC before this decision, and the current scale is
-          far past that: a raw <code>\bawait\b</code> scan of <code>*.cs</code> on 2026-12-08 counts 862 occurrences in
-          <code>MMCA.Store/Source</code> and 1,560 in <code>MMCA.ADC/Source</code>, 2,422 combined, which is the upper bound on the
+          far past that: a raw <code>\bawait\b</code> scan of <code>*.cs</code> on 2026-12-18 counts 871 occurrences in
+          <code>MMCA.Store/Source</code> and 1,566 in <code>MMCA.ADC/Source</code>, 2,437 combined, which is the upper bound on the
           CA2007 sites the rule would open there).</li>
           <li><strong>Mechanical, with the enforcement and the remediation at different levels.</strong> The build gate is the
-          enforced half: a new context-capturing await in packaged non-UI code fails the build, so it costs no
-          review effort. The remediation is a convention rather than an artifact: <code>dotnet format analyzers --diagnostics CA2007</code> fixes a batch in place, but no script, CI step or <code>CONTRIBUTING.md</code> entry
-          invokes it, so it is guidance for whoever trips the gate and not automation the repo runs.</li>
+          enforced half: a new await in packaged non-UI code that omits <code>ConfigureAwait</code> fails the build, so
+          catching the omission costs no review effort. An explicit <code>ConfigureAwait(true)</code> states a choice and
+          passes, so whether a capture is warranted stays a review question. The remediation is a convention
+          rather than an artifact: <code>dotnet format analyzers --diagnostics CA2007</code> fixes a batch in place, but
+          no script, CI step or <code>CONTRIBUTING.md</code> entry invokes it, so it is guidance for whoever trips the
+          gate and not automation the repo runs.</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
-          <li><strong>Visual noise in framework source.</strong> Every await in <code>Source/</code> (except UI packages) carries
-          <code>.ConfigureAwait(false)</code> (the adoption commit added 324 calls, bringing the gated total to 537;
-          2,048 gated occurrences as of the 2026-12-08 snapshot, out of 2,284 across <code>Source/</code> once the 236
-          occurrences in the exempt UI packages are counted back in; three of those occurrences are comments
-          rather than calls, one gated and two exempt, so the call counts are 2,047 gated and 234 exempt).
-          The gate makes it uniform, so the noise is consistent rather than sporadic.</li>
+          <li><strong>Visual noise in framework source.</strong> Every await CA2007 covers in <code>Source/</code> (except UI packages)
+          states its choice with an explicit <code>ConfigureAwait</code> call, and that call is <code>.ConfigureAwait(false)</code>
+          everywhere but four awaits in the bUnit test base <code>DetailPageLoadStateTestsBase</code>, which use
+          <code>ConfigureAwait(true)</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/DetailPageLoadStateTestsBase.cs:155</code>,
+          <code>:157</code>, <code>:158</code> and <code>:176</code>). The adoption commit added 324 <code>ConfigureAwait(false)</code> calls, bringing
+          the gated total to 537; the 2026-12-18 snapshot has 2,074 gated occurrences, out of 2,313 across
+          <code>Source/</code> once the 239 occurrences in the exempt UI packages are counted back in. Three of those
+          occurrences are comments rather than calls, one gated and two exempt, so the call counts are 2,073
+          gated and 237 exempt. The gate makes an explicit call uniform, so the noise is consistent rather
+          than sporadic.</li>
           <li><strong>A per-repo delta in an otherwise shared analyzer baseline.</strong> The workspace keeps one
           byte-identical <code>.editorconfig</code> baseline across the four repos; this policy lives in the marked
           repo-delta section of MMCA.Common&#39;s file (<code>MMCA.Common/.editorconfig:797-816</code>), so the divergence
@@ -1127,6 +1142,52 @@
           <code>:816</code>, the marker line at <code>:798</code>, the rationale comment starting at <code>:805</code>, and the
           shared-baseline <code>CA2007</code> <code>none</code> at <code>:349</code>, all unchanged from the 2026-12-06 revision.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The policy, the <code>[Source/**.cs]</code> gate and the
+          <code>[Source/Presentation/MMCA.Common.UI*/**.cs]</code> exemption are unchanged, with the same globs,
+          severities and anchors. What moved is the description of what the gate rejects, both counted
+          figures, and the <code>ServerTokenStorageService</code> call anchors. Framework counts are taken with
+          <code>git grep</code> over tracked files at MMCA.Common <code>origin/main</code> <code>e742c166</code>; consumer counts at Store
+          <code>origin/main</code> <code>fa278d644</code> and ADC <code>origin/main</code> <code>b47fd7e5d</code>.</p>
+          <ol>
+          <li><strong>The gate requires an explicit choice, not <code>false</code>.</strong> CA2007 reports an await with no
+          <code>ConfigureAwait</code> call; an explicit <code>ConfigureAwait(true)</code> captures the context and passes. Four
+          awaits in gated, packaged code do so, all in
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/DetailPageLoadStateTestsBase.cs</code> at
+          <code>:155</code>, <code>:157</code>, <code>:158</code> and <code>:176</code>. That package
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/MMCA.Common.Testing.UI.csproj:3</code>) sits under
+          <code>Source/Hosting</code>, so the gate applies and the <code>MMCA.Common.UI*</code> exemption glob does not match it,
+          and no CA2007 suppression exists outside <code>.editorconfig</code>. The Decision now separates the enforced
+          half (an explicit call) from the convention (choosing <code>false</code>), the Rationale says that omitting
+          <code>ConfigureAwait</code> is what fails the build, and the Trade-offs entry names the four exceptions.</li>
+          <li><strong>Framework site counts.</strong> <code>MMCA.Common/Source/**/*.cs</code> holds 2,313 <code>ConfigureAwait(false)</code>
+          occurrences across 387 files (2,313 matching lines, so no line carries two), of which 239 sit
+          inside the exempt UI packages across 56 files (<code>MMCA.Common.UI</code> 116 across 29 files and
+          <code>MMCA.Common.UI.Maui</code> 90 across 23, both unchanged; <code>MMCA.Common.UI.Web</code> 33 across 4, previously
+          30), leaving 2,074 under the gate across 331 files. In the <code>MMCA.Common.UI.Web</code> per-file split,
+          <code>ServerTokenStorageService.cs</code> holds 6 (previously 4) and <code>SessionHandoffEndpoints.cs</code> 2
+          (previously 1); <code>SameOriginApiProxyEndpoint.cs</code> 16 and <code>SameOriginProxyTransformer.cs</code> 9 are
+          unchanged. The same three comment lines are included, one gated and two exempt, so the call
+          counts are 2,073 gated and 237 exempt. The Trade-offs entry now carries these figures.</li>
+          <li><strong>Consumer-scale upper bound.</strong> A raw <code>\bawait\b</code> scan of <code>*.cs</code> gives 871 occurrences (868
+          matching lines) across 174 files in <code>MMCA.Store/Source</code> (previously 862) and 1,566 occurrences
+          (1,563 lines) across 360 files in <code>MMCA.ADC/Source</code> (previously 1,560), 2,437 occurrences (2,431
+          lines) combined. The Rationale now carries the occurrence figures. Raw <code>await</code> still overcounts
+          CA2007 sites, so this remains an upper bound.</li>
+          <li><strong>Anchors re-verified against current source:</strong> the <code>ServerTokenStorageService</code> declaration at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:53</code>
+          (unchanged), with six <code>ConfigureAwait(false)</code> calls at <code>:124</code>, <code>:241</code>, <code>:263</code>, <code>:267</code>, <code>:268</code> and
+          <code>:284</code> (previously four, at <code>:124</code>, <code>:237</code>, <code>:267</code> and <code>:274</code>); the <code>SessionHandoffEndpoints</code> calls
+          at <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:52</code>
+          and <code>:53</code>; the three comment lines at
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/GracefulShutdownTestsBase.cs:40</code>,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Transitions/IdentityTransitionRunner.cs:26</code>
+          and
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Media/IBarcodeScannerService.cs:63</code>;
+          the gate <code>[Source/**.cs]</code> at <code>MMCA.Common/.editorconfig:812</code> with <code>warning</code> at <code>:813</code>, the
+          exemption at <code>:815</code> with <code>none</code> at <code>:816</code>, and the shared-baseline <code>CA2007</code> <code>none</code> at <code>:349</code>, all
+          unchanged.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1161,6 +1222,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

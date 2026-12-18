@@ -65,6 +65,8 @@ sites (one of them a panel rather than a page), and the timeout behavior is anch
 `TimeoutBudget` core the Revision (2026-11-30, v1.324.0) already recorded; anchors for the order-test
 base, the three consumer order tests, Common's two conformance order tests and the timeout core
 refreshed after MMCA.Common v1.324.0 and later releases. See the Revision (2026-12-08) at the end.
+Revised 2026-12-18: anchors refreshed after the ADC Conference, Store Catalog, Store Sales and Helpdesk
+hosts moved their pipeline registration lines.
 
 ## Context
 Commands and queries share cross-cutting concerns: validation, transactions, cache invalidation,
@@ -97,9 +99,9 @@ v1.324.0)).
   - plus an optional pair of `Profiling` decorators (`ProfilingCommandDecorator` /
     `ProfilingQueryDecorator`) registered by a **separate** opt-in `AddApplicationProfiling()` call,
     not by `AddApplicationDecorators()`. `AddMmcaServiceHost` calls it after the sealed pipeline when
-    `ApplicationSettings:UseMiniProfiler` is true (off by default), together with the profiler's services
-    and middleware
-    (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:151`, `:162-165`).
+    `ApplicationSettings:UseMiniProfiler` is true (off by default)
+    (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:162-165`),
+    together with the profiler's services (`:151`) and middleware.
 - **The order is load-bearing and hard-coded** (not config-driven): validation runs *before* the
   transaction opens (an invalid command never touches the DB), cache invalidation runs *outside* the
   transaction boundary (a rolled-back command does not evict valid cache), logging wraps the whole
@@ -118,7 +120,7 @@ v1.324.0)).
   `AddMmcaApplicationPipeline(pipeline => ...)` instead, directly or through `AddMmcaServiceHost`, which runs `AddApplication` first, the
   callback's registration steps, and `AddApplicationDecorators` last, and seals the collection (see the
   Revision (2026-08-26) below). The Helpdesk reference host calls it directly
-  (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:138`). The seven production service
+  (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:141`). The seven production service
   hosts reach it through the composed service-host start-up in `MMCA.Common.ServiceHost`:
   `builder.AddMmcaServiceHost(...)` makes the single call
   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:158`, after
@@ -129,10 +131,10 @@ v1.324.0)).
   `pipeline.Register(moduleHost.RegisterModules)`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostContext.cs:69`, which runs
   `ModuleLoader.DiscoverAndRegister` at `:73`): ADC Identity / Conference / Engagement /
-  Notification (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:286`, `...Conference.Service/Program.cs:360`,
+  Notification (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:286`, `...Conference.Service/Program.cs:364`,
   `...Engagement.Service/Program.cs:225`, `...Notification.Service/Program.cs:117`) and Store Identity /
   Catalog / Sales (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:124`,
-  `...Catalog.Service/Program.cs:107`, `...Sales.Service/Program.cs:130`). Only that decorators-last
+  `...Catalog.Service/Program.cs:108`, `...Sales.Service/Program.cs:144`). Only that decorators-last
   ordering is load-bearing; the relative position of `AddInfrastructure`/`AddAPI` is not.
 - **Each kind of validation has one home.** UI form models declare DataAnnotations rules once and
   bridge them onto `MudForm` through `ModelValidation.For(model, validator)`
@@ -907,3 +909,21 @@ are below.
    their shared hand-written sequence `AddApplication` `:45`, `ScanModuleApplicationServices` `:46`,
    `AddQueryCaching` `:49` (opt-in only), `AddApplicationDecorators` `:51`. The `MMCA.Common/CHANGELOG.md` line anchors in the dated Revisions move with every release
    and are not re-pointed; the entries are found under their version headings.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision, both execution orders, the caching opt-in and the
+sealed composition path are unchanged. Four host call sites in the Decision moved, and the profiling
+anchors now sit beside the facts they support. Stale anchors inside the earlier Revision sections are
+left as historical records.
+
+1. Anchors re-verified against current source: in the Decision, the `ConfigurePipeline` sites ADC
+   Conference (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:364`), Store Catalog
+   (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:108`) and Store Sales
+   (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:144`), and the Helpdesk
+   `AddMmcaApplicationPipeline` call (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:141`)
+   are re-pointed. In
+   `MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs`, `:162-165` is
+   the flag check around `AddApplicationProfiling()` and `:151` is `AddMiniProfilerIfEnabled`, the
+   profiler's services; `:146` (`AddInfrastructure`), `:147` (`AddAPI`) and `:158`
+   (`AddMmcaApplicationPipeline`) still match, as do ADC Identity `:286`, Engagement `:225` and
+   Notification `:117`, and Store Identity `:124`.

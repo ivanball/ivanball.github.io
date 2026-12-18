@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-149: Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery) · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Accepted (2026-12-04). Released in MMCA.Common v1.332.0 (MMCA.Common/CHANGELOG.md:189, the tokens-and-keys entry at :195, the algorithm entry at :205,…">
+  <meta name="description" content="Accepted (2026-12-04). Released in MMCA.Common v1.332.0 (MMCA.Common/CHANGELOG.md:297, the tokens-and-keys entry at :303, the algorithm entry at :313,…">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/149-crypto-agility-for-token-signing.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-149: Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)">
-  <meta property="og:description" content="Accepted (2026-12-04). Released in MMCA.Common v1.332.0 (MMCA.Common/CHANGELOG.md:189, the tokens-and-keys entry at :195, the algorithm entry at :205,…">
+  <meta property="og:description" content="Accepted (2026-12-04). Released in MMCA.Common v1.332.0 (MMCA.Common/CHANGELOG.md:297, the tokens-and-keys entry at :303, the algorithm entry at :313,…">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/149-crypto-agility-for-token-signing.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-149: Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)">
-  <meta name="twitter:description" content="Accepted (2026-12-04). Released in MMCA.Common v1.332.0 (MMCA.Common/CHANGELOG.md:189, the tokens-and-keys entry at :195, the algorithm entry at :205,…">
+  <meta name="twitter:description" content="Accepted (2026-12-04). Released in MMCA.Common v1.332.0 (MMCA.Common/CHANGELOG.md:297, the tokens-and-keys entry at :303, the algorithm entry at :313,…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)","item":"https://ivanball.github.io/docs/adr/149-crypto-agility-for-token-signing.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html" aria-current="page">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -258,13 +259,15 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-149-crypto-agility-for-token-signing-a-key-size-floor-kid-rotation-derived-discovery">ADR-149: Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-12-04). Released in MMCA.Common v1.332.0 (<code>MMCA.Common/CHANGELOG.md:189</code>, the tokens-and-keys
-          entry at <code>:195</code>, the algorithm entry at <code>:205</code>, the discovery entry at <code>:214</code>) and deployed to MMCA.ADC and
+          <p>Accepted (2026-12-04). Released in MMCA.Common v1.332.0 (<code>MMCA.Common/CHANGELOG.md:297</code>, the tokens-and-keys
+          entry at <code>:303</code>, the algorithm entry at <code>:313</code>, the discovery entry at <code>:322</code>) and deployed to MMCA.ADC and
           MMCA.Store production on 2026-12-04. Builds on <a href="004-authentication-dual-fetch.html">ADR-004</a> (services
           validate Identity&#39;s tokens through JWKS and OIDC discovery) and <a href="050-jwt-refresh-token-rotation.html">ADR-050</a>
           (the refresh-token lifetime that bounds a rotation&#39;s overlap). Revised 2026-12-06: anchors refreshed after
           the v1.335.0 to v1.338.0 releases and the infra and runbook edits that moved them. Revised 2026-12-08:
-          anchors refreshed after the v1.339.0 release and the ADC infra edits that moved them.</p>
+          anchors refreshed after the v1.339.0 release and the ADC infra edits that moved them. Revised 2026-12-18:
+          the predecessor 2048-bit key is retired in both apps (2026-12-06), and the deploy-time JWKS rotation
+          guard and the boundary with <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> are recorded.</p>
           <h2 id="context">Context</h2>
           <p>The NSA advisory of 2026-12-02 set a 3072-bit interim floor for classical RSA. Both production Identity
           hosts signed RS256 with a 2048-bit key at the time (measured 2026-12-03). Three forces shaped the answer:</p>
@@ -272,7 +275,7 @@
           <li><strong>A key change must not sign everyone out.</strong> Every service validates through JWKS
           (<a href="004-authentication-dual-fetch.html">ADR-004</a>), and a token signed by the outgoing key stays live until it
           expires. Replacing the key in one step rejects every live token, which is the right move after a leak
-          (<code>MMCA.ADC/infra/OPERATIONS.md:924</code>, <code>MMCA.Store/infra/OPERATIONS.md:644</code>: hard cut, no overlap) and the
+          (<code>MMCA.ADC/infra/OPERATIONS.md:956</code>, <code>MMCA.Store/infra/OPERATIONS.md:646</code>: hard cut, no overlap) and the
           wrong one for a planned change.</li>
           <li><strong>A floor that lives only in a runbook drifts.</strong> Nothing in the framework stopped a host from starting
           with a 2048-bit key, or from generating one for a new environment.</li>
@@ -307,14 +310,20 @@
           and when a previous public key is supplied (<code>hasPreviousRsaKey</code>, <code>MMCA.ADC/infra/main.bicep:207</code>,
           <code>MMCA.Store/infra/main.bicep:164</code>) the Identity app gets <code>Jwks__AdditionalKeys__0__KeyId</code>,
           <code>__Algorithm</code> (<code>RS256</code>), <code>__RsaPublicKeyPem</code> and <code>Jwt__MinimumRsaKeySizeBits</code> = <code>2048</code>
-          (<code>MMCA.ADC/infra/main.bicep:2814-2819</code>, <code>MMCA.Store/infra/main.bicep:2489-2494</code>).</li>
+          (<code>MMCA.ADC/infra/main.bicep:2879-2884</code>, <code>MMCA.Store/infra/main.bicep:2529-2534</code>). Before
+          <code>arm-deploy</code>, a &quot;JWKS rotation guard&quot; step in each <code>deploy.yml</code> checks the pair
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:2229-2267</code>, <code>MMCA.Store/.github/workflows/deploy.yml:1938-1981</code>):
+          when a previous key is passed and the deploy changes the signing kid, <code>previousJwksKeyId</code> must equal
+          the kid the live JWKS publishes first, or the deploy fails. Start-up validation cannot catch that
+          mistake, because two distinct kids load fine. The guard has nothing to check when no previous key is
+          passed, and skips with a warning when the live JWKS cannot be read.</li>
           <li><strong>Discovery advertises what the JWKS publishes.</strong> <code>id_token_signing_alg_values_supported</code> is the distinct
           <code>alg</code> values of the published keys, current key first, and RS256 only when no provider or no key is
           configured (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OidcDiscoveryEndpointExtensions.cs:33</code>,
           <code>:132</code>, <code>:142-150</code>). The JWKS carries <code>alg</code> per key (<code>RsaJwksProvider.cs:88</code>, passed for the current
           key at <code>:59</code> and each additional key at <code>:65</code>). A rotation to another algorithm therefore changes
           configuration only: the new key&#39;s algorithm appears in discovery the moment it is published. <code>Jwt:SigningAlgorithm</code> accepts RS256 (default), PS256, ES384 (P-384 only) and HS256
-          (<code>MMCA.Common/CHANGELOG.md:205</code>), and asymmetric validators accept exactly RS256, PS256 and ES384
+          (<code>MMCA.Common/CHANGELOG.md:313</code>), and asymmetric validators accept exactly RS256, PS256 and ES384
           (<code>MMCA.Common/Source/Build/Auth/JwtAlgorithms.cs:24-25</code>). Both well-known documents are served with
           <code>Cache-Control: public, max-age=300</code> (<code>.../Startup/Endpoints/JwksEndpointExtensions.cs:28</code>).</li>
           <li><strong>Post-quantum items are watched, not adopted.</strong> ML-DSA token signing is deliberately not adopted. The
@@ -333,21 +342,22 @@
           publishes the previous key, so it cannot outlive the rotation that needs it.</li>
           <li><strong><code>kid</code> rotation keeps live tokens valid.</strong> Tokens signed before the switch validate against the
           additional key until they expire; tokens signed after it carry the new kid, and a peer refreshes a cached
-          JWKS on the first unknown kid (<code>MMCA.Store/infra/OPERATIONS.md:697-699</code>,
-          <code>MMCA.ADC/infra/OPERATIONS.md:977-979</code>).</li>
+          JWKS on the first unknown kid (<code>MMCA.Store/infra/OPERATIONS.md:731-733</code>,
+          <code>MMCA.ADC/infra/OPERATIONS.md:1084-1086</code>).</li>
           <li><strong>Derived discovery removes a place to forget.</strong> An algorithm list hard-coded in discovery would have to
           change in step with every key; derived from the JWKS, it cannot disagree with it.</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
-          <li><strong>Two keys are trusted for a window.</strong> During the overlap a token signed by the outgoing 2048-bit key is
-          still accepted, for at most one refresh-token lifetime (7 days, <code>MMCA.Store/infra/OPERATIONS.md:700-701</code>;
+          <li><strong>Two keys are trusted for a window.</strong> During the overlap a token signed by the outgoing key is still
+          accepted; the runbooks set that window at one refresh-token lifetime (7 days,
+          <code>MMCA.Store/infra/OPERATIONS.md:734-735</code>, <code>MMCA.ADC/infra/OPERATIONS.md:1087-1088</code>;
           <code>RefreshTokenExpirationDays</code> defaults to 7 at
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSettings.cs:104</code>).</li>
           <li><strong>A manual removal step.</strong> The overlap ends only when an operator deletes the previous key and redeploys;
           nothing expires it automatically.</li>
           <li><strong>Breaking for consumers.</strong> A non-Development host with a key below 3072 bits fails to start after the
-          upgrade until it rotates or sets the override (<code>MMCA.Common/UPGRADING.md:151</code>). The JWT validators&#39; clock
+          upgrade until it rotates or sets the override (<code>MMCA.Common/UPGRADING.md:331</code>). The JWT validators&#39; clock
           skew also drops to 30 seconds (<code>MMCA.Common/Source/Build/Auth/JwtAlgorithms.cs:22</code>).</li>
           </ul>
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
@@ -367,16 +377,25 @@
           </ul>
           <h2 id="consequences">Consequences</h2>
           <ul>
-          <li><strong>Production state</strong> (measured 2026-12-04): both production JWKS publish a 3072-bit RS256 key under the
-          new kid (<code>mmca-adc-2026-12</code>, <code>MMCA.ADC/infra/main.bicep:70</code>; <code>mmca-store-2026-12</code>,
-          <code>MMCA.Store/infra/main.bicep:78</code>) with the previous 2048-bit key as an additional key.</li>
-          <li><strong>Removal step, on or after 2026-12-11</strong> (one refresh-token lifetime after the switch): delete the
-          previous-key secret and redeploy, which removes the additional key and the 2048 override together
-          (<code>MMCA.Store/infra/OPERATIONS.md:700-704</code>, <code>MMCA.ADC/infra/OPERATIONS.md:980-984</code>). The runbooks are
-          &quot;JWKS signing-key rotation&quot; in <code>MMCA.ADC/infra/OPERATIONS.md:949</code> and &quot;JWKS signing-key rotation
-          (planned)&quot; in <code>MMCA.Store/infra/OPERATIONS.md:663</code>.</li>
+          <li><strong>Production state</strong> (measured 2026-12-18): each production JWKS publishes exactly one key, RS256 at
+          3072 bits, under the new kid (<code>mmca-adc-2026-12</code>, <code>MMCA.ADC/infra/main.bicep:70</code>;
+          <code>mmca-store-2026-12</code>, <code>MMCA.Store/infra/main.bicep:78</code>).</li>
+          <li><strong>The predecessor key is retired in both apps.</strong> The first production deploys without the previous
+          2048-bit key ran on 2026-12-06 (Store deploy run 47675092374, ADC deploy run 47677327172), two days
+          after the switch and so earlier than the 7-day window the runbooks prescribe. With no previous key
+          passed, <code>hasPreviousRsaKey</code> is false, so neither the additional key nor the 2048 override is set and
+          the 3072-bit floor applies. The Bicep wiring stays in place for the next rotation, and the removal
+          step is in the runbooks (<code>MMCA.Store/infra/OPERATIONS.md:734-738</code>,
+          <code>MMCA.ADC/infra/OPERATIONS.md:1087-1091</code>): &quot;JWKS signing-key rotation&quot; in
+          <code>MMCA.ADC/infra/OPERATIONS.md:1056</code> and &quot;JWKS signing-key rotation (planned)&quot; in
+          <code>MMCA.Store/infra/OPERATIONS.md:697</code>.</li>
+          <li><strong>Token keys are not the only signing keys.</strong> The origin carried on background hops is signed with a
+          separate symmetric key
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs:188</code>), so
+          it is outside the JWKS, the discovery document and the RSA floor described here;
+          <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> owns it.</li>
           <li><strong>Consumer adoption</strong>: generate 3072-bit pairs, and rotate with the previous public key as a
-          <code>Jwks:AdditionalKeys</code> entry and the 2048 override only while it is configured (<code>MMCA.Common/UPGRADING.md:162</code>).</li>
+          <code>Jwks:AdditionalKeys</code> entry and the 2048 override only while it is configured (<code>MMCA.Common/UPGRADING.md:342</code>).</li>
           <li><strong>Watch</strong>: the Container Apps edge for hybrid post-quantum key exchange and a TLS 1.3 minimum; the token
           libraries for ML-DSA support.</li>
           </ul>
@@ -418,10 +437,44 @@
           current kid <code>MMCA.ADC/infra/main.bicep:70</code> and <code>MMCA.Store/infra/main.bicep:78</code>; additional-key
           <code>Algorithm</code> default <code>JwksSettings.cs:219</code>; JWKS <code>alg</code> set in <code>RsaJwksProvider.cs:88</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision, the key-size floor, the <code>kid</code> rotation wiring and
+          the derived discovery are unchanged. What moved is the rotation itself: the predecessor key is retired
+          in both apps, which the 2026-12-08 revision still called pending. The live sections also gain the
+          deploy-time rotation guard and the boundary with ADR-150. The edge TLS measurements are live state and
+          are not re-measured here.</p>
+          <ol>
+          <li><strong>The predecessor key is retired, since 2026-12-06.</strong> The last deploys that passed the previous key
+          (Store run 47664110063, ADC run 47606482317) and the first that did not (Store run 47675092374, ADC
+          run 47677327172) all ran that day. That ADC run ended in failure on the SQL audit diagnostic
+          settings, but the key removal applied: the MMCA.ADC PR #403 description records that the JWKS served
+          only the 3072-bit key after it. Run 47681957264 (PR #403) is the first successful ADC deploy without
+          the previous key. The overlap was therefore two days, not the 7 days the runbooks
+          prescribe; the reason is not recorded in source. The audit read of the live JWKS on 2026-12-18 found
+          one key per app, the 3072-bit RS256 one. Consequences states the result.</li>
+          <li><strong>Decision 2 now describes the JWKS rotation guard</strong> that both deploy pipelines run before
+          <code>arm-deploy</code> (<code>MMCA.ADC/.github/workflows/deploy.yml:2229-2267</code>,
+          <code>MMCA.Store/.github/workflows/deploy.yml:1938-1981</code>; runbook text
+          <code>MMCA.ADC/infra/OPERATIONS.md:1073-1077</code>, <code>MMCA.Store/infra/OPERATIONS.md:725-730</code>).</li>
+          <li><strong>Consequences now names the boundary with
+          <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a></strong>: background-hop origin signing uses its own
+          symmetric key (<code>OriginSigner.cs:188</code>), not the token keys.</li>
+          <li>Anchors re-verified against current source: v1.332.0 release <code>MMCA.Common/CHANGELOG.md:297</code>,
+          tokens-and-keys <code>:303</code>, signing algorithms <code>:313</code>, JWKS and discovery <code>:322</code>; breaking start-up note
+          <code>MMCA.Common/UPGRADING.md:331</code> (under the v1.332.0 heading at <code>:327</code>), key and rotation guidance
+          <code>:342</code>; the previous-key env block at <code>MMCA.ADC/infra/main.bicep:2879-2884</code> and
+          <code>MMCA.Store/infra/main.bicep:2529-2534</code>; leak hard cut <code>MMCA.ADC/infra/OPERATIONS.md:956</code>,
+          <code>MMCA.Store/infra/OPERATIONS.md:646</code>; runbook headings <code>MMCA.ADC/infra/OPERATIONS.md:1056</code>,
+          <code>MMCA.Store/infra/OPERATIONS.md:697</code>; unknown-kid refresh <code>MMCA.Store/infra/OPERATIONS.md:731-733</code>
+          (ADC <code>:1084-1086</code>); retire step <code>MMCA.Store/infra/OPERATIONS.md:734-738</code> (ADC <code>:1087-1091</code>). The kid,
+          <code>hasPreviousRsaKey</code> and <code>previousJwksKeyId</code> anchors and the Common source anchors are unchanged.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="004-authentication-dual-fetch.html">ADR-004</a> (JWKS and discovery validation),
           <a href="050-jwt-refresh-token-rotation.html">ADR-050</a> (refresh-token rotation and lifetime),
-          <a href="140-machine-clients-oauth-client-credentials.html">ADR-140</a> (machine tokens are signed by the same key).</p>
+          <a href="140-machine-clients-oauth-client-credentials.html">ADR-140</a> (machine tokens are signed by the same key),
+          <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> (origin signing on background hops, with its own
+          key).</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -441,6 +494,7 @@
             <li><a href="#consequences">Consequences</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

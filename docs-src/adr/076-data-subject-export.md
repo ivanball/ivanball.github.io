@@ -24,6 +24,8 @@ row (and fails the export when that write fails), both Identity hosts turn the t
 "no export audit" trade-off is retired; anchors refreshed after MMCA.Common, ADC and Store source moved.
 Revised 2026-12-08: anchors refreshed after MMCA.Common added the refresh-session model contributor
 registration (ADR-148) beside the store, moving the `SignInSessions` section registration.
+Revised 2026-12-18: the rate-limit trade-off names the service-side global limiter as the only per-user
+bound, with each gateway's per-client-IP edge limiter in front of it, and its anchors are refreshed.
 The implementation shipped in the MMCA.Common "enterprise capability wave" release.
 It is opt-in: an app subclasses `ExportUserDataHandlerBase` and registers its own
 `IUserDataExportSection` implementations, and the shipped controller base is subclassed and routed by
@@ -277,11 +279,20 @@ MMCA.Helpdesk has no Identity module and does not adopt.
   `:141-146`), a trail outage in a host that has the trail on turns into a failed data-subject request,
   even when every section succeeded. That is the opposite posture to the per-section degradation above,
   chosen because releasing personal data without a record of who took it is the worse failure.
-- **No export-specific rate limit.** The only bound on how often a privileged caller may produce an
-  export is the framework's global limiter, which both Identity hosts register and which partitions
-  every authenticated request by user id
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:168`,
-  `:180-183`, `:185`, wired as the `GlobalLimiter` at `:496-497`); nothing limits the export endpoint on its own.
+- **No export-specific rate limit.** The only per-user bound on how often a privileged caller may
+  produce an export is the framework's global limiter, which both Identity hosts register and which
+  partitions every authenticated request by user id
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:127`,
+  `:139-142`, `:144`, wired as the `GlobalLimiter` at `:454-455`). In front of it, a request that
+  arrives through either app's gateway also passes the edge limiter
+  ([ADR-088](088-gateway-edge-responsibilities.md)): a fixed window keyed by client IP, not by user,
+  chained with one replica-wide ceiling on in-flight requests from any source
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:395-399`).
+  It gives an export no special treatment, and it has exemptions: where the matching secret is
+  configured, proven synthetic traffic skips both limiters (`:204-207`), and a proven trusted
+  internal caller, such as a UI host's server-side calls, skips the ceiling and, unless it is counted
+  under the visitor address it forwards, the window too (`:230-250`, `:333-334`). Nothing limits the
+  export endpoint on its own.
 - **The envelope now moves on the framework's schedule.** A consumer's export document shape is no longer
   the consumer's to version: a change to `UserDataExportDTO` reaches every app on the next lockstep bump
   ([ADR-016](016-lockstep-versioning-masstransit-pin.md)), the cost of not writing the orchestration
@@ -429,6 +440,31 @@ The dated revisions above keep their anchors as written.
    (`AddUserDataExportSection<RefreshSessionUserDataExportSection>()`) `:208`, so the Status citation
    now reads `:197-208`; `RefreshSessionUserDataExportSection.cs` class `:29`,
    `Name = "SignInSessions"` `:32`, remarks `:14-22` (unchanged).
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision, the rationale and the conclusion of the rate-limit
+trade-off (no export-specific limit) are unchanged. That trade-off called the service-side global
+limiter the only bound on export frequency, which left out the gateway edge limiter, and its anchors
+had drifted. The dated revisions above keep their anchors as written.
+1. The trade-off now says the global limiter is the only per-user bound and names the edge limiter in
+   front of it: a per-client-IP fixed window chained with a replica-wide concurrency ceiling
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:395-399`),
+   registered and used by both gateways (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:89`,
+   `:203`; `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:97`, `:191`). The committed
+   settings of both are 120 requests per 60 seconds and a concurrency limit of 200 (ADC
+   `appsettings.json:21-24`, Store `:16-19`); ADC's production template raises the window to 3000
+   requests when `conferenceMode` is on, which it is not by default
+   (`MMCA.ADC/infra/main.bicep:3616`, `:199`), and leaves the concurrency limit alone. Both proxy
+   `/Users/{**catch-all}` with no route rate-limit policy and no bypass entry (ADC `:125` and `:25`,
+   Store `:121` and `:20`). The trade-off also names the two exemptions, each off until its secret is
+   configured: proven synthetic traffic skips both limiters
+   (`GatewayRateLimitingExtensions.cs:125-134`, `:204-207`), and a proven trusted internal caller
+   skips the concurrency ceiling, and the window unless it is counted under the visitor address it
+   forwards (`:230-250`, `:333-334`).
+2. Anchors re-verified against current source: in `WebApplicationBuilderExtensions.RateLimiting.cs` the
+   settings-driven `GlobalRateLimitPartition` overload `:127` (the permit-count overload at `:119-120`
+   delegates to it), the user-id partition key `:139-142`, the `CreateLimitedPartition` call `:144`
+   and the `GlobalLimiter` wiring `:454-455`.
 
 ## Related
 [ADR-005](005-soft-delete-vs-erasure.md) (the erasure half of the same privacy obligation, whose

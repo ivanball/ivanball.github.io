@@ -22,6 +22,9 @@ comparison script no longer passes (the consumer props block differs), and the p
 and workflow anchors are re-pointed.
 Revised 2026-12-08: SonarAnalyzer moves to `10.38.0.16364` in Common, ADC and Store (Helpdesk
 stays on `10.37.0.15768`), and the props and workflow anchors are re-pointed.
+Revised 2026-12-18: Meziantou, Threading and Roslynator move and Helpdesk's SonarAnalyzer catches
+up, so all five shared analyzer pins match in the four repos, and the CRAP-score ratchet is recorded
+as a required check in Common, ADC and Store.
 
 ## Context
 Four repos (`MMCA.Common`, `MMCA.ADC`, `MMCA.Store`, `MMCA.Helpdesk`) share one framework, one set of
@@ -66,12 +69,11 @@ gates ([ADR-060](060-performance-regression-gate.md), [ADR-063](063-accessibilit
    (`MMCA.Common/build/facts/facts.csproj:5`) and turn off `TreatWarningsAsErrors`,
    `EnforceCodeStyleInBuild` and `RunAnalyzers` (`MMCA.Common/build/facts/facts.csproj:14-16`,
    `MMCA.Common/build/perfgate/perfgate.csproj:14-16`). The packages are pinned
-   through Central Package Management (`MMCA.Common/Directory.Packages.props:319`, `:325-328`, PublicApiAnalyzers at `:324`;
+   through Central Package Management (`MMCA.Common/Directory.Packages.props:325`, `:331-334`, PublicApiAnalyzers at `:330`;
    `MMCA.ADC/Directory.Packages.props:94-98`; `MMCA.Store/Directory.Packages.props:83-86`, `:95`;
    `MMCA.Helpdesk/Directory.Packages.props:31-35`). The pins are per repo and are not required to
-   match; today all four carry the same Meziantou `3.0.344`, Threading `18.12.1`, Roslynator
-   `5.0.1` and StyleCop `1.3.180` (a stable release), and differ on SonarAnalyzer: `10.38.0.16364`
-   in Common, ADC and Store, `10.37.0.15768` in Helpdesk.
+   match; today all four carry the same five: Meziantou `3.0.357`, Threading `18.13.4`, Roslynator
+   `5.1.0`, SonarAnalyzer `10.38.0.16364` and StyleCop `1.3.180` (a stable release).
 3. **Every analyzer diagnostic defaults to error severity.** The shared `.editorconfig` block sets
    `dotnet_analyzer_diagnostic.severity = error` (`MMCA.Common/.editorconfig:314`, the same line in
    `MMCA.ADC/.editorconfig:314`, `MMCA.Store/.editorconfig:314` and `MMCA.Helpdesk/.editorconfig:314`);
@@ -92,7 +94,7 @@ gates ([ADR-060](060-performance-regression-gate.md), [ADR-063](063-accessibilit
    (`:59-88`), and whole-file identity, line endings ignored, of `global.json` in all four repos and
    of `Directory.Build.targets`, `nuget.config` and `local.props.template` in ADC and Store
    (`:90-106`). Any of the three failing exits `1` (`:110`), otherwise it exits `0` (`:114`). A run
-   on 2026-12-06 fails: the `.editorconfig` and whole-file checks pass, but the consumer props block
+   on 2026-12-18 fails: the `.editorconfig` and whole-file checks pass, but the consumer props block
    differs at block line 57, a comment that reads differently in ADC and Store
    (`MMCA.ADC/Directory.Build.props:76`, `MMCA.Store/Directory.Build.props:73`). The `.editorconfig`
    check is line-set equality, not byte equality (`:12-13`): reading by line drops line endings, and
@@ -151,10 +153,13 @@ gates ([ADR-060](060-performance-regression-gate.md), [ADR-063](063-accessibilit
    (`MMCA.Store/.github/workflows/deploy.yml:937`, filter `:929`, at least five assemblies `:932`,
    rationale `:913-918`). Every consumer floor fails closed when its coverage file is missing
    (`MMCA.ADC/.github/workflows/deploy.yml:538-540`, `:568-570`, `:1153-1155`;
-   `MMCA.Store/.github/workflows/deploy.yml:462`, `:489`, `:922-924`). Common also runs a
-   non-required CRAP-score risk ratchet over the unit and Testcontainers reports
-   (`MMCA.Common/.github/workflows/ci.yml:661-667`, job at `:668`, step at `:695`, ADR-147), which is outside this
-   floor policy.
+   `MMCA.Store/.github/workflows/deploy.yml:462`, `:489`, `:922-924`). Common, ADC
+   and Store also run a CRAP-score risk ratchet, `coverage-risk`, over their unit and integration
+   reports (`MMCA.Common/.github/workflows/ci.yml:661-667`, job at `:668`, step at `:695`;
+   `MMCA.ADC/.github/workflows/deploy.yml:1229`, step at `:1251`;
+   `MMCA.Store/.github/workflows/deploy.yml:998`, step at `:1020`). It is a required status check on
+   `main` in all three, but it fails on new risk rather than on a percentage, so it is outside this
+   floor policy and belongs to [ADR-147](147-test-gaps-risk-ratchets-and-traceability.md).
    Helpdesk has no coverage floor in its CI. The
    values are configuration and change by ratchet; current test counts and measured coverage belong
    to `MMCA.Common/FACTS.md` and are not restated here.
@@ -194,7 +199,7 @@ gates ([ADR-060](060-performance-regression-gate.md), [ADR-063](063-accessibilit
   hook only reminds; it does not block.
 - **Analyzer pins can drift between repos.** The baseline is shared but the package versions are
   pinned per repo, so a bump in one repo lets a rule behave differently there until the others
-  follow. The four pins match today, kept aligned by the one-pass bump rule in `/nuget-audit`
+  follow. All five pins match today, kept aligned by the one-pass bump rule in `/nuget-audit`
   (`.claude/commands/nuget-audit.md:27`, with the analyzer group a lockstep family at `:47`). Its
   inventory script reports cross-repo version divergence per package
   (`Tools/Scripts/nuget-audit-inventory.ps1:165`, count printed at `:201`), but only when the audit
@@ -449,6 +454,34 @@ and most props and workflow anchors.
    `MMCA.Store/Directory.Packages.props:83-86`, `:95`, `MMCA.Helpdesk/Directory.Packages.props:31-35`,
    and the ADC unit coverage anchors `:538-540`, `:545`, `:547`, `:549`, `:568-570`, `:574`,
    `:577`, `:583`, `:585`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The policy shape and every count and coverage floor value are
+unchanged: warnings as errors, five analyzer packages on every non-`.dcproj` project, Common's
+source-only PublicApiAnalyzers group, error-by-default severity, the shared `.editorconfig` block
+above the marker, and the floors recorded in the 2026-12-06 revision. What moved is four analyzer
+pins and the standing of the CRAP-score ratchet.
+
+1. Meziantou.Analyzer is now `3.0.357`, Microsoft.VisualStudio.Threading.Analyzers `18.13.4` and
+   Roslynator.Analyzers `5.1.0` in all four repos, and Helpdesk joins the others on
+   SonarAnalyzer.CSharp `10.38.0.16364` (`MMCA.Helpdesk/Directory.Packages.props:34`). With StyleCop
+   unchanged, all five shared pins are identical again (`MMCA.Common/Directory.Packages.props:325`,
+   `:331-334`; `MMCA.ADC/Directory.Packages.props:94-98`;
+   `MMCA.Store/Directory.Packages.props:83-86`, `:95`; `MMCA.Helpdesk/Directory.Packages.props:31-35`).
+   Decision 2 and the Trade-offs bullet on pin drift record it; the pins stay per repo.
+2. The CRAP-score ratchet `coverage-risk` is a required status check on `main` in Common, ADC and
+   Store (`MMCA.Common/CONTRIBUTING.md:217`, `MMCA.ADC/CONTRIBUTING.md:110`,
+   `MMCA.Store/CONTRIBUTING.md:110`, matching live branch protection on this date). Decision 7 no
+   longer calls it non-required or Common-only.
+3. `Tools/Scripts/compare-analyzer-config.ps1` still exits `1` on 2026-12-18 for the same single
+   reason, the comment at block line 57 of the ADC/Store shared `Directory.Build.props` block.
+   Decision 5 carries the new run date.
+4. Anchors re-verified against current source: `MMCA.Common/Directory.Packages.props:325`,
+   `:331-334`, PublicApiAnalyzers `5.6.0` at `:330`; ratchet jobs
+   `MMCA.ADC/.github/workflows/deploy.yml:1229`, step `:1251`, and
+   `MMCA.Store/.github/workflows/deploy.yml:998`, step `:1020`. Unchanged and confirmed: the
+   Decision 1 anchors, the analyzer item groups, the severity line `:314` and marker `:798` in all
+   four `.editorconfig` files, and the count and coverage floor lines in Decisions 6 and 7.
 
 ## Related
 [ADR-015](015-architecture-fitness-functions.md) (fitness tests, the other executable-convention

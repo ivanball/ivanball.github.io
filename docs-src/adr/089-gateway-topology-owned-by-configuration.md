@@ -34,7 +34,11 @@ live counted-comment example is now ADC's `RouteMapTests` summary calling its th
 routes "the only two" (the comment half stays ungated), and anchors are
 refreshed after the gateway, AppHost, bicep, `GatewaySettings` and `RouteMapTests` edits that moved
 them. Revised 2026-12-08: anchors refreshed after the ADC bicep edits that moved the gateway address
-book.
+book. Revised 2026-12-18: the Trade-offs now record three framework request transforms rather than
+one (a trace-header stamp and two header removals) and align with the header-only transforms ADR-088
+accepts, the Context and section 2 limit the single-owner rule to the path-prefix-to-cluster mapping,
+and anchors are refreshed after the `GatewaySettings`, Store AppHost and bicep edits that
+moved them.
 
 ## Context
 Before this record, both gateways built their route table by hand, in code. ADC made 26
@@ -71,10 +75,10 @@ was pinned by no test at all.
 because it is the duplication a reader assumes exists. The Aspire AppHost holds references and
 start-ordering, expressed as one `WithMmcaGateway(6001, ...)` call naming the services the gateway
 references and waits for (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:364-367`,
-`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:311-320`), and the bicep templates hold
+`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:312-321`), and the bicep templates hold
 `services__<name>__http__0` environment variables on the gateway container app
-(`MMCA.ADC/infra/main.bicep:3502-3505`, `MMCA.Store/infra/main.bicep:2927-2929`). Both are **address
-books**: service name to URL, with no path prefix anywhere in them. They answer "where does
+(`MMCA.ADC/infra/main.bicep:3579-3582`, `MMCA.Store/infra/main.bicep:2979-2981`). Both are **address
+books**: service name to URL, with no mapping of paths to services. They answer "where does
 `conference` resolve" and never "what reaches conference", so neither is a second route table and
 neither should become one.
 
@@ -119,14 +123,25 @@ Adding a controller to a service then means adding a route entry, not editing an
 deployable.
 
 ### 2. What stays where, stated so it stops being rediscovered
-- **`ReverseProxy` configuration owns the routes.** It is the only place a path prefix appears.
-- **The AppHost owns dev orchestration.** References and `WaitFor` ordering for local F5, nothing about
-  paths.
+- **`ReverseProxy` configuration owns the routes.** It is the only place a path prefix is mapped to a
+  cluster.
+- **The AppHost owns dev orchestration.** References and `WaitFor` ordering for local F5, no code that
+  maps paths to services.
 - **bicep owns deployment topology.** The `services__<name>__http__0` variables that make the
-  service-discovery names resolve in Azure Container Apps, nothing about paths.
+  service-discovery names resolve in Azure Container Apps, no setting that maps paths to
+  services.
 
-The rule is that a path prefix belongs to exactly one file per gateway. An address book is not a route
-table, and the two must not converge.
+The rule is that the mapping of a path prefix to a cluster belongs to exactly one file per gateway. An
+address book is not a route table, and the two must not converge. A path can still be named elsewhere
+for another purpose without becoming a second table: `GatewayRateLimiting:BypassPathPrefixes` lists
+`/hubs` in ADC (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:25`) and `/Payments` in Store
+(`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:20`) to exempt them from the edge
+limiter, and Store's AppHost gives the Stripe CLI the gateway's `/Payments/webhook` URL as its forward
+target (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:109`). None of those settings decides
+which service a path reaches. AppHost comments do describe it in prose: Store's says the Gateway routes
+`/Payments/*` to Sales (`:230-232`), and ADC's ties `/hubs/notifications` to the Notification service
+(`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:124-125`). Those comments route nothing, and like
+every comment about the table they are ungated.
 
 ### 3. `RouteMapTests` is the drift gate, in both repositories
 ADC's `RouteMapTests` is the enumeration of the configured table rather than a hand-typed parallel
@@ -172,10 +187,10 @@ that states one value keeps inheriting the rest: the cluster's own `HttpRequest`
 `MmcaGateway:ClusterRequestOverrides[clusterId]`, then `MmcaGateway:ClusterRequestDefaults`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/Configuration/GatewayClusterProfileConfigFilter.cs:59-74`,
 precedence stated at `:9-17`). A `GatewayClusterRequestProfile` carries `Version`, `VersionPolicy`,
-`ActivityTimeout` and `AllowResponseBuffering` (`.../MMCA.Common.Gateway/GatewaySettings.cs:88`, `:94`,
-`:97`, `:100`), declared once in `ClusterRequestDefaults` (`:23`) and narrowed per cluster in
+`ActivityTimeout` and `AllowResponseBuffering` (`.../MMCA.Common.Gateway/GatewaySettings.cs:97`, `:103`,
+`:106`, `:109`), declared once in `ClusterRequestDefaults` (`:23`) and narrowed per cluster in
 `ClusterRequestOverrides` (`:30`). The version pair is text rather than typed, so a mistyped value
-fails at startup with a message naming the cluster instead of binding to a silent default (`:102-141`).
+fails at startup with a message naming the cluster instead of binding to a silent default (`:111-150`).
 Whatever the merge resolves reaches the forwarder as stated: dropping one cluster to HTTP/1.1 is a
 statement in that cluster's own profile, never a switch applied over the loaded table
 (`GatewayClusterProfileConfigFilter.cs:18-22`). Both gateways declare their shared profile in that
@@ -266,12 +281,16 @@ declarative shape makes the difference a diff instead of an archaeology exercise
   most likely to behave subtly differently, and they are also the two routes whose failure is least
   visible: a websocket that will not upgrade and a webhook that Stripe silently retries.
 - **YARP config exposes transforms the code path never used.** A richer surface is available at the
-  moment the table becomes easy to edit, and header or path transforms at the gateway are exactly the
-  edge behavior [ADR-088](088-gateway-edge-responsibilities.md) declines to own. Nothing prevents one
-  from appearing in a route entry. (2026-08-27: one framework transform now exists, stamping the
-  selected route and cluster onto the forwarded request, and ADR-088 narrows its decline to name it
-  as the one deliberate exception. The residual stands for route-entry transforms, which are still
-  ungated.)
+  moment the table becomes easy to edit. [ADR-088](088-gateway-edge-responsibilities.md) declines path
+  rewriting, body rewriting and response shaping at the gateway, and accepts header-only request
+  transforms where each has a stated reason. Nothing prevents any other transform from appearing in a
+  route entry. The framework itself installs request transforms through `AddMmcaGateway`, three by
+  default: one stamps the selected route and cluster onto the forwarded request, one removes the
+  edge limiter's bypass headers, and one removes a client-supplied tenant header unless
+  `MmcaGateway:ForwardTenantHeader` is true
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:119-126`). Only
+  the first adds headers, and these three are the ones ADR-088 accepts. The residual stands for
+  route-entry transforms, which are still ungated.
 - **Two repositories must land the same shape or the divergence simply moves.** The Store timeout gap
   was the proof that a per-gateway habit does not propagate. Both landed the shape, and one smaller
   difference survived it: Store's route-map suite had no `IProxyConfig` completeness check, closed by
@@ -505,6 +524,42 @@ with no path prefix. Only the ADC bicep anchors moved.
    (`MMCA.Store/infra/main.bicep:2927-2929`), `GatewaySettings` (`:23`, `:30`, `:88`, `:94`, `:97`,
    `:100`) and both `RouteMapTests` anchors still hold. The 2026-12-06 revision's ADC bicep anchors
    are superseded by these.
+
+## Revision (2026-12-18)
+Re-verified against current source. No decision changed: both gateways still call
+`AddReverseProxy().LoadFromConfig(...)` with `AddMmcaGateway` and
+`AddServiceDiscoveryDestinationResolver`, the tables still hold 45 ADC routes over five clusters and
+18 Store routes over three, `HttpResilienceDefaults.TotalRequestTimeout` is still 90 seconds under the
+shared 100-second `ActivityTimeout`, and both bicep gateway address books still carry bare
+`http://<app>` destinations with no path prefix. Two statements moved.
+
+1. The Trade-offs said one framework transform exists. `AddMmcaGateway` installs three by default:
+   `GatewayTraceHeaderTransformProvider`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:119`), which
+   stamps the route and cluster; `GatewayBypassHeaderTransformProvider` (`:120`), which removes the
+   edge limiter's trusted-caller and synthetic-traffic headers; and
+   `GatewayTenantHeaderTransformProvider` (`:123-126`), which removes the client's tenant header
+   (`Tenancy:HeaderName`, default `X-Tenant-Id`) unless `MmcaGateway:ForwardTenantHeader` is true
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:59`, false by default). The
+   tenant removal is recorded under 1.342.0 (`MMCA.Common/CHANGELOG.md:108`), both consumers pin
+   1.346.0 (`MMCA.ADC/Directory.Packages.props:186`, `MMCA.Store/Directory.Packages.props:45`), and
+   neither gateway's `appsettings.json` sets the opt-out. The Trade-offs also no longer say ADR-088
+   declines header transforms as such: it declines path rewriting, body rewriting and response
+   shaping, and accepts these three header-only transforms.
+2. Section 2 said `ReverseProxy` configuration is the only place a path prefix appears. What it
+   exclusively owns is the mapping from prefix to cluster, and the section now says so, naming the
+   rate-limit bypass prefixes and Store's Stripe CLI forward target as paths that appear elsewhere
+   without routing anything, and the AppHost comments that describe a route in prose. The Context's
+   description of the AppHost and bicep as holding no path prefix anywhere is narrowed the same way:
+   they hold no mapping of paths to services, though bicep alert queries also name gateway paths
+   (`MMCA.ADC/infra/main.bicep:495`, `:988`; `MMCA.Store/infra/main.bicep:410`, `:771`).
+3. Anchors re-verified against current source: `GatewayClusterRequestProfile`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:97`, `:103`, `:106`, `:109`,
+   parse errors at `:111-150`); the Store AppHost gateway block
+   (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:312-321`); and the bicep gateway address
+   books (`MMCA.ADC/infra/main.bicep:3579-3582`, inside `gatewayApp` at `:3511`;
+   `MMCA.Store/infra/main.bicep:2979-2981`, inside `gatewayApp` at `:2908`). The 2026-12-06 and
+   2026-12-08 revisions' anchors for these are superseded.
 
 ## Related
 [ADR-008](008-service-extraction-topology.md) (amended: the Gateway keeps the route-to-service map it

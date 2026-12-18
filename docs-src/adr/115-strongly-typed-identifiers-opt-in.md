@@ -21,6 +21,9 @@ are unchanged. Revised 2026-12-06: `NullableStronglyTypedIdValueConverter` was r
 declarations and the Infrastructure persistence tests 12 methods; anchors refreshed. Revised
 2026-12-08: anchors refreshed after `ApplicationDbContext` was split into partial files by concern
 and the Infrastructure `DependencyInjection.cs` and `CHANGELOG.md` lines moved; behavior unchanged.
+Revised 2026-12-18: Decision point 9 describes filter-strategy resolution as it stands (no
+per-identifier registration method exists, and the strategy is instantiated on each resolve with the
+first instance kept); anchors refreshed.
 **Revisits [ADR-048](048-primitive-identifier-type-aliases.md) and
 [ADR-085](085-identifier-type-aliases-revisited.md)** by adding the capability those records deferred,
 without a workspace-wide migration. ADR-048's decision (every entity identity is a primitive named through a
@@ -119,8 +122,8 @@ framework pushes a consumer toward a wrapper.**
    `value.Value` and reads the primitive back through `From`. Dictionary keys are covered too, so
    `Dictionary<OrderId, T>` serializes exactly like `Dictionary<int, T>` (`:53-70`). `AddAPI` adds
    the factory to `JsonSerializerOptions.Converters` beside `EnumerationJsonConverterFactory`
-   (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:68`, rationale at
-   `:64-67`), for the same reason ADR-104 gives: an attribute would have to be repeated on every
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:69`, rationale at
+   `:65-68`), for the same reason ADR-104 gives: an attribute would have to be repeated on every
    wrapper a consumer declares.
 
 5. **MVC route and query binding goes through a `TypeConverter`, not through `IParsable`.** That is
@@ -146,7 +149,7 @@ framework pushes a consumer toward a wrapper.**
 7. **EF Core maps a wrapper as a PRE-CONVENTION type mapping, registered once on the base
    context.** `ApplicationDbContext.ConfigureConventions` resolves the registry with `GetService` and
    applies it
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:141-143`);
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:148-150`);
    `StronglyTypedIdModelConfiguration.Apply`
    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/StronglyTypedIdModelConfiguration.cs:29`)
    declares `configurationBuilder.Properties(identifierType).HaveConversion(converterType, comparerType)`
@@ -177,9 +180,11 @@ framework pushes a consumer toward a wrapper.**
    IN, IS EMPTY, IS NOT EMPTY, `:28-31`): a record struct declares `==` and `!=` and nothing else, so
    there is no `>` to build a range predicate from, and an ordering operator on a wrapped column is
    refused by `ValidateFilters` as a 400 rather than silently widening the result set.
-   `QueryFilterService.ResolveStrategy` builds and memoizes the strategy on first use
+   `QueryFilterService.ResolveStrategy` derives the strategy from the property type
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:438-449`),
-   so a consumer never calls `RegisterStrategy` per identifier. Sorting is untouched: an `ORDER BY`
+   so a consumer registers nothing per identifier, and no method to do so exists. For an identifier
+   type, each resolve instantiates a strategy (`:446`) and a per-type cache returns the first one
+   stored (`:447`). Sorting is untouched: an `ORDER BY`
    over a converted column is the primitive's ordering
    ([ADR-034](034-generic-entity-query-layer.md) sort keys).
 
@@ -245,9 +250,9 @@ framework pushes a consumer toward a wrapper.**
     name `TicketCommentId` directly
     (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketComment.cs:17`,
     `MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentDTO.cs:8`,
-    `:10`), so one module shows both styles side by side.
+    `:16`), so one module shows both styles side by side.
     The web host opts in with one call over the module's Shared assembly
-    (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:88-94`). The adoption needed no
+    (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:93-97`). The adoption needed no
     migration, as point 8 predicts: the column stays the `int` it was, and the newest migration in
     the Tickets migrations project (`20261130191802_InboxConsumerAndOutboxDeadLetters`) names no
     comment column.
@@ -299,7 +304,7 @@ framework pushes a consumer toward a wrapper.**
     (`MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/DesignTimeSQLServerDbContextFactory.cs:52`).
     Because the declared set changes the model, it also joins EF's model cache key:
     `ApplicationDbContext` resolves the registry while configuring and records its identifier types
-    as one string of assembly-qualified names (`ApplicationDbContext.Model.cs:64-68`, property at
+    as one string of assembly-qualified names (`ApplicationDbContext.Model.cs:71-75`, property at
     `ApplicationDbContext.cs:110`, computed once per registry through a weak table at
     `ApplicationDbContext.cs:82`), and `DataSourceModelCacheKeyFactory`
     puts that string in the key
@@ -307,7 +312,7 @@ framework pushes a consumer toward a wrapper.**
     Two contexts that declare different wrappers never share a cached model, and two registries
     over the same types do, because the key is the content rather than the registry instance
     (`ApplicationDbContext.cs:107-108`). Both design-time members are shipped public API
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:599`, `:626`).
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:621`, `:648`).
 
 ## Rationale
 - **The gap was the plumbing, not the type.** A `readonly record struct` wrapping an `int` is four
@@ -390,9 +395,9 @@ framework pushes a consumer toward a wrapper.**
   in each of the four packages) and are frozen under
   [ADR-015](015-architecture-fitness-functions.md)'s RS0016/RS0017 gate; the two design-time
   members of Decision point 15 shipped with v1.289.0
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:599`, `:626`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:621`, `:648`).
   Removing any of it later is a breaking change to the package surface, recorded as one in
-  `MMCA.Common/CHANGELOG.md`, as v1.330.0 did for the nullable converter (`:270`, `:276`).
+  `MMCA.Common/CHANGELOG.md`, as v1.330.0 did for the nullable converter (`:378`, `:384`).
 - **EF discovery needs the type list up front.** The mapping has to be declared pre-convention, and
   at `ConfigureConventions` time no entity type exists yet, so the framework cannot discover wrappers
   from the model. `AddStronglyTypedIds` therefore takes assemblies: a host that declares a wrapper in
@@ -702,3 +707,40 @@ anchors in the earlier revisions stay as recorded.
    - Trade-offs: the v1.330.0 removal of `NullableStronglyTypedIdValueConverter` is recorded at
      `MMCA.Common/CHANGELOG.md:270` (release heading) and `:276` (the removed-surface entry); the
      class no longer exists in MMCA.Common source or tests.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision is unchanged: the framework still ships the
+capability, the aliases are still the default, and adoption is still one identifier in the
+reference app. Decision point 9's account of how a filter strategy is resolved was corrected, and
+the live anchors that moved were re-pointed; the dated anchors in the earlier revisions stay as
+recorded.
+
+1. **There is no per-identifier strategy registration to call.** Decision point 9 said a consumer
+   never calls `RegisterStrategy`. That method was removed in v1.324.0
+   (`MMCA.Common/CHANGELOG.md:604`, `:616`): the built-in strategies are a `FrozenDictionary`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:61`),
+   and an identifier's strategy is derived from its type alone.
+2. **An identifier's strategy is cached, but instantiated on each resolve.** Decision point 9 said
+   `ResolveStrategy` builds the strategy on first use. After the built-in lookup (`:443`) it calls
+   `StronglyTypedIdFilterStrategy.TryCreate` every time (`:446`), which creates an instance through
+   `Activator.CreateInstance`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/StronglyTypedIdFilterStrategy.cs:82-83`);
+   `IdentifierStrategies.GetOrAdd` (`:447`, cache declared at `:84`) then returns the first instance
+   stored for that type and drops the new one. Filter results are the same either way.
+3. Anchors re-verified against current source:
+   - Decision point 4: `AddAPI` adds the factory at
+     `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:69`, rationale at
+     `:65-68` (`:63` is the `EnumerationJsonConverterFactory` registration).
+   - Decision point 7: `ConfigureConventions` is
+     `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:119`;
+     it resolves and applies the registry at `:148-150` (comment `:143-147`), below the
+     restrict-by-default delete convention registered at `:141`.
+   - Decision point 13: `TicketCommentDTO` names the wrapper at `TicketCommentDTO.cs:8` and `:16`;
+     the web host opts in at `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:93-97`
+     (comment `:91-92`), one call over an assembly array that names the Tickets Shared project.
+   - Decision point 15: the model-cache key is recorded at `ApplicationDbContext.Model.cs:71-75`
+     (comment `:70`).
+   - Decision point 15 and Trade-offs: the design-time members sit at
+     `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:621` and `:648`.
+   - Trade-offs: the v1.330.0 removal of `NullableStronglyTypedIdValueConverter` is recorded at
+     `MMCA.Common/CHANGELOG.md:378` (release heading) and `:384` (the removed-surface entry).

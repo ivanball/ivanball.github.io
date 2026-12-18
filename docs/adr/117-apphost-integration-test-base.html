@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -298,6 +299,8 @@
           <p>Revised 2026-12-08: the <code>apphost-testing</code> job is a required merge check on MMCA.Common <code>main</code>, not
           only a blocking job, and every Aspire package entry reads 17.0.1 while the shared <code>aspire-cli</code>
           action still installs CLI 17.0.0; anchors are refreshed (see Revision (2026-12-08)).</p>
+          <p>Revised 2026-12-18: ADC&#39;s outage workflow takes the <code>aspire-cli</code> action at the v1.343.0 release
+          commit, and anchors are refreshed (see Revision (2026-12-18)).</p>
           <h2 id="context">Context</h2>
           <p>The AppHost is the only file that states how a whole stack fits together: which project resources
           exist, which database each one owns, which broker they share, where JWKS discovery points, and the
@@ -623,7 +626,7 @@
           outage drain, so the base carries <code>AssertOutboxDrainedAsync</code> over a virtual SQL Server count, the
           engine both the sample and ADC hold that outbox on
           (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests/SampleOutageAppHostFixture.cs:15-18</code>;
-          <code>MMCA.ADC/Tests/Integration/MMCA.ADC.AppHost.OutageTests/AdcOutageAppHostFixture.cs:21-31</code>), and
+          <code>MMCA.ADC/Tests/Integration/MMCA.ADC.AppHost.OutageTests/AdcOutageAppHostFixture.cs:22-32</code>), and
           leaves every other engine to an override (decision 11). The engine-agnostic HTTP signal still does
           not exist.</li>
           </ul>
@@ -672,17 +675,17 @@
           in each consumer&#39;s <code>Directory.Packages.props</code> moves together at the next release
           (<a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a>).</li>
           <li><strong>Aspire versions are now coupled in one more place.</strong> <code>Aspire.Hosting.Testing</code> is pinned at the
-          same 17.0.1 as every other Aspire entry (<code>MMCA.Common/Directory.Packages.props:484</code>, against
-          <code>Aspire.Hosting</code> at <code>:475</code>, with the same-version comment at <code>:480-483</code>), because the
+          same 17.0.1 as every other Aspire entry (<code>MMCA.Common/Directory.Packages.props:490</code>, against
+          <code>Aspire.Hosting</code> at <code>:481</code>, with the same-version comment at <code>:486-489</code>), because the
           testing host builds the application model the AppHost package produces; a version split between
           them is a model mismatch rather than an upgrade. The C# AppHost packages
-          <code>Aspire.Hosting.AppHost</code> and <code>Aspire.Hosting.Dotnet</code> sit on the same version (<code>:489-490</code>, the
-          comment at <code>:485-488</code>), and the Aspire CLI the <code>apphost-testing</code> job installs to build the sample
+          <code>Aspire.Hosting.AppHost</code> and <code>Aspire.Hosting.Dotnet</code> sit on the same version (<code>:495-496</code>, the
+          comment at <code>:491-494</code>), and the Aspire CLI the <code>apphost-testing</code> job installs to build the sample
           AppHost is meant to be one more copy of that version: the shared <code>aspire-cli</code> action holds it
           with its SHA-512 and instructs bumping both together with the Aspire packages
           (<code>MMCA.Common/.github/actions/aspire-cli/action.yml:12-13</code>). Today that rule is not met: the
           action&#39;s default and pinned pair still read 17.0.0 (<code>:22</code>, <code>:28</code>, <code>:47-48</code>) against the 17.0.1
-          packages. ADC&#39;s outage workflow takes the same action pinned to the v1.340.0 commit
+          packages. ADC&#39;s outage workflow takes the same action pinned to the v1.343.0 commit
           (<code>MMCA.ADC/.github/workflows/apphost-tests.yml:75-76</code>).</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
@@ -1032,6 +1035,25 @@
           (<code>MMCA.ADC/Directory.Packages.props:192</code>), which moves with every <code>MMCA.Common.*</code> release and
           still ships the outage base.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. No decision or rationale changed: every Aspire package entry
+          still reads 17.0.1, the shared <code>aspire-cli</code> action still defaults to CLI 17.0.0
+          (<code>MMCA.Common/.github/actions/aspire-cli/action.yml:22</code>), and the <code>apphost-testing</code> job is still a
+          required merge check (<code>MMCA.Common/AGENTS.md:37</code>). What moved is ADC&#39;s action pin and the anchors.</p>
+          <ol>
+          <li><strong>ADC takes the <code>aspire-cli</code> action at the v1.343.0 commit</strong>, in its outage workflow
+          (<code>MMCA.ADC/.github/workflows/apphost-tests.yml:75-76</code>), in <code>deploy.yml</code>&#39;s <code>integration-tests</code> job
+          (<code>MMCA.ADC/.github/workflows/deploy.yml:1095</code>) and in <code>e2e.yml</code>&#39;s <code>e2e</code> job
+          (<code>MMCA.ADC/.github/workflows/e2e.yml:227-228</code>). Trade-offs now gives that commit for the outage
+          workflow.</li>
+          <li>Anchors re-verified against current source: <code>Aspire.Hosting</code> at
+          <code>MMCA.Common/Directory.Packages.props:481</code>, <code>Aspire.Hosting.Testing</code> at <code>:490</code> with the
+          same-version comment at <code>:486-489</code>, and <code>Aspire.Hosting.AppHost</code> and <code>Aspire.Hosting.Dotnet</code> at
+          <code>:495-496</code> with their comment at <code>:491-494</code> (Trade-offs); ADC&#39;s SQL Server container and Identity
+          database resource names at
+          <code>MMCA.ADC/Tests/Integration/MMCA.ADC.AppHost.OutageTests/AdcOutageAppHostFixture.cs:22-32</code>
+          (Rationale). The anchors inside earlier revisions stay as written.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="098-aspire-orchestration-not-testing-or-dashboards.html">ADR-098</a> (the orchestration posture this tier
           tests without changing),
@@ -1070,6 +1092,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

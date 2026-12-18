@@ -43,6 +43,11 @@ Revised 2026-12-08: the rate-limit bullet records that an anonymous request on a
 is metered per client IP rather than sent down the `NoLimiter` branch, the builder anchors are
 refreshed after a one-line shift, and the ADR-019 citation follows that record's forwarded-headers
 item to its current lines. See Revision (2026-12-08).
+Revised 2026-12-18: the rate-limit bullet records that the global limiter meters anonymous traffic
+outside the hub paths per client address by default (300 a minute), that infrastructure traffic
+bypasses it and that the seven service hosts turn that window off, the Blazor host pipeline is scoped
+to the ADC and Store UI hosts because Helpdesk's UI host composes its own chain, and anchors are
+refreshed after the v1.346.0 release. See Revision (2026-12-18).
 
 ## Context
 In ASP.NET Core, middleware order is behavior, not style: a rate limiter placed before authentication
@@ -52,10 +57,10 @@ Each of those is a silent, correct-looking build.
 
 The framework already ships that pipeline as a single call. Three accepted records cite it as *where*
 their middleware sits: ADR-019 relies on forwarded headers running before the rate limiter
-(`019-rate-limiting.md:204-213`), ADR-047 pins `SoftDeletedUserMiddleware` between authentication and
-authorization (`047-soft-deleted-user-session-revocation.md:72`), and ADR-073 places
+(`019-rate-limiting.md:263-275`), ADR-047 pins `SoftDeletedUserMiddleware` between authentication and
+authorization (`047-soft-deleted-user-session-revocation.md:73`), and ADR-073 places
 `TenantResolutionMiddleware` immediately after `UseAuthentication` because claim-first resolution needs
-a populated principal (`073-multi-tenancy-model.md:160-162`). All three take the pipeline as given
+a populated principal (`073-multi-tenancy-model.md:177-178`). All three take the pipeline as given
 context. None of them decides it, and nothing else does either, so the one ordering that every host in
 both production apps depends on has been an implementation detail of a method rather than a recorded
 decision. This record makes the pipeline itself the decision.
@@ -100,14 +105,32 @@ composing its own.
   strategy reads `HttpContext.User`, which carries token claims only once authentication has run
   (comment at `:101-104`, ADR-073). `Build()` enforces the adjacency (`:259-262`).
 - **Authentication before rate limiting, and the code says why.** The `RateLimiting` step runs
-  after authentication on purpose: the global partition keys on the authenticated principal and routes
-  anonymous traffic down a `NoLimiter` branch, except a request on a real-time hub path, which is
-  metered per client IP, so an unpopulated `HttpContext.User` would make every request look anonymous
-  and the per-user cap would never engage (comment at `MiddlewarePipelineBuilder.cs:109-112`,
-  ADR-019; the anonymous branch is
-  `Startup/WebApplicationBuilderExtensions.RateLimiting.cs:88-98`, the hub test
-  `IsAnonymousHubRequest` at `:108`, the per-IP hub partition at `:90-97` and `NoLimiter` at
-  `:98`). `Build()` enforces the precedence (`:264-267`).
+  after authentication on purpose: the global partition keys on the authenticated principal, so an
+  unpopulated `HttpContext.User` would make every request look anonymous and the per-user cap would
+  never engage (comment at `MiddlewarePipelineBuilder.cs:109-112`, ADR-019; the same comment still
+  says anonymous traffic outside the hub paths goes down a `NoLimiter` branch, which the code below
+  no longer does by default). The global partition first exempts infrastructure traffic, authenticated
+  or not: `/health`, `/alive`, `/.well-known` and routed gRPC endpoints get `NoLimiter`
+  (`Startup/WebApplicationBuilderExtensions.RateLimiting.cs:129-132`, predicate `:73-77`). The
+  remaining anonymous requests take their own branch, `AnonymousPartition`
+  (`Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:53-83`, called from
+  `Startup/WebApplicationBuilderExtensions.RateLimiting.cs:136`). A request on a real-time hub path
+  (`IsAnonymousHubRequest`, `WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:158`) is tested
+  first and metered per client IP (`:55-65`). Any other in that branch is metered per client address
+  at `RateLimiting:AnonymousPermitLimit` requests per minute (`:72-82`; default 300,
+  `RateLimiting/RateLimitingSettings.cs:128`), unless that setting is null or 0
+  (`WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:67-70`) or the address is unattributable
+  (`WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:74`), when it gets `NoLimiter`. The seven
+  service hosts set it to 0, because their ingress is internal and every request arrives from the
+  gateway or a peer service (`MMCA.ADC/infra/main.bicep:2770-2776`, `:3059`, `:3217`, `:3396`;
+  `MMCA.Store/infra/main.bicep:2188-2194`, applied at `:2540`, `:2697`, `:2869`), so there the global
+  limiter meters anonymous traffic on hub paths only. The named per-client-IP policies are separate
+  and still apply: `wellknown` (default 60 a minute, `RateLimiting/RateLimitingSettings.cs:107`) on
+  the JWKS and OIDC discovery endpoints (`Startup/Endpoints/JwksEndpointExtensions.cs:55`,
+  `Startup/Endpoints/OidcDiscoveryEndpointExtensions.cs:79`), and `auth-ip` on the credential actions
+  of a host that serves them (`Controllers/AuthControllerBase.cs:79`, `:104`). Helpdesk Web runs the
+  anonymous window at 300 (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:22`).
+  `Build()` enforces the precedence (`MiddlewarePipelineBuilder.cs:264-267`).
 - **Forwarded headers before anything that reads the client IP, trusting any proxy.**
   The `ForwardedHeaders` step (`MiddlewarePipelineBuilder.cs:50-55`) builds its options from the
   framework's one posture, `CommonForwardedHeaders.Create()` (`:55`;
@@ -178,12 +201,12 @@ composing its own.
   through the composed service-host start-up in `MMCA.Common.ServiceHost`: each calls
   `await app.UseMmcaServiceHostAsync(host)` (ADC Identity
   `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:300`, ADC Conference
-  `MMCA.ADC.Conference.Service/Program.cs:380`, ADC Engagement
+  `MMCA.ADC.Conference.Service/Program.cs:384`, ADC Engagement
   `MMCA.ADC.Engagement.Service/Program.cs:255`, ADC Notification
   `MMCA.ADC.Notification.Service/Program.cs:152`, Store Catalog
-  `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:119`, Store Identity
+  `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:120`, Store Identity
   `MMCA.Store.Identity.Service/Program.cs:142` and Store Sales
-  `MMCA.Store.Sales.Service/Program.cs:155`), and that method
+  `MMCA.Store.Sales.Service/Program.cs:169`), and that method
   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs:44`) maps
   the health endpoints (`:56`), then runs the pipeline (`:57-64`), then maps the OpenAPI document
   (`:66`) and, in Development only, gRPC reflection (`:68-73`). The pipeline call branches on
@@ -196,7 +219,7 @@ composing its own.
   `MMCA.ADC.Conference.Service/appsettings.json:25`, `MMCA.Store.Catalog.Service/appsettings.json:26`),
   so as configured every service host runs the zero-argument pipeline. The
   reference app calls the pipeline directly
-  (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:160`), the one host that does, and because
+  (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:163`), the one host that does, and because
   that tree **is** the `mmca-app` template (`MMCA.Helpdesk/.template.config/template.json:5,7`,
   ADR-065), a scaffolded app gets the same line.
 - **Hosts extend it by appending, after the call, or through the builder.** OpenAPI needs no host
@@ -216,24 +239,27 @@ composing its own.
 
 Scope is REST and gRPC service hosts. The Blazor UI hosts and the YARP gateways deliberately do not
 call it: the gateways compose a much thinner chain (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:178-236`,
-`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:165-193`), and the UI hosts run the framework's
-own Blazor host pipeline instead, `UseMmcaBlazorWebPipeline`
-(`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:181`; ADC
+`MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:165-193`), and the ADC and Store UI hosts run the
+framework's own Blazor host pipeline instead, `UseMmcaBlazorWebPipeline`
+(`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:185`; ADC
 `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:120`, `:122` on the net10.0 `#else` branch,
 Store `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:86`), which reuses two pieces of this
 pipeline through public methods. The first is the forwarded-headers posture, opened first via
-`UseCommonUiForwardedHeaders()` (`BlazorWebHostExtensions.cs:185`), which applies the same
+`UseCommonUiForwardedHeaders()` (`BlazorWebHostExtensions.cs:189`), which applies the same
 `CommonForwardedHeaders.Create()` options the `ForwardedHeaders` step uses
 (`Startup/CommonForwardedHeadersExtensions.cs:24-25`). The second is the localization half via
-`UseCommonRequestLocalization()` (`BlazorWebHostExtensions.cs:201`), which is the public method the
+`UseCommonRequestLocalization()` (`BlazorWebHostExtensions.cs:216`), which is the public method the
 pipeline's `RequestLocalization` step calls (`MiddlewarePipelineBuilder.cs:48`,
-`WebApplicationExtensions.cs:53`).
+`WebApplicationExtensions.cs:53`). The Helpdesk UI host does not call `UseMmcaBlazorWebPipeline`: it
+composes its own chain and calls the same two public methods directly
+(`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:103`, `:118`).
 
 ## Rationale
 - **Order is behavior, so it belongs to the framework, not to each host.** Four of the adjacencies above
-  fail silently when reversed: the limiter stops limiting, the tenant resolver resolves nothing, the
-  client IP becomes the proxy's, and gRPC calls get redirected. Centralizing removes the chance to get
-  any of them wrong once per host, which is the same invariant-over-discipline posture as ADR-015.
+  fail silently when reversed: the per-user rate cap stops engaging, the tenant resolver resolves
+  nothing, the client IP becomes the proxy's, and gRPC calls get redirected. Centralizing removes the
+  chance to get any of them wrong once per host, which is the same invariant-over-discipline posture as
+  ADR-015.
 - **One place to change means one place to review.** ADR-019, ADR-047 and ADR-073 each added middleware
   by editing this method, and each got a comment explaining its position. The comments accumulate where
   the ordering lives instead of being copied into seven `Program.cs` files.
@@ -252,9 +278,10 @@ pipeline's `RequestLocalization` step calls (`MiddlewarePipelineBuilder.cs:48`,
   order (no test referenced the method; the adjacencies were protected by comments and review, and
   that was the weakest point of the decision) and there was no extension point (the method took no
   parameters, so the escape hatch was all-or-nothing: stop calling it and compose a different chain,
-  which is what the Blazor UI hosts still deliberately do, through the framework's
+  which is what the Blazor UI hosts still deliberately do, ADC and Store through the framework's
   `UseMmcaBlazorWebPipeline`,
-  `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:181-201`).
+  `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:185-216`,
+  and Helpdesk by hand).
   Both are addressed by the revision above: `MiddlewarePipelineOrderTestsBase` turns a reorder into a
   red test, `Build()` turns a misordered customization into a startup failure, and the configure
   overload makes the escape hatch scoped instead of all-or-nothing for a host that calls the pipeline
@@ -293,7 +320,8 @@ pipeline's `RequestLocalization` step calls (`MiddlewarePipelineBuilder.cs:48`,
   (`CommonForwardedHeaders.cs:19-20`).
 - **Security-response headers are not in this pipeline.** ADR-023's `UseCommonSecurityHeaders` is applied
   by the gateways and UI hosts only (`MMCA.ADC.Gateway/Program.cs:193`, `MMCA.Store.Gateway/Program.cs:179`,
-  and for both UI hosts inside `UseMmcaBlazorWebPipeline` at `BlazorWebHostExtensions.cs:186`). A
+  for the ADC and Store UI hosts inside `UseMmcaBlazorWebPipeline` at `BlazorWebHostExtensions.cs:190`,
+  and for the Helpdesk UI host directly at `MMCA.Helpdesk.UI.Web/Program.cs:104`). A
   service host exposed directly, without a gateway in front, would serve responses without them.
 - **The method summary does not restate the order.** The method's summary comment
   points at the step-name contract instead of listing the steps.
@@ -567,6 +595,53 @@ suppression attribute was added to `StepNames`, which sits above `CreateDefault(
    (`:154-225`), `Build()` (`:257-290`, invariants `:259-262`, `:264-267`, `:269-272`, `:274-277`,
    `:279-282`, `:284-287`) and `IsCleartextHttp2` (`:365-371`, remarks `:360-364`); and the ADR-019
    citation in Context, whose forwarded-headers item 5 now sits at `019-rate-limiting.md:204-213`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The nineteen-step order, the six `Build()` invariants, the
+fitness function and the eight call sites hold as written; the anonymous half of the rate-limit bullet
+and the scope of the Blazor host pipeline changed, and the anchors those files moved are refreshed.
+
+1. **Anonymous traffic outside the hub paths has its own window.** `AnonymousPartition`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:53-83`)
+   meters it per client address at `AnonymousPermitLimit` requests per minute (`:72-82`; default 300,
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:128`).
+   Within that branch `NoLimiter` is left for a null or 0 setting
+   (`WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:67-70`) and an unattributable address
+   (`WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:74`). Infrastructure traffic (`/health`,
+   `/alive`, `/.well-known`, routed gRPC endpoints) never reaches it, because the global partition
+   exempts it first (`WebApplicationBuilderExtensions.RateLimiting.cs:129-132`, predicate `:73-77`). A
+   caller that proves the trusted-caller secret is counted per visitor it forwards
+   (`WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:103-121`). All seven
+   service hosts set 0 in production (`MMCA.ADC/infra/main.bicep:2776`, `:3059`, `:3217`, `:3396`;
+   `MMCA.Store/infra/main.bicep:2194`, applied at `:2540`, `:2697`, `:2869`) and under the AppHosts
+   (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/BackgroundHopSettings.cs:52`,
+   `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/BackgroundHopSettings.cs:51`); Helpdesk Web sets 300
+   (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:22`). Hub paths stay metered
+   even at 0, because the hub test runs first
+   (`WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:55`), and so do the endpoints under the
+   named `wellknown` and `auth-ip` policies, which the setting does not touch. The rate-limit bullet
+   now says so, and notes that the step comment (`MiddlewarePipelineBuilder.cs:109-112`) still
+   describes the `NoLimiter` branch.
+2. **What a reversed limiter loses is the per-user cap.** The Rationale said "the limiter stops
+   limiting", which holds only where `AnonymousPermitLimit` is off: at a positive value every caller
+   would be metered per client address instead. It now names the per-user cap, which stops engaging on
+   every host.
+3. **`UseMmcaBlazorWebPipeline` runs on the ADC and Store UI hosts only.** The Helpdesk UI host
+   composes its own chain from the same public methods: `UseCommonUiForwardedHeaders()`
+   (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:103`), `UseCommonSecurityHeaders()`
+   (`:104`) and `UseCommonRequestLocalization()` (`:118`). The Scope paragraph, the retired-costs
+   trade-off and the security-headers trade-off now say so.
+4. Anchors re-verified against current source: the anonymous branch, now in
+   `WebApplicationBuilderExtensions.AnonymousRateLimiting.cs` (hub partition `:55-65`,
+   `IsAnonymousHubRequest` `:158`) and called from `WebApplicationBuilderExtensions.RateLimiting.cs:136`;
+   the call sites ADC Conference (`MMCA.ADC.Conference.Service/Program.cs:384`), Store Catalog
+   (`MMCA.Store.Catalog.Service/Program.cs:120`), Store Sales (`MMCA.Store.Sales.Service/Program.cs:169`)
+   and Helpdesk Web (`MMCA.Helpdesk.Web/Program.cs:163`), the other four confirmed unchanged;
+   `UseMmcaBlazorWebPipeline`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:185`) with
+   its forwarded headers (`:189`), security headers (`:190`) and request localization (`:216`); and
+   the cross-ADR citations in Context (`019-rate-limiting.md:263-275`,
+   `047-soft-deleted-user-session-revocation.md:73`, `073-multi-tenancy-model.md:177-178`).
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the in-process sibling: one fixed decorator order for commands

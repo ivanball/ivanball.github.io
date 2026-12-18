@@ -10,7 +10,9 @@ rationale now says that a new framework table still adds an `Enable*` flag to `D
 and an `AddContributorWhen` line to the design-time helper; the decision is unchanged. Revised
 2026-12-08: `ApplicationDbContext` is a five-file partial class split by concern since v1.340.0, so
 the size text gives the current files and the partial-classes alternative now records that split
-(contributors still own every optional table's mapping); anchors refreshed after v1.340.0.
+(contributors still own every optional table's mapping); anchors refreshed after v1.340.0. Revised
+2026-12-18: the steps for the next optional framework table now name the hand-listed tests that go with
+it, and the context size is restated at v1.346.0; anchors refreshed at v1.346.0.
 
 ## Context
 Nine framework features own an optional table: the job store, the change trail, refresh sessions,
@@ -57,14 +59,14 @@ has three members:
 
 `ApplicationDbContext.OnConfiguring` resolves every registered contributor from the root provider, keeps
 the ones whose `AppliesTo` accepts the context's physical source, and orders them by phase with a stable
-sort (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:57-61`,
+sort (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:64-68`,
 held in `_modelContributors` at `ApplicationDbContext.cs:68`). `OnModelCreating`
-(`ApplicationDbContext.Model.cs:151`) runs the `BeforeEntityPasses` set (`:156`), the three entity
-passes (`:158-160`), the outbox, inbox and internal-command tables (`:162-169`), then the
-`AfterEntityPasses` set (`:173`), through one loop (`ApplyModelContributors`, `:182-189`). The context
+(`ApplicationDbContext.Model.cs:158`) runs the `BeforeEntityPasses` set (`:163`), the three entity
+passes (`:165-167`), the outbox, inbox and internal-command tables (`:169-176`), then the
+`AfterEntityPasses` set (`:180`), through one loop (`ApplyModelContributors`, `:189-196`). The context
 is a `public abstract partial class` (`ApplicationDbContext.cs:29`) in five files split by concern:
-`ApplicationDbContext.cs` (198 lines), `.Model.cs` (233), `.FrameworkTables.cs` (226),
-`.QueryFilters.cs` (163) and `.SaveChanges.cs` (326), 1146 lines in all at v1.341.0.
+`ApplicationDbContext.cs` (198 lines), `.Model.cs` (240), `.FrameworkTables.cs` (226),
+`.QueryFilters.cs` (163) and `.SaveChanges.cs` (326), 1153 lines in all at v1.346.0.
 
 ### Which feature registers which contributor
 Each contributor is registered as a singleton by the call that turns its feature on, so the registration
@@ -72,12 +74,12 @@ is the opt-in:
 
 | Table | Contributor phase | Registered by |
 |---|---|---|
-| Stored permission grants | After (`.../Persistence/Auth/PermissionGrantModelBuilderExtensions.cs:87`) | `AddStoredPermissionGrants` (`.../DependencyInjection.Auth.cs:183`, registration at `:191-192`) |
+| Stored permission grants | After (`.../Persistence/Auth/PermissionGrantModelBuilderExtensions.cs:87`) | `AddStoredPermissionGrants` (`.../DependencyInjection.Auth.cs:185`, registration at `:193-194`) |
 | Feature-flag overrides | Before (`.../Persistence/FeatureFlags/FeatureFlagOverrideModelBuilderExtensions.cs:89`) | `AddReloadableFeatureFlags` (`.../DependencyInjection.FeatureFlags.cs:49`, at `:73`) |
 | Job store | After (`.../Scheduling/ScheduledJobModelContributor.cs:22`) | `AddScheduledJobs` (`.../DependencyInjection.Jobs.cs:37`, at `:52`) |
 | Change trail | After (`.../Persistence/AuditTrail/AuditTrailModelContributor.cs:20`) | `AddAuditTrail` (`.../DependencyInjection.Jobs.cs:113`, at `:126`) |
 | Machine clients | Before (`.../Persistence/MachineClients/MachineClientModelBuilderExtensions.cs:74`) | `AddMachineClients` (`.../DependencyInjection.MachineClients.cs:38`, at `:50`) |
-| Webhook subscriptions | Before (`.../Persistence/Webhooks/WebhookSubscriptionModelBuilderExtensions.cs:77`) | `AddWebhooks` (`.../Webhooks/WebhookServiceCollectionExtensions.cs:68`, at `:79`) |
+| Webhook subscriptions | Before (`.../Persistence/Webhooks/WebhookSubscriptionModelBuilderExtensions.cs:77`) | `AddWebhooks` (`.../Webhooks/WebhookServiceCollectionExtensions.cs:69`, at `:80`) |
 | Refresh sessions | After (`.../Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:143`) | `AddInfrastructure` (`.../DependencyInjection.cs:60`, at `:202-203`) |
 | View-as grants | After (`.../Persistence/Auth/ViewAsGrantModelBuilderExtensions.cs:76`) | `AddInfrastructure` (at `:229-230`) |
 | Passkeys | After (`.../Persistence/Auth/PasskeyCredentialModelBuilderExtensions.cs:75`) | `AddInfrastructure` (at `:240-241`) |
@@ -115,7 +117,7 @@ today.
 
 ### Relational engines only
 Cosmos DB never runs the base model pipeline, so `OnConfiguring` resolves no contributors there and the
-Cosmos cache key is never split by them (`ApplicationDbContext.Model.cs:54-61`; `IModelContributor.cs:36-37`).
+Cosmos cache key is never split by them (`ApplicationDbContext.Model.cs:61-68`; `IModelContributor.cs:36-37`).
 
 ### The gate: the model is proved unchanged, not argued
 `FrameworkModelSnapshotTests`
@@ -125,7 +127,7 @@ PostgreSQL and SQLite in three configurations each (no optional table, every opt
 `Default` source, every optional table on a named source; `:41-51`, `:54-69`) and compares it with a
 committed golden per runtime: eighteen golden files beside the test, regenerated only deliberately with
 `MMCA_UPDATE_MODEL_SNAPSHOTS=1` (`:26`). The goldens were generated before the refactor and are
-byte-identical after it (`MMCA.Common/CHANGELOG.md:520`). Three guard facts sit beside them: the
+byte-identical after it (`MMCA.Common/CHANGELOG.md:628`). Three guard facts sit beside them: the
 every-table configuration really maps all nine tables (`:80-96`), the job table stays out of a named
 source (`:98-109`), and registering the contributors in reverse produces the same golden, so a host's
 `AddX` order cannot change its model (`:111-122`).
@@ -172,7 +174,7 @@ source (`:98-109`), and registering the contributors in reverse produces the sam
   type for every new table and could not be extended by a host from another assembly, because a
   partial class cannot span assemblies. The context is a partial class today
   (`ApplicationDbContext.cs:29`), but split by concern since v1.340.0 (model assembly, framework
-  tables, query filters, save pipeline; `MMCA.Common/CHANGELOG.md:23`), a moves-only change to file
+  tables, query filters, save pipeline; `MMCA.Common/CHANGELOG.md:131`), a moves-only change to file
   layout. No partial file maps an optional table: `ApplicationDbContext.FrameworkTables.cs` holds the
   always-mapped outbox, inbox and internal-command tables (`:63`, `:138`, `:182`), and every optional
   table's mapping and gate still arrive through a contributor.
@@ -187,7 +189,24 @@ source (`:98-109`), and registering the contributors in reverse produces the sam
   that builds a context from a hand-assembled provider (`MMCA.Common/UPGRADING.md`, [1.324.0] section).
 - The next optional framework table follows the table above: a contributor class beside its mapping, a
   `TryAddEnumerable` registration in its `AddX`, an `Enable*` flag and an `AddContributorWhen` line in the
-  design-time helper, and a regenerated, reviewed golden.
+  design-time helper, and a regenerated, reviewed golden. Four test classes list the framework's tables
+  by hand and are extended with it:
+  - `ModelCacheKeyGateTests`: an entry in `ContributorOf` and `AllGates` (`:63-80`), without which
+    `EveryFrameworkContributor_IsCoveredByTheKeyTheory` (`:170-178`) fails, and a case in the `OpenGate`
+    switch (`:277-312`), whose default arm throws for a gate it does not know.
+  - `FrameworkModelSnapshotTests`: the new flag (`:191-199`), without which the goldens never map the
+    table, and the table name in `AllOnDefault_MapsEveryOptionalTable` (`:91-95`).
+  - `DependencyInjectionModelContributorTests`
+    (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/DependencyInjectionModelContributorTests.cs`):
+    a row for the registering call, either in `OptInCalls` (`:32-39`) with its `Invoke` case
+    (`:100-112`) or, for a contributor `AddInfrastructure` registers, among the inline rows
+    (`:56-58`). In the second case the `HaveCount(7)` assertion (`:96`) fails until it is raised.
+  - `DeleteBehaviorConventionTests`
+    (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Domain/DeleteBehaviorConventionTests.cs`):
+    the new flag in `SqlServerWithEveryOptionalTable` (`:149-157`).
+
+  Only the first class is guarded by a reflection fact. A missing snapshot flag, table name, opt-in row
+  or delete-behavior flag leaves the suite green with the new table unchecked there.
 
 ## Revision (2026-12-06)
 Re-verified against current source. The decision, the phase order, the cache key, the nine
@@ -244,6 +263,35 @@ every context anchor is re-pointed.
    model-contributors CHANGELOG entry `MMCA.Common/CHANGELOG.md:520` (under `[1.324.0]` at `:496`).
    The Status paragraph's first sentence keeps its as-written CHANGELOG anchors (`:427`, `:451`),
    which now read `:496` and `:520`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision, the phase order, the cache key, the nine
+contributors, their phases and their registering calls are unchanged. What moved is the list of steps
+for the next framework table, which gains its test edits, the dated context size, and line anchors.
+
+1. Consequences now names the tests a tenth framework contributor extends. A reflection fact over the
+   Infrastructure assembly fails while the contributor has no row in the cache-key theory
+   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/ModelCacheKeyGateTests.cs:170-178`,
+   rows at `:63-80`), and the theory throws until the gate has an `OpenGate` case (`:309-310`). The
+   snapshot test opens each optional table by setting its `Enable*` flag
+   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/ModelSnapshots/FrameworkModelSnapshotTests.cs:191-199`)
+   and lists the table names in its guard fact (`:91-95`). `DependencyInjectionModelContributorTests`
+   (`:32-39`, `:56-58`, `:96`, `:100-112`) and `DeleteBehaviorConventionTests` (`:149-157`) list the
+   registering calls and the flags by hand as well.
+2. The size text is restated at v1.346.0: `ApplicationDbContext.Model.cs` is 240 lines and the five files
+   total 1153. The seven added lines, in v1.343.0, attach `OriginSigningSaveChangesInterceptor`
+   (`ApplicationDbContext.Model.cs:43-48`), which every `AddInfrastructure` host registers
+   (`DependencyInjection.Jobs.cs:155`); a context built without `AddInfrastructure` runs without it. It
+   is a save interceptor and not a change to how optional tables are mapped.
+3. Anchors re-verified against current source: contributor resolution
+   `ApplicationDbContext.Model.cs:64-68` (guard comment `:61-63`, the Cosmos anchor `:61-68`),
+   `OnModelCreating` `:158`, Before set `:163`, entity passes `:165-167`, outbox/inbox/internal-command
+   `:169-176`, After set `:180`, `ApplyModelContributors` `:189-196`; `AddStoredPermissionGrants`
+   `DependencyInjection.Auth.cs:185` (registration `:193-194`); `AddWebhooks`
+   `WebhookServiceCollectionExtensions.cs:69` (registration `:80`); the partial-split CHANGELOG entry
+   `MMCA.Common/CHANGELOG.md:131` (under `[1.340.0]` at `:122`) and the model-contributors entry `:628`
+   (under `[1.324.0]` at `:604`). The Status paragraph's first sentence keeps its as-written CHANGELOG
+   anchors (`:427`, `:451`), which now read `:604` and `:628`.
 
 ## Related
 [ADR-006](006-database-per-service.md) (one context class per engine, which this record keeps),

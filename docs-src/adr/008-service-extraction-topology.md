@@ -34,6 +34,8 @@ Revised 2026-12-08: asynchronous flows are recorded as running over the outbox t
 native broker transports chosen by `MessageBus:Provider` (MassTransit is banned, ADR-118), the
 transport fitness rule's forbidden list is restated from source, the cross-service tier is recorded
 as a required pull-request check as well as a weeknight run, and anchors are refreshed.
+Revised 2026-12-18: the JWT-authority wiring is scoped to the non-Identity services (Identity is the
+issuer), the Trade-offs name all three mutual gRPC pairs, and anchors are refreshed.
 
 ## Context
 ADC began as a modular monolith: one `MMCA.ADC.WebAPI` host loaded every module (Identity, Conference,
@@ -63,9 +65,9 @@ and front them with a single **YARP reverse-proxy Gateway** (`MMCA.ADC.Gateway`,
   in the `ModuleAssemblies` option it passes to `AddMmcaServiceHost`
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88`, list at `:95`), so
   peer modules are never discovered there; the cross-module interfaces a service consumes are
-  satisfied by gRPC clients the host registers in its `ConfigurePipeline` option (`:360-364`;
-  Conference registers two Engagement clients, `AddEngagementBookmarkCountClient` at `:362` and
-  `AddEngagementVerifiedParticipantClient` at `:363`). The Domain/Application/Shared code is identical whether it runs in-process or extracted.
+  satisfied by gRPC clients the host registers in its `ConfigurePipeline` option (`:364-368`;
+  Conference registers two Engagement clients, `AddEngagementBookmarkCountClient` at `:366` and
+  `AddEngagementVerifiedParticipantClient` at `:367`). The Domain/Application/Shared code is identical whether it runs in-process or extracted.
 - **Extraction follows the Strangler Fig route; a rewrite is never the plan.** Nothing in the topology
   needs a big-bang switch. A module is extracted by (1) starting its single-module service host beside
   the combined host, which keeps running with that module turned off (`Modules:{Module}:Enabled=false`)
@@ -112,13 +114,14 @@ and front them with a single **YARP reverse-proxy Gateway** (`MMCA.ADC.Gateway`,
 - **Cross-service communication uses edge transports:** synchronous calls over gRPC contracts (ADR-007);
   asynchronous flows over the outbox through MMCA.Common's native broker transports, the transport
   chosen by `MessageBus:Provider` (RabbitMQ locally, Azure Service Bus in production, where every
-  service sets `MessageBus__Provider` to `AzureServiceBus`, `MMCA.ADC/infra/main.bicep:2743`, `:3009`,
-  `:3175`, `:3340`; transport policy in
+  service sets `MessageBus__Provider` to `AzureServiceBus`, `MMCA.ADC/infra/main.bicep:2808`, `:3078`,
+  `:3248`, `:3417`; transport policy in
   [ADR-118](118-message-transport-library-policy.md); ADR-003, ADR-006). Token validation is
-  federated via JWKS (ADR-004): locally the AppHost points each service at Identity through the Gateway
-  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378`), while in production each service
-  sets its JWT authority to Identity's internal URL directly (`MMCA.ADC/infra/main.bicep:2992`, `:3145`,
-  `:3320`). Each service owns its own database (ADR-006).
+  federated via JWKS (ADR-004): locally the AppHost points each non-Identity service at Identity through the
+  Gateway (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378`), while in production each
+  non-Identity service sets its JWT authority to Identity's internal URL directly
+  (`MMCA.ADC/infra/main.bicep:3061`, `:3218`, `:3397`). Identity is the issuer and validates with its
+  own public key (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:114`). Each service owns its own database (ADR-006).
 - **Transport stays at the edge, enforced.** `MicroserviceExtractionTests` in the architecture suite
   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/MicroserviceExtractionTests.cs:3`)
   forbid the broker clients (RabbitMQ, Azure Service Bus, Amazon SQS and SNS), MassTransit (banned
@@ -148,7 +151,10 @@ and front them with a single **YARP reverse-proxy Gateway** (`MMCA.ADC.Gateway`,
   Bicep / Azure Container Apps.
 - **Distributed-systems semantics.** Cross-service consistency is eventual (outbox + integration events);
   there are no cross-service transactions or cross-database FKs (ADR-006). Bidirectional gRPC pairs
-  (Conference and Engagement) need deliberate startup handling (ADR-007).
+  (Conference and Engagement, Identity and Engagement, Identity and Notification) need deliberate
+  startup handling (ADR-007): the AppHost references both directions of each pair but gives
+  `WaitFor` to one direction only, because a reciprocal wait would deadlock startup
+  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:268-279`, `:297-298`).
 - **Transport constraints leak into hosting.** The REST services run `Http2`-only on cleartext for h2c
   gRPC, while Notification runs `Http1AndHttp2` for its SignalR WebSocket upgrade: a per-host Kestrel
   nuance that didn't exist in the monolith.
@@ -180,8 +186,8 @@ first of all to demonstrate and continuously exercise the extraction path end to
 nothing runs is a claim. They are not the output of a scale, team or deploy-cadence trigger. The
 conference peaked at roughly 67 concurrent users (Context above), one team owns every module, and all
 six deployables still ship in a single pipeline run from one template
-(`MMCA.ADC/infra/main.bicep:2609`, `:2909`, `:3072`, `:3234`, `:3434`, `:3597`, deployed together by a
-single `azure/arm-deploy` step for `main.bicep` at `MMCA.ADC/.github/workflows/deploy.yml:2226-2229`), so the
+(`MMCA.ADC/infra/main.bicep:2665`, `:2974`, `:3141`, `:3307`, `:3511`, `:3681`, deployed together by a
+single `azure/arm-deploy` step for `main.bicep` at `MMCA.ADC/.github/workflows/deploy.yml:2271-2274`), so the
 independent-deploy benefit this record lists is available rather than taken. What ADC does buy with the split is proof under load that the path
 works: transport stays out of Domain, Application and Shared under a build gate
 (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/MicroserviceExtractionTests.cs:3`), and the
@@ -459,6 +465,41 @@ written.
    the cross-service should-run skip logic at
    `MMCA.ADC/.github/workflows/cross-service-tests.yml:85-95` (head SHA `:85`, last-success lookup
    `:86`, equality skip `:90`).
+
+## Revision (2026-12-18)
+Re-verified against current source. The topology and every decision above stand: each extracted host
+still boots a single module assembly, peers are still reached over host-registered gRPC clients, JWKS
+federation still runs through the Gateway only under the AppHost, every service still selects Azure
+Service Bus in production, and exactly six container apps (and no container app jobs) still deploy
+from one `main.bicep` arm-deploy step beside the separate `foundation.bicep` step. Two live
+statements are made precise and the anchors moved; the dated revisions above keep their anchors as
+written.
+
+1. The JWT authority wiring applies to the three non-Identity services, not to every service. Under
+   the AppHost, `WithJwksDiscovery` is called for Notification, Engagement and Conference
+   (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378`), and in production only those three
+   container apps set `Authentication__JwtBearer__Authority`. Identity is the token issuer and runs
+   `ServiceHostAuthentication.TokenIssuer`, validating with its own RSA public key
+   (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:106-114`). The Decision bullet now
+   says so.
+2. ADC has three mutual gRPC pairs, not one. The AppHost references both directions of Conference and
+   Engagement (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:270`, `:279`), Identity and
+   Engagement (`:274`, `:297`), and Identity and Notification (`:268`, `:298`), and omits the
+   reciprocal `WaitFor` in each (`:278`, `:292-295`). Identity registers its clients for these pairs at
+   `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:288-289` and `:291`, with their
+   counterparts at `MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:230` and
+   `MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:119`; the Conference export
+   client at `:290` of the Identity host is one-way and belongs to no pair. The Trade-offs bullet now
+   names all three.
+3. Anchors re-verified against current source: Conference host `ConfigurePipeline` option at
+   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:364-368`
+   (`AddEngagementBookmarkCountClient` `:366`, `AddEngagementVerifiedParticipantClient` `:367`);
+   `MessageBus__Provider` at `MMCA.ADC/infra/main.bicep:2808` (Identity), `:3078` (Conference),
+   `:3248` (Engagement) and `:3417` (Notification); production JWT authority at `:3061`, `:3218` and
+   `:3397`; the six container apps at `:2665` (Identity), `:2974` (Conference), `:3141` (Engagement),
+   `:3307` (Notification), `:3511` (Gateway) and `:3681` (UI); the `main.bicep` arm-deploy step at
+   `MMCA.ADC/.github/workflows/deploy.yml:2271` (template at `:2274`), with the `foundation.bicep`
+   step unchanged at `:1496` (template at `:1499`).
 
 ## Related
 ADR-003 (outbox dual dispatch), ADR-004 (cross-service token validation via JWKS), ADR-006 (database

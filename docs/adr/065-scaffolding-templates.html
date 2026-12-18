@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -309,7 +310,12 @@
           Revised 2026-12-08: a generated app now also inherits the seed&#39;s standalone <code>SourceFileLengthTests</code>
           (a 400-line cap on hand-written <code>Source/</code> files), and the seed measurements were re-taken at
           MMCA.Helpdesk <code>f1102ca</code> (13 projects, 207 files, 17,794 lines, 57 pins) with the build-by-hand
-          anchors re-pointed.</p>
+          anchors re-pointed.
+          Revised 2026-12-18: a generated app now also inherits the seed AppHost&#39;s origin signing (ADR-150)
+          and trusted-caller secret (ADR-019), the text on the printed <code>mmca-module</code> host edit is corrected
+          to <code>builder.AddModuleHost</code> from <code>ModuleLoader.DiscoverAndRegister</code>, and the seed measurements were
+          re-taken at MMCA.Helpdesk <code>140cd08</code> (13 projects, 217 files, 18,860 lines, 57 pins) with the web
+          host and template anchors re-pointed.</p>
           <h2 id="context">Context</h2>
           <p><a href="../guides/common-BUILD-BY-HAND.html">Build by hand</a> is accurate and complete, and phases 1 through 6
           of it are transcription work (<code>common-BUILD-BY-HAND.md:98</code> through <code>:1292</code>). Its own instruction for
@@ -320,10 +326,10 @@
           is now the six-step <code>dotnet new install MMCA.Templates</code> path
           (<code>common-GETTING-STARTED.md:10-22</code>) and the by-hand transcription moved to its own guide.</p>
           <p>Measured against MMCA.Helpdesk, the deliberately minimal seed, a brand-new app on the framework
-          starts by hand-creating <strong>13 projects, 207 files, and 17,794 lines</strong> before a line of its own
-          business logic. The method, re-run on 2026-12-08 at MMCA.Helpdesk <code>f1102ca</code> and stated here so the
-          figures can be reproduced rather than trusted: every tracked file under <code>Source/</code> and <code>Tests/</code> (200
-          files: 196 text files carrying 16,744 lines, plus four PNG icons under the web host&#39;s
+          starts by hand-creating <strong>13 projects, 217 files, and 18,860 lines</strong> before a line of its own
+          business logic. The method, re-run on 2026-12-18 at MMCA.Helpdesk <code>140cd08</code> and stated here so the
+          figures can be reproduced rather than trusted: every tracked file under <code>Source/</code> and <code>Tests/</code> (210
+          files: 206 text files carrying 17,810 lines, plus four PNG icons under the web host&#39;s
           <code>wwwroot/icons/</code> that count as files but not as lines), plus the seven root build files below (1,050 lines). Those
           seven are an 804-line <code>.editorconfig</code>, a 100-line <code>Directory.Packages.props</code> carrying 57 pins,
           a 70-line <code>Directory.Build.props</code>, a 7-line <code>Directory.Build.targets</code> that imports the local-source
@@ -418,35 +424,44 @@
           <p><strong>What the seed carries is what a generated app starts with.</strong> Beyond the module, the hosts and
           the fitness map, the seed adopts the opt-in capabilities listed here, so a generated app arrives
           with each already wired. The web host&#39;s opt-in block calls <code>AddAuditTrail</code>, <code>AddScheduledJobs</code> and
-          <code>AddMultiTenancy</code> (<code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs:112-114</code>), beside the following.
+          <code>AddMultiTenancy</code> (<code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs:115-117</code>), beside the following.
           One strongly typed identifier, the ticket comment id
           (<code>Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs:19</code>), registered
-          through <code>AddStronglyTypedIds</code> (<code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs:90-94</code>) and named to the
+          through <code>AddStronglyTypedIds</code> (<code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs:93-97</code>) and named to the
           design-time factory
           (<code>Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/DesignTimeSQLServerDbContextFactory.cs:52</code>),
           while the ticket id stays a primitive alias (ADR-115). One domain enumeration, <code>TicketLifecycle</code>,
           behind the <code>TicketStatus</code> wire enum
           (<code>Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketLifecycle.cs:21</code>, ADR-104).
-          Outbound webhooks through <code>AddWebhooks</code> (<code>Program.cs:96-115</code>,
+          Outbound webhooks through <code>AddWebhooks</code> (<code>Program.cs:99-118</code>,
           <a href="142-outbound-webhooks-and-delivery-lane.html">ADR-142</a>). And an audit-history endpoint for tickets,
           <code>GET Admin/AuditHistory/{entity}/{key}</code>
           (<code>Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/AuditHistoryController.cs:12</code>,
           <code>:22</code>, <code>:29-30</code>), over the audit trail (<a href="075-audit-trail.html">ADR-075</a>). The two new types follow
           the shape flags: the wrapper and its tests are listed with the child files <code>--flat</code> drops
-          (<code>MMCA.Helpdesk/.template.config/template.json:376</code>, its tests at <code>:377</code> and <code>:379</code>), the enumeration and its tests with
-          the status files <code>--no-status</code> drops (<code>:389</code>, <code>:390</code>). The wrapper has no alias line for a flag to
+          (<code>MMCA.Helpdesk/.template.config/template.json:376</code>, its tests at <code>:377</code> and <code>:380</code>), the enumeration and its tests with
+          the status files <code>--no-status</code> drops (<code>:390</code>, <code>:391</code>). The wrapper has no alias line for a flag to
           drop: a strongly typed identifier takes no alias (ADR-115, Decision point 13), so the alias file
           declares the primitive ticket alias alone (<code>MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs:8</code>)
           and a second module&#39;s alias file never names a type of the first. <code>mmca-module</code>
           excludes the audit-history and webhook-subscription controllers
-          (<code>templates/mmca-module/.template.config/template.json:263-264</code>), so a second module does not
+          (<code>templates/mmca-module/.template.config/template.json:265-266</code>), so a second module does not
           declare a second copy of either.</p>
+          <p>The seed&#39;s AppHost adds two more that a generated app inherits, since no template file rewrites them.
+          It signs the origin of every background row the web host drains
+          (<code>Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs:56-66</code>), so a generated app runs with signing on
+          locally, and signing stays off in a deployment until it supplies its own key
+          (<a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>). And it hands one generated
+          trusted-caller secret to both hosts (<code>:75-81</code>, <code>:90</code>), so the API meters the UI host&#39;s anonymous
+          calls per visitor (<a href="019-rate-limiting.html">ADR-019</a>). <code>--no-aspire</code> drops the AppHost, and with it
+          both settings and the three test files that assume them
+          (<code>MMCA.Helpdesk/.template.config/template.json:440-443</code>).</p>
           <p><code>mmca-module</code> additionally prints seven numbered wire-ups <code>dotnet new</code> cannot perform
-          (<code>templates/mmca-module/.template.config/template.json:272</code>, entries at <code>:276</code> and <code>:279</code>): the
+          (<code>templates/mmca-module/.template.config/template.json:274</code>, entries at <code>:278</code> and <code>:281</code>): the
           solution entries for the eight
           new projects, the host and architecture-test project references, the identifier-alias
           <code>&lt;Compile Include ... Link&gt;</code> block, the five <code>IArchitectureMap</code> lines, three host edits (the module
-          assembly joins the list handed to <code>ModuleLoader.DiscoverAndRegister</code>, then the
+          assembly joins the list handed to <code>builder.AddModuleHost</code>, then the
           <code>AddErrorResources&lt;&gt;</code> call, then the module&#39;s Shared assembly joins the list handed to
           <code>AddStronglyTypedIds</code>, because the generated child identifier is a wrapper and EF has no converter
           for its key without it; step 5 in both entries), the module&#39;s own database (the AppHost <code>AddDatabase</code> /
@@ -473,7 +488,7 @@
           database engine. The <code>sqlite</code> entry is conditioned on <code>useSqlite</code> and sits first, since <code>dotnet new</code>
           takes the first entry whose condition holds, and the unconditioned entry is the fallback that serves
           both server engines, naming the <code>&lt;server&gt;</code> value each takes
-          (<code>templates/mmca-module/.template.config/template.json:272</code>, the condition at <code>:275</code>). The two differ by more than spelling: SQLite declares no container
+          (<code>templates/mmca-module/.template.config/template.json:274</code>, the condition at <code>:277</code>). The two differ by more than spelling: SQLite declares no container
           resource in the AppHost, the settings keys are the framework&#39;s other engine spelling
           (<code>SqliteConnectionString</code> / <code>SqliteMigrationsAssembly</code>), and the first migration stops being optional,
           because a SQLite source that names a migrations assembly is migrated at startup rather than created
@@ -794,6 +809,45 @@
           <code>Directory.Packages.props</code> copy instruction at <code>:161</code>, and the <code>.editorconfig</code> instruction at
           <code>:116</code> (unchanged).</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. No decision changed: the template pack is still staged from the
+          seed, the staged analyzer delta and the wire-contract guard are unchanged, <code>mmca-module</code> still prints
+          seven wire-ups, the fitness map still declares 28 sealed subclasses, the seven root build files keep
+          their line counts, and the seed&#39;s CI floor is still 235 (<code>.github/workflows/ci.yml:166</code>). What a
+          generated app inherits from the AppHost, the seed measurements and several anchors moved, and this
+          record&#39;s description of one printed host edit, already out of date, is corrected.</p>
+          <ol>
+          <li>The seed&#39;s AppHost now wires origin signing
+          (<code>Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs:56-66</code>,
+          <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>) and a trusted-caller secret shared by
+          the API and UI hosts (<code>:75-81</code>, <code>:90</code>, <a href="019-rate-limiting.html">ADR-019</a>). Nothing under
+          <code>build/templates/</code> names either, so staging passes both through to a generated app, and
+          <code>--no-aspire</code> drops them with the AppHost and their three test files
+          (<code>.template.config/template.json:440-443</code>). The Decision text now says so.</li>
+          <li>The printed host edit tells the adopter to add the module assembly to the list handed to
+          <code>builder.AddModuleHost</code> (<code>templates/mmca-module/.template.config/template.json:278</code>, <code>:281</code>), the
+          call the seed makes at <code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs:27</code> and <code>build/add-module.ps1</code>
+          edits (<code>build/templates/overlay/mmca-app/build/add-module.ps1:790</code>). No file in MMCA.Helpdesk
+          names <code>ModuleLoader.DiscoverAndRegister</code>. The printed text has read this way since 2026-12-01
+          (MMCA.Helpdesk <code>4054bc5</code>); the Decision text had not followed, and now does.</li>
+          <li>The seed measurements were re-taken at MMCA.Helpdesk <code>140cd08</code> with the same method: 210 files
+          under <code>Source/</code> and <code>Tests/</code> (206 text files with 17,810 lines, plus the four PNG icons), plus
+          1,050 lines across the seven root build files (<code>.editorconfig</code> 804, <code>Directory.Packages.props</code>
+          100 with 57 <code>PackageVersion</code> entries, <code>Directory.Build.props</code> 70, <code>Directory.Build.targets</code> 7,
+          <code>global.json</code> 9, <code>nuget.config</code> 26, <code>MMCA.Helpdesk.slnx</code> 34), for 217 files and 18,860 lines.
+          The 13 projects are unchanged. The Context text now says so.</li>
+          <li>Anchors re-verified against current source: in <code>Source/Hosts/MMCA.Helpdesk.Web/Program.cs</code>, the
+          identifier-assembly list and <code>AddStronglyTypedIds</code> call at <code>:93-97</code>, the opt-in block at
+          <code>:99-118</code> and its <code>AddAuditTrail</code>, <code>AddScheduledJobs</code> and <code>AddMultiTenancy</code> calls at
+          <code>:115-117</code>; in <code>.template.config/template.json</code>, the <code>--flat</code> mapping test at <code>:380</code> and the
+          <code>--no-status</code> enumeration and its test at <code>:390</code> and <code>:391</code>; in
+          <code>templates/mmca-module/.template.config/template.json</code>, the two excluded controllers at
+          <code>:265-266</code> and <code>manualInstructions</code> at <code>:274</code> with the <code>useSqlite</code> condition at <code>:277</code>.</li>
+          </ol>
+          <h2 id="related">Related</h2>
+          <p><a href="019-rate-limiting.html">ADR-019</a> (the anonymous limit the trusted-caller secret makes per visitor),
+          <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> (the origin signing a generated app
+          inherits from the seed&#39;s AppHost).</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -816,6 +870,8 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#related">Related</a></li>
             </ul>
           </nav>
         </aside>

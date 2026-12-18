@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -282,24 +283,25 @@
           coverage baselines only on a pull request; the 2026-11-30 per-handler inbox migrations are recorded
           as an override case the INCLUDE-superset reasoning does not cover; MMCA.Helpdesk now runs the
           model-drift gate but still not the shape guard; and anchors refreshed. Revised 2026-12-08: anchors
-          refreshed after the MMCA.ADC deploy workflow grew ahead of the migration and rollback steps.</p>
+          refreshed after the MMCA.ADC deploy workflow grew ahead of the migration and rollback steps. Revised
+          2026-12-18: anchors refreshed after both deploy workflows and both CONTRIBUTING files grew.</p>
           <h2 id="context">Context</h2>
           <p>ADR-030 decides <strong>who</strong> applies a migration: every service host runs <code>DatabaseInitStrategy = Migrate</code>
           and self-applies its pending EF Core migrations at startup as the sole migrator, with no deploy-step
-          <code>sqlcmd</code> backstop (<code>MMCA.Store/.github/workflows/deploy.yml:1948-1958</code>,
-          <code>MMCA.ADC/.github/workflows/deploy.yml:2233-2245</code>). It says nothing about what <strong>shape</strong> a migration
+          <code>sqlcmd</code> backstop (<code>MMCA.Store/.github/workflows/deploy.yml:1991-2001</code>,
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2278-2290</code>). It says nothing about what <strong>shape</strong> a migration
           may take.</p>
           <p>That gap is load-bearing because production rollback is <strong>revision-only</strong>. When the post-deploy smoke
           gate fails, the deploy rolls back each container app whose newest revision is not live, copying its
           newest healthy, active earlier revision with <code>az containerapp revision copy --from-revision</code>
-          (<code>MMCA.Store/.github/workflows/deploy.yml:2180</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:2427</code>). An
+          (<code>MMCA.Store/.github/workflows/deploy.yml:2223</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:2472</code>). An
           app whose newest revision is already serving all traffic is skipped, so a smoke failure on a fleet
-          that activated fully rolls nothing back (<code>MMCA.Store/.github/workflows/deploy.yml:2149-2157</code>,
-          <code>:2159-2170</code>; <code>MMCA.ADC/.github/workflows/deploy.yml:2395-2400</code>, <code>:2404-2412</code>). For an app that is
+          that activated fully rolls nothing back (<code>MMCA.Store/.github/workflows/deploy.yml:2192-2200</code>,
+          <code>:2202-2213</code>; <code>MMCA.ADC/.github/workflows/deploy.yml:2440-2445</code>, <code>:2449-2457</code>). For an app that is
           rolled back, the copy reverts the <strong>image</strong> and nothing else:
           the new revision already migrated the database on boot, and no down-migration runs. The previous
           release therefore keeps serving traffic against the <strong>new</strong> schema, which is exactly the statement
-          both repos&#39; CONTRIBUTING makes (<code>MMCA.Store/CONTRIBUTING.md:58-62</code>, <code>MMCA.ADC/CONTRIBUTING.md:59-64</code>).
+          both repos&#39; CONTRIBUTING makes (<code>MMCA.Store/CONTRIBUTING.md:60-64</code>, <code>MMCA.ADC/CONTRIBUTING.md:60-65</code>).
           A <code>DropColumn</code> shipped alongside the code that stopped reading it makes the rollback path a broken
           release rather than a recovery.</p>
           <p>The existing build-time gate does not cover this. <code>dotnet ef migrations has-pending-model-changes</code>
@@ -315,9 +317,9 @@
           indexes is safe in any release; destructive operations belong to a LATER release, once no revision
           that reads the old shape can still be rolled back to. Both CONTRIBUTING files name the contract step
           as <code>DropColumn</code> / <code>DropTable</code> / <code>DropIndex</code> / <code>RenameColumn</code> / <code>RenameTable</code>
-          (<code>MMCA.Store/CONTRIBUTING.md:64-68</code>, <code>MMCA.ADC/CONTRIBUTING.md:66-69</code>) and describe the guard with
-          the same five operations (<code>MMCA.Store/CONTRIBUTING.md:70-74</code>, op list <code>:72</code>;
-          <code>MMCA.ADC/CONTRIBUTING.md:71-76</code>, op list <code>:73</code>), so the written rule matches what the guard below
+          (<code>MMCA.Store/CONTRIBUTING.md:66-70</code>, <code>MMCA.ADC/CONTRIBUTING.md:67-70</code>) and describe the guard with
+          the same five operations (<code>MMCA.Store/CONTRIBUTING.md:72-76</code>, op list <code>:74</code>;
+          <code>MMCA.ADC/CONTRIBUTING.md:72-77</code>, op list <code>:74</code>), so the written rule matches what the guard below
           enforces.</li>
           <li><strong>A migration ADDED by a PR may not drop or rename without a marker.</strong> The
           <code>Expand/contract migration guard (schema rollback safety)</code> step fails the build when a newly
@@ -331,7 +333,7 @@
           <code>MMCA.ADC/.github/workflows/deploy.yml:365-366</code> and <code>:408</code>).</li>
           <li><strong>The marker&#39;s documented format is one comment line:</strong>
           <code>// EXPAND-CONTRACT-OVERRIDE: &lt;why this drop is safe one release back&gt;</code>
-          (<code>MMCA.Store/CONTRIBUTING.md:76-78</code>, <code>MMCA.ADC/CONTRIBUTING.md:78-80</code>). What the step actually
+          (<code>MMCA.Store/CONTRIBUTING.md:78-80</code>, <code>MMCA.ADC/CONTRIBUTING.md:79-81</code>). What the step actually
           enforces is looser: <code>grep -q &#39;EXPAND-CONTRACT-OVERRIDE&#39;</code> over the <code>Up()</code> body
           (<code>MMCA.Store/.github/workflows/deploy.yml:588</code>, <code>MMCA.ADC/.github/workflows/deploy.yml:407</code>), so the
           token must appear inside <code>Up()</code>, but the <code>//</code> prefix, the colon and the reason text are convention,
@@ -378,11 +380,11 @@
           file reaches the catch-all, so it always sets <code>code</code> true and runs the guard.</li>
           <li><strong>The common legitimate override is an index rebuilt in place.</strong> Adding INCLUDE columns emits a
           <code>DropIndex</code> immediately followed by a <code>CreateIndex</code> under the same name, which a one-release-back
-          revision reads as a superset of what it expects (<code>MMCA.Store/CONTRIBUTING.md:80-82</code>; MMCA.ADC&#39;s
+          revision reads as a superset of what it expects (<code>MMCA.Store/CONTRIBUTING.md:82-84</code>; MMCA.ADC&#39;s
           CONTRIBUTING has no such paragraph). Adding a filter also drops and recreates the index under the
           same name within one migration, though not necessarily as adjacent operations. No CONTRIBUTING
           documents that case; ADR-095 does, for the soft-delete unique-index filter
-          (<code>Website/docs-src/adr/095-soft-delete-unique-indexes.md:143-150</code>), and each marker argues it for
+          (<code>Website/docs-src/adr/095-soft-delete-unique-indexes.md:148-155</code>), and each marker argues it for
           its own index. The live markers say exactly that:
           <code>MMCA.Store/Source/Hosting/MMCA.Store.Migrations.SqlServer.Sales/Migrations/20260725133726_AddOutboxInboxRetentionIndexes.cs:13-17</code>
           (outbox pending index gains INCLUDE columns) and
@@ -391,8 +393,8 @@
           <code>AddColumn</code> operations between them). The second legitimate case is an index replaced by
           a wider composite with the same leading column, reasoned out in
           <code>MMCA.Store/Source/Hosting/MMCA.Store.Migrations.SqlServer.Sales/Migrations/20260725044543_AddOrderStatusAndCreatedOnIndexes.cs:13-17</code>.
-          The third case, named in both CONTRIBUTING files, is a drop that targets a table introduced in the same PR (<code>MMCA.Store/CONTRIBUTING.md:73-74</code>,
-          <code>MMCA.ADC/CONTRIBUTING.md:75-76</code>): the revision a rollback returns to never read it.
+          The third case, named in both CONTRIBUTING files, is a drop that targets a table introduced in the same PR (<code>MMCA.Store/CONTRIBUTING.md:75-76</code>,
+          <code>MMCA.ADC/CONTRIBUTING.md:76-77</code>): the revision a rollback returns to never read it.
           <code>MMCA.Store/Source/Hosting/MMCA.Store.Migrations.SqlServer.Sales/Migrations/20261027040614_HashGuestAccessToken.cs:13-18</code>
           stretches the same reasoning to a column and its index rather than a table, arguing that the
           migration adding them ships in the same release and was never deployed on its own.
@@ -756,6 +758,27 @@
           <code>:589</code>); MMCA.ADC guard step <code>:360</code> (regex <code>:406</code>, marker <code>:407</code>, <code>::error::</code> <code>:408</code>) and
           model-drift gate <code>:602</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision, the five-operation regex, the marker grep, the
+          <code>Up()</code>-only scan, the fail-closed diff, the docs-only filter, the revision-only rollback with its
+          live-app skip and the absence of a deploy-time <code>sqlcmd</code> backstop are unchanged in both repos. What
+          moved is the deploy phase of both <code>deploy.yml</code> files, the schema section of both CONTRIBUTING files
+          and the ADR-095 bullet the Decision cites.</p>
+          <ol>
+          <li>Anchors re-verified against current source: MMCA.Store startup-migrate note
+          <code>MMCA.Store/.github/workflows/deploy.yml:1991-2001</code>, rollback comment <code>:2192-2200</code>, live-app skip
+          <code>:2202-2213</code>, <code>revision copy</code> <code>:2223</code>; MMCA.ADC startup-migrate note
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2278-2290</code>, rollback comment <code>:2440-2445</code>, live-app skip
+          (Guard 1) <code>:2449-2457</code>, <code>revision copy</code> <code>:2472</code>; <code>MMCA.Store/CONTRIBUTING.md</code> rollback statement
+          <code>:60-64</code>, expand/contract bullets <code>:66-70</code>, guard paragraph <code>:72-76</code> (op list <code>:74</code>), same-PR
+          table case <code>:75-76</code>, marker block <code>:78-80</code>, in-place rebuild paragraph <code>:82-84</code>;
+          <code>MMCA.ADC/CONTRIBUTING.md</code> rollback statement <code>:60-65</code>, bullets <code>:67-70</code>, guard paragraph <code>:72-77</code>
+          (op list <code>:74</code>), same-PR table case <code>:76-77</code>, marker block <code>:79-81</code> (it still has no in-place
+          rebuild paragraph); and the ADR-095 filter case at
+          <code>Website/docs-src/adr/095-soft-delete-unique-indexes.md:148-155</code>. Still holding as cited: the
+          guard step (regex Store <code>:587</code>, ADC <code>:406</code>; marker Store <code>:588</code>, ADC <code>:407</code>) and the override
+          marker counts (15 migration files in MMCA.ADC, 11 in MMCA.Store).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-030 (decides that each service self-applies its migrations at startup, which is precisely why a
           rolled-back revision meets the new schema; this ADR constrains what those migrations may contain),
@@ -787,6 +810,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

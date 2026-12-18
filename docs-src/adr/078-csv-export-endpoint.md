@@ -17,6 +17,7 @@ Revised 2026-10-28: anchors refreshed after the v1.265.1 release.
 Revised 2026-11-23: the read hook is honored by seven read actions, the cache bypass covers bypass permissions as well as roles, ADC's `Forbid` gates sit on twelve export overrides, and the file-import contract (dry run 200, commit 202, file-level 400 Problem Details, row-level `ImportRowErrorDTO`; ADC the only adopter) is recorded as the import-side twin; anchors refreshed.
 Revised 2026-12-06: the `AuthorizeExport()` caller gate (v1.327.0) is recorded as the export's first step and as the gate ADC's twelve controllers and Store's two owner checks now use in place of `Forbid` gates in `ExportAsync` overrides (five overrides remain only as attribute carriers that delegate to the base), the `ExportIncludeFKs`/`ExportIncludeChildren` switches (v1.313.0) are recorded, the output-cache key is corrected to vary by resolved API version as well as tenant, and anchors are refreshed.
 Revised 2026-12-08: anchors refreshed after the v1.329.0 release (the v1.327.0 `AuthorizeExport()` CHANGELOG anchor).
+Revised 2026-12-18: the default `GetReadSpecificationAsync` resolves a registered `IEntityScopeProvider` before falling back to `GetExportSpecification()` (v1.343.0), so a row scope can be declared outside the controller, Store's order and cart controllers now scope their reads and export through `OrderScopeProvider` and `ShoppingCartScopeProvider` instead of hook overrides, and anchors are refreshed.
 
 ## Context
 The request is "export what you filtered". The generic entity surface of
@@ -52,7 +53,7 @@ that make that the wrong shape here.
   same cache entry, so a CSV request can be served a stored JSON body with a `Content-Type` that no
   longer matches what the formatter would have produced.
 - **A negotiation failure is silent.** `AddAPI` sets `options.ReturnHttpNotAcceptable = false`
-  (`Source/Presentation/MMCA.Common.API/DependencyInjection.cs:51`), so a request for a media type no
+  (`Source/Presentation/MMCA.Common.API/DependencyInjection.cs:52`), so a request for a media type no
   formatter can produce does not get 406: it falls back to the default formatter. A caller asking for CSV
   against a controller where the formatter did not apply receives JSON with a 200 and no signal that it
   asked for something else.
@@ -157,8 +158,15 @@ rows really are visible to every caller allowed to reach it opts in with `=> tru
 `TicketsController`, Store's `InventoryItemsController`), and one that scopes everyone except an
 administrator opts in for that role only (Store's `OrdersController` and `ShoppingCartsController`).
 
+The specification can come from the controller or from DI: since v1.343.0 the default
+`GetReadSpecificationAsync` (`EntityControllerBase.cs:681-683`) returns the scope of a registered
+`IEntityScopeProvider<TEntity, TIdentifierType>`
+(`Source/Core/MMCA.Common.Application/UseCases/Crud/Scoping/IEntityScopeProvider.cs:29`), the same scope
+the built-in write handlers apply, and falls back to `GetExportSpecification()` only when no provider is
+registered (`Source/Presentation/MMCA.Common.API/Scoping/EntityReadScope.cs:46-48`).
+
 ### A caller gate runs before anything else
-Since v1.327.0 (`MMCA.Common/CHANGELOG.md:408`) a controller whose download audience is narrower than
+Since v1.327.0 (`MMCA.Common/CHANGELOG.md:516`) a controller whose download audience is narrower than
 its list audience declares it by overriding `protected virtual Result AuthorizeExport()`
 (`EntityControllerBase.cs:570`, `Result.Success()` by default) instead of overriding `ExportAsync`
 (the action's own remarks at `:214-218`). `ExportAsync` runs it first (`:276-278`), before field
@@ -221,7 +229,8 @@ fail-closed 403s included, still returns through `HandleFailure` (`:278`, `:282`
 ### The route is inherited; the rows need a declared scope or an opt-in
 ADC, Store, and Helpdesk inherit the `/export` route on every `EntityControllerBase` derivative the
 moment they take the pin, and no registration call exists to make. Since v1.218.0 the route alone
-returns rows only where the controller declares a row scope or opts in through `AllowUnscopedExport`.
+returns rows only where a row scope is declared (a controller hook or a registered
+`IEntityScopeProvider`) or the controller opts in through `AllowUnscopedExport`.
 Helpdesk's `TicketsController` derives from the base at
 `Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/TicketsController.cs:65` and carries one
 line of export code: `AllowUnscopedExport => true` (`:68`), because tickets are a shared queue every
@@ -277,7 +286,8 @@ but the 200 dry-run body on the wire is its own `TicketRosterImportResultDTO` ma
   (`EntityControllerBase.cs:603`). The cost moved from exposure to work: the v1.218.0 sweep had every
   consumer either declare a scope or opt in controller by controller, and a scoped resource that was safe
   to page 20 rows at a time is still exportable 100,000 rows at a time by the same caller.
-- **Ownership scoping does not carry over by default.** Both read hooks return null unless overridden.
+- **Ownership scoping does not carry over by default.** The read specification is null unless a
+  controller overrides a read hook or an `IEntityScopeProvider` is registered for the entity.
   Before v1.218.0 that meant a controller whose list endpoints row-scope by owner (the
   ADR-033 ownership axis) still answered `/export` unscoped: during the v1.150.0 sweep this would have let a
   Store customer token export every customer's orders. The v1 mitigation is gating: consumers with
@@ -289,21 +299,26 @@ but the 200 dry-run body on the wire is its own `TicketRosterImportResultDTO` ma
   `GetReadSpecificationAsync(CancellationToken)` (`EntityControllerBase.cs:681-683`), honored by all
   **seven** read actions (`:116`, `:171`, `:285`, `:339`, `:383`, the cursor read at `:436` and the
   changes read at `:483`; listed at `:646-648`), with `GetExportSpecification()`
-  (`:711`) demoted to its synchronous default. Asynchrony is the point: row scoping is usually resolved
+  (`:711`) demoted to its synchronous fallback. Asynchrony is the point: row scoping is usually resolved
   through a query handler or a claim lookup that hits a store, and the synchronous hook forced such a
-  controller to hand-override every read action just to get an `await` in first. Both hooks default to
-  null, which leaves the JSON reads unscoped and, since v1.218.0, makes the export refuse unless
-  `AllowUnscopedExport` opts in; the specification is resolved once per
-  request so one instance filters every page of the loop (`:285`). Store scopes through both shapes:
-  `OrdersController` overrides the synchronous hook (`Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrdersController.cs:221-222`,
-  its admin gate relaxed back to ownership scoping, with the fail-closed owner check declared as
-  `AuthorizeExport() => ResolvableOwnerGate()` at `:212`, the gate itself at `:92-94`, and no
-  `ExportAsync` override), `ShoppingCartsController` the async one (`ShoppingCartsController.cs:211-213`,
-  with the same owner check as `AuthorizeExport()` at `:196`; its `ExportAsync` override at `:180-189`
-  only carries `[AllowMissingOwner]` and delegates to the base). Both return null for an administrator, so both also
-  opt that role in with `AllowUnscopedExport => OwnershipHelper.IsAdmin(...)` (`OrdersController.cs:229`,
-  `ShoppingCartsController.cs:220`); without it an admin export would be refused. ADC's Conference controllers express
-  their read predicates as specifications through the same hooks (`EventsController.GetExportSpecification()`
+  controller to hand-override every read action just to get an `await` in first. With neither hook
+  overridden and no provider registered the specification is null, which leaves the JSON reads unscoped
+  and, since v1.218.0, makes the export refuse unless `AllowUnscopedExport` opts in; the specification is resolved once per
+  request so one instance filters every page of the loop (`:285`). v1.343.0 adds the third way to declare
+  the scope, an `IEntityScopeProvider` in DI, which the default async hook consults first. Store scopes
+  that way: `OrderScopeProvider`
+  (`Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Scoping/OrderScopeProvider.cs:36-45`) and
+  `ShoppingCartScopeProvider` (`ShoppingCarts/Scoping/ShoppingCartScopeProvider.cs:22-31`), registered at
+  `Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:80-81`, narrow a customer to
+  their own rows, and neither controller overrides a read hook. Both controllers declare the fail-closed
+  owner check as `AuthorizeExport() => ResolvableOwnerGate()`
+  (`Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrdersController.cs:207`, the gate itself at
+  `:87-89`; `ShoppingCartsController.cs:190`). `OrdersController` has no `ExportAsync` override, and the
+  one on `ShoppingCartsController` (`:174-183`) only carries `[AllowMissingOwner]` and delegates to the
+  base. Both providers return null for an administrator, so both controllers also
+  opt that role in with `AllowUnscopedExport => OwnershipHelper.IsAdmin(...)` (`OrdersController.cs:214`,
+  `ShoppingCartsController.cs:197`); without it an admin export would be refused. ADC's Conference controllers express
+  their read predicates as specifications by overriding the two hooks (`EventsController.GetExportSpecification()`
   at `Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventsController.cs:72`,
   `Controllers/Sessions/SessionQuestionAnswersController.cs:96`, and async overrides on
   `Controllers/Sessions/SessionsController.cs:78`, `Controllers/Speakers/SpeakersController.cs:117`,
@@ -644,6 +659,39 @@ all hold as written. Only one CHANGELOG anchor in the live Decision text moved.
    `:276`), `ExportIncludeChildren` at `:611` and `ExportIncludeFKs` at `:618` unchanged. The CHANGELOG
    anchors cited inside the earlier revisions stay as written there (the v1.313.0
    `ExportIncludeChildren`/`ExportIncludeFKs` entry is now at `MMCA.Common/CHANGELOG.md:763`).
+
+## Revision (2026-12-18)
+Re-verified against current source. The dedicated route, the caller gate, the page loop and the
+fail-closed unscoped export (`AllowUnscopedExport` still defaults to `false`) all hold as written. The
+default body of `GetReadSpecificationAsync` did change, and behaves as before only where no scope
+provider is registered. Where a row scope can be declared, and how Store declares its own, are
+corrected, and line anchors moved.
+
+1. Added: since v1.343.0 (`MMCA.Common/CHANGELOG.md:70`) the default `GetReadSpecificationAsync`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:681-683`)
+   resolves a registered `IEntityScopeProvider<TEntity, TIdentifierType>`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/Scoping/IEntityScopeProvider.cs:29`)
+   and falls back to `GetExportSpecification()` (`:711`, null by default) only when none is registered
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Scoping/EntityReadScope.cs:46-48`). A null scope
+   from a provider is final and does not consult the fallback; the export then refuses unless
+   `AllowUnscopedExport` opts in. The fail-closed and inherited-route Decision subsections and the
+   ownership trade-off say so.
+2. Corrected: Store's `OrdersController` and `ShoppingCartsController` no longer override either read
+   hook. Their reads and exports are scoped by `OrderScopeProvider`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Scoping/OrderScopeProvider.cs:36-45`)
+   and `ShoppingCartScopeProvider` (`ShoppingCarts/Scoping/ShoppingCartScopeProvider.cs:22-31`),
+   registered at `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:80-81`.
+   ADC and Helpdesk register no provider: ADC's Conference controllers keep their hook overrides, and
+   Helpdesk's `TicketsController` keeps its `AllowUnscopedExport => true`.
+3. Anchors re-verified against current source: `ReturnHttpNotAcceptable` at
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:52`; the v1.327.0
+   `AuthorizeExport()` entry at `MMCA.Common/CHANGELOG.md:516` (heading at `:500`); in
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrdersController.cs`,
+   `ResolvableOwnerGate` at `:87-89`, `AuthorizeExport()` at `:207` and `AllowUnscopedExport` at
+   `:214`; in `ShoppingCartsController.cs` (same folder), the `ExportAsync` override at `:174-183`,
+   `AuthorizeExport()` at `:190` and `AllowUnscopedExport` at `:197`. Helpdesk's
+   `TicketsController.cs:65` (base type) and `:68`, and ADC's `SponsorsController.cs:140-149`, are
+   unchanged. The anchors cited inside the earlier revisions stay as written there.
 
 ## Related
 [ADR-034](034-generic-entity-query-layer.md) (the generic entity surface and query contract this extends,

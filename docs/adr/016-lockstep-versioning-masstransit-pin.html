@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html" aria-current="page">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -343,7 +344,9 @@
           that is now a prefix ban subclassed by all four repos, and <strong>Transport exit options</strong> is closed as
           history.
           Revised 2026-12-08: the freshness composite action pin is restated as v1.340.0 and the live anchors
-          are refreshed against MMCA.Common <code>main</code> at 1.341.0.</p>
+          are refreshed against MMCA.Common <code>main</code> at 1.341.0.
+          Revised 2026-12-18: the freshness composite action pin is restated as v1.343.0 and the live anchors
+          are refreshed against MMCA.Common <code>main</code> at 1.346.0.</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common publishes its <code>MMCA.Common.*</code> NuGet package set (see <code>FACTS.md</code> for the authoritative
           list and count) consumed by three downstream repos: the two
@@ -389,11 +392,11 @@
           MassTransit below major 9 was the last one (v9 demands <code>MT_LICENSE</code> at startup, so every
           broker-enabled host crashed without one), and it ended when MassTransit left the framework in
           MMCA.Common 1.316.0: the four broker transports are now framework code over the vendor SDKs
-          (<code>MMCA.Common/CHANGELOG.md:648</code>, under the 1.316.0 heading at <code>:646</code>), and the transport-library
+          (<code>MMCA.Common/CHANGELOG.md:756</code>, under the 1.316.0 heading at <code>:754</code>), and the transport-library
           decision is <a href="118-message-transport-library-policy.html">ADR-118</a>&#39;s (Amendment 2026-11-23, at
-          <code>:490</code>). No <code>MassTransit*</code> <code>PackageVersion</code> remains in Common
-          (<code>MMCA.Common/Directory.Packages.props:166-169</code>; the native Service Bus SDK is pinned at <code>:175</code>),
-          and the <code>MassTransit*</code> dependabot ignore went with it (<code>MMCA.Common/CHANGELOG.md:682</code>).
+          <code>:503</code>). No <code>MassTransit*</code> <code>PackageVersion</code> remains in Common
+          (<code>MMCA.Common/Directory.Packages.props:172-175</code>; the native Service Bus SDK is pinned at <code>:181</code>),
+          and the <code>MassTransit*</code> dependabot ignore went with it (<code>MMCA.Common/CHANGELOG.md:790</code>).
           SixLabors.ImageSharp, the earlier second instance (gated below major 4), left in v1.258.0. The
           fitness function that remains is a ban, not a ceiling: <code>DependencyVersionTestsBase</code> holds one
           test, <code>MassTransit_MustNotBeReferenced</code>, which fails on any <code>PackageVersion</code> whose id starts with
@@ -403,7 +406,7 @@
           <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Governance/ArchitectureRules.Governance.cs:51-52</code>,
           <code>:61</code>); the ban is owned by ADR-118, not by this record. The pin-a-major helper this pattern used,
           <code>ArchitectureRules.PinnedPackageMajorBelow</code>, was removed in 1.328.0 once it had no use
-          (<code>MMCA.Common/CHANGELOG.md:358</code>), so a new license-boundary pin would bring its own rule. None of
+          (<code>MMCA.Common/CHANGELOG.md:466</code>), so a new license-boundary pin would bring its own rule. None of
           the semver-major ignores under <code>ignore:</code> (<code>MMCA.Common/.github/dependabot.yml:58</code>) is
           license-motivated: <code>Microsoft.VisualStudio.Threading.Analyzers</code> (<code>:62</code>), <code>StackExchange.Redis</code>
           (<code>:65</code>), <code>Xamarin.Firebase.Messaging</code> (<code>:70</code>), <code>Microsoft.EntityFrameworkCore*</code> (<code>:81</code>),
@@ -456,9 +459,9 @@
           <h2 id="transport-exit-options">Transport exit options</h2>
           <p>This section is closed. It tracked the move off MassTransit v8, and the move is done: MMCA.Common 1.316.0 removed MassTransit and ships the
           four broker transports as framework code over the vendor SDKs behind the unchanged <code>IMessageBus</code>
-          (<code>MMCA.Common/CHANGELOG.md:648</code>). <a href="118-message-transport-library-policy.html">ADR-118</a> owns that
+          (<code>MMCA.Common/CHANGELOG.md:756</code>). <a href="118-message-transport-library-policy.html">ADR-118</a> owns that
           decision; its Amendment (2026-11-23) reverses its decision 4 and chooses the raw-SDK option over
-          Wolverine (<code>118-message-transport-library-policy.md:490</code>, <code>:493</code>). Of the three candidates first
+          Wolverine (<code>118-message-transport-library-policy.md:503</code>, <code>:506</code>). Of the three candidates first
           sketched here on 2026-08-28 (the OpenTransit community fork, a commercial MassTransit v9 license,
           and a direct <code>Azure.Messaging.ServiceBus</code> implementation), the third is the shape that shipped, for
           every transport rather than Service Bus alone. The <code>using MassTransit</code> inventory this section once
@@ -471,15 +474,15 @@
           <code>Messaging/AmazonSqsTransport.cs</code>). The earlier revisions below keep the inventory as recorded.</p>
           <p>The registration path a candidate used is unchanged and is how any further transport ships: an
           <code>IBrokerTransport</code> registered through <code>AddBrokerTransport</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:189</code>) before
-          <code>AddBrokerMessaging</code>, which <code>ResolveBrokerTransport</code> (<code>:214</code>) finds by its provider name after the
-          two built-in branches (<code>IsRabbitMq</code> at <code>:216</code>, <code>IsPostgreSql</code> at <code>:221</code>). When no transport by that
-          name is registered, registration throws (<code>:245-246</code>) with a remedy that names the adapter package and
-          its registration call for a known adapter name, and <code>AddBrokerTransport</code> otherwise (<code>:241-243</code>). The
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:208</code>) before
+          <code>AddBrokerMessaging</code>, which <code>ResolveBrokerTransport</code> (<code>:233</code>) finds by its provider name after the
+          two built-in branches (<code>IsRabbitMq</code> at <code>:235</code>, <code>IsPostgreSql</code> at <code>:240</code>). When no transport by that
+          name is registered, registration throws (<code>:264-265</code>) with a remedy that names the adapter package and
+          its registration call for a known adapter name, and <code>AddBrokerTransport</code> otherwise (<code>:260-262</code>). The
           <code>IBrokerTransport</code> contract itself changed in 1.316.0: <code>Configure(IBusRegistrationConfigurator, BrokerTransportContext)</code> became <code>Register(IServiceCollection, BrokerTransportContext)</code> and
           <code>MaxRedeliveryDelay</code> was added
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs:36</code>,
-          <code>:53</code>; <code>MMCA.Common/CHANGELOG.md:648</code>).</p>
+          <code>:53</code>; <code>MMCA.Common/CHANGELOG.md:756</code>).</p>
           <p>The proving ground also remains: both consumers&#39; nightlies run an Azure Service Bus emulator smoke
           against their real integration-event contracts, and the tier is authoritative rather than advisory
           (<code>MMCA.ADC/.github/workflows/cross-service-tests.yml:169</code>, the gating rationale from <code>:143</code>, and the
@@ -490,7 +493,7 @@
           <code>cross-service-tests.yml</code> (whatever triggered it, so a dispatched green run counts too) within
           <code>window-days: &#39;5&#39;</code> (<code>MMCA.ADC/.github/workflows/deploy.yml:1391-1410</code>, window at <code>:1404</code>, jobs at
           <code>:1406-1408</code>, <code>same-run</code> at <code>:1409</code>; <code>MMCA.Store/.github/workflows/deploy.yml:1158-1177</code>, window at
-          <code>:1171</code>, <code>same-run</code> at <code>:1176</code>), through the shared composite action pinned at v1.340.0
+          <code>:1171</code>, <code>same-run</code> at <code>:1176</code>), through the shared composite action pinned at v1.343.0
           (<code>MMCA.ADC/.github/workflows/deploy.yml:1398</code>, <code>MMCA.Store/.github/workflows/deploy.yml:1165</code>).
           The proof&#39;s age is floored to whole days and the gate fails only when that age exceeds the window
           (<code>MMCA.Common/.github/actions/freshness-gate/action.yml:25-26</code>, <code>:158-164</code>), so a red nightly blocks
@@ -872,6 +875,27 @@
           amendments (the <code>MMCA.Common/AGENTS.md</code> citation, now <code>:41</code>, and <code>PublicAPI.Shipped.txt</code>, now
           <code>:130</code>) are left as recorded.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source (MMCA.Common <code>main</code> at 1.346.0, MMCA.ADC and MMCA.Store <code>main</code>).
+          The lockstep rule, the one-pass sweep, the ended MassTransit pin and the five-day <code>same-run</code>
+          broker-proof gate are unchanged. What moved is the version of the shared freshness composite action
+          both consumers pin, and the MMCA.Common and ADR-118 line numbers the live sections cite.</p>
+          <ol>
+          <li><strong>Transport exit options</strong> now says the <code>cross-service-freshness</code> step uses the composite action
+          pinned at v1.343.0 in both consumers (<code>MMCA.ADC/.github/workflows/deploy.yml:1398</code>,
+          <code>MMCA.Store/.github/workflows/deploy.yml:1165</code>), previously v1.340.0.</li>
+          <li>Anchors re-verified against current source: the 1.316.0 MassTransit-removal entry at
+          <code>MMCA.Common/CHANGELOG.md:756</code> under the heading at <code>:754</code>, the dropped <code>MassTransit*</code> dependabot
+          ignore at <code>:790</code> and the 1.328.0 <code>PinnedPackageMajorBelow</code> removal at <code>:466</code> (previously <code>:648</code>,
+          <code>:646</code>, <code>:682</code>, <code>:358</code>); the messaging comment in <code>MMCA.Common/Directory.Packages.props:172-175</code>
+          and <code>Azure.Messaging.ServiceBus</code> at <code>:181</code> (previously <code>:166-169</code>, <code>:175</code>); in
+          <code>DependencyInjection.Messaging.cs</code>, <code>AddBrokerTransport</code> <code>:208</code>, <code>ResolveBrokerTransport</code> <code>:233</code>,
+          <code>IsRabbitMq</code> <code>:235</code>, <code>IsPostgreSql</code> <code>:240</code>, the remedy text <code>:260-262</code> and the throw <code>:264-265</code>
+          (previously <code>:189</code>, <code>:214</code>, <code>:216</code>, <code>:221</code>, <code>:241-243</code>, <code>:245-246</code>); ADR-118&#39;s Amendment
+          (2026-11-23) at <code>118-message-transport-library-policy.md:503</code>, the raw-SDK choice at <code>:506</code>
+          (previously <code>:490</code>, <code>:493</code>). The consumer workflow and props anchors are unchanged. Anchors inside
+          earlier revisions and amendments are left as recorded.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-015 (the fitness-function posture the license-pin pattern follows), ADR-003 / ADR-006 (the
           outbox and database-per-service flows the broker transports carry).
@@ -906,6 +930,7 @@
             <li><a href="#amendment-2026-11-24-the-tag-is-the-version-without-minver">Amendment (2026-11-24): the tag is the version, without MinVer</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

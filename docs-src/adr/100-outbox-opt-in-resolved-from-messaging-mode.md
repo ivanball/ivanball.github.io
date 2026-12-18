@@ -25,6 +25,7 @@ configuration moved.
 Revised 2026-12-08: anchors refreshed after the registration block moved and `ApplicationDbContext`
 was split into partial files by concern (the outbox model configuration now sits in the `Model` and
 `FrameworkTables` partials).
+Revised 2026-12-18: anchors refreshed after the v1.343.0 release.
 
 ## Context
 ADR-003 gives every host a transactional outbox: domain and integration events are written to
@@ -89,9 +90,9 @@ something, keep the schema, and refuse the one combination that cannot work.
 4. **A broker with the outbox explicitly disabled fails at startup.**
    `EnsureOutboxAvailableForProvider` throws when the provider is anything other than `InProcess` and
    `EnableOutbox` is explicitly `false`
-   (`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:263`, guard at `:265`,
-   throw at `:267-268`; called from `DependencyInjection.cs:303` and from `AddBrokerMessaging` at
-   `DependencyInjection.Messaging.cs:80`, so a broker host that skips `AddInfrastructure` still fails
+   (`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:282`, guard at `:284`,
+   throw at `:286-287`; called from `DependencyInjection.cs:303` and from `AddBrokerMessaging` at
+   `DependencyInjection.Messaging.cs:83`, so a broker host that skips `AddInfrastructure` still fails
    at startup). The message names the
    mechanism (`BrokerEventBus` writes the rows, `OutboxProcessor` publishes them), the consequence
    (every cross-service event dropped silently) and the fix. Leaving the setting unset under a broker
@@ -107,8 +108,8 @@ something, keep the schema, and refuse the one combination that cannot work.
 
 6. **The EF model does not change.** `OutboxMessage` is configured in `OnModelCreating` for every
    relational provider
-   (`Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:151`,
-   `ConfigureOutbox` called at `:163`, configuration in the
+   (`Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:158`,
+   `ConfigureOutbox` called at `:170`, configuration in the
    `ApplicationDbContext.FrameworkTables.cs` partial at `:63-131`),
    independent of the setting. Flipping the flag in either direction is a configuration change and a
    restart, with no migration in any consumer.
@@ -302,6 +303,20 @@ partials instead of `ApplicationDbContext.cs`. Only anchors in Decisions 2, 4 an
    `Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:63-131` (`ConfigureOutbox` body,
    was `ApplicationDbContext.cs:905-973`; `IX_OutboxMessages_Ordering` at `:125-130`), Cosmos skip
    documented at `:55`.
+
+## Revision (2026-12-18)
+Re-verified against current source. No decision, default or rationale changed: the startup guard
+still throws only for a non-`InProcess` provider with `EnableOutbox` explicitly `false`, it is still
+called from `AddInfrastructure` and `AddBrokerMessaging` and nowhere else, and `OnModelCreating`
+still calls `ConfigureOutbox` with no setting check. Only anchors in Decisions 4 and 6 moved.
+
+1. Anchors re-verified against current source: `DependencyInjection.Messaging.cs:282`
+   (`EnsureOutboxAvailableForProvider`, was `:263`), guard `:284` (was `:265`), throw `:286-287` (was
+   `:267-268`), `AddBrokerMessaging` call site `:83` (was `:80`, after the in-process early return at
+   `:75-78`); `Persistence/DbContexts/ApplicationDbContext.Model.cs:158` (`OnModelCreating`, was
+   `:151`), `ConfigureOutbox` call `:170` (was `:163`). Unchanged: `DependencyInjection.cs:303` (guard
+   call) and `:305-313` (enabled/disabled registration),
+   `Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:63-131`.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the outbox itself: the dual-dispatch contract, the processor,

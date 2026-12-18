@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -281,6 +282,8 @@
           &quot;no export audit&quot; trade-off is retired; anchors refreshed after MMCA.Common, ADC and Store source moved.
           Revised 2026-12-08: anchors refreshed after MMCA.Common added the refresh-session model contributor
           registration (ADR-148) beside the store, moving the <code>SignInSessions</code> section registration.
+          Revised 2026-12-18: the rate-limit trade-off names the service-side global limiter as the only per-user
+          bound, with each gateway&#39;s per-client-IP edge limiter in front of it, and its anchors are refreshed.
           The implementation shipped in the MMCA.Common &quot;enterprise capability wave&quot; release.
           It is opt-in: an app subclasses <code>ExportUserDataHandlerBase</code> and registers its own
           <code>IUserDataExportSection</code> implementations, and the shipped controller base is subclassed and routed by
@@ -518,11 +521,20 @@
           <code>:141-146</code>), a trail outage in a host that has the trail on turns into a failed data-subject request,
           even when every section succeeded. That is the opposite posture to the per-section degradation above,
           chosen because releasing personal data without a record of who took it is the worse failure.</li>
-          <li><strong>No export-specific rate limit.</strong> The only bound on how often a privileged caller may produce an
-          export is the framework&#39;s global limiter, which both Identity hosts register and which partitions
-          every authenticated request by user id
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:168</code>,
-          <code>:180-183</code>, <code>:185</code>, wired as the <code>GlobalLimiter</code> at <code>:496-497</code>); nothing limits the export endpoint on its own.</li>
+          <li><strong>No export-specific rate limit.</strong> The only per-user bound on how often a privileged caller may
+          produce an export is the framework&#39;s global limiter, which both Identity hosts register and which
+          partitions every authenticated request by user id
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:127</code>,
+          <code>:139-142</code>, <code>:144</code>, wired as the <code>GlobalLimiter</code> at <code>:454-455</code>). In front of it, a request that
+          arrives through either app&#39;s gateway also passes the edge limiter
+          (<a href="088-gateway-edge-responsibilities.html">ADR-088</a>): a fixed window keyed by client IP, not by user,
+          chained with one replica-wide ceiling on in-flight requests from any source
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:395-399</code>).
+          It gives an export no special treatment, and it has exemptions: where the matching secret is
+          configured, proven synthetic traffic skips both limiters (<code>:204-207</code>), and a proven trusted
+          internal caller, such as a UI host&#39;s server-side calls, skips the ceiling and, unless it is counted
+          under the visitor address it forwards, the window too (<code>:230-250</code>, <code>:333-334</code>). Nothing limits the
+          export endpoint on its own.</li>
           <li><strong>The envelope now moves on the framework&#39;s schedule.</strong> A consumer&#39;s export document shape is no longer
           the consumer&#39;s to version: a change to <code>UserDataExportDTO</code> reaches every app on the next lockstep bump
           (<a href="016-lockstep-versioning-masstransit-pin.html">ADR-016</a>), the cost of not writing the orchestration
@@ -676,6 +688,32 @@
           now reads <code>:197-208</code>; <code>RefreshSessionUserDataExportSection.cs</code> class <code>:29</code>,
           <code>Name = &quot;SignInSessions&quot;</code> <code>:32</code>, remarks <code>:14-22</code> (unchanged).</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision, the rationale and the conclusion of the rate-limit
+          trade-off (no export-specific limit) are unchanged. That trade-off called the service-side global
+          limiter the only bound on export frequency, which left out the gateway edge limiter, and its anchors
+          had drifted. The dated revisions above keep their anchors as written.</p>
+          <ol>
+          <li>The trade-off now says the global limiter is the only per-user bound and names the edge limiter in
+          front of it: a per-client-IP fixed window chained with a replica-wide concurrency ceiling
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingExtensions.cs:395-399</code>),
+          registered and used by both gateways (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:89</code>,
+          <code>:203</code>; <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:97</code>, <code>:191</code>). The committed
+          settings of both are 120 requests per 60 seconds and a concurrency limit of 200 (ADC
+          <code>appsettings.json:21-24</code>, Store <code>:16-19</code>); ADC&#39;s production template raises the window to 3000
+          requests when <code>conferenceMode</code> is on, which it is not by default
+          (<code>MMCA.ADC/infra/main.bicep:3616</code>, <code>:199</code>), and leaves the concurrency limit alone. Both proxy
+          <code>/Users/{**catch-all}</code> with no route rate-limit policy and no bypass entry (ADC <code>:125</code> and <code>:25</code>,
+          Store <code>:121</code> and <code>:20</code>). The trade-off also names the two exemptions, each off until its secret is
+          configured: proven synthetic traffic skips both limiters
+          (<code>GatewayRateLimitingExtensions.cs:125-134</code>, <code>:204-207</code>), and a proven trusted internal caller
+          skips the concurrency ceiling, and the window unless it is counted under the visitor address it
+          forwards (<code>:230-250</code>, <code>:333-334</code>).</li>
+          <li>Anchors re-verified against current source: in <code>WebApplicationBuilderExtensions.RateLimiting.cs</code> the
+          settings-driven <code>GlobalRateLimitPartition</code> overload <code>:127</code> (the permit-count overload at <code>:119-120</code>
+          delegates to it), the user-id partition key <code>:139-142</code>, the <code>CreateLimitedPartition</code> call <code>:144</code>
+          and the <code>GlobalLimiter</code> wiring <code>:454-455</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="005-soft-delete-vs-erasure.html">ADR-005</a> (the erasure half of the same privacy obligation, whose
           <code>IAnonymizable</code> opt-in and <code>[Pii]</code> guard are this contract&#39;s mirror: one erases what the other copies),
@@ -713,6 +751,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

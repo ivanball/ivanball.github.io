@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -267,7 +268,8 @@
           Revised 2026-10-31: all three Store heads, the MAUI head included, opt in to <code>Layout:StampColorModeOnDocument</code>, the MAUI head&#39;s <code>store.css</code> link is recorded beside the pre-paint route, and the Store and <code>theme.js</code> anchors are refreshed.
           Revised 2026-11-23: the MAUI host pre-paint now takes the native <code>MmcaTheme</code> user-agent token first on a session&#39;s first page (Android, iOS, MacCatalyst) and reads localStorage before the cookie, can stamp <code>data-mmca-color-mode</code> before first paint (Store&#39;s MAUI head opts in), and also sets the navigation-bar fallback; ADC&#39;s <code>MauiHostShellTests</code> now requires the pre-paint script and ADC&#39;s host <code>app.css</code> fallback is gone, the Store WASM client&#39;s opt-in arrives through <code>/client-config</code>, <code>ColorModeStamp</code> catches its failures inline, and anchors are refreshed.
           Revised 2026-12-06: both best-effort theme interop guards now swallow <code>OperationCanceledException</code> through the shared <code>JsInteropFailure.IsUnavailable</code>, so an interop timeout no longer escapes the startup lifecycle, and anchors are refreshed.
-          Revised 2026-12-08: anchors refreshed after <code>MainPageBase.cs</code>, Common&#39;s <code>app.css</code> pre-paint block and the MAUI <code>DependencyInjection.cs</code> registration moved.</p>
+          Revised 2026-12-08: anchors refreshed after <code>MainPageBase.cs</code>, Common&#39;s <code>app.css</code> pre-paint block and the MAUI <code>DependencyInjection.cs</code> registration moved.
+          Revised 2026-12-18: the Decision 5 login reconciliation is narrowed to sign-ins finished on the Login page (password, second factor or passkey), with external OAuth and emailed-link sign-in recorded as a current limitation, the OS-scheme default is tied to an empty cookie/localStorage rather than the profile, a failed theme write at sign-in is recorded as not best-effort, and the <code>theme.js</code> color-mode anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p><code>MMCATheme</code> (<code>MMCA.Common.UI/Theme/MMCATheme.cs</code>) has always defined a complete, brand-tuned <code>PaletteDark</code>
           alongside <code>PaletteLight</code>, but <code>MudThemeProvider</code> was hard-wired to light: no <code>@ref</code>, no <code>IsDarkMode</code>
@@ -296,7 +298,8 @@
           subscribe to, so the shared providers component and the app-bar toggle stay in sync; the layout
           itself subscribes to nothing. First-visit default is the OS <code>prefers-color-scheme</code>, read
           via a small JS interop call (<code>theme.js</code> <code>systemPrefersDark()</code> -&gt;
-          <code>window.matchMedia(&#39;(prefers-color-scheme: dark)&#39;)</code>), used only when no cookie/profile value exists.</p>
+          <code>window.matchMedia(&#39;(prefers-color-scheme: dark)&#39;)</code>), used only when no cookie/localStorage
+          value exists (<code>ThemeService.cs:53-56</code>); the profile is not consulted at that point.</p>
           </li>
           <li><p><strong>Theme is restored after first render (from the cookie/localStorage, or on MAUI from a known
           native value): the no-flash SSR bootstrap is outstanding.</strong> <code>MmcaThemeProviders.OnAfterRenderAsync(firstRender)</code> calls
@@ -380,7 +383,7 @@
           opt-in check <code>:25</code>), best-effort: it catches inline rather than through <code>ThemeInterop.TryAsync</code>
           (<code>ColorModeStamp.cs:32-41</code>), with the same <code>JsInteropFailure.IsUnavailable</code> filter (<code>:38</code>), so the
           same four failure types, interop timeouts included, are swallowed. It is deliberately a
-          separate attribute (<code>theme.js:91-93</code>, <code>:96</code>) from the pre-paint <code>data-mmca-theme</code> (stamped at
+          separate attribute (<code>theme.js:94-96</code>, <code>:99</code>) from the pre-paint <code>data-mmca-theme</code> (stamped at
           <code>theme-prepaint.js:73</code>) and runs only after an interactive render, so it does not close the
           web-head first-paint flash. A MAUI head can stamp it before the first paint as well: when the
           script tag carries <code>data-stamp-color-mode</code> (<code>theme-prepaint.js:15-21</code>, <code>:26</code>), the pre-paint also
@@ -405,8 +408,20 @@
           <li><p><strong>The choice is persisted to the Identity profile (<code>User.PreferredTheme</code>)</strong>, in the <em>same</em> migration and
           with the <em>same</em> login-reconciliation rule as <code>User.PreferredCulture</code> (ADR-027): DB is the cross-device
           source of truth, the cookie is the runtime channel (on MAUI a known native value reseeds it when
-          Blazor initializes, Decision 3); on login the cookie is set from the profile, an
-          authenticated toggle writes both, anonymous users get cookie/localStorage only.</p>
+          Blazor initializes, Decision 3); a sign-in finished on the Login page sets the cookie from the
+          profile, an authenticated toggle writes both, anonymous users get cookie/localStorage only. The
+          Login page covers the password sign-in, its second-factor step included
+          (<code>MMCA.Common.UI/Pages/Auth/Login.razor:368</code>), and the passkey sign-in (<code>Login.razor.cs:208-209</code>);
+          both run <code>ApplyStoredPreferencesAndNavigateAsync</code> (<code>Login.razor:387-407</code>), which applies a stored
+          theme through <code>ThemeService.SetDarkModeAsync</code> (<code>:391-394</code>). Only the profile read is best-effort: an
+          empty profile, a non-success status, an <code>HttpRequestException</code> or a <code>TaskCanceledException</code> reads as
+          no preference (<code>Services/Preferences/ApiUserPreferenceReader.cs:51-66</code>) and the page just
+          navigates. The theme write is not guarded (<code>ThemeService.cs:100-103</code>), so on the password path a
+          failed write shows the generic login error instead of navigating (<code>Login.razor:374-377</code>), although
+          the sign-in itself succeeded. <strong>Current limitation:</strong> the other two ways to sign in do not read the
+          profile. An external OAuth sign-in finishes on <code>OAuthComplete.razor</code> (<code>:104-113</code>) and an
+          emailed-link sign-in on <code>SignInLinks/SignInLink.razor.cs</code> (<code>:251-256</code>), and each navigates straight
+          to its destination, so on a new device the stored theme is not applied by those sign-ins.</p>
           </li>
           <li><p><strong>Helpdesk is brought into line.</strong> Its host&#39;s custom <code>MainLayout</code> used a bare <code>&lt;MudThemeProvider /&gt;</code>
           (not even <code>MMCATheme</code>); it now renders the framework&#39;s <code>&lt;MmcaThemeProviders /&gt;</code>
@@ -438,7 +453,8 @@
           <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MainPage.xaml:8</code>, both
           <code>AppThemeBinding Light=#FAFBFC, Dark=#1A2027</code>), so those copies can drift unnoticed.</li>
           <li><strong>Defaulting to the OS preference</strong> respects the user&#39;s system setting on first visit while letting an
-          explicit choice win and follow them across devices.</li>
+          explicit choice win on that device, and follow them to another device when they sign in there on the
+          Login page (Decision 5).</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
@@ -671,6 +687,30 @@
           mirror comment <code>:98-100</code> (superseding <code>:96-97</code> and <code>:93-95</code>); Store <code>store.css:117-118</code> and
           Store MAUI <code>index.html:15</code>, <code>:21</code> unchanged.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The binding, the <code>ThemeService</code> preference model, the startup
+          initialization path, the MAUI first-frame source, the host pre-paint, the web-head flash scope and
+          the <code>ColorModeStamp</code> opt-in are unchanged; what moved is the stated reach of the login
+          reconciliation, and the <code>theme.js</code> color-mode anchors.</p>
+          <ol>
+          <li>Decision 5: the cookie is set from the profile only by a sign-in finished on the Login page,
+          not by every login. <code>Login.razor:19</code> is the only place that injects <code>IUserPreferenceReader</code>; the
+          password and second-factor path (<code>Login.razor:368</code>) and the passkey path
+          (<code>Login.razor.cs:208-209</code>) both reach it through <code>ApplyStoredPreferencesAndNavigateAsync</code>
+          (<code>Login.razor:387-407</code>). External OAuth completion (<code>OAuthComplete.razor:104-113</code>) and sign-in-link
+          redemption (<code>SignInLinks/SignInLink.razor.cs:251-256</code>) navigate away without reading the profile,
+          which Decision 5 now records as a current limitation.</li>
+          <li>Decision 2 and Rationale: with no known native value, an empty cookie/localStorage means the OS scheme
+          (<code>ThemeService.cs:53-56</code>), whatever the profile holds, so the &quot;no cookie/profile value&quot; wording is
+          corrected and the cross-device claim is scoped to a Login-page sign-in.</li>
+          <li>Decision 5: best-effort covers only the profile read
+          (<code>Services/Preferences/ApiUserPreferenceReader.cs:51-66</code>). A failed <code>SetDarkModeAsync</code>
+          (<code>ThemeService.cs:100-103</code>) reaches the password path&#39;s catch (<code>Login.razor:374-377</code>), which shows
+          the generic login error.</li>
+          <li>Anchors re-verified against current source: the deliberately separate color-mode attribute at
+          <code>theme.js:94-96</code> (the comment) and <code>:99</code> (the <code>COLOR_MODE_ATTRIBUTE</code> constant), superseding
+          <code>:91-93</code> and <code>:96</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="027-multi-locale-i18n.html">ADR-027</a> (shares the cookie source-of-truth and the <code>User</code> preference migration,
           and is the model for the theme no-flash SSR bootstrap that is not yet wired),
@@ -704,6 +744,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

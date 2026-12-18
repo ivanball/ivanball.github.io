@@ -16,7 +16,9 @@ deletes, and the framework gate now also covers every optional table. Revised 20
 refreshed after MMCA.Common moved the convention registration, the batched retention sweeps and the
 internal-command hard delete. Revised 2026-12-08: the Context list adds the inbox revoke hard
 delete, and anchors refreshed after MMCA.Common v1.340.0 moved the convention registration into the
-`ApplicationDbContext.Model.cs` partial.
+`ApplicationDbContext.Model.cs` partial. Revised 2026-12-18: the Context list adds the PostgreSQL broker
+transport's raw SQL deletes, and anchors refreshed after MMCA.Common v1.343.0 moved the convention
+registration.
 
 ## Context
 EF Core picks a delete behavior for you. A required relationship gets `Cascade`, an optional one gets
@@ -50,7 +52,11 @@ grants at `.../Persistence/Auth/EFPermissionGrantStore.cs:145`, view-as grants a
 `.../Persistence/Auth/EFPasskeyCredentialStore.cs:79`, internal commands at
 `.../Persistence/InternalCommands/Administration/InternalCommandAdministration.cs:229`, and a
 consumer's inbox row revoked after its handler fails at
-`.../Persistence/Inbox/EfInboxRecorder.cs:77-80`), ADC's
+`.../Persistence/Inbox/EfInboxRecorder.cs:77-80`), the built-in PostgreSQL broker transport's raw SQL
+deletes from its own `messages` and `dead_letters` tables, which sit outside every EF model and declare
+no foreign keys
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlTransportSql.cs:74`,
+`:83` and `:100`), ADC's
 session-score replacement
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/SessionScoringRunner.cs:169`),
 and Store's product image blob removal
@@ -91,8 +97,8 @@ opt-in with a stated reason, and the finished model records which of the two eac
 
 5. **It is registered on the one base context, after the other two finalizing conventions.**
    `ApplicationDbContext.ConfigureConventions`
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:112`)
-   adds it at `:134`, deliberately last of the three, so it never stamps a relationship the
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:119`)
+   adds it at `:141`, deliberately last of the three, so it never stamps a relationship the
    cross-source degrade convention has already removed. Because there is one context class per engine
    over one abstract base ([ADR-006](006-database-per-service.md)), that single registration reaches
    every module, every database and every repo.
@@ -295,6 +301,21 @@ the convention registration moved to a partial file.
    `EfInboxRecorder.cs:77-80`, and `DeleteBehaviorConventionTests.cs:26-27` (Sqlite model `:33`, SQL
    Server model `:35-51`, every-optional-table facts `:57-76` and `:78-94`, opt-ins `:149-157`).
    The earlier dated revisions keep the anchors that were accurate on their own dates.
+
+## Revision (2026-12-18)
+Re-verified against current source. No decision, rationale or trade-off changed: the convention is
+still registered once, last of the three finalizing conventions, and every cited hard delete still
+targets a leaf table. The Context list gains one omitted set of framework hard deletes, and the
+convention registration moved within its file.
+1. The Context list now names the built-in PostgreSQL broker transport's raw SQL deletes
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlTransportSql.cs`):
+   a handled message is deleted (`:74`), a dead-lettered one is moved from `messages` to
+   `dead_letters` in one statement (`:83`), and expired dead letters are purged in batches (`:100`).
+   The transport creates its tables with its own DDL (`:224-252`), which declares no foreign key, so
+   they are in no EF model, the convention never sees them, and no delete there can cascade.
+2. Anchors re-verified against current source: `ApplicationDbContext.Model.cs:119` with the
+   registration at `:141` (degrade `:128`, soft-delete unique index `:134`). The earlier dated
+   revisions keep the anchors that were accurate on their own dates.
 
 ## Related
 [ADR-006](006-database-per-service.md) (one context class per engine over one abstract base, which is

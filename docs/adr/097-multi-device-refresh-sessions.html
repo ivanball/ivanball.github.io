@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -312,7 +313,9 @@
           Revised 2026-12-08: account erasure always revokes and anonymizes the account&#39;s sessions (the
           delete handler requires the store), every sign-in path (login, registration, verified-email,
           passkey, the protected <code>IssueTokensAsync</code>) issues through one helper, and anchors are refreshed
-          after the v1.340.0 partial-file split.</p>
+          after the v1.340.0 partial-file split.
+          Revised 2026-12-18: <code>IAuthUser</code> carries a service-account flag beside the password material, and
+          anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>ADR-050 stores a user&#39;s refresh token as a single nullable <code>RefreshToken</code> string plus its
           <code>RefreshTokenExpiry</code> on the app&#39;s <code>User</code> aggregate. That model settles rotation and reuse detection
@@ -325,7 +328,7 @@
           that no longer matches, which the same record&#39;s reuse rule then treats as theft: the second device
           is not merely signed out, it is signed out through the compromise path. ADR-050 records this as a
           trade-off and names &quot;a per-device or per-session token table&quot; as the thing that would fix it
-          (<code>050-jwt-refresh-token-rotation.md:211-213</code>). The contract itself now says the same thing from the
+          (<code>050-jwt-refresh-token-rotation.md</code>, the &quot;One refresh token per user&quot; trade-off). The contract itself now says the same thing from the
           other side: refresh tokens are &quot;deliberately absent&quot; from <code>IAuthUser</code>, with the reason written into
           the interface (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IAuthUser.cs:9-14</code>).</p>
           <p>And a single column has <strong>no history</strong>. Rotation overwrites, so the row cannot say what replaced
@@ -469,7 +472,7 @@
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:224-242</code>, call
           at <code>:235-237</code>); its own summary names it the explicit &quot;sign out of all devices&quot; action (<code>:218-223</code>).
           The everyday sign-out is <strong><code>POST auth/revoke/current</code></strong> (since 1.295.0,
-          <code>MMCA.Common/CHANGELOG.md:404</code>; <code>AuthControllerBase.cs:254-272</code>), which names the device through
+          <code>MMCA.Common/CHANGELOG.md</code>; <code>AuthControllerBase.cs:254-272</code>), which names the device through
           the access token&#39;s own <code>sid</code> claim rather than a body: it revokes that session through
           <code>RevokeSessionByIdAsync</code> (<code>:265-266</code>), falls back to every session for a token minted before <code>sid</code>
           shipped (<code>:267</code>), and answers 204 when the session is already revoked or gone (<code>:269-271</code>, reasoning
@@ -480,7 +483,7 @@
           (<code>:115-122</code>, path at <code>:64</code>). Since 2026-08-27 a further scope
           ships beside those, revoke-by-session-id, so a consumer no longer has to write its own action for
           per-device sign-out from a device list. Since 1.331.0 a token-only scope ships too
-          (<code>MMCA.Common/CHANGELOG.md:175</code>): the anonymous <strong><code>POST auth/session/end</code></strong>
+          (<code>MMCA.Common/CHANGELOG.md</code>): the anonymous <strong><code>POST auth/session/end</code></strong>
           (<code>AuthControllerBase.cs:202-216</code>, <code>[AllowAnonymous]</code> at <code>:204</code>) takes the refresh token as its
           only proof and calls <code>IAuthSessionIssuer.SignOutByRefreshTokenAsync</code> (<code>:214</code>;
           <code>AuthSessionIssuer.cs:222-244</code>), which revokes only the live session that token names and never
@@ -518,8 +521,8 @@
           (<code>.../Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:140-152</code>, gate at <code>:146-148</code>). It is
           registered by <code>AddInfrastructure</code> (<code>.../MMCA.Common.Infrastructure/DependencyInjection.cs:202-203</code>)
           and run by <code>ApplicationDbContext.ApplyModelContributors</code> in its after-entity-passes phase
-          (<code>.../Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:173</code>, method at
-          <code>:182-189</code>; rationale at <code>ApplicationDbContext.cs:53-68</code>). That keeps the table in exactly one database in a
+          (<code>.../Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:180</code>, method at
+          <code>:189-196</code>; rationale at <code>ApplicationDbContext.cs:53-68</code>). That keeps the table in exactly one database in a
           host that splits its modules across sources, instead of putting an empty <code>RefreshSessions</code> table in
           every module&#39;s migrations. A host with its own context class calls the public
           <code>ApplyRefreshSessionConfiguration</code> directly
@@ -637,7 +640,7 @@
           id names nothing the caller owns or a session already revoked. It is explicitly
           <code>[NonIdempotent]</code> (<code>:459</code>), so a replayed request cannot be served a cached 204 and report success
           for a revoke that never ran.</li>
-          <li><code>PUT auth/sessions/current/device</code> (<code>:321</code>, since 1.298.0, <code>MMCA.Common/CHANGELOG.md:354</code>)
+          <li><code>PUT auth/sessions/current/device</code> (<code>:321</code>, since 1.298.0, <code>MMCA.Common/CHANGELOG.md</code>)
           records the <code>DeviceMetadata</code> a native client reports for the session its own <code>sid</code> names,
           through <code>IAuthSessionIssuer.RecordDeviceAsync</code> (<code>AuthSessionIssuer.cs:355-382</code>). It answers 404
           for a token with no <code>sid</code> or for a session that is not the caller&#39;s live one
@@ -686,8 +689,8 @@
           (<code>:155</code>), and sign-out-everywhere confirms because it also ends the session in use
           (<code>:223</code>). Any host using the shared
           router gets the route with <strong>zero registration</strong>, because the router&#39;s <code>AppAssembly</code> <em>is</em> <code>MMCA.Common.UI</code>
-          (<code>.../MMCA.Common.UI/Routes.razor:12</code>); <code>AdditionalAssemblies</code> (<code>:13</code>) is the separate mechanism that
-          discovers a consumer module&#39;s own pages. Nav entry at <code>Layout/NavMenu.razor:93</code> (narrowed to one role when a host sets <code>Layout:SessionsNavRequiredRole</code>, <code>:88</code>, <code>:91</code>), route constant at
+          (<code>.../MMCA.Common.UI/Routes.razor:11</code>); <code>AdditionalAssemblies</code> (<code>:12</code>) is the separate mechanism that
+          discovers a consumer module&#39;s own pages. Nav entry at <code>Layout/NavMenu.razor:91</code> (narrowed to one role when a host sets <code>Layout:SessionsNavRequiredRole</code>, <code>:86</code>, <code>:89</code>), route constant at
           <code>Common/RoutePaths.cs:16</code>, 30 localized <code>Auth.Sessions.*</code> keys in both <code>SharedResource.resx</code> and its <code>.es</code> sibling.</p>
           <p>Three of its choices are decisions rather than styling. The current device is marked with a <strong>text</strong>
           chip, not a colour (<code>Sessions.razor:54-60</code>), for WCAG 1.4.1. The current row offers <strong>no revoke
@@ -812,7 +815,9 @@
           <ul>
           <li><strong>This is a breaking change with a data migration attached.</strong> <code>IAuthUser</code> loses <code>RefreshToken</code>,
           <code>RefreshTokenExpiry</code>, <code>UpdateRefreshToken</code> and <code>RevokeRefreshToken</code> (<code>IAuthUser.cs:9-14</code>, the
-          interface now being password material only at <code>:16-25</code>), so every consumer&#39;s <code>User</code> aggregate
+          interface now being the password material at <code>:19</code> and <code>:22</code> plus the defaulted
+          <code>IsServiceAccount</code> flag at <code>:32</code>, which marks the account behind a machine client,
+          <a href="140-machine-clients-oauth-client-credentials.html">ADR-140</a>), so every consumer&#39;s <code>User</code> aggregate
           changes shape. The migration path is expand then contract (ADR-057): create the <code>RefreshSessions</code>
           table, carry the live tokens over by hashing them <strong>in place</strong> with the SQL equivalent of
           <code>HashToken</code> (which is why the encoding is documented as a contract, <code>RefreshSession.cs:294-300</code>),
@@ -1382,6 +1387,26 @@
           <code>sessions/current/device</code> <code>:321</code>, <code>revoke/{sessionId}</code> <code>:458</code>). Test, <code>CHANGELOG.md</code> and client-side
           anchors were not re-checked in this pass.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. No decision, default or behavior of the session model changed;
+          what moved is one statement about the shape of <code>IAuthUser</code> and a handful of anchors. Content corrected
+          in place:</p>
+          <ol>
+          <li><strong><code>IAuthUser</code> is no longer password material only.</strong> Beside <code>PasswordHash</code> and <code>PasswordSalt</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IAuthUser.cs:19</code>, <code>:22</code>) it declares
+          <code>bool IsServiceAccount =&gt; false</code> (<code>:32</code>), the flag for the account behind a machine client
+          (<a href="140-machine-clients-oauth-client-credentials.html">ADR-140</a>). The default body means an app without
+          machine clients implements nothing, and the sign-in workflow refuses a flagged account
+          (<code>AuthenticationServiceBase.Login.cs:181</code>, <code>AuthenticationServiceBase.Sessions.cs:229</code>,
+          <code>AuthenticationServiceBase.AlternateSignIn.cs:50</code>, <code>:96</code>). The refresh-token members stay absent
+          (<code>IAuthUser.cs:9-14</code>). The breaking-change trade-off is restated.</li>
+          <li>Anchors re-verified against current source: <code>ApplicationDbContext.Model.cs</code> (after-phase call <code>:180</code>,
+          <code>ApplyModelContributors</code> <code>:189-196</code>), <code>Routes.razor</code> (<code>AppAssembly</code> <code>:11</code>, <code>AdditionalAssemblies</code>
+          <code>:12</code>) and <code>NavMenu.razor</code> (link <code>:91</code>, setting comment <code>:86</code>, gate <code>:89</code>). The live sections cite
+          <code>MMCA.Common/CHANGELOG.md</code> by version, because every release shifts its lines (today 1.295.0 is at
+          <code>:1193</code>, 1.298.0 at <code>:1143</code> and 1.331.0 at <code>:352</code>), and cite ADR-050&#39;s trade-off by name. Dated
+          revisions and the 2026-11-07 amendment above keep their anchors as written.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="050-jwt-refresh-token-rotation.html">ADR-050</a> (the single-column model this record replaces, and the
           source of the rotation and reuse-detection policy it keeps),
@@ -1441,6 +1466,7 @@
             <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -1,7 +1,7 @@
 # ADR-125: Parameterized SQL Only, Enforced by a Fitness Gate
 
 ## Status
-Accepted (2026-09-19). Revised 2026-10-01: citations refreshed and MMCA.Helpdesk counted as the fourth subclassing repo. Revised 2026-10-06: the relational limit is now a conditional registration that fails at container validation, not a `NotSupportedException` on the first statement. Revised 2026-10-07: the Cosmos-default failure is an unresolved-service error raised at startup only where the container is validated on build (Development under the default builder) and otherwise on first resolution, and the CHANGELOG anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the source comments now state the same Development-build versus first-resolution timing the ADR does, the `SET IDENTITY_INSERT` exemption is described as the SQL Server explicit-key insert dialect with a best-effort toggle-off on the failure path, and anchors are refreshed after v1.250.0. Revised 2026-10-26: anchors refreshed after v1.261.0. Revised 2026-10-28: anchors refreshed after v1.265.1. Revised 2026-11-23: the `SET IDENTITY_INSERT` call site states its reasoning in a plain comment with no `S2077` suppression, MMCA.ADC takes the base scan unchanged (Notification is now a mapped module), and anchors are refreshed after v1.315.0. Revised 2026-12-06: the Common allow-list reason now names the `CA2100` suppression on `SaveChangesAsync`, so the ADR no longer calls it stale, and anchors are refreshed after v1.338.0. Revised 2026-12-08: anchors refreshed after v1.341.0.
+Accepted (2026-09-19). Revised 2026-10-01: citations refreshed and MMCA.Helpdesk counted as the fourth subclassing repo. Revised 2026-10-06: the relational limit is now a conditional registration that fails at container validation, not a `NotSupportedException` on the first statement. Revised 2026-10-07: the Cosmos-default failure is an unresolved-service error raised at startup only where the container is validated on build (Development under the default builder) and otherwise on first resolution, and the CHANGELOG anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the source comments now state the same Development-build versus first-resolution timing the ADR does, the `SET IDENTITY_INSERT` exemption is described as the SQL Server explicit-key insert dialect with a best-effort toggle-off on the failure path, and anchors are refreshed after v1.250.0. Revised 2026-10-26: anchors refreshed after v1.261.0. Revised 2026-10-28: anchors refreshed after v1.265.1. Revised 2026-11-23: the `SET IDENTITY_INSERT` call site states its reasoning in a plain comment with no `S2077` suppression, MMCA.ADC takes the base scan unchanged (Notification is now a mapped module), and anchors are refreshed after v1.315.0. Revised 2026-12-06: the Common allow-list reason now names the `CA2100` suppression on `SaveChangesAsync`, so the ADR no longer calls it stale, and anchors are refreshed after v1.338.0. Revised 2026-12-08: anchors refreshed after v1.341.0. Revised 2026-12-18: the trade-off on the textual scan now says the testing package ships its own IL reader, which this rule does not use, and the CHANGELOG anchors are refreshed after v1.346.0.
 
 ## Context
 The supported way to read data is the repository plus specification contract
@@ -25,9 +25,9 @@ Two call sites that look identical, opposite safety, and the difference is three
 The framework also runs on four engines ([ADR-018](018-polyglot-persistence.md)), and one of them has
 no SQL command surface at all, so "raw SQL" cannot be offered as a capability every host has. Before
 v1.192.0 the landing shape for a raw scalar read was four keyless `ValReturn<T>` entities mapped to no
-table and queried by nobody (`MMCA.Common/CHANGELOG.md:3714-3720`); the pair of additions this record
-covers shipped in v1.192.0 (`MMCA.Common/CHANGELOG.md:3599`, the interface at `:3669-3678` and the
-fitness base at `:3679-3682`).
+table and queried by nobody (`MMCA.Common/CHANGELOG.md:3822-3828`); the pair of additions this record
+covers shipped in v1.192.0 (`MMCA.Common/CHANGELOG.md:3707`, the interface at `:3777-3786` and the
+fitness base at `:3787-3790`).
 
 ## Decision
 Give raw SQL exactly one door whose signature makes the unsafe call uncompilable, and ban the four raw
@@ -151,9 +151,10 @@ EF members in module code with a fitness test rather than a guideline.
   column name interpolated into the statement produces an error at execution time rather than working.
   That is the correct outcome and it is still a runtime failure, which is precisely why
   `SET IDENTITY_INSERT` needed an exemption instead of a rewrite.
-- **The fitness test is a textual scan with the limits of one.** The package carries no IL or Roslyn
-  dependency, and reflection cannot see member usage inside method bodies, so the rule reads source
-  text (`RawSqlConventionTestsBase.cs:22-29`). A match inside a string literal or a trailing comment is
+- **The fitness test is a textual scan with the limits of one.** The package carries no Roslyn
+  dependency, this rule does not use the IL reader the package's call-graph rules use, and reflection
+  cannot see member usage inside method bodies, so the rule reads source text
+  (`RawSqlConventionTestsBase.cs:22-29`). A match inside a string literal or a trailing comment is
   a false positive that has to be parked in `AllowedFiles`, and the regex names exactly four EF members
   (`:116`), so concatenated SQL reaching the database some other way (raw ADO.NET, a micro-ORM, a
   stored procedure body) is not matched at all.
@@ -390,6 +391,31 @@ v1.341.0 (`MMCA.Common/CHANGELOG.md:7`) landed above v1.247.0.
    entry is `:1974` (header `:1921`, item M229), still without naming `TryToggleOffAsync`.
    `DbContextFactory.cs` (`:271-272`, `:295-296`, `:365`, `:388`, `:422`, `:423-425`, `:427`,
    `:438`, `:442`, `:461`) still holds as cited. The earlier revisions and Status sentences keep
+   their anchors as recorded on their dates.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision, the `FormattableString`-only contract, the
+conditional relational registration and its timing, the fitness base's scan, the one-entry
+`AllowedFiles` ratchet and every consumer subclass are unchanged. One trade-off statement was
+inaccurate and is corrected in place, and every CHANGELOG anchor shifted by 108 lines as the
+releases through v1.346.0 (`MMCA.Common/CHANGELOG.md:7`) landed above v1.247.0.
+
+1. The Trade-offs bullet said the testing package carries no IL dependency, which was already
+   inaccurate at v1.192.0: the package's call-graph rules read IL through the Mono.Cecil that
+   NetArchTest carried until v1.318.0, and through the package's own reader since
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Metadata/IlReader.cs:58`). This rule
+   does not use that reader (`RawSqlConventionTestsBase.cs:23-25`) and is still a textual scan with
+   the same limits; the bullet now says so.
+2. Anchors re-verified against current source: `MMCA.Common/CHANGELOG.md` v1.192.0 header `:3707`,
+   `IRawSqlQueryExecutor` entry `:3777-3786` (still ending on the original `NotSupportedException`
+   sentence at `:3785-3786`), `RawSqlConventionTestsBase` entry `:3787-3790`, `ValReturn<T>` removal
+   `:3822-3828` (its `IRawSqlQueryExecutor` mention at `:3825`); the v1.218.0 header `:2607`, its
+   Breaking summary `:2611` and the conditional registration bullet `:2614`; the v1.247.0
+   failure-path toggle-off entry is `:2082` (header `:2029`, item M229), still without naming
+   `TryToggleOffAsync`. `DependencyInjection.cs` (`:119`, `:121-123`, `:124`, `:498-504`, `:508`,
+   `:517`, `:519`), `DbContextFactory.cs` (`:271-272`, `:295-296`, `:365`, `:388`, `:422`,
+   `:423-425`, `:427`, `:438`, `:442`, `:461`), `EFRawSqlQueryExecutor.cs` (`:29`, `:51`, `:52`) and
+   the four repo subclasses still hold as cited. The earlier revisions and Status sentences keep
    their anchors as recorded on their dates.
 
 ## Related

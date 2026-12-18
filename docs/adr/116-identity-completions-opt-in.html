@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -295,6 +296,9 @@
           the processor, and anchors are refreshed (see Revision below).
           Revised 2026-12-08: anchors refreshed after <code>AuthenticationServiceBase</code> was split into partial class
           files (see Revision below).
+          Revised 2026-12-18: consumers no longer allowlist <code>EFPermissionGrantStore</code> for the soft-delete rule, the
+          confirmation token contract adds <code>ValidateAsync</code>, the two-factor call requires the app&#39;s store, item 9
+          is marked superseded, and anchors are refreshed (see Revision below).
           Layers stored permission grants over
           <a href="020-permission-based-authorization.html">ADR-020</a>&#39;s compiled registry and extends the shared sign-in
           workflow of <a href="050-jwt-refresh-token-rotation.html">ADR-050</a> with optional collaborators.</p>
@@ -329,8 +333,8 @@
           <p><strong>Sign-in is a chain no consumer can afford to have changed under it.</strong> ADC and Store both run their
           production sign-in through the shared base. A new mandatory step in that chain is a behaviour change
           in a deployed system, and the framework&#39;s own history says so: the 1.188.0 release needed an
-          <code>UPGRADING.md</code> section with eight items (<code>MMCA.Common/UPGRADING.md:2593</code>), one of which (the fallback
-          authorization policy, item 1 at <code>:2599</code>) broke unannotated endpoints.</p>
+          <code>UPGRADING.md</code> section with eight items (<code>MMCA.Common/UPGRADING.md:2852</code>), one of which (the fallback
+          authorization policy, item 1 at <code>:2858</code>) broke unannotated endpoints.</p>
           <p><strong>Pages are where apps diverge most.</strong> The framework ships credential pages in <code>MMCA.Common.UI</code>, and
           their existence is already the exception rather than the rule. A two-factor enrollment page has to
           render a QR code, present recovery codes once, and fit an app&#39;s layout and copy, so a shared page
@@ -393,7 +397,9 @@
           <li><p><strong>Email confirmation reuses the password-reset design and gates nothing by default.</strong>
           <code>IEmailConfirmationTokenService</code>
           (<code>.../Auth/EmailConfirmation/IEmailConfirmationTokenService.cs:15</code>) mirrors
-          <code>IPasswordResetTokenService</code> member for member, and the implementation
+          <code>IPasswordResetTokenService</code> (<code>IssueAsync</code> and <code>ValidateAndConsumeAsync</code>) and adds <code>ValidateAsync</code>
+          (<code>:43</code>), which checks a token without consuming it so the account-proof flow of the Revision
+          (2026-12-04) can ask for a password and post again. The implementation
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/EmailConfirmationTokenService.cs:42</code>)
           mirrors its record shape, hashing, attempt cap and throttle, under its own <code>emailconfirm:</code> key
           prefix so issuing a confirmation link cannot invalidate an outstanding reset link.
@@ -410,14 +416,15 @@
           the whole opt-in: <code>AddStoredPermissionGrants(configuration)</code> registers the internal
           <code>PermissionGrantModelContributor</code>, an <code>IModelContributor</code> in the sense of
           <a href="148-model-contributors-for-optional-framework-tables.html">ADR-148</a>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:191-192</code>,
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:193-194</code>,
           type at <code>.../Infrastructure/Persistence/Auth/PermissionGrantModelBuilderExtensions.cs:84</code>), whose
           <code>AppliesTo</code> matches the physical source named by <code>Authentication:PermissionGrants:DataSourceName</code>
           ordinally (<code>PermissionGrantModelBuilderExtensions.cs:90-91</code>). <code>ApplicationDbContext</code> resolves the
           registered contributors, keeps the ones that apply to this context instance&#39;s source, and maps
-          their tables (<code>.../Persistence/DbContexts/ApplicationDbContext.cs:553-556</code>, applied at <code>:680</code>,
-          field documented at <code>:67-83</code>). That happens on relational engines only (<code>:553</code>), and the applying
-          contributor types join the model cache key (<code>:100-115</code>). No consumer calls the model-builder
+          their tables (<code>.../Persistence/DbContexts/ApplicationDbContext.Model.cs:64-68</code>, applied at <code>:180</code>
+          through <code>:189-196</code>; field documented at <code>ApplicationDbContext.cs:52-68</code>). That happens on
+          relational engines only (<code>ApplicationDbContext.Model.cs:64</code>), and the applying contributor types
+          join the model cache key (<code>ApplicationDbContext.cs:84-100</code>). No consumer calls the model-builder
           extension by hand, a host that never opts in keeps a byte-identical model, and the other databases
           in an opted-in host stay unchanged because one database owns the rows (the refresh-session
           precedent).
@@ -462,17 +469,25 @@
           </li>
           <li><p><strong>Three separate DI calls, none of them in <code>AddInfrastructure</code>.</strong>
           <code>AddTwoFactorAuthentication(config)</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:48</code>),
-          <code>AddEmailConfirmation(config)</code> (<code>:83</code>) and <code>AddStoredPermissionGrants(config)</code> (<code>:183</code>) are opted
-          into one at a time. Registering a service is still not the same as changing behaviour: two-factor
-          only reaches sign-in once the host also registers its own <code>ITwoFactorStore</code>. The call registers the
-          <code>ITwoFactorAuthenticator</code> (<code>:66</code>), and the base picks it up through a container-built
-          <code>AuthenticationValidators</code> with no change to the app&#39;s constructor (<code>:38-45</code>; item 2). Email
-          confirmation only gates sign-in once <code>RequireConfirmedEmail</code> is set AND the app&#39;s <code>User</code> implements
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49</code>),
+          <code>AddEmailConfirmation(config)</code> (<code>:85</code>) and <code>AddStoredPermissionGrants(config)</code> (<code>:185</code>) are opted
+          into one at a time. The two-factor call comes with a requirement: once it is made, the host must
+          register its own <code>ITwoFactorStore</code>, because the <code>ITwoFactorAuthenticator</code> the call registers (<code>:68</code>)
+          cannot be built without it (<code>:44-45</code>;
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/TwoFactorAuthenticator.cs:45</code>).
+          The base picks the authenticator up through a container-built <code>AuthenticationValidators</code> with no
+          change to the app&#39;s constructor (<code>DependencyInjection.Auth.cs:38-47</code>; item 2). Registering email
+          confirmation is still not the same as changing behaviour: email confirmation only
+          gates sign-in once <code>RequireConfirmedEmail</code> is set AND the app&#39;s <code>User</code> implements
           <code>IEmailConfirmableUser</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IEmailConfirmableUser.cs:22</code>).</p>
           </li>
-          <li><p><strong>One new package, in Infrastructure only.</strong> <code>Otp.NET</code> (MIT, netstandard2.0, no transitive graph)
+          <li><p><strong>One new package, in Infrastructure only.</strong> (<strong>Superseded by the Amendment (2026-11-24)</strong>: no
+          MMCA.Common project references <code>Otp.NET</code>; <code>TotpTwoFactorService</code>, at
+          <code>.../Auth/TwoFactor/TotpTwoFactorService.cs:34</code>, runs on the internal <code>Totp</code> and <code>Base32</code> types.
+          MMCA.Store keeps the package in two test projects only, as an independent code generator
+          (<code>MMCA.Store/Directory.Packages.props:105</code>). The original decision follows.)
+          <code>Otp.NET</code> (MIT, netstandard2.0, no transitive graph)
           supplies the RFC 6238 grammar and the Base32 alphabet, which the BCL has no primitive for. It is
           referenced by <code>MMCA.Common.Infrastructure</code> alone
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/MMCA.Common.Infrastructure.csproj:75</code>, used by
@@ -505,15 +520,15 @@
           framework already applies to shared components, two consumers wanting the same one. The two role
           components are non-generic because roles and permissions are strings the framework already owns,
           so there is no app DTO to name
-          (<code>.../Presentation/MMCA.Common.UI/DependencyInjection.cs:349</code>); the roster is generic instead,
+          (<code>.../Presentation/MMCA.Common.UI/DependencyInjection.cs:360-361</code>); the roster is generic instead,
           over an app-owned DTO that only has to implement <code>IUserAdminDTO</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Administration/IUserAdminDTO.cs:25</code>), which is
           the one place a routeless component still names app shape. The role pair talks to the controller
           base through <code>IRoleAdminUIService</code>
           (<code>.../UI/Services/Administration/IRoleAdminUIService.cs:22</code>) and its typed-client implementation
           <code>RoleAdminService</code> (<code>.../UI/Services/Administration/RoleAdminService.cs:24-27</code>), registered by
-          <code>AddRoleAdministrationUI()</code> (<code>.../UI/DependencyInjection.cs:356</code>); the roster registers through
-          <code>AddUserAdministrationUI&lt;TUserDto&gt;()</code> (<code>.../UI/DependencyInjection.cs:330</code>). An app that serves no
+          <code>AddRoleAdministrationUI()</code> (<code>.../UI/DependencyInjection.cs:367</code>); the roster registers through
+          <code>AddUserAdministrationUI&lt;TUserDto&gt;()</code> (<code>.../UI/DependencyInjection.cs:341</code>). An app that serves no
           role-administration endpoints registers nothing and renders neither role component, and an app
           that serves no <code>Admin/Users</code> endpoints never renders the roster.</p>
           </li>
@@ -538,8 +553,8 @@
           catalog, because a stored row no endpoint checks is a typo rather than a silently inert grant.
           It also applies a privilege ceiling, the rule the users-admin surface already follows: no operator
           grants more than they hold. <code>SetStoredPermissionsAsync(role, permissions, callerHoldsPermission, changedBy, ct)</code> takes the ceiling as a predicate
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:84-89</code>,
-          contract at <code>:75-80</code>), and every permission the set ADDS, the submitted set minus the stored one
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IRoleAdministrationService.cs:89-94</code>,
+          contract at <code>:80-85</code>), and every permission the set ADDS, the submitted set minus the stored one
           read under the role&#39;s edit lock inside the same transaction, must pass it, or the set is refused
           with 403 <code>UserAdministration.PrivilegeCeiling</code> and the refusal names no permission
           (<code>StoredPermissionRoleAdministrationService.cs:279-289</code>, code at <code>:349</code>, rule at <code>:33-39</code>). The check
@@ -577,16 +592,16 @@
           </li>
           <li><p><strong>Versioned Terms of Service acceptance is a fifth completion of the same shape.</strong>
           <code>AddLegalAcceptance(configuration)</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:148</code>) is a fourth
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:150</code>) is a fourth
           separate DI call, like the three of item 8 called by nothing in the framework: it binds only
           <code>LegalAcceptanceOptions</code> (section <code>Legal</code>, <code>CurrentTermsVersion</code>), deliberately registers no
-          <code>ILegalAcceptanceService</code> (<code>:137-139</code>), and with no version configured changes nothing. The app&#39;s
+          <code>ILegalAcceptanceService</code> (<code>:139-141</code>), and with no version configured changes nothing. The app&#39;s
           <code>User</code> implements <code>ILegalAcceptingUser</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ILegalAcceptingUser.cs:21</code>), the app supplies the
           service, and it routes a subclass of <code>LegalAcceptanceControllerBase</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Legal/LegalAcceptanceControllerBase.cs:45</code>).
           The version is the server&#39;s: at registration the client sends only an <code>AcceptedTerms</code> flag and the
-          server stamps its own configured version (<code>MMCA.Common/CHANGELOG.md:2356</code>), a <code>POST</code> naming any
+          server stamps its own configured version (<code>MMCA.Common/CHANGELOG.md:2533</code>), a <code>POST</code> naming any
           other version is refused with <code>Legal.VersionNotCurrent</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Legal/LegalAcceptancePolicy.cs:33</code>), and
           both controller answers pass through <code>LegalAcceptancePolicy.Normalize</code> (<code>:47</code>), which re-derives
@@ -595,22 +610,22 @@
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Legal/TermsAcceptanceGate.razor.cs:29</code>)
           is a layout component the host adds itself; its dialog cannot be dismissed (no backdrop click,
           Escape, close on navigation or close button, <code>:39-42</code>), so a user whose accepted version is no
-          longer current re-accepts or signs out. It shipped in 1.223.0 (<code>MMCA.Common/CHANGELOG.md:2350</code>).
+          longer current re-accepts or signs out. It shipped in 1.223.0 (<code>MMCA.Common/CHANGELOG.md:2527</code>).
           MMCA.ADC adopts it
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:195</code>,
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:39</code>,
+          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:40</code>,
           <code>.../Identity.API/Controllers/LegalAcceptanceController.cs:24</code>,
           <code>.../Identity.UI/IdentityUIModule.cs:49</code>); MMCA.Store and MMCA.Helpdesk do not.</p>
           </li>
           <li><p><strong>Sign-in links are a sixth completion of the same shape.</strong> <code>AddSignInLinks(configuration)</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:115</code>) is another
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:117</code>) is another
           separate DI call that nothing in the framework makes. It binds <code>SignInLinkSettings</code> (section
           <code>Authentication:SignInLinks</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/SignInLinkSettings.cs:13</code>) and
           registers <code>SignInLinkTokenService</code> behind <code>ISignInLinkTokenService</code>
           (<code>.../Auth/SignInLinks/ISignInLinkTokenService.cs:18</code>). <code>Enabled</code> defaults to false (<code>:20</code>), and
           registering the call issues nothing on its own: a link is sent or redeemed only once the app wires
-          the handler bases and a controller AND turns <code>Enabled</code> on (<code>DependencyInjection.Auth.cs:112-113</code>).</p>
+          the handler bases and a controller AND turns <code>Enabled</code> on (<code>DependencyInjection.Auth.cs:114-115</code>).</p>
           <ul>
           <li><strong>The token follows the email-confirmation design.</strong> The service
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:45</code>)
@@ -619,9 +634,13 @@
           enforces a per-address request throttle and a validation-attempt cap (<code>:17-24</code>).</li>
           <li><strong>One active token per address AND purpose.</strong> A token is keyed by address, not by account
           (<code>ISignInLinkTokenService.cs:13-16</code>), because an invitation goes to an address that may have no
-          account yet. <code>SignInLinkPurpose</code> (<code>:63</code>) has two values, <code>SignIn</code> and <code>Invite</code>, each with its
+          account yet. <code>SignInLinkPurpose</code> (<code>:78</code>) has two values, <code>SignIn</code> and <code>Invite</code>, each with its
           own lifetime: 15 minutes and 14 days (<code>SignInLinkSettings.cs:35</code>, <code>:39</code>). Asking for a sign-in
-          link therefore never voids an outstanding invitation.</li>
+          link therefore never voids an outstanding invitation. <code>HasOutstandingAsync</code>
+          (<code>ISignInLinkTokenService.cs:71</code>) tells a caller whether a token of a purpose is still
+          redeemable, so it can avoid superseding a live link; MMCA.ADC checks it before re-issuing an
+          invitation
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkHandler.cs:82</code>).</li>
           <li><strong>The token rides in the URL fragment.</strong> <code>SignInLinkSettings.ComposeLink</code> (<code>:74</code>) puts the
           address and the token after the <code>#</code>, for the reason <code>ForgotPasswordHandlerBase.ComposeResetLink</code>
           documents (<code>SignInLinkSettings.cs:69-72</code>). A fragment never reaches a server, so the token
@@ -632,7 +651,7 @@
           reads the fragment and redeems only on a tap of Continue
           (<code>.../Pages/Auth/SignInLinks/SignInLink.razor.cs:30-32</code>), so a scanner that renders the page with
           script enabled still cannot spend the token. It shows a Terms and Privacy consent line when the
-          host publishes a Terms URL (<code>:91-92</code>). After a redeem it lands on
+          host publishes a Terms URL (<code>:93-94</code>). After a redeem it lands on
           <code>SignInSettings.SignInLinkLandingPath</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/SignInSettings.cs:37</code>).
           <code>SignInSettings.OfferSignInLink</code> (<code>:23</code>, default false) adds &quot;Email me a sign-in link&quot; to the
@@ -676,7 +695,7 @@
           anything but <code>NotEnrolled</code> (<code>:62-66</code>), because owning the
           mailbox does not prove the second factor.</li>
           </ul>
-          <p>The same release (1.273.0, <code>MMCA.Common/CHANGELOG.md:1446</code>) also changed the shared credential pages. A
+          <p>The same release (1.273.0, <code>MMCA.Common/CHANGELOG.md:1623</code>) also changed the shared credential pages. A
           registration refused with <code>EmailAlreadyExists</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Register.razor:266-268</code>) now goes
           straight to <code>/login</code>, with the address prefilled. <code>AuthEmailPrefill</code>
@@ -720,8 +739,13 @@
           <li>Each piece is adopted separately, and adopting one does not drag in another. Two-factor works
           without stored grants, stored grants work without the administration API, and the API works with
           the compiled registry alone.</li>
-          <li>Every consumer that wants two-factor writes one class: <code>ITwoFactorStore</code> over its own <code>User</code>, plus
-          the columns behind <code>ITwoFactorUserState</code>. That is deliberate duplication, and it is the same trade
+          <li>Every consumer that wants two-factor writes one persistence class, <code>ITwoFactorStore</code> over its own
+          <code>User</code>, plus the columns behind <code>ITwoFactorUserState</code>. Serving enrollment as well takes thin
+          subclasses of the shared bases: MMCA.Store, the one adopter, has a <code>TwoFactorControllerBase</code>
+          subclass
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/TwoFactorController.cs:35</code>)
+          and four handler subclasses (begin, confirm, disable, regenerate recovery codes). The store class
+          is deliberate duplication, and it is the same trade
           the framework already made for <code>FindUntrackedByEmailAsync</code>: a framework-owned user table would cost
           more than the class it saves.</li>
           <li>Stored grants are per-process cached, so an edit made on one replica is live there immediately and
@@ -733,15 +757,17 @@
           the window it would close is a grant taking effect a few seconds late, never a revoked grant
           outliving the interval.</li>
           <li><code>EFPermissionGrantStore</code> hard-deletes a revoked grant, so it joins the framework&#39;s short
-          soft-delete allowlist (<a href="005-soft-delete-vs-erasure.html">ADR-005</a>). Consumers running the same
-          fitness rule against the packages have to add the type to their own <code>AllowedHardDeleteTypes</code> when
-          they upgrade.</li>
+          soft-delete allowlist (<a href="005-soft-delete-vs-erasure.html">ADR-005</a>). The shared fitness rule carries
+          that allowlist itself
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/SoftDeleteEnforcementTestsBase.cs:50</code>,
+          merged with the repo&#39;s own list at <code>:93</code>), so a consumer running it lists nothing for this type;
+          <code>AllowedHardDeleteTypes</code> is for the consumer&#39;s own erasure types (<code>:73-80</code>).</li>
           <li>Adopting the <code>PermissionGrants</code> table is a migration in the consumer&#39;s Identity database, as
           <code>RefreshSessions</code> was. <code>AddStoredPermissionGrants(configuration)</code> is what maps it, and only in the
           context whose physical source <code>Authentication:PermissionGrants:DataSourceName</code> names
           (through <code>PermissionGrantModelContributor.AppliesTo</code>,
           <code>.../Persistence/Auth/PermissionGrantModelBuilderExtensions.cs:90-91</code>, resolved at
-          <code>.../Persistence/DbContexts/ApplicationDbContext.cs:553-556</code>), so a host that never opts in gets no
+          <code>.../Persistence/DbContexts/ApplicationDbContext.Model.cs:64-68</code>), so a host that never opts in gets no
           table in any of its databases and an opted-in host gets it in exactly one.</li>
           <li>A permission granted by a stored row reaches another service only through a token claim, so it lands
           on the holder&#39;s next sign-in rather than within <code>CacheSeconds</code>. That is the same latency a role
@@ -1116,6 +1142,53 @@
           <code>ExternalLoginAsync</code> is declared abstract at <code>AuthenticationServiceBase.AlternateSignIn.cs:19</code>. The
           Context and items 2, 3 and 14 now cite these. The dated Revisions keep their values.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The opt-in posture is unchanged: every completion is still its
+          own <code>Add*</code> call, the sign-in collaborators are still optional, and stored grants still only widen a
+          role. Five statements are corrected or completed (items 1 to 5), one member is added to item 14
+          (item 6), and the anchors moved with the releases since v1.338.0 and the split of
+          <code>ApplicationDbContext</code> into partial class files.</p>
+          <ol>
+          <li>The Trade-offs said a consumer running the soft-delete fitness rule has to add
+          <code>EFPermissionGrantStore</code> to its own <code>AllowedHardDeleteTypes</code>. The shared base allows MMCA.Common&#39;s
+          own erasure types itself since 1.298.0 (<code>MMCA.Common/CHANGELOG.md:1150</code>), this one included
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/SoftDeleteEnforcementTestsBase.cs:50</code>,
+          <code>:93</code>), so a consumer lists nothing for it. MMCA.Store&#39;s list names only a Store type
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Domain/SoftDeleteEnforcementTests.cs:27</code>);
+          MMCA.ADC and MMCA.Helpdesk override nothing.</li>
+          <li>Item 4 said <code>IEmailConfirmationTokenService</code> mirrors <code>IPasswordResetTokenService</code> member for member.
+          It has a third member, <code>ValidateAsync</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/EmailConfirmation/IEmailConfirmationTokenService.cs:43</code>),
+          which checks a token without consuming it and which <code>ConfirmEmailHandlerBase</code> calls first
+          (<code>.../Users/UseCases/EmailConfirmation/ConfirmEmailHandlerBase.cs:107</code>). The reset contract has only
+          <code>IssueAsync</code> and <code>ValidateAndConsumeAsync</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IPasswordResetTokenService.cs:23</code>, <code>:36</code>).</li>
+          <li>Item 8 read as if <code>AddTwoFactorAuthentication</code> were inert until the host registers an
+          <code>ITwoFactorStore</code>. The store is required once the call is made: the authenticator takes it as a
+          non-optional constructor argument
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TwoFactor/TwoFactorAuthenticator.cs:45</code>)
+          and the registration documents the requirement
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:44-45</code>).</li>
+          <li>Item 9 now carries an in-place marker that the Amendment (2026-11-24) supersedes it.</li>
+          <li>The Trade-offs said two-factor costs a consumer one class. That holds for persistence; MMCA.Store
+          also writes a controller subclass and four handler subclasses for enrollment
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/TwoFactorController.cs:35</code>).</li>
+          <li>Item 14 now records <code>ISignInLinkTokenService.HasOutstandingAsync</code> (1.345.0,
+          <code>MMCA.Common/CHANGELOG.md:33</code>;
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:71</code>),
+          which MMCA.ADC checks before re-issuing an invitation.</li>
+          <li>Anchors re-verified against current source: in <code>DependencyInjection.Auth.cs</code>
+          <code>AddTwoFactorAuthentication</code> <code>:49</code>, its remarks <code>:38-47</code>, the <code>ITwoFactorAuthenticator</code> registration
+          <code>:68</code>, <code>AddEmailConfirmation</code> <code>:85</code>, the <code>Enabled</code> remark <code>:114-115</code>, <code>AddSignInLinks</code> <code>:117</code>, the
+          no-<code>ILegalAcceptanceService</code> note <code>:139-141</code>, <code>AddLegalAcceptance</code> <code>:150</code>,
+          <code>AddStoredPermissionGrants</code> <code>:185</code> and the contributor registration <code>:193-194</code>;
+          <code>ApplicationDbContext.Model.cs:64-68</code>, <code>:180</code>, <code>:189-196</code>; <code>ApplicationDbContext.cs:52-68</code>,
+          <code>:84-100</code>; <code>IRoleAdministrationService.cs:89-94</code>, <code>:80-85</code>; <code>MMCA.Common.UI/DependencyInjection.cs</code>
+          <code>:341</code>, <code>:360-361</code>, <code>:367</code>; <code>ISignInLinkTokenService.cs:78</code>; <code>SignInLink.razor.cs:93-94</code>;
+          <code>TotpTwoFactorService.cs:34</code>; MMCA.ADC <code>User.cs:40</code>; <code>CHANGELOG.md:2527</code>, <code>:2533</code>, <code>:1623</code>;
+          <code>UPGRADING.md:2852</code>, <code>:2858</code>. The Context, items 5, 8 to 11, 13 and 14 and the Trade-offs now cite
+          these. The dated Revisions and the Amendment keep their values.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="020-permission-based-authorization.html">ADR-020</a> (the compiled role-to-permission registry stored
           grants layer over),
@@ -1158,6 +1231,7 @@
             <li><a href="#revision-2026-12-04">Revision (2026-12-04)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -21,6 +21,7 @@ Revised 2026-10-26: the two self-service check-ins now record that they refuse a
 Revised 2026-10-28: the points awarder awards nothing to an erased account and the leaderboard join refuses an erased account up front, and anchors are refreshed.
 Revised 2026-11-23: the Engagement service registers six broker consumers through `EngagementBrokerConsumers.Register` (`UserRegistered` and `UserEmailVerified` joined for ticket linking), the `UserDeleted` consumer also runs a ticket erasure handler that anonymizes ticket holder fields and clears the link, the GDPR export also carries `tickets`, the duplicate-key detector's text fallback is described as running for every link the error number did not classify, and anchors are refreshed.
 Revised 2026-12-06: the `Engagement.Points` flag now stops the ledger as well as the surface (the awarder writes nothing with the game off and the room response reports points paused), both self-service check-ins require a verified participant while `Engagement:RequireVerifiedParticipant` is on (the default), the room check-in code is optional and a wrong or required-but-missing one answers `RoomCodeRejected`, `PointsEntry` raises no domain event, only the two batch handlers raise the feedback events, the duplicate-key detector classifies SQLite and PostgreSQL by code and runs its text fallback on every link the code did not classify (its type summary still says otherwise for a coded non-SQL-Server link), four of the controller's six POST actions carry `[Idempotent]`, and anchors are refreshed.
+Revised 2026-12-18: `GET my-badge` reads an existing badge through a query and mints only when there is none and the caller is not in a read-only "View as" session, the `engagement:checkin:manage` requests are checked again by the authorization decorator, the check-in and points controllers refuse machine clients, the self-service flags can be flipped at runtime by a stored override, and anchors are refreshed.
 
 ## Context
 ADC wanted two conference-day capabilities that turn out to be one mechanism. Organizers want to know
@@ -57,9 +58,13 @@ The framework half of the mechanism (the QR component and the camera capability)
 
 ### The badge credential is an opaque, server-verified handle
 `AttendeeBadge` (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Domain/Badges/AttendeeBadge.cs:17-24`)
-is one row per user holding a single `Guid Credential`, minted on first read of `/my-badge` by a
-get-or-create command rather than a query
-(`.../Engagement.Application/CheckIns/UseCases/GetOrCreateMyBadge/GetOrCreateMyBadgeHandler.cs`). Two
+is one row per user holding a single `Guid Credential`, minted on first use of `/my-badge` by a
+get-or-create command
+(`.../Engagement.Application/CheckIns/UseCases/GetOrCreateMyBadge/GetOrCreateMyBadgeHandler.cs`).
+`GET /checkins/my-badge` first reads the existing badge through `GetMyBadgeQuery`, which never writes
+(`.../Engagement.API/Controllers/CheckInsController.cs:74-81`), and dispatches the command only when
+that query answers NotFound and the caller is not in a read-only "View as" session (`:83-91`): such a
+session sees the attendee's existing badge or a 404, and never mints one. Two
 unique indexes cover it, on `UserId` and on `Credential`
 (`.../Engagement.Infrastructure/Persistence/EntityConfiguration/CheckIns/AttendeeBadgeConfiguration.cs:31-36`).
 
@@ -77,21 +82,30 @@ unique indexes cover it, on `UserId` and on `Credential`
 `/check-in` (`.../Engagement.UI/Pages/CheckIns/CheckInScan.razor:1-2`) is `[Authorize(Roles = RoleNames.Organizer)]`
 and its writes carry `[HasPermission(EngagementPermissions.CheckInManage)]`
 (`"engagement:checkin:manage"`, `.../Engagement.Shared/Authorization/EngagementPermissions.cs:24`,
-applied to the scan and manual writes at `.../Engagement.API/Controllers/CheckInsController.cs:155` and
-`:179`, to the organizer's badge reissue at `:123`, and on the attendance stats read at `:263`). The
-attendee's page
-`/my-badge` is authenticated-only and displays, never writes. Every `CheckIn` row therefore records both
+applied to the scan and manual writes at `.../Engagement.API/Controllers/CheckInsController.cs:157` and
+`:181`, to the organizer's badge reissue at `:125`, and on the attendance stats read at `:265`). The
+four requests behind those endpoints also implement `IRequiresPermission`, so the authorization
+decorator checks the same permission again on every path to the handler
+(`.../CheckIns/UseCases/CheckInAttendee/CheckInAttendeeCommand.cs:14`, `ManualCheckInCommand.cs:14`,
+`RegenerateAttendeeBadgeCommand.cs:12`, `GetAttendanceStatsQuery.cs:11`). The whole controller is
+`[RefuseMachineClients]` (`CheckInsController.cs:46`), as is the points one
+(`PointsController.cs:37`): a machine client's token (ADR-140) is answered 403. The
+attendee's page `/my-badge` is authenticated-only and never writes a `CheckIn` row. What it can write
+is the attendee's own badge: its first load can mint one (above), and its reissue button, after a
+confirmation, rotates the credential
+(`.../Engagement.UI/Pages/CheckIns/MyBadge.razor:50-73`, `MyBadge.razor.cs:95-107`, served by
+`CheckInsController.cs:103-118`). Every `CheckIn` row records both
 parties: `UserId` (`.../Engagement.Domain/CheckIns/CheckIn.cs:31`) and `CheckedInByUserId` (`:49`).
 
 Two later endpoints on the same controller are the exception, and are deliberately built as one: they
 are attendee scans of a **printed** QR and carry no `[HasPermission]` at all.
-`POST /checkins/sponsor-visits` (`CheckInsController.cs:208-223`) records a booth visit behind
-`[FeatureGate(EngagementFeatures.SponsorVisits)]` (`:210`), and `POST /checkins/room-visits`
-(`:243-258`) checks the caller into whatever session a room is hosting behind
-`[FeatureGate(EngagementFeatures.RoomCheckIn)]` (`:245`). Neither takes an attendee from the request:
+`POST /checkins/sponsor-visits` (`CheckInsController.cs:210-225`) records a booth visit behind
+`[FeatureGate(EngagementFeatures.SponsorVisits)]` (`:212`), and `POST /checkins/room-visits`
+(`:245-260`) checks the caller into whatever session a room is hosting behind
+`[FeatureGate(EngagementFeatures.RoomCheckIn)]` (`:247`). Neither takes an attendee from the request:
 the identity comes from the token, as on `/my-badge`, and the room endpoint resolves the session
 server-side from the room plus a configured grace window rather than accepting a session id
-(`:229-230`; `CheckInSettings.RoomCheckInGraceMinutes`, 15 by default at
+(`:231-232`; `CheckInSettings.RoomCheckInGraceMinutes`, 15 by default at
 `.../Engagement.Shared/CheckIns/CheckInSettings.cs:21`, read at
 `.../CheckIns/UseCases/RecordRoomCheckIn/RecordRoomCheckInHandler.cs:84-88`). The room request also
 carries the scanned room code when the QR has one (`:21-22`, passed to Conference at `:85`). When
@@ -114,13 +128,13 @@ Once the session or sponsor is resolved, both refuse a check-in against an unpub
 as its own `NotPublished` state (`RoomCheckIn.razor:81-83`).
 Badge minting applies the same erased-account guard (`GetOrCreateMyBadgeHandler.cs:40`). For these
 rows the two parties are the same person, which the aggregate says outright (`CheckIn.cs:46-49`). Four of
-the controller's six POST actions carry `[Idempotent]` (scan `:154`, manual `:178`, sponsor visits
-`:209`, room visits `:244`), since a repeat already answers 200 and a replay says the same thing; the
-two badge reissues are `[NonIdempotent]` (`:102`, `:124`), because each call rotates the credential.
+the controller's six POST actions carry `[Idempotent]` (scan `:156`, manual `:180`, sponsor visits
+`:211`, room visits `:246`), since a repeat already answers 200 and a replay says the same thing; the
+two badge reissues are `[NonIdempotent]` (`:104`, `:126`), because each call rotates the credential.
 
 The room response tells the attendee whether this check-in earns points
 (`RecordRoomCheckInHandler.cs:135-143`, `EarnsPoints` and `PointsPaused` at `:141-142`, documented at
-`CheckInsController.cs:233-236`, which names only the `Points:SessionCheckIn` case of the pause).
+`CheckInsController.cs:235-238`, which names only the `Points:SessionCheckIn` case of the pause).
 `PointsPaused` is true when `PointsSwitch.GetAwardAsync` answers 0
 for a session check-in (`RecordRoomCheckInHandler.cs:98`): `Points:SessionCheckIn` configured to 0 or
 below, or the whole points game switched off through the `Engagement.Points` flag
@@ -312,7 +326,7 @@ ADR-005). `GetLeaderboard`
 (`:68-69`) and assigns distinct sequential ranks (`:73`).
 
 `Engagement.CheckIn` and `Engagement.Points` are feature flags enforced with `[FeatureGate]` at the
-controllers (`CheckInsController.cs:42`, `PointsController.cs:35`, ADR-031), and the two self-service
+controllers (`CheckInsController.cs:44`, `PointsController.cs:35`, ADR-031), and the two self-service
 surfaces added two more, gated per action rather than per controller so each printed artifact can be
 retired on its own: `Engagement.SponsorVisits` (`.../Engagement.Shared/EngagementFeatures.cs:62`) and
 `Engagement.RoomCheckIn` (`:74`). GDPR export is extended in the
@@ -344,8 +358,13 @@ live-poll, question-upvote and ticket-roster features rather than to this record
   (`EngagementFeatures.cs:62`, `:74`), and the row still records both parties even when they are the
   same person (`CheckIn.cs:46-49`), so a self-recorded row is identifiable as one rather than
   indistinguishable from an organizer scan. Both flags ship on
-  (`.../MMCA.ADC.Engagement.Service/appsettings.json:21-22`), so the exception is live, not dormant:
-  turning either off is a configuration change that restores the original posture for that surface.
+  (`.../MMCA.ADC.Engagement.Service/appsettings.json:21-22`), so the exception is live, not dormant.
+  Those values are defaults: the service layers stored overrides over them
+  (`AddReloadableFeatureFlags`, `.../MMCA.ADC.Engagement.Service/Program.cs:131-137`, ADR-031), so
+  turning either off is a configuration change or a runtime override, set with `features:manage`
+  through `Admin/Engagement/FeatureFlags`
+  (`.../Engagement.API/Controllers/AdminFeatureFlagsController.cs:20-24`) with no new revision. Either
+  one restores the original posture for that surface.
 - **Session-first respects the product that already owns the door.** TicketLeap is the system of record
   for admission, and a second arrival check-in would create a disagreement rather than a capability. The
   scope enum leaves event check-in modelled and available without ADC asserting ownership of it.
@@ -418,7 +437,7 @@ live-poll, question-upvote and ticket-roster features rather than to this record
   `CastVoteHandler.cs:26`, `ToggleUpvoteHandler.cs:24`). The check-in write path reaches the same
   detector without injecting it: `CheckInProcessor` classifies its lost insert race through
   `unitOfWork is IUniqueConstraintViolationDetector` (`CheckInProcessor.cs:95-96`), which MMCA.Common's
-  `UnitOfWork` implements (`MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:24`). The registered
+  `UnitOfWork` implements (`MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:33`). The registered
   implementation walks the inner exception chain and classifies each link by **provider code first**
   (`MMCA.Common.Infrastructure/Persistence/SqlServerUniqueConstraintViolationDetector.cs:93-99`):
   SQL Server error numbers 2601 and 2627 (`:40`, `:43`, `:95`), SQLite extended result codes 2067
@@ -760,6 +779,39 @@ anchors that moved.
    `ToggleUpvoteHandler.cs:24`; `MessageBusSettings.cs` `RetryLimit` `:95`, interval bounds `:102` and
    `:108`, default redelivery `:197`, configured redelivery `:220`; `IBrokerTransport.cs:36`;
    `AzureServiceBusTransport.cs:62`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The opaque credential, the scoped `CheckIn` aggregate, the ledger
+index, the once-per-time-slot rule, the ADC-local ledger and the opt-in leaderboard are unchanged.
+Items 1 to 4 correct or complete content in place; item 5 re-points the anchors that moved.
+
+1. **Reading a badge and minting one are separate steps.** `GET /checkins/my-badge` runs
+   `GetMyBadgeQuery` first (`CheckInsController.cs:74-81`) and dispatches `GetOrCreateMyBadgeCommand`
+   only when the query answers NotFound and the caller is not in a "View as" session (`:83-91`,
+   documented at `:61-66`). A "View as" session with no badge to show gets 404 and never mints. The
+   Decision no longer says the read itself is a command, nor that `/my-badge` never writes: the page
+   can mint the badge on first load and reissue it (`MyBadge.razor.cs:95-107`), and what it never
+   writes is a `CheckIn` row.
+2. The scan, manual, organizer reissue and stats requests implement `IRequiresPermission`
+   (`CheckInAttendeeCommand.cs:14`, `ManualCheckInCommand.cs:14`, `RegenerateAttendeeBadgeCommand.cs:12`,
+   `GetAttendanceStatsQuery.cs:11`), so `engagement:checkin:manage` is enforced by the authorization
+   decorator (`MMCA.Common.Application/UseCases/Decorators/AuthorizationGate.cs:47-48`) as well as by
+   `[HasPermission]` on the endpoint.
+3. `CheckInsController` and `PointsController` carry `[RefuseMachineClients]`
+   (`CheckInsController.cs:46`, `PointsController.cs:37`), so a machine client's token is answered 403
+   whatever its role (`MMCA.Common.API/Authorization/RefuseMachineClientsAttribute.cs:34-50`).
+4. The `Engagement.*` flag values in `appsettings.json` are defaults, not necessarily the effective
+   state: `AddReloadableFeatureFlags` layers stored overrides over them
+   (`Source/Services/MMCA.ADC.Engagement.Service/Program.cs:131-137`), and an organizer holding
+   `features:manage` (`EngagementPermissionGrants.cs:42`) sets one through
+   `Admin/Engagement/FeatureFlags` (`AdminFeatureFlagsController.cs:20-24`). The Rationale now says a
+   self-service surface can be turned off either way.
+5. Anchors re-verified against current source: `CheckInsController.cs` class `[FeatureGate]` `:44`,
+   `[HasPermission]` `:125`, `:157`, `:181`, `:265`, `[Idempotent]` `:156`, `:180`, `:211`, `:246`,
+   `[NonIdempotent]` `:104`, `:126`, sponsor-visits `:210-225` (`[FeatureGate]` `:212`), room-visits
+   `:245-260` (`[FeatureGate]` `:247`), server-side resolution `:231-232`,
+   `EarnsPoints`/`PointsPaused` doc `:235-238`; `MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs`
+   interface list `:33`.
 
 ## Related
 [ADR-071](071-barcode-scanning-and-qr-display.md) (the framework halves this consumes: the QR component on

@@ -17,8 +17,8 @@ identically when left unset, for an explicit `true` under a broker transport and
 warning), whereas `EnableOutbox=false` is refused at registration, because a broker deployment
 publishes exclusively through the outbox and has no other path
 (`EnsureOutboxAvailableForProvider` throws in
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:263-270`, called
-at `:80`, stated on the setting itself at `.../Messaging/MessageBusSettings.cs:165-172`). Under
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:282-289`, called
+at `:83`, stated on the setting itself at `.../Messaging/MessageBusSettings.cs:165-172`). Under
 `InProcess` an explicit `EnableOutbox=true` is honoured (`MessageBusSettings.cs:166-168`), whereas an
 explicit `EnableInbox=true` is ignored and resolves OFF, because that provider wires no inbox
 (`:133-136`, `:149`). Nothing about the inbox contract changes.
@@ -65,6 +65,10 @@ corrected to two scoped registrations (`EfInboxStore`, `EfInboxRecorder`).
 Revised 2026-12-08: anchors refreshed after v1.340.0 split `ApplicationDbContext` into partial
 files (the inbox mapping now lives in `ApplicationDbContext.FrameworkTables.cs`); no decision or
 inventory change. See the Revision (2026-12-08) at the end.
+Revised 2026-12-18: inbox retention is its own setting, `Inbox:RetentionDays` (default 30), which is
+also a dedup horizon past which the receive pipeline dead-letters an event unrun; origin
+verification (ADR-150) runs before the inbox; the one-queue-per-host naming replaces the removed
+`MessageBus:EndpointPrefix`; and anchors are refreshed. See the Revision (2026-12-18) at the end.
 
 ## Context
 ADR-003 makes integration-event delivery **at-least-once**: the outbox guarantees a published event
@@ -111,7 +115,7 @@ Revision (2026-11-30) the record is per handler, keyed on (`MessageId`, `Consume
   (`.../Messaging/Consumers/IntegrationEventConsumer.cs:83-90`). MassTransit is no longer part of
   the stack (ADR-118): retry, redelivery and dead-lettering of a throwing handler belong to the
   framework receive pipeline, `BrokerReceivePipeline`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:117-124`).)
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:125-135`).)
 - **The inbox lives in the consumer's own database.** Rows are written to the host's outbox data
   source (`Outbox:DataSource` / `Outbox:DatabaseName`), so each service dedups in its own database,
   consistent with database-per-service (ADR-006). Every relational source gets an `InboxMessages`
@@ -123,8 +127,23 @@ Revision (2026-11-30) the record is per handler, keyed on (`MessageId`, `Consume
   than around all of them, under the unique `IX_InboxMessages_MessageId_Consumer`. Since the
   Revision (2026-12-03) the check is one read per message, `GetProcessedConsumersAsync`, held in
   memory across the handlers.)
-- **Bounded retention.** `OutboxCleanupService` purges inbox rows older than `Outbox:RetentionDays`
-  alongside outbox rows (gated on `EnableInbox`), so the table does not grow forever (ADR-005).
+- **Bounded retention, which is also the dedup horizon.** `OutboxCleanupService` purges inbox rows
+  older than `Inbox:RetentionDays` (default 30, `0` keeps rows forever;
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/InboxSettings.cs:33`), a
+  window independent of `Outbox:RetentionDays`, so the table does not grow forever (ADR-005). The
+  sweep (`.../Persistence/Outbox/Administration/OutboxCleanupService.cs:74`, `:143-146`) reads the
+  resolved `InboxPosture`, which reports `0` for a host whose inbox is off
+  (`.../Persistence/Inbox/InboxPosture.cs:23-24`). A purged row can no longer prove that an event
+  ran, so `BrokerReceivePipeline` dead-letters an event whose `DateOccurred` is older than the
+  horizon, reason `past-inbox-horizon`, with one Warning and without running any handler
+  (`.../Messaging/Consumers/BrokerReceivePipeline.cs:133-140`, rule at `:334-344`), and
+  `RepublishProcessedAsync` refuses a window that starts before it
+  (`.../Persistence/Outbox/Administration/OutboxAdministration.cs:235-238`, `:346-349`). With no
+  horizon (`0`) neither age check applies.
+- **Origin is verified before the inbox is consulted.** On a host that enforces origin signing
+  ([ADR-150](150-authenticated-origin-on-background-hops.md)), a message whose origin does not verify
+  is dead-lettered as `origin-unverified` before the horizon check, the inbox or any handler
+  (`.../Messaging/Consumers/BrokerReceivePipeline.cs:125-131`), so it leaves no inbox row.
 
 The delivery guarantee is therefore **at-least-once-with-dedup**, not exactly-once: a crash between a
 handler's commit and the inbox write reprocesses the event exactly once more, so **handlers must
@@ -170,7 +189,7 @@ broker** and so use their inbox for real, three in ADC and two in Store. ADC Ide
 `SpeakerLinkedToUser`, `SpeakerUnlinkedFromUser` and `TicketHolderInvited`
 (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/IdentityBrokerConsumers.cs:25-26`, `:30`, wired
 at `Program.cs:292`), ADC Conference consumes `UserRegistered` and `UserDeleted`
-(`MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs:25`, `:32`, wired at `Program.cs:364`) and
+(`MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs:25`, `:32`, wired at `Program.cs:368`) and
 chains a third broker consumer beside them, `RegisterOutputCacheEvictionConsumer()`
 (`MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs:36`), and ADC Engagement consumes six
 events, `AttendeeCheckedIn`, `SessionFeedbackSubmitted`, `EventFeedbackSubmitted`, `UserDeleted`,
@@ -184,16 +203,16 @@ both services. The first of the six is ADC's first **self-consumption** over the
 so the inbox is load-bearing there rather than decorative. Store Sales consumes three events,
 `ProductVariantChanged`, `ProductInfoChanged` and `CustomerErased`
 (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/SalesBrokerConsumers.cs:23`, `:26`, `:29`,
-wired at `Program.cs:140`), and Store Catalog consumes `OrderFulfilled` and `CustomerErased` plus the
+wired at `Program.cs:154`), and Store Catalog consumes `OrderFulfilled` and `CustomerErased` plus the
 output-cache eviction event (`MMCA.Store.Catalog.Service/CatalogBrokerConsumers.cs:24`, `:28`, `:31`,
-wired at `Program.cs:111`), which makes Catalog both publisher and
+wired at `Program.cs:112`), which makes Catalog both publisher and
 consumer of that eviction event and therefore exactly the redelivery-doubles-work shape the inbox
 guards. The remaining two hosts (**ADC
 Notification** and **Store Identity**) carry `EnableInbox: true` and the table while
 registering no consumer, so their inboxes are provisioned and unused, which is functionally harmless:
 the flag costs two scoped registrations, `EfInboxStore` and `EfInboxRecorder`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:143`, `:149`),
-plus a `TryAdd` of the system `TimeProvider` (`:153`), and the table stays empty until one of them
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:162`, `:168`),
+plus a `TryAdd` of the system `TimeProvider` (`:172`), and the table stays empty until one of them
 starts consuming. The audit condition the Trade-offs below state (no broker-consuming service lacks
 the flag) holds in both repos, and no host in either repo now leaves the setting to the transport
 default.
@@ -212,9 +231,9 @@ default.
   so a single-process or broker-less deployment needs no inbox: `IsInboxEnabled` resolves OFF for it
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:149`, even
   for an explicit `EnableInbox=true`) and `AddBrokerMessaging` returns before registering any inbox
-  store (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:72-75`),
+  store (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:75-78`),
   so it costs nothing. `NoOpInboxStore` is registered only for a broker host that explicitly opts out
-  (`:157`).
+  (`:176`).
 
 ## Trade-offs
 - **Not exactly-once.** The crash-after-handler-before-inbox window reprocesses once, so handlers must
@@ -233,6 +252,11 @@ default.
   for broker hosts, so forgetting the flag is no longer a way to lose dedup.)
 - **A second housekeeping table.** Each consumer database carries an `InboxMessages` table and its
   retention purge, in addition to the outbox.
+- **Dedup is bounded in time.** An event older than `Inbox:RetentionDays` is dead-lettered rather
+  than run, so a message resubmitted late from a broker dead-letter queue does not take effect. The
+  window has to be at least as long as the longest delay after which a message can still be
+  redelivered or resubmitted
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/InboxSettings.cs:27-29`).
 - **Dedup is keyed on `MessageId`, not payload.** Dedup is per-message-identity (the intended
   granularity); a producer that re-published the *same* business action under a *new* `MessageId`
   would not be deduped by the inbox. (Since the Revision (2026-11-30) the key is the pair
@@ -268,8 +292,12 @@ non-`InProcess` providers are exactly the hosts the new startup warning fires in
 handler an hour after the original attempt: the inbox and every idempotent handler must hold across
 that gap, not only across a retry burst),
 [ADR-135](135-application-namespace-keyspace-isolation.md) (One Application Namespace Isolates Shared
-Infrastructure Keyspaces: the record that owns the application-namespace decision behind the default
-`MessageBus:EndpointPrefix` the Revision (2026-09-07) describes).
+Infrastructure Keyspaces: the record that owns the application-namespace decision; the namespace
+prefixes broker topics, while each host receives on one queue named by `MessageBus:QueueName` or
+derived from its application name, so the `MessageBus:EndpointPrefix` setting the Revision
+(2026-09-07) describes no longer exists),
+[ADR-150](150-authenticated-origin-on-background-hops.md) (Authenticated Origin on Background Hops:
+owns the origin check that can dead-letter a message before the inbox is consulted).
 
 ## Revision (2026-08-18)
 **The decision is unchanged: the inbox is still opt-in and `NoOpInboxStore` is still the default.**
@@ -803,3 +831,59 @@ resolves any more. Older Revision sections keep their original anchors and wordi
    pair rather than `MessageId` alone at `:154-156`; the unique
    `IX_InboxMessages_MessageId_Consumer` at `:157-159` (also the anchor in the "Dedup is keyed on
    `MessageId`" Trade-offs entry); and `IX_InboxMessages_ProcessedOn` at `:163-164`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The core decision is unchanged: the inbox still resolves ON for
+a broker transport, the key is still (`MessageId`, `Consumer`), and the same five of the seven
+service hosts consume from the broker. What moved is the retention window, two checks that run ahead
+of the inbox, the broker naming text under Related, and the anchors; older Revision sections keep
+their original anchors and wording.
+
+1. **Inbox retention is its own setting.** Since v1.330.0 the purge window is
+   `Inbox:RetentionDays`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/InboxSettings.cs:33`,
+   default 30, `0` keeps rows forever), not `Outbox:RetentionDays`
+   (`.../Persistence/Outbox/Administration/OutboxSettings.cs:77`, default 7). `InboxPosture`
+   resolves it to `0` when `IsInboxEnabled` is false (`.../Persistence/Inbox/InboxPosture.cs:23-24`),
+   and `OutboxCleanupService` reads that posture rather than the raw `EnableInbox` flag
+   (`.../Persistence/Outbox/Administration/OutboxCleanupService.cs:74`, sweep at `:143-146`). No ADC
+   or Store service `appsettings` file carries an `Inbox` section. The Decision's "Bounded
+   retention" bullet says so.
+2. **Retention is also a dedup horizon, enforced on both sides.** `BrokerReceivePipeline`
+   dead-letters an event older than the horizon as `past-inbox-horizon`, with one Warning and before
+   the consumer, the inbox or any handler runs
+   (`.../Messaging/Consumers/BrokerReceivePipeline.cs:133-140`, rule at `:334-344`, reason at
+   `:45`); an event with a default `DateOccurred` has no provable age and is let through (`:337`).
+   `RepublishProcessedAsync` refuses a window starting before the horizon
+   (`.../Persistence/Outbox/Administration/OutboxAdministration.cs:235-238`, `:346-349`).
+   `Inbox:RetentionDays=0` turns both age checks off; with the inbox disabled the pipeline has no
+   horizon and the republish is refused outright (`:232-233`). The Decision states the rule and the
+   Trade-offs gain an entry for its cost.
+3. **Origin verification precedes the inbox.** On a host that enforces origin signing, a message
+   whose origin does not verify is dead-lettered as `origin-unverified` before the horizon check, so
+   no handler runs and no inbox row is written (`BrokerReceivePipeline.cs:125-131`). This qualifies
+   the Revision (2026-09-11)'s "an older publisher keeps working": it holds there for a message that
+   carries no user, role, permission or tenant, which has nothing to verify
+   (`.../Messaging/OriginSigning/OriginSigner.cs:106-109`).
+   [ADR-150](150-authenticated-origin-on-background-hops.md) owns that design and is linked under
+   Related.
+4. **The Revision (2026-09-07)'s endpoint-prefix rule no longer applies.**
+   `MessageBus:EndpointPrefix` and `MessageBus:PreserveDefaultEndpointNames` were removed in
+   v1.316.0 (`MMCA.Common/UPGRADING.md:605`, `:635`), so there is no prefix to pin. Each host
+   receives on one queue, `MessageBus:QueueName` or a name derived from its application name
+   (`.../Messaging/MessageBusSettings.cs:72`, `DependencyInjection.Messaging.cs:99`). Among broker
+   entities, `Application:Namespace` prefixes topics only, not queues
+   (`.../Messaging/Broker/BrokerNaming.cs:36-41`, `:53`), and it is mandatory on a broker host
+   (`DependencyInjection.Messaging.cs:92-94`, throw at `:304-315`). That Revision's statement that
+   the inbox is keyed per consumer endpoint is also not the current key, which is (`MessageId`,
+   `Consumer`). The ADR-135 entry under Related is corrected.
+5. Anchors re-verified against current source: in
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs`,
+   `EnsureOutboxAvailableForProvider` at `:282-289` (called at `:83`), the in-process early return
+   at `:75-78`, the `BrokerReceivePipeline` registration at `:125-135`, `EfInboxStore` at `:162`,
+   `EfInboxRecorder` at `:168`, the `TimeProvider` `TryAdd` at `:172`, `NoOpInboxStore` at `:176`
+   and `InboxDisabledWarningService` at `:181`; ADC Conference consumers wired at `Program.cs:368`,
+   Store Sales at `Program.cs:154` and Store Catalog at `Program.cs:112`; and the `ConfigureInbox`
+   call the Revision (2026-12-08) records, now at
+   `.../Persistence/DbContexts/ApplicationDbContext.Model.cs:173` (its definition at
+   `ApplicationDbContext.FrameworkTables.cs:138` holds).

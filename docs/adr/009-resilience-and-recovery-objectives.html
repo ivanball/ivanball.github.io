@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -306,6 +307,7 @@
           concurrency limiter, message-size limits) are recorded, the test coverage and DR-table entries are
           corrected, and anchors are refreshed. See the Revision (2026-12-06) at the end.</p>
           <p>Revised 2026-12-08: anchors refreshed after the v1.340.0 release.</p>
+          <p>Revised 2026-12-18: anchors refreshed after the v1.346.0 release.</p>
           <h2 id="context">Context</h2>
           <p>The framework already supplies the <em>mechanisms</em> for surviving partial failure: a standard Polly
           resilience handler (timeout / retry / circuit breaker), the outbox for at-least-once delivery
@@ -331,14 +333,14 @@
           only when <code>MmcaGateway:Retry:Enabled</code> is set
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:108-111</code>), and
           that registration throws at startup when the host already registered a different forwarder
-          factory (<code>:137-146</code>); <a href="088-gateway-edge-responsibilities.html">ADR-088</a> records no Polly pipeline
+          factory (<code>:145-154</code>); <a href="088-gateway-edge-responsibilities.html">ADR-088</a> records no Polly pipeline
           on that hop. Two
           factory-created clients are outside it on purpose. The outbound webhook client clears every
           additional handler a host default adds, the resilience pipeline included
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:106</code>,
-          reasoning at <code>:49-51</code>), because its retries are the internal-command attempts of the webhook
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:108</code>,
+          reasoning at <code>:50-52</code>), because its retries are the internal-command attempts of the webhook
           delivery lane rather than Polly retries, and it is bounded by its own <code>Webhooks:TimeoutSeconds</code>
-          (<code>:92-93</code>); <a href="142-outbound-webhooks-and-delivery-lane.html">ADR-142</a> owns the lane&#39;s rules. The
+          (<code>:94-95</code>); <a href="142-outbound-webhooks-and-delivery-lane.html">ADR-142</a> owns the lane&#39;s rules. The
           gateway&#39;s downstream health-probe client removes every resilience handler, because a retry inside
           its probe budget would turn a healthy downstream into a timed-out one
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayHealthCheckExtensions.cs:194</code>,
@@ -357,7 +359,7 @@
           twice (<code>Extensions.cs:108-113</code>, the condition at <code>:111</code>). The
           framework no longer ships a typed HTTP service-client helper: <code>AddTypedServiceClient</code> was removed
           in v1.254.0, gRPC through <code>AddTypedGrpcClient</code> is the supported cross-service client, and a host
-          that wants a typed <code>HttpClient</code> registers it itself (<code>MMCA.Common/CHANGELOG.md:1811</code>).
+          that wants a typed <code>HttpClient</code> registers it itself (<code>MMCA.Common/CHANGELOG.md:1919</code>).
           <code>AddTypedGrpcClient</code> reads the <code>Grpc</code>-prefixed members of the same <code>HttpResilienceDefaults</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:190-225</code>). It first
           strips the host default&#39;s resilience handler, so the client carries exactly one pipeline, its
@@ -1018,6 +1020,22 @@
           <code>MMCA.Store/.github/workflows/deploy.yml:1116-1132</code> (pinned to v1.340.0 at <code>:1124</code>, window at
           <code>:1128</code>, prefix at <code>:1130</code>). Citations inside the earlier Revision sections are left as recorded.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The Decision&#39;s three points, the reference objectives, the HTTP
+          and gRPC resilience values, the two factory-created clients outside the standard handler, the opt-in
+          YARP connect retry, the removal of <code>AddTypedServiceClient</code> and both consumers&#39; 8-day <code>dr-freshness</code>
+          gates stand as recorded. Only line positions moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the connect-retry registration&#39;s refusal of a foreign
+          forwarder factory at
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:145-154</code> (the
+          <code>MmcaGateway:Retry:Enabled</code> condition unchanged at <code>:108-111</code>); the webhook client&#39;s
+          <code>handlers.Clear()</code> at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:108</code>
+          (reasoning <code>:50-52</code>, timeout <code>:94-95</code>); and the <code>AddTypedServiceClient</code> removal at
+          <code>MMCA.Common/CHANGELOG.md:1919</code>, under the <code>## [1.254.0] - 2026-10-24</code> section at <code>:1904</code>.
+          Citations inside the earlier Revision sections are left as recorded.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1047,6 +1065,7 @@
             <li><a href="#revision-2026-12-02">Revision (2026-12-02)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

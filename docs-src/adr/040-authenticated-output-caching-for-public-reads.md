@@ -55,7 +55,10 @@ resolves over the `TryAdd` memory store (several tests do resolve one, none asse
 and anchors are refreshed (see the Revision (2026-12-08)). Revised 2026-12-17: ADC's bookmark
 counts evict their own `conference:bookmark-counts` tag instead of the sessions tag, Store's image
 blobs carry their own `catalog:product-images` tag, and Store Sales registers its first public
-policy, `BestSellersCache` (see the Revision (2026-12-17)).
+policy, `BestSellersCache` (see the Revision (2026-12-17)). Revised 2026-12-18: the Decision and
+Trade-offs now count Store Sales as the third host on the Redis output-cache store and the public
+policy, the Trade-offs say the eviction filter's successful-write unit tests also resolve their
+recording store from a provider, and anchors are refreshed (see the Revision (2026-12-18)).
 
 ## Context
 
@@ -125,8 +128,9 @@ body is never replayed to a v2 request on the same path. The version is resolved
 not read raw: an absent header falls back to the configured default version, and `1` and `1.0`
 normalize to one spelling, so all three share one entry (`TryResolveApiVersionKey`, `:194-222`;
 `NormalizeApiVersion`, `:228-231`). A request whose version is named but unparseable, or
-ambiguous, is neither served from nor stored into the cache (`:123-126`, `:208-217`). Both
-consuming hosts get this rule, because the composed service host always calls
+ambiguous, is neither served from nor stored into the cache (`:123-126`, `:208-217`). All three
+consuming hosts (ADC Conference, Store Catalog and Store Sales) get this rule, because the composed
+service host always calls
 `AddCommonApiVersioning`
 (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:109`). The
 fourth departure: the policy sets `AllowLocking = false` (`:131-135`), where the default policy
@@ -201,9 +205,9 @@ and the API-layer visibility check reads the same list
 Two lists naming different roles would put a privileged payload in the shared public entries and
 serve it to everyone, so the single declaration is the guard, not a convention. Nor is the bypass a
 narrow exception in practice: ten of ADC's eleven public policies pass it
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:173-214`, the array at `:172`),
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:173-218`, the array at `:172`),
 the exception being `NowNextCache` (`:200`), whose published-data payload is identical for every
-role. Those eleven are every named policy the host registers (`ConfigureOutputCache`, `:142-215`).
+role. Those eleven are every named policy the host registers (`ConfigureOutputCache`, `:142-219`).
 Breadth has a second driver that role-shaped variance does not cover: the admin surfaces read
 back right after mutating, and a write that never touches a controller (the BR-207 speaker
 auto-link, an Engagement bookmark) evicts only by publishing `OutputCacheEvictionRequested`, a
@@ -231,8 +235,8 @@ version makes the next save throw `DbUpdateConcurrencyException` (`Program.cs:16
   bounded staleness window.** That acceptance did not survive contact with the deployed topology:
   ADC's Conference service and Store's Catalog service both run `minReplicas: 1` with an HTTP scale
   rule at 50 concurrent requests and a ceiling of at least two replicas (Store `maxReplicas: 2`,
-  `MMCA.Store/infra/main.bicep:2668`; ADC `conferenceScaledMaxReplicas`,
-  `MMCA.ADC/infra/main.bicep:3064`, which is 2 normally and 4 with `conferenceMode` on, `:241`), so
+  `MMCA.Store/infra/main.bicep:2715`; ADC `conferenceScaledMaxReplicas`,
+  `MMCA.ADC/infra/main.bicep:3133`, which is 2 normally and 4 with `conferenceMode` on, `:245`), so
   every `EvictByTagAsync` reached only the replica that handled the mutation and the others kept
   serving the pre-edit payload for the full 5-minute TTL.
 
@@ -252,10 +256,13 @@ version makes the next save throw `DbUpdateConcurrencyException` (`Program.cs:16
   reproduced in the steady state and it arrives when there is least room to diagnose it.
 
   Both apps had Redis provisioned and already wired as `IDistributedCache`, so closing this was a
-  registration rather than new infrastructure. Neither host calls the wrapper itself: each sets
+  registration rather than new infrastructure. Store Sales, which runs the same one-to-two replica
+  range as Catalog (`MMCA.Store/infra/main.bicep:2896`), rides the shared store for its one public
+  policy too. No host calls the wrapper itself: each of the three sets
   `UseRedisOutputCaching = true` on the composed service host
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:135`,
-  `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:54`), which then calls the
+  `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:54`,
+  `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:77`), which then calls the
   framework wrapper `AddRedisOutputCaching()` only when that flag is set
   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:92-94`,
   after `AddRedisCaching` at `:91`), before `AddOutputCache` (`:112`, with its `NoCache` base
@@ -270,8 +277,9 @@ version makes the next save throw `DbUpdateConcurrencyException` (`Program.cs:16
   built-in store leans on framework behavior that the comments state: `AddOutputCache` registers
   its store with `TryAdd` (the ADC host comment, `Program.cs:126-127`, and the wrapper's own XML
   doc, `RedisCachingExtensions.cs:89-91`, which adds that the explicit Redis store wins either way;
-  the Store comment, `Program.cs:52-53`, states neither). Read that as framework behavior per those
-  comments. Tests now pin the registration but not the resolution:
+  the Store comments, Catalog `Program.cs:52-53` and Sales `Program.cs:75-76`, state neither).
+  Read that as framework behavior per those comments. Tests now pin the registration but not the
+  resolution:
   `MMCA.Common/Tests/Hosting/MMCA.Common.ServiceHost.Tests/ServiceHostBuilderExtensionsTests.cs:304-313`
   asserts a Redis `IOutputCacheStore` descriptor is registered when `UseRedisOutputCaching` is true
   and `:289-300` that none is when it is false; the tests that call the wrapper directly
@@ -304,9 +312,14 @@ version makes the next save throw `DbUpdateConcurrencyException` (`Program.cs:16
   `:86`, `:105` and `:117`, against the class-level attribute at
   `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/CategoriesController.cs:33`),
   each resolving the host's store at `EvictOutputCacheAttribute.cs:107` past the 2xx-write gate
-  (`:89-96`) without checking which store it got. The other test references to it are doubles
-  used directly, Moq mocks such as `OutputCacheEvictionHandlerTests.cs:25` or the hand-rolled
-  recording store at `EvictOutputCacheAttributeTests.cs:500`.
+  (`:89-96`) without checking which store it got. The eviction filter's own
+  successful-write unit tests (for example `EvictOutputCacheAttributeTests.cs:94-145`) resolve the
+  same hand-rolled recording store (`:500`) from a real provider too: `BuildServices` registers it
+  (`:398-414`), the test context carries that provider as `RequestServices` (`:422`), and the filter
+  resolves the store from it, again with no competing memory store. The read and failed-write tests
+  stop at the gate before any store is resolved, and one test registers no store at all
+  (`:246-255`). Most remaining test references are Moq mocks used directly, such as
+  `OutputCacheEvictionHandlerTests.cs:25` and `OutputCacheEvictTagsTests.cs:21`.
 
   A single-replica service may still use the in-memory store: with one replica there is no
   propagation problem to solve. The rule is about replica count, not about environment.
@@ -815,3 +828,34 @@ payloads ride, all from the 2026-12-17 performance work (ADC #423, Store #341), 
    was `:364`); `UserSessionBookmarkCacheEvictionHandler.cs` (class `:38`, unchanged; signal
    request `:59`, was `:58`); `BookmarkCacheEvictionProcessor.cs` (publish `:70`, was `:71`;
    `PacingWindow` `:46`, unchanged).
+
+## Revision (2026-12-18)
+
+Re-verified against current source. The decision, the four departures, the eleven/ten ADC bypass
+count and the replica ceilings (2 normally and 4 with `conferenceMode` on for ADC Conference, 2 for
+Store Catalog) are unchanged, and no test asserts which `IOutputCacheStore` wins over the `TryAdd`
+memory store. What moved: two passages that still counted two consuming hosts, the description of
+the eviction filter's unit tests, and anchors.
+
+1. **Three hosts consume the policy and the Redis output-cache store, not two.** Store Sales sets
+   `UseRedisOutputCaching = true`
+   (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:77`) and registers
+   `BestSellersCache` through `AddPublicEndpointPolicy` (`:84-85`), beside ADC Conference
+   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:135`) and Store Catalog
+   (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:54`). It runs
+   `minReplicas: 1` and `maxReplicas: 2` (`MMCA.Store/infra/main.bicep:2896`), so the shared-store
+   rule applies to it, and the composed host gives it the API-version vary rule as well
+   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:109`).
+   Decision and Trade-offs updated.
+2. **The eviction filter's successful-write unit tests resolve their store from a provider.** The
+   Trade-offs said the recording store was used directly. `BuildServices` registers it in a real `ServiceProvider`
+   (`MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Caching/EvictOutputCacheAttributeTests.cs:398-414`),
+   passed as `RequestServices` (`:422`), and the filter resolves it at
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/EvictOutputCacheAttribute.cs:107`,
+   past the 2xx-write gate (`:89-97`) that the read and failed-write tests never pass. Most
+   remaining test references are Moq mocks used directly. Trade-offs updated.
+3. Anchors re-verified against current source: ADC Conference `Program.cs` (the eleven public
+   policies `:173-218`, was `:173-214`; `ConfigureOutputCache` `:142-219`, was `:142-215`);
+   `MMCA.ADC/infra/main.bicep` (`conferenceScaledMaxReplicas` `:245`, was `:241`; the Conference
+   scale rule `:3133` inside `conferenceApp` `:2974`, was `:3064`); `MMCA.Store/infra/main.bicep`
+   (the Catalog scale rule `:2715` inside `catalogApp` `:2586`, was `:2668`).

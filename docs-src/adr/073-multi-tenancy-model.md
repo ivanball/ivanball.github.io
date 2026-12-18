@@ -63,6 +63,11 @@ unprefixed keyspace an all-tenants scope shares; anchors refreshed.
 Revised 2026-12-08: the Decision now states the fail-closed tenant predicate
 (`IsAllTenantsScope || TenantId == CurrentTenantId`) in place of the null-tenant-sees-all form, and
 anchors are refreshed after v1.340.0 split `ApplicationDbContext` and `OutboxProcessor` into partial files.
+Revised 2026-12-18: under enforced origin signing (opt-in, inactive by default) a row or broker message
+whose origin is refused no longer restores its tenant
+([ADR-150](150-authenticated-origin-on-background-hops.md)), the Decision names the framework gateway's
+removal of a client-sent tenant header, and the design-time interceptor pipeline is no longer described
+as exactly the runtime one; anchors refreshed.
 
 ## Context
 MMCA.Common already partitions data along two axes and neither of them is a tenant. ADR-006 partitions by
@@ -73,14 +78,15 @@ column here, a `Where` clause in each handler there, and one forgotten handler i
 
 The framework does have the machinery this needs, built for a different reason. `ApplySoftDeleteFilters`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:18`,
-called from `OnModelCreating` (`ApplicationDbContext.Model.cs:151`) at `:158`) proves that a global
+called from `OnModelCreating` (`ApplicationDbContext.Model.cs:158`) at `:165`) proves that a global
 predicate applied by expression tree to every matching entity type makes an invariant unforgettable, and
 EF10's **named** query filters (`modelBuilder.Entity(clrType).HasQueryFilter(SoftDeleteFilterName, filter)`,
 `ApplicationDbContext.QueryFilters.cs:30`, the name itself a constant at `ApplicationDbContext.cs:188`)
 mean a second filter can be added beside the first rather than replacing it. The interceptor pipeline
 resolved in `OnConfiguring` (declared at `ApplicationDbContext.Model.cs:19`, the audit, tenant and
-domain-event interceptors resolved at `:26-40`, the optional audit-trail interceptor appended at `:48-50`)
-proves that a write-side rule can be enforced once for every context.
+domain-event interceptors resolved at `:26-40`, the origin-signing interceptor
+([ADR-150](150-authenticated-origin-on-background-hops.md)) appended at `:45-47`, the optional audit-trail
+interceptor at `:55-57`) proves that a write-side rule can be enforced once for every context.
 
 That left a specific set of open questions: whether a tenant is a row discriminator or a database, what
 happens when no tenant is resolved, where the tenant comes from on an inbound request, whether the outbox
@@ -133,10 +139,19 @@ map of per-tenant connection strings. Header resolution is never part of the def
 caller-supplied header lets any caller name any tenant, so a host that accepts it (service-to-service
 calls behind a trusted gateway) lists `Header` in `Tenancy:ResolutionOrder` explicitly and sets
 `Tenancy:TrustTenantHeader`, and resolution reads `HeaderName` only when `Header` is listed **and** the
-header is trusted (`TenancySettings.cs:15-21`, `:69-75`, `:87-92`, `:102-109`;
+header is trusted (`TenancySettings.cs:15-21`, `:69-75`, `:87-92`, `:102-112`;
 `MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs:112-113`, inside
-`Resolve` at `:105-122`). Listing `Claim` before `Header` is the recommended order rather than a startup
-rule: options validation rejects only `Host` (**superseded by the Revision (2026-11-30)**: `Host` no
+`Resolve` at `:105-122`). The framework's own gateway is not such a header-setting gateway: `AddMmcaGateway`
+sets no tenant header and removes the one a client sent from every proxied request, unless
+`MmcaGateway:ForwardTenantHeader` is true (default false)
+(`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:123-126`,
+`GatewaySettings.cs:59`, `Transforms/GatewayTenantHeaderTransformProvider.cs:57-61`). The name it removes
+comes from the gateway host's own `Tenancy:HeaderName`, falling back to `X-Tenant-Id` (`:64-68`), so a
+deployment whose services use a custom name must set the same value on the gateway: otherwise the
+client-sent header passes through. With the names matching, the header reaches a service behind the
+gateway only from a server-side client that calls the service directly, or from a trusted edge in front
+of the gateway with `ForwardTenantHeader` on. Listing `Claim` before `Header` is the recommended order
+rather than a startup rule: options validation rejects only `Host` (**superseded by the Revision (2026-11-30)**: `Host` no
 longer exists, and validation now rejects an unknown strategy name and `Header` without
 `Tenancy:TrustTenantHeader`)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettingsValidator.cs:58-63`,
@@ -149,7 +164,7 @@ claim must be tried before the header (`:68`), and the health endpoints must sta
 tenancy enabled, a host that lists `Header` and subclasses the base therefore also overrides
 `AllowsHeaderResolution` (the opt-in fact returns early when tenancy is disabled, `:50`). Helpdesk opts
 in, listing the claim first with the header trusted, and subclasses that base with the override
-(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:38-40`;
+(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:51-53`;
 `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Tenancy/TenantResolutionTests.cs:14`,
 the override at `:31`).
 The fail-closed `400` names `HeaderName` beside `ClaimType` whatever the order lists
@@ -163,14 +178,14 @@ needs today.
 mirrors `CorrelationIdMiddleware`, which is a named step of the same edge pipeline
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:40`, its name a
 constant at `MiddlewarePipelineStepNames.cs:20`). Tenant resolution is its own step
-(`MiddlewarePipelineBuilder.cs:98-104`), placed immediately **after** the `Authentication` step
-(`:94-96`), because a claim-first resolution order requires that `HttpContext.User` already be populated.
+(`MiddlewarePipelineBuilder.cs:99-105`), placed immediately **after** the `Authentication` step
+(`:95-97`), because a claim-first resolution order requires that `HttpContext.User` already be populated.
 `UseCommonMiddlewarePipeline`
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationExtensions.cs:28`, with a
 `configure` overload at `:40`) applies the steps through `ApplyPipeline` (`:164`), which seeds
-`MiddlewarePipelineBuilder.CreateDefault()` (`MiddlewarePipelineBuilder.cs:31`): the order is data,
+`MiddlewarePipelineBuilder.CreateDefault()` (`MiddlewarePipelineBuilder.cs:32`): the order is data,
 frozen by the `MiddlewarePipelineOrderTestsBase` fitness function rather than by a sequence of inline
-`Use*` calls. Like the `SoftDeletedUserFilter` step (`MiddlewarePipelineBuilder.cs:114-116`, its name at
+`Use*` calls. Like the `SoftDeletedUserFilter` step (`MiddlewarePipelineBuilder.cs:115-117`, its name at
 `MiddlewarePipelineStepNames.cs:60`) the tenant step is registered unconditionally and inert by default,
 keeping the pipeline one shape across every host. When `RequireTenant` is true and nothing resolves on a
 non-excluded path, it returns 400 with a ProblemDetails body.
@@ -196,9 +211,11 @@ in both scopes (`:125-126`), because a row that no tenant can ever read is a wor
 save.
 `DesignTimeDbContextHelper` registers it too
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:173`),
-so `dotnet ef` scaffolds against exactly the runtime interceptor pipeline for consumers with and without
-tenancy. Its absence is survivable rather than fatal: `OnConfiguring` resolves the tenant interceptor with
-`GetService` (`ApplicationDbContext.Model.cs:34`) and falls back to the two-interceptor chain (`:40`), so a
+so `dotnet ef` builds with the tenant interceptor for consumers with and without tenancy. The design-time
+pipeline is not the whole runtime one: the helper registers the audit, domain-event, tenant and
+audit-trail interceptors (`:166-180`) but not the origin-signing one, which only stamps rows during a save
+and so does not affect the scaffolded model. The tenant interceptor's absence is survivable rather than
+fatal: `OnConfiguring` resolves it with `GetService` (`ApplicationDbContext.Model.cs:34`) and falls back to the two-interceptor chain (`:40`), so a
 directly-constructed test or design-time context that never registered it still builds.
 
 ### The tenant is read live, not copied at context creation
@@ -258,7 +275,16 @@ factory routes to the tenant's database and the claim-lease update (`OutboxProce
 `ExecuteUpdateAsync` at `:60` that sets `LockedUntil` and `LockToken` at `:61`) runs against the right
 rows. The processor also opens a fresh tenant scope per dispatched row through the same helper
 (`OutboxProcessor.Dispatch.cs:121`), on which the row's stored origin, its tenant included, is restored
-before dispatch (`AmbientOrigin.Restore`, `:128-135`, the tenant passed at `:133`). Routing does not depend on a tenant
+before dispatch (`AmbientOrigin.RestoreRow`, `:128-139`, the tenant passed at `:137`). The origin is
+checked first only when origin signing is configured: by default (`Permissive` mode, no key) nothing is
+checked
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningSettings.cs:34`,
+`OriginSigner.cs:65`, `:106-109`), and a failed check is logged and the tenant still restored unless
+signing is enforcing (`:119-128`). A row whose origin is refused is dispatched with no tenant
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:299-305`), so on a shared
+target it reads no tenant-owned rows, while a per-tenant target keeps the tenant its scope was opened
+with; when an origin is refused is owned by
+[ADR-150](150-authenticated-origin-on-background-hops.md). Routing does not depend on a tenant
 column, but the row does carry one: `OutboxMessage.TenantId`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:135`, assigned from the origin at
 `:194`) is a nullable string mapped with a 64-character, non-Unicode limit
@@ -387,7 +413,9 @@ key, invalidation prefix, and stripe lock), [ADR-048](048-primitive-identifier-t
 [ADR-055](055-repository-and-specification-contract.md) (the raw-queryable rule that partially covers the
 read-side bypass), [ADR-030](030-startup-sole-migrator.md) (who applies migrations, now once per tenant per
 overridden source), [ADR-070](070-fail-fast-configuration-contract.md) (the validating settings chain
-`TenancySettings` binds through, extended with a check that every override names a known source).
+`TenancySettings` binds through, extended with a check that every override names a known source),
+[ADR-150](150-authenticated-origin-on-background-hops.md) (the opt-in origin signing that, when
+enforced, refuses a stored or brokered tenant that does not verify).
 
 ## Revision (2026-09-11)
 **The gap this closes was never written down here.** Everything above is about the tenant inside a
@@ -805,3 +833,49 @@ sentence still described the pre-v1.324.0 predicate.
    `OutboxCleanupService.cs` `:244-245`, scope `:128`; `TenantDataSourceTargets.cs` `Expand` `:52`,
    `CreateTenantScope` `:100`, `AmbientOrigin.Suppress` `:105`; `FrameworkTableTargets.cs` two-argument `Relational` `:55`, `Expand` call `:64`;
    `OutboxMessage.cs` `:135`, assigned `:194`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The isolation model (two named filters composed by AND, one cached
+model per source, the separate write interceptor, DB-per-tenant routing behind the same `DataSourceKey`,
+per-tenant background drain) is unchanged. What moved is when a background hop restores a stored tenant,
+what the framework gateway does with a client-sent tenant header, and line numbers.
+
+1. **A stored tenant can be verified before it is restored.** Verification is opt-in: the default
+   (`Permissive`, no key) checks nothing, and with a key configured a failed check is only logged until
+   `Enforce` is past any `EnforceAfterUtc`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningSettings.cs:34`, `:41`,
+   `OriginSigner.cs:65`, `:77-79`, `:106-128`). Since v1.343.0 (`MMCA.Common/CHANGELOG.md:82`)
+   the outbox processor calls `AmbientOrigin.RestoreRow`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:128-139`,
+   the tenant at `:137`), which restores a refused row with no user and no tenant
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:299-305`) and every other
+   row as before (`:307`). `RestoreTenant` returns early on a null tenant (`:320-324`), so the scope keeps
+   whatever `CreateTenantScope` gave it: unresolved on a shared target, the target's tenant on a
+   per-tenant one. On the broker hop a refused message is dead-lettered before any handler runs
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:125-130`).
+   [ADR-150](150-authenticated-origin-on-background-hops.md) owns the design.
+2. **The framework gateway removes a client-sent tenant header.** Since v1.342.0
+   (`MMCA.Common/CHANGELOG.md:108`) `AddMmcaGateway` strips the tenant header from every proxied request
+   unless `MmcaGateway:ForwardTenantHeader` is true
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:123-126`,
+   `GatewaySettings.cs:59`). The header name is the gateway host's own `Tenancy:HeaderName`, default
+   `X-Tenant-Id` (`Transforms/GatewayTenantHeaderTransformProvider.cs:64-68`), and must match the services'. It sets no tenant header itself, so the
+   Decision's resolution paragraph now says which callers can still use header resolution behind it.
+3. **The design-time pipeline is not exactly the runtime one.** `DesignTimeDbContextHelper` registers the
+   audit, domain-event, tenant and audit-trail interceptors
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:166-180`)
+   but not `OriginSigningSaveChangesInterceptor`, which every `AddInfrastructure` host registers
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:155`,
+   `.../Messaging/OriginSigning/OriginSigningRegistration.cs:34`). The context resolves it with
+   `GetService` (`ApplicationDbContext.Model.cs:45`), so design time still builds, and it acts only during
+   a save, so the scaffolded model is the same.
+4. Anchors re-verified against current source: `ApplicationDbContext.Model.cs` `OnModelCreating` `:158`
+   calling both filters at `:165-166`, the origin-signing interceptor `GetService` `:45` appended at `:47`,
+   the audit-trail interceptor `GetService` `:55` appended at `:57`; `MiddlewarePipelineBuilder.cs`
+   `CreateDefault` `:32`, Authentication `:95-97`, TenantResolution `:99-105` (the adjacency enforced by
+   `Build` at `:259-262`), SoftDeletedUserFilter `:115-117`; `TenancySettings.cs` `TrustTenantHeader`
+   `:102-112`; Helpdesk `appsettings.json:51-53`. For the dated revisions, which keep their anchors as
+   written: `AmbientOrigin.Restore` is declared at `AmbientOrigin.cs:218` and `RestoreTenant` at `:318`,
+   throwing on a mismatched resolved tenant at `:326-332`; `BrokerMessageBus` stamps the tenant header at
+   `BrokerMessageBus.cs:143`; in `MMCA.Common/CHANGELOG.md` the `[1.330.0]` heading is at `:378`, its
+   `SoftDeleteEnforcementTestsBase` entry at `:404`, and the `[1.324.0]` heading at `:604`.

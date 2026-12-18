@@ -72,6 +72,7 @@ Revised 2026-12-03 (MMCA.Common v1.331.0): `AddAzureMonitorExporter()` hands `Te
 Revised 2026-12-06: the CQRS `outcome` tag gains a fourth value, `cancelled`, the `MMCA.Common.Cqrs` and `MMCA.Common.Outbox` meters' further instruments are recorded, the framework meters are one exported list (`FrameworkMeterNames`) pinned by a fitness test so a drift in an `MMCA.Common.*` meter name fails a test rather than silently stopping export, `AddAzureMonitorExporter()` makes one `UseAzureMonitor()` call and switches off the distro's trace-based log sampler, the always-on SignalR access-token redaction processor is recorded, the outbox has a third `OutboxPoll` span and its `OutboxProcess` parent carries the stored trace flags and is marked remote, the runtime knob subscribes the `System.Runtime` meter, and the live-section anchors are refreshed. See Revision (2026-12-06) at the end.
 Amended 2026-12-07 (MMCA.Common 1.339.0): `AddServiceDefaults()` also turns on log redaction with an erasing fallback, so a `[Pii]` member logged through a source-generated logger reaches every provider erased (source-generated logging only). The decision and its limits are recorded where the `[Pii]` marker is owned, in [ADR-005](005-soft-delete-vs-erasure.md) Amendment (2026-12-07, MMCA.Common 1.339.0).
 Revised 2026-12-08: the Google Cloud exporter's token service bounds the host start's wait for its first token at 10 seconds before the fetch carries on in the background, and the live-section anchors are refreshed after `OutboxProcessor` and `AuthenticationServiceBase` were split into partial files and `Extensions.cs` and `MMCA.ADC/infra/main.bicep` moved. See Revision (2026-12-08) at the end.
+Revised 2026-12-18: the meter chain carries fourteen subscriptions (thirteen `MMCA.Common.*` plus `Polly`) now that `MMCA.Common.Mcp` and `MMCA.Common.OriginSigning` are subscribed, `MMCA.Common.Auth` carries four counters, `DbUpdateExceptionHandler` logs an expected conflict at Warning, `AddCommonSerilog` removes the default console provider, Store has a sign-in-counter alert behind a switch, and the live-section anchors are refreshed. See Revision (2026-12-18) at the end.
 
 ## Context
 The framework is a modular monolith whose modules extract into standalone services (ADR-008), so
@@ -84,16 +85,16 @@ dead-lettering" are not questions auto-instrumentation can answer.
 
 Two cost forces pull the other way. A deployed fleet polls every relational outbox around the clock,
 so idle poll spans would dominate Application Insights ingestion if exported, and full-fidelity
-tracing is the largest observability line item (`MMCA.ADC/infra/main.bicep:332`-`:335`,
+tracing is the largest observability line item (`MMCA.ADC/infra/main.bicep:338`-`:341`,
 `MMCA.Store/infra/main.bicep:264`-`:267`), which is why both deployments sample traces at 25%
-(`MMCA.ADC/infra/main.bicep:337`-`:338`, `MMCA.Store/infra/main.bicep:269`-`:270`). With sampling
+(`MMCA.ADC/infra/main.bicep:343`-`:344`, `MMCA.Store/infra/main.bicep:269`-`:270`). With sampling
 on, metrics are the line every recorded measurement puts on top: the `http.client.*` gauges plus the
 runtime instruments were about 65% of AppMetrics over 2026-08-03..09
-(`MMCA.ADC/infra/main.bicep:363`-`:369`, behind the HttpClient and runtime knobs), AppMetrics stayed
+(`MMCA.ADC/infra/main.bicep:369`-`:375`, behind the HttpClient and runtime knobs), AppMetrics stayed
 about 63% of workspace ingestion in ADC (67% in Store) over 2026-08-01..22 after those two groups
-were dropped (`MMCA.ADC/infra/main.bicep:398`-`:403`, `MMCA.Store/infra/main.bicep:329`-`:334`,
+were dropped (`MMCA.ADC/infra/main.bicep:404`-`:409`, `MMCA.Store/infra/main.bicep:329`-`:334`,
 behind the 300s export interval), and the ASP.NET Core meter family alone was 73% over
-2026-09-22..28 (`MMCA.ADC/infra/main.bicep:379`-`:382`, behind the ASP.NET Core knob). The framework needs custom instrumentation
+2026-09-22..28 (`MMCA.ADC/infra/main.bicep:385`-`:388`, behind the ASP.NET Core knob). The framework needs custom instrumentation
 where auto-instrumentation is blind, plus knobs that cut telemetry cost without going dark. This
 cross-cutting observability decision was implemented but named by no existing ADR; this record
 captures it.
@@ -134,7 +135,7 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
   counters the other CQRS decorators increment: `cqrs.query.cache.hit` and `cqrs.query.cache.miss`
   (`CqrsMetrics.cs:46`-`:47`, `:52`-`:53`), `cqrs.authorization.denied.count` (`:58`-`:59`) and
   `cqrs.timeout.count` (`:64`-`:65`). The Aspire host subscribes the meter by name through the
-  `FrameworkMeterNames` list (`Extensions.Telemetry.cs:64`, see the meter-list bullet below).
+  `FrameworkMeterNames` list (`Extensions.Telemetry.cs:62`, see the meter-list bullet below).
 
 - **Outbox metrics, led by a dead-letter counter.** The outbox instruments live in their own static type
   (`Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxMetrics.cs:16`), which
@@ -155,36 +156,43 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
   two observable gauges, `outbox.pending.depth` (`:75`) and `outbox.oldest_pending.age` (`:98`).
   The processor's activity source publishes outbox spans under the same name
   (`OutboxProcessor.cs:109`); both the meter and the trace source are registered by name in the
-  Aspire defaults (`Extensions.Telemetry.cs:63` in `FrameworkMeterNames`, `Extensions.Telemetry.cs:89`
+  Aspire defaults (`Extensions.Telemetry.cs:61` in `FrameworkMeterNames`, `Extensions.Telemetry.cs:89`
   in `FrameworkActivitySourceNames`).
 
 - **Framework meters are one exported list.** `Extensions.FrameworkMeterNames`
-  (`Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:61`-`:74`) names the eleven
+  (`Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:59`-`:74`) names the thirteen
   `MMCA.Common.*` meters (the AI one through its shared name constant at `:73`), and
   `ConfigureMetrics` subscribes it (`Extensions.Telemetry.cs:353`) beside Polly's meter (`:360`),
-  twelve framework and Polly subscriptions (the runtime's `System.Runtime` meter at `:346` and the
+  fourteen framework and Polly subscriptions (the runtime's `System.Runtime` meter at `:346` and the
   ASP.NET Core and `HttpClient` instrumentation at `:404` and `:325` are added separately, each
   behind its cost knob). The names are literals because the Aspire package references none of
   the defining assemblies, so `FrameworkMeterExportTests`
   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkMeterExportTests.cs:18`,
   `:29`) holds the list equal to the meters it finds in the `MMCA.Common.*` assemblies beside the
   test assembly (`FrameworkMeterExportTests.cs:66`-`:70`). Those are the packages the Architecture
-  test project references (`MMCA.Common.Architecture.Tests.csproj:97`-`:120`) and their
+  test project references (`MMCA.Common.Architecture.Tests.csproj:101`-`:124`) and their
   dependencies, which today hold every meter Common creates; a new meter in a package outside that
   set (the cloud adapters, `Passkeys`, `UI.Web`, `Gateway`, the AI provider packages) would not fail
-  the test.
+  the test. The two newest entries are `MMCA.Common.Mcp` (`:71`), whose one counter
+  `mmca.mcp.tool.calls` counts MCP tool calls by `tool` and `outcome`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolAudit.cs:31`, `:50`-`:53`, the endpoint of
+  [ADR-138](138-mcp-endpoint-over-module-queries.md)), and `MMCA.Common.OriginSigning` (`:72`), whose
+  one counter `mmca.origin.verifications` counts the origins a background hop verified by `hop`,
+  `outcome` and `action`
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningMetrics.cs:12`,
+  `:22`-`:25`); [ADR-150](150-authenticated-origin-on-background-hops.md) owns the signing itself.
 
 - **Correlation-ID middleware ties the request together.** `CorrelationIdMiddleware`
-  (`Source/Presentation/MMCA.Common.API/Middleware/CorrelationIdMiddleware.cs:20`) uses the
-  `X-Correlation-ID` header (`CorrelationIdMiddleware.cs:23`), reading it from the request
-  (`CorrelationIdMiddleware.cs:40`; a blank header counts as absent, a supplied id is cut to 64
-  characters, `CorrelationIdMiddleware.cs:26`, `:63`, and a cut id holding any character outside
-  printable ASCII is discarded, `:64`, because Kestrel refuses to echo it in a response header) or
+  (`Source/Presentation/MMCA.Common.API/Middleware/CorrelationIdMiddleware.cs:21`) uses the
+  `X-Correlation-ID` header (`CorrelationIdMiddleware.cs:24`), reading it from the request
+  (`CorrelationIdMiddleware.cs:50`; a blank header counts as absent, a supplied id is cut to 64
+  characters, `CorrelationIdMiddleware.cs:27`, `:73`, and a cut id holding any character outside
+  printable ASCII is discarded, `:78`, because Kestrel refuses to echo it in a response header) or
   falling back to the current W3C trace id and then to `HttpContext.TraceIdentifier`
-  (`CorrelationIdMiddleware.cs:41`-`:43`), sets it on the scoped `ICorrelationContext`
-  (`CorrelationIdMiddleware.cs:45`), and echoes it on the response
-  (`CorrelationIdMiddleware.cs:48`, inside the `OnStarting` callback registered at
-  `CorrelationIdMiddleware.cs:46`). The CQRS logging decorators stamp that same id into every log
+  (`CorrelationIdMiddleware.cs:51`-`:53`), sets it on the scoped `ICorrelationContext`
+  (`CorrelationIdMiddleware.cs:55`), and echoes it on the response
+  (`CorrelationIdMiddleware.cs:58`, inside the `OnStarting` callback registered at
+  `CorrelationIdMiddleware.cs:56`). The CQRS logging decorators stamp that same id into every log
   scope (read at `LoggingCommandDecorator.cs:27`, stamped by `BeginCommandScope` at `:33`), so logs,
   the correlation id, and the trace id line up for one request.
 
@@ -210,9 +218,9 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
   dependency latency is still captured as traces when `HttpClient` metrics are dropped, and request
   latency and failures still come from the request traces when ASP.NET Core metrics are dropped. Both
   production deployments set `Telemetry__DisableAspNetCoreMetrics` to `true`
-  (`MMCA.ADC/infra/main.bicep:384`-`:385`, `MMCA.Store/infra/main.bicep:315`-`:316`), so neither
+  (`MMCA.ADC/infra/main.bicep:390`-`:391`, `MMCA.Store/infra/main.bicep:315`-`:316`), so neither
   exports the ASP.NET Core meter family, and both set the `HttpClient` and runtime knobs to `true`
-  as well (`MMCA.ADC/infra/main.bicep:371`-`:372`, `:375`-`:376`;
+  as well (`MMCA.ADC/infra/main.bicep:377`-`:378`, `:381`-`:382`;
   `MMCA.Store/infra/main.bicep:302`-`:303`, `:306`-`:307`).
 
 - **Head-based sampling as a cost knob, off by default.** `Telemetry:TracesSampleRatio`
@@ -260,14 +268,14 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
   steady-state polling does not flood Application Insights. Real
   outbox work is untouched: each per-message `OutboxProcess` span is started by `StartOutboxActivity`
   (called once per dispatched message at `OutboxProcessor.Dispatch.cs:113`, declared at
-  `OutboxProcessor.Dispatch.cs:220`; a message a lease renewal found re-claimed (lost) is skipped before that call,
+  `OutboxProcessor.Dispatch.cs:224`; a message a lease renewal found re-claimed (lost) is skipped before that call,
   `OutboxProcessor.Dispatch.cs:107`-`:111`) under an
   explicit parent context restored from the message's stored trace id, span id and trace flags and
-  marked remote (`OutboxProcessor.Dispatch.cs:227`-`:231`), so the parent-based sampler
+  marked remote (`OutboxProcessor.Dispatch.cs:231`-`:235`), so the parent-based sampler
   follows the producer's sampling decision; span started at
-  `OutboxProcessor.Dispatch.cs:233`-`:236`, so it is never a child of the poll span. A
+  `OutboxProcessor.Dispatch.cs:237`-`:240`, so it is never a child of the poll span. A
   message that stored no trace or span id gets no `OutboxProcess` span at all
-  (`OutboxProcessor.Dispatch.cs:222`-`:225`).
+  (`OutboxProcessor.Dispatch.cs:226`-`:229`).
 
 - **SignalR access tokens are redacted from trace URLs.** `AccessTokenQueryRedactionProcessor`,
   registered after the poll filter and ahead of the exporters (`Extensions.Telemetry.cs:177`), always
@@ -344,13 +352,13 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
 ## Trade-offs
 - **Custom instrumentation carries a maintenance cost.** The Aspire package has no reference to
   Application or Infrastructure by design, so the meter and activity-source names are duplicated as
-  literals (the twelve meter subscriptions, eleven `MMCA.Common.*` in `FrameworkMeterNames` at
-  `Extensions.Telemetry.cs:61`-`:74` plus Polly at `Extensions.Telemetry.cs:360`, the trace sources
+  literals (the fourteen meter subscriptions, thirteen `MMCA.Common.*` in `FrameworkMeterNames` at
+  `Extensions.Telemetry.cs:59`-`:74` plus Polly at `Extensions.Telemetry.cs:360`, the trace sources
   in `FrameworkActivitySourceNames` at `Extensions.Telemetry.cs:87`-`:93`,
   and the sync notes at `CqrsMetrics.cs:9`-`:10`,
   `OutboxMetrics.cs:9`-`:10`, `ConcurrencyConflictMetrics.cs:9`-`:10`,
   `AuthenticationServiceBase.cs:216`-`:218` (on `AuthSignInMetrics` at `:221`) and
-  `OutboxPollFilterProcessor.cs:19`-`:27`). For the eleven `MMCA.Common.*` meter names, the trace
+  `OutboxPollFilterProcessor.cs:19`-`:27`). For the thirteen `MMCA.Common.*` meter names, the trace
   sources and the poll filter's constants (`OutboxPollFilterProcessor.cs:28`-`:31`), a rename on
   one side does not silently stop export: `FrameworkMeterExportTests` and
   `FrameworkActivitySourceExportTests` hold them equal to what Common creates, so the drift fails a
@@ -613,7 +621,9 @@ ADR-009 (resilience and recovery objectives, configured alongside telemetry in t
 warm-up and readiness gating, whose health-check endpoints are the operational-signal sibling of these
 telemetry signals in the same Aspire defaults), ADR-114 (the durable internal-command queue whose
 meter, activity source and poll-span filtering this pipeline carries), ADR-120 (the governed chat
-client whose `MMCA.Common.AI` meter these defaults now subscribe), and COST.md (the FinOps companion that records
+client whose `MMCA.Common.AI` meter these defaults now subscribe),
+[ADR-150](150-authenticated-origin-on-background-hops.md) (origin signing on background hops, whose
+verification counter these defaults export), and COST.md (the FinOps companion that records
 span-filtering and sampling as cost levers).
 
 ## Amended (2026-09-11): the Polly meter
@@ -1276,3 +1286,65 @@ Trade-offs. The anchors the dated sections keep are left as recorded.
    the sampling comment `:332`-`:335` and setting `:337`-`:338`, the 65% comment `:363`-`:369`, the
    knobs `:371`-`:372`, `:375`-`:376`, `:384`-`:385`, the 73% comment `:379`-`:382` and the 63%
    comment `:398`-`:403`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision is unchanged: a shared telemetry baseline, CQRS
+and outbox instrumentation, fail-safe cost knobs, poll-span filtering and OTLP with vendor
+adapters. Two meters joined the subscribed list (item 1, corrected in place in the Decision and
+Trade-offs), items 2 and 3 supersede statements the dated sections keep, items 4 and 5 add facts
+those sections do not carry, and item 6 lists the re-pointed anchors. The anchors the dated sections
+keep are left as recorded.
+
+1. **Thirteen framework meters, fourteen subscriptions with Polly.** `FrameworkMeterNames`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:59`-`:74`) gained
+   `MMCA.Common.Mcp` (`:71`) and `MMCA.Common.OriginSigning` (`:72`) in MMCA.Common v1.343.0. The
+   first is owned by `McpToolAudit`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolAudit.cs:31`) with one counter,
+   `mmca.mcp.tool.calls` (`:50`-`:53`), tagged `tool` and `outcome`. The second is owned by
+   `OriginSigningMetrics`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningMetrics.cs:12`)
+   with one counter, `mmca.origin.verifications` (`:22`-`:25`), tagged `hop`, `outcome` and
+   `action`; the signing design is
+   [ADR-150](150-authenticated-origin-on-background-hops.md)'s. This supersedes the twelve-subscription
+   count of the Revision (2026-11-23).
+2. **`MMCA.Common.Auth` carries four counters.** Beside `mmca.auth.signin`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:256`-`:259`),
+   the meter name carries `mmca.auth.refresh_reuse` (`:287`-`:290`), `mmca.auth.lockout`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:67`-`:70`) and
+   `mmca.auth.admin_action`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/AdminActionMetrics.cs:45`-`:48`).
+   Each is declared in the assembly that records it, and the one subscription to the name exports
+   all four. This supersedes the one-counter description in the Revision (2026-11-23).
+3. **An expected database conflict logs at Warning, not Error.** Since MMCA.Common v1.331.0
+   `DbUpdateExceptionHandler` writes a Warning row with the exception for a concurrency conflict or a
+   unique-key violation the host's detector recognizes
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/DbUpdateExceptionHandler.cs:43`-`:46`)
+   and an Error row for every other `DbUpdateException` (`:49`). Both answer 409 (`:59`), and only the
+   concurrency kind is counted (`:54`-`:57`). The statements that this handler writes the Error row,
+   in the Amended (2026-09-11) section on the Polly meter and in the Revision (2026-10-06), are
+   superseded for those expected conflicts.
+4. **`AddCommonSerilog` also removes the default console provider.** Serilog is still one additional
+   provider and never `UseSerilog()`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Logging/SerilogHostExtensions.cs:67`), but since
+   MMCA.Common v1.326.0 the helper first drops the `ConsoleLoggerProvider` the host builder registers
+   (`:66`, `RemoveDefaultConsoleProvider` at `:88`-`:100`), so each line reaches stdout once instead of
+   twice. Every other provider, the OpenTelemetry one included, stays registered (reason at
+   `:25`-`:31`). The level and file-sink policy is unchanged (`:108`-`:109`, `:119`-`:120`).
+5. **Store can alert on the sign-in counter too.** Beside its 401 or 429 row-count rule
+   (`MMCA.Store/infra/main.bicep:755`, query `:771`, threshold `:774`), Store declares
+   `signInFailureAlert` (`:932`) on `mmca.auth.signin`, above 25 failures per 15 minutes (`:943`,
+   `:948`, `:952`). It is deployed only when `enableSecuritySignalAlerts` is true (default false,
+   `:50`), which the deploy workflow sets from the `ENABLE_SECURITY_SIGNAL_ALERTS` repository variable
+   (`MMCA.Store/.github/workflows/deploy.yml:1605`, `:1852`-`:1853`).
+   [ADR-062](062-slo-alerting-as-code.md) owns the alert rules.
+6. **Anchors re-verified against current source:** in `Extensions.Telemetry.cs`, the Outbox meter
+   `:61` and the Cqrs meter `:62` (the AI constant `:73`, the list subscription `:353` and Polly
+   `:360` held); `MMCA.Common.Architecture.Tests.csproj:101`-`:124`; in `CorrelationIdMiddleware.cs`,
+   the class `:21`, `HeaderName` `:24`, `MaxLength` `:27`, the header read `:50`, the fallback chain
+   `:51`-`:53`, `SetCorrelationId` `:55`, `OnStarting` `:56`, the echo `:58`, the 64-character cut
+   `:73` and the printable-ASCII check `:78`; in `OutboxProcessor.Dispatch.cs`, `StartOutboxActivity`
+   `:224`, its no-trace return `:226`-`:229`, the remote parent context `:231`-`:235` and the span
+   start `:237`-`:240` (the lease-lost skip `:107`-`:111` and the call `:113` held); in
+   `MMCA.ADC/infra/main.bicep` (every anchor moved by +6, values unchanged) the sampling comment
+   `:338`-`:341` and setting `:343`-`:344`, the 65% comment `:369`-`:375`, the knobs `:377`-`:378`,
+   `:381`-`:382`, `:390`-`:391`, the 73% comment `:385`-`:388` and the 63% comment `:404`-`:409`.

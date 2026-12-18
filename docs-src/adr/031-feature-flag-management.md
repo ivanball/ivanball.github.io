@@ -39,6 +39,8 @@ snapshot key carries the owning service as well as the data source; anchors refr
 `FeatureFlagOverrides` table is mapped by a registered model contributor (ADR-148) rather than a
 gate inside `ApplicationDbContext`; anchors refreshed. Revised 2026-12-08: anchors refreshed after
 `ApplicationDbContext` was split into partial files and the package, UI and changelog lines moved.
+Revised 2026-12-18: anchors refreshed after the `AddAPI` registration, the
+model-contributor enumeration and the release-note headings moved.
 
 ## Context
 The apps need to decouple *release* from *deploy*: ship code dark, flip a kill switch, or roll a feature
@@ -54,7 +56,7 @@ filters. This ADR records those.
 Standardize on **`Microsoft.FeatureManagement`**, configured from the `"FeatureManagement"` configuration
 section and registered once in `AddAPI`
 (`services.AddFeatureManagement()` + `services.AddSingleton<IDisabledFeaturesHandler,
-DisabledFeatureHandler>()`, `MMCA.Common.API/DependencyInjection.cs:109-112`), with the built-in
+DisabledFeatureHandler>()`, `MMCA.Common.API/DependencyInjection.cs:110-113`), with the built-in
 **Percentage / TimeWindow / Targeting** filters available for progressive rollout. The same flag *name*
 is enforced at two independent surfaces:
 
@@ -118,7 +120,7 @@ is enforced at two independent surfaces:
   off only while no override exists for it.
 - **Only the Targeting filter is sticky per user.** Filters are evaluated locally in each process.
   `AddAPI` registers `CurrentUserTargetingContextAccessor` through `WithTargeting` unconditionally
-  (`MMCA.Common.API/DependencyInjection.cs:110-111`), so in a host that goes through `AddAPI` a
+  (`MMCA.Common.API/DependencyInjection.cs:111-112`), so in a host that goes through `AddAPI` a
   Targeting-filter rollout gives a signed-in user the same answer across requests and replicas, keyed
   on the targeting id: the `sub` (or mapped `NameIdentifier`) claim, falling back to `Identity.Name`
   when a principal carries neither (`MMCA.Common.API/FeatureManagement/CurrentUserTargetingContextAccessor.cs:116`).
@@ -516,3 +518,22 @@ current locations are recorded here.
    are resolved at `:99` by `ResolveTenantGroups` (`:123-127`, empty when no tenant resolved
    `:125-126`), the role groups are built at `:110-112` and the targeting id is at `:116`. The stale
    anchors inside the earlier Revisions stay as written.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision is unchanged: both surfaces answer `404`, the edge
+writes its own "Feature not available" ProblemDetails, both decorators delegate to `FeatureFlagGate`,
+`AddAPI` wires the targeting context unconditionally, and the override layer stays opt-in. No behavior
+moved; only anchors did, and the earlier Revisions stay as written.
+
+1. Anchors re-verified against current source: the `AddAPI` registration at
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:110-113`
+   (`AddHttpContextAccessor` `:110`, `WithTargeting` `:111-112`, `DisabledFeatureHandler` `:113`,
+   singleton rationale `:104-109`). `ApplicationDbContext` enumerates the registered
+   `IModelContributor` services at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:64-68`
+   (relational engines only, filtered by `AppliesTo`, ordered by `Phase`) and applies them in
+   `ApplyModelContributors` at `:189-196`, called at `:163` for the before-entity-passes phase the
+   override contributor uses and at `:180` for the after-entity-passes phase. The release notes are
+   the `[1.281.0]` sections, at `MMCA.Common/CHANGELOG.md:1484` and `MMCA.Common/UPGRADING.md:1152`
+   (the reloadable-feature-flags block at `:1189`, its steps from `:1192`); both move with every
+   release, so find them by version heading.

@@ -40,6 +40,8 @@ Store suite count (32 scans) is re-measured and unchanged; no decision changed.
 Revised 2026-12-08: the deploy-gate narrative now records ADC's second conditional deploy gate
 (`ai-eval-gate`) and the per-job 10-day recency check, and the helper, CI and deploy anchors are
 refreshed after source and workflow edits moved them; no decision changed.
+Revised 2026-12-18: the branch-protection payload anchor is refreshed after edits to Common's
+`CONTRIBUTING.md` moved it; no decision changed.
 
 ## Context
 Accessibility was documented before it was enforced. The narrative guide
@@ -104,7 +106,7 @@ the package's own workflow bases, and wire it as a required merge check and a de
   the axe scans across a `chromium, firefox, webkit` matrix (`:377`), one engine per leg via
   `E2E_BROWSER` (`:527`), with `fail-fast: false` so each engine reports independently (`:375`). All
   three contexts block merges (`MMCA.Common/CONTRIBUTING.md:63-64`, enumerated in the branch-protection
-  payload at `:210-212`).
+  payload at `:213-215`).
 - **Both deployed apps gate the deploy on it.** The `e2e-gate` jobs
   (`MMCA.ADC/.github/workflows/deploy.yml:1306`, `MMCA.Store/.github/workflows/deploy.yml:1076`) call the
   reusable `e2e.yml` workflow (ADC `:1318`, Store `:1087`) chromium-only (ADC `:1320`, Store `:1089`)
@@ -409,6 +411,13 @@ ADC's deploy conditions, plus nearly every workflow and helper anchor.
    acceptance of `e2e-gate` (ADC `:1767`, Store `:1517`); the `freshness` job (ADC `:1334`, Store
    `:1102`), its `cross-browser-freshness` step (ADC `:1430`, Store `:1189`) and rationale comment (ADC
    `:1414-1429`, Store `:1181-1188`).
+
+## Revision (2026-12-18)
+Re-verified against current source. No decision or rationale changed: Common still requires the
+chromium, firefox and webkit `ui-e2e` contexts to merge. Only one line anchor moved.
+1. Anchors re-verified against current source: the three engine contexts in the branch-protection
+   payload (`MMCA.Common/CONTRIBUTING.md:213-215`); the prose list of required gates that names them
+   (`:63-64`) is unchanged.
 
 ## Related
 ADR-015 (architecture fitness functions: the structural tier this parallels at the browser tier, and the

@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -343,7 +344,12 @@
           allowed with a reason. See Amendment (2026-12-07, MMCA.Common 1.339.0) at the end.
           Revised 2026-12-08: <code>build-and-test</code> is one of twelve required merge gates on MMCA.Common <code>main</code>, not
           eight as the 2026-08-18 entry counts; the consumer build guard anchor is refreshed. See Revision
-          (2026-12-08) at the end.</p>
+          (2026-12-08) at the end.
+          Revised 2026-12-18: <code>build-and-test</code> is one of thirteen required merge gates, <code>coverage-risk</code>
+          (<a href="147-test-gaps-risk-ratchets-and-traceability.html">ADR-147</a>) being the thirteenth; four shipped
+          additions to the rule library are recorded (source-file length, entity read scope, request
+          authorization and reserved log-template names), and the shipped public API baselines are re-counted
+          at v1.346.0. See Revision (2026-12-18) at the end.</p>
           <h2 id="context">Context</h2>
           <p>The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
           architecture layer flow (Domain depends on nothing above it), module isolation (no module reaches into
@@ -1477,6 +1483,60 @@
           <code>MMCA.Common/Source/Build/MMCA.Common.Shared.targets:67</code>. The <code>:91</code> cite inside the Revision
           (2026-12-06) entry stays as recorded.</li>
           </ol>
+          <h2 id="revision-2026-12-18-four-rule-library-additions-thirteen-required-gates-re-counted-baselines">Revision (2026-12-18): four rule-library additions, thirteen required gates, re-counted baselines</h2>
+          <p>Re-verified against current source. The four enforcement layers the Decision describes are unchanged.
+          The rule library gained three test bases, and one rule that an existing base runs, since v1.339.0. The
+          required-gate count moved again, and the shipped public API baselines grew.</p>
+          <ol>
+          <li><strong>Four additions to the rule library (v1.340.0 to v1.345.0).</strong> Paths are relative to
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/</code>.<ul>
+          <li><strong>Source-file length</strong> (v1.340.0). <code>SourceFileLengthTestsBase</code>
+          (<code>Bases/Governance/Layout/SourceFileLengthTestsBase.cs:11</code>) fails on a hand-written <code>.cs</code> file
+          under <code>Source/</code> longer than <code>MaxLines</code>, 400 by default (<code>:20</code>), through
+          <code>ArchitectureRules.SourceFilesStayShort</code>
+          (<code>Rules/Governance/Layout/ArchitectureRules.SourceFileLength.cs:34</code>). A repo may list its existing
+          offenders in a baseline file (<code>BaselinePath</code>, <code>:26</code>) that only shrinks. All four repos subclass it:
+          MMCA.Common, MMCA.ADC and MMCA.Store with a baseline, MMCA.Helpdesk with none.</li>
+          <li><strong>Entity read scope</strong> (v1.342.0). <code>EntityReadScopeDeclarationTestsBase</code>
+          (<code>Bases/Api/EntityReadScopeDeclarationTestsBase.cs:31</code>) fails on a concrete controller built on
+          <code>EntityControllerBase</code> that never says who may read its rows (<code>:72</code>). A controller declares it by
+          overriding a read-scope hook, by <code>[PublicCachedReads]</code>, by a reviewed entry or, since v1.343.0, by
+          an <code>IEntityScopeProvider</code> for its entity (<code>:48</code>, <code>:126</code>). A stale reviewed entry fails (<code>:84</code>),
+          and so does a scan below the repo&#39;s floor (<code>:98</code>). MMCA.ADC, MMCA.Store and MMCA.Helpdesk
+          subclass it; MMCA.Common covers the base with fixture self-tests only
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Api/EntityReadScopeDeclarationTestsBaseTests.cs:130</code>).</li>
+          <li><strong>Request authorization</strong> (v1.343.0). <code>RequestAuthorizationDeclarationTestsBase</code>
+          (<code>Bases/Security/RequestAuthorizationDeclarationTestsBase.cs:24</code>) fails on a concrete command or
+          query that neither implements <code>IRequiresPermission</code> nor carries
+          <code>[AuthorizationNotRequired(&quot;reason&quot;)]</code>, or that declares both (<code>:51</code>), with the same stale-entry
+          and floor facts (<code>:68</code>, <code>:82</code>). The authorization decorators deny only requests with the
+          permission marker, so a request with no declaration runs for any caller a gRPC service, an event
+          handler or an internal command admits. All four repos subclass it.</li>
+          <li><strong>Reserved log-template names</strong> (v1.345.0).
+          <code>ArchitectureRules.LogTemplatesAvoidReservedPropertyNames</code>
+          (<code>Rules/Observability/ArchitectureRules.LogTemplates.cs:26</code>) fails on a <code>[LoggerMessage]</code> template
+          that uses <code>{EventId}</code>, which the logger&#39;s own <code>EventId</code> overwrites. It runs as a fact of
+          <code>NamingConventionTestsBase</code> (<code>Bases/Governance/NamingConventionTestsBase.cs:44</code>), so MMCA.ADC,
+          MMCA.Store and MMCA.Helpdesk inherit it through their existing subclasses. MMCA.Common does not
+          subclass that base and calls the rule directly
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/LogTemplateReservedNameTests.cs:18</code>).</li>
+          </ul>
+          </li>
+          <li><strong><code>build-and-test</code> is one of thirteen required gates, not twelve.</strong> <code>MMCA.Common/CONTRIBUTING.md:60</code>
+          reads &quot;The thirteen required merge gates are:&quot; and still lists <code>build-and-test</code> first (<code>:61</code>). The
+          added gate is <code>coverage-risk</code> (<code>CONTRIBUTING.md:72-74</code>, job at
+          <code>MMCA.Common/.github/workflows/ci.yml:668</code>), recorded in
+          <a href="147-test-gaps-risk-ratchets-and-traceability.html">ADR-147</a>. This supersedes the count in the
+          Revision (2026-12-08), which stays as recorded.</li>
+          <li><strong>The public API baselines hold 12,332 shipped declarations at v1.346.0</strong>, still across 29 projects
+          and with every unshipped file header-only. This supersedes the 11,665 figure of the Revision
+          (2026-11-23).</li>
+          <li>Anchors re-verified against current source: the architecture counts <code>MMCA.Common/FACTS.md:98</code> and
+          <code>:101</code> (the <code>:51</code> / <code>:54</code> and <code>:81</code> / <code>:84</code> pointers in earlier Status sentences land elsewhere in
+          that file); the <code>[1.336.0]</code> and <code>[1.335.0]</code> entries the Revision (2026-12-06) cites, now at
+          <code>MMCA.Common/CHANGELOG.md:218</code> and <code>:240</code>. The anchors in the Decision still resolve. Anchors inside
+          earlier dated sections stay as recorded.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-009 (resilience gate), ADR-010 (event-version gate), ADR-016 (MassTransit pin gate, and the
           lockstep release cadence the public API baseline is pinned to), ADR-006/007/008 (the transport and
@@ -1523,6 +1583,7 @@
             <li><a href="#revision-2026-12-06-four-layers-in-the-decision-helpdesks-two-subclasses-moved-anchors">Revision (2026-12-06): four layers in the Decision, Helpdesk&#39;s two subclasses, moved anchors</a></li>
             <li><a href="#amendment-2026-12-07-mmcacommon-13390-grpc-contract-evolution-and-service-call-cycles">Amendment (2026-12-07, MMCA.Common 1.339.0): gRPC contract evolution and service call cycles</a></li>
             <li><a href="#revision-2026-12-08-the-required-gate-count-one-moved-anchor">Revision (2026-12-08): the required-gate count, one moved anchor</a></li>
+            <li><a href="#revision-2026-12-18-four-rule-library-additions-thirteen-required-gates-re-counted-baselines">Revision (2026-12-18): four rule-library additions, thirteen required gates, re-counted baselines</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

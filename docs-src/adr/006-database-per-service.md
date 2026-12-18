@@ -32,6 +32,7 @@ Revised 2026-12-08: anchors refreshed after `infra/main.bicep` grew above the da
 declarations.
 Revised 2026-12-17: all four ADC databases, not two, now move to S2 Standard while
 `conferenceMode` is on (ADC #423); anchors refreshed (see the Revision (2026-12-17)).
+Revised 2026-12-18: the `infra/main.bicep` archive-note and LTR anchors are refreshed.
 
 ## Context
 When the modules were first extracted into independently-deployable services, all services in an
@@ -71,7 +72,7 @@ Adopt **database-per-service**: each service owns its own physical database with
   longer declares it. That bacpac was itself deleted permanently on 2026-10-03 (blob soft delete and
   versioning were off), so there is no restore path to the pre-cutover `AtlDevCon` data; its contents
   had already been copied into the per-service databases at cutover, and those four databases keep
-  their own PITR plus LTR (`MMCA.ADC/infra/main.bicep:1522-1528`, `MMCA.ADC/infra/main.bicep:1574`,
+  their own PITR plus LTR (`MMCA.ADC/infra/main.bicep:1541-1547`, `MMCA.ADC/infra/main.bicep:1594`,
   `MMCA.ADC/infra/DISASTER-RECOVERY.md:27`). The downgrade, export and drop runbook that carried out
   the archive is retired, with git history keeping it (`MMCA.ADC/infra/DISASTER-RECOVERY.md:31-32`).
 - **Per-source outbox.** Each database has its own `OutboxMessages`; the `OutboxProcessor` drains
@@ -303,3 +304,18 @@ by this revision.
    with the comment at `:1576` recording the change. Conference-day load reaches every database:
    sign-in and token refresh on Identity, push and in-app notifications on Notification. ADC #423
    made the change.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision is unchanged: one sealed context class per engine,
+one instance per database, no module DbContext class, and four per-service `ADC_*` databases with
+PITR plus LTR as the only restore path (all four at S2 Standard while `conferenceMode` is on). Only
+the `infra/main.bicep` archive-note and LTR anchors cited in the Decision bullet moved. The earlier
+revisions keep the anchors they recorded.
+
+1. Anchors re-verified against current source: the `AtlDevCon` archived-and-dropped note at
+   `MMCA.ADC/infra/main.bicep:1541-1547` (was `:1522-1528`), with the 2026-10-03 bacpac deletion
+   sentence at `:1546-1547` and the second mention in the LTR comment at `:1592-1593`; the
+   `serviceDatabaseLtr` policy at `MMCA.ADC/infra/main.bicep:1594` (was `:1574`), weekly `P4W`,
+   monthly `P12M`, yearly `P1Y` at `:1599-1601` (values unchanged);
+   `conferenceScaledDatabaseNames` at `:246-251`, the sku expression at `:1579-1581`, and
+   `MMCA.ADC/infra/DISASTER-RECOVERY.md:27` and `:31-32` are unchanged.

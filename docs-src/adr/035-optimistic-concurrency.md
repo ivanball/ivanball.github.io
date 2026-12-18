@@ -14,6 +14,7 @@ Revised 2026-11-12: `SetConcurrencyETag` is recorded on `ApiControllerBase`, `[S
 Revised 2026-11-23: anchors refreshed against current source; no decision changed.
 Revised 2026-12-06: the update-request convention rule is recorded as scanning module Shared, Application and API assemblies (with fixture facts in MMCA.Common proving it bites), the global handler's Warning/Error log split is recorded, and stale anchors were refreshed.
 Revised 2026-12-08: anchors refreshed after `ApplicationDbContext` was split into partial files (`ConfigureConcurrencyTokens` now lives in `ApplicationDbContext.QueryFilters.cs`); no decision changed.
+Revised 2026-12-18: anchors refreshed after the MMCA.Common v1.342.0 and v1.343.0 releases; no decision changed.
 ## Context
 Every mutable aggregate in the framework is edited through a load-modify-save handler: the update use
 case fetches the tracked entity, applies the request, and calls `SaveChangesAsync`. With one shared
@@ -50,7 +51,7 @@ stale update fails inside the UPDATE statement.
   row can be reached without a second generic parameter. EF configures the property on **every**
   non-owned `IAuditableEntity` in `ConfigureConcurrencyTokens`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:142`,
-  called from `OnModelCreating` at `ApplicationDbContext.Model.cs:160`). The mapping keys on the
+  called from `OnModelCreating` at `ApplicationDbContext.Model.cs:167`). The mapping keys on the
   engine's declared capability
   (`Engine.Capabilities.RowVersion == RowVersionStrategy.StoreGenerated`, `:145`) rather than on the
   provider: SQL Server, the one engine declaring `StoreGenerated`, maps it to a server-generated
@@ -236,7 +237,7 @@ stale update fails inside the UPDATE statement.
   including a non-concurrency conflict a handler reports through the `Result` channel. A thrown
   `DbUpdateException` other than `DbUpdateConcurrencyException` (`:181`) is not touched: it leaves
   the filter unhandled and the global `DbUpdateExceptionHandler`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:165`) still answers 409
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:166`) still answers 409
   (`DbUpdateExceptionHandler.cs:59`). The response keeps its original problem details
   and error codes, so the cause is still readable in the body, but one class of conflict wears a
   status code naming a precondition the client did not actually violate. The alternative, a dedicated
@@ -544,6 +545,18 @@ Cosmos `OnModelCreating` range grew by one line.
    `ApplicationDbContext.Model.cs:160` inside `OnModelCreating` at `:151`;
    `CosmosDbContext.OnModelCreating` at `CosmosDbContext.cs:119-147` (no `base.OnModelCreating`
    call, with the reason at `:139-144`, and no `ConfigureConcurrencyTokens` call). Anchors inside
+   earlier Revisions are left as recorded.
+
+## Revision (2026-12-18)
+Re-verified against current source. No decision changed: the token mapping, the header-only
+transport, the three status codes, the original-value stamp and the Cosmos gap all hold as written.
+Only two anchors cited in the live sections had moved.
+
+1. Anchors re-verified against current source: `ConfigureConcurrencyTokens` is called at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:167`
+   inside `OnModelCreating` at `:158` (its declaration stays at
+   `ApplicationDbContext.QueryFilters.cs:142`); the `DbUpdateExceptionHandler` registration is at
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:166`. Anchors inside
    earlier Revisions are left as recorded.
 
 ## Related

@@ -40,6 +40,10 @@ an entity with a generated key to Cosmos also means dropping the attribute and a
 its factory), and the work list for adding an engine is stated.
 Revised 2026-12-08: anchors refreshed after the Common v1.340.0 release (the v1.324.0
 `CosmosIntIdValueGenerator` removal now sits at `MMCA.Common/CHANGELOG.md:512`).
+Revised 2026-12-18: a multi-database host names its shared database through the top-level
+`ConnectionStrings` section (a `DataSources:Default` entry is reserved and fails startup), and
+cross-source consistency through the outbox is stated as conditional on the outbox being enabled
+([ADR-100](100-outbox-opt-in-resolved-from-messaging-mode.md)).
 
 ## Context
 ADR-006 (database-per-service) splits storage along the **Name** axis: several physically separate
@@ -129,9 +133,12 @@ per entity configuration.
    (outbox, inbox, scheduled jobs, audit trail) that resolve to the `Default` name
    (`Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceResolver.cs:262-297`).
    Several distinct databases with no top-level value leave `Default` empty, since there is no single
-   answer: a genuinely multi-database host names the one it wants shared by adding a
-   `DataSources:Default` entry. Logical names with no entry for an engine collapse onto that engine's
-   `Default`; engines never collapse into each other. `EntityDataSourceRegistry` (and the
+   answer: a genuinely multi-database host names the one it wants shared through the top-level
+   `ConnectionStrings` section. A `DataSources:Default` entry is not an alternative: the name is
+   reserved in any casing, and the settings constructor throws an `InvalidOperationException` for it
+   (`Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourcesSettings.cs:34-39`).
+   Logical names with no entry for an engine collapse onto that engine's `Default`; engines never
+   collapse into each other. `EntityDataSourceRegistry` (and the
    `DataSourceService` facade) map every entity to its physical source in one reflection pass, built
    lazily on first access and rescanned once on a lookup miss
    (`Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/EntityDataSourceRegistry.cs:16-18`,
@@ -139,7 +146,14 @@ per entity configuration.
 5. **Cross-engine relationships auto-degrade.** `CrossDataSourceDegradeConvention` removes FK constraints
    and navigations whose ends live in different physical sources (which now includes different engines);
    scalar FK columns plus a compensating index survive. Runtime joins flow through `INavigationPopulator`
-   (ADR-002); cross-source consistency flows through the outbox (ADR-003) for every relational engine.
+   (ADR-002); cross-source consistency flows through the outbox (ADR-003) for every relational engine
+   when the outbox is enabled: by default it is on for a broker transport and off for the in-process
+   one (ADR-100,
+   `Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:187`). With it off, no
+   engine writes outbox rows and an asynchronous save dispatches every event it captured in-process
+   with no retry (`DomainEventSaveChangesInterceptor.cs:319-325`, `:125-134`,
+   `MessageBusSettings.cs:174-176`); a synchronous save dispatches nothing and leaves its events on
+   the aggregate for a later asynchronous save (`DomainEventSaveChangesInterceptor.cs:137-160`).
    A Cosmos-backed aggregate has no outbox (see item 6).
 6. **Cosmos specifics.** All of a module's entities share one container (so intra-module relationships
    and the navigation populators work), the entity Id is the partition key and is never generated
@@ -186,7 +200,8 @@ per entity configuration.
 - **No cross-engine JOINs, FKs, or transactions.** This is the ADR-006 cost made sharper: across engines
   it is a hard limit, not a deployment choice. A query spanning engines (for example a public-session
   read that needs published-event Ids from a relational source) must be split into per-engine steps
-  rather than one LINQ query, and consistency across relational engines is eventual via the outbox. The
+  rather than one LINQ query, and consistency across relational engines is eventual via the outbox,
+  which an in-process host has to opt into (ADR-100). The
   `CrossSourceSpecification` helper makes that split engine-portable (resolve principal keys, then filter
   by `FK IN (keys)` with no navigation), and the `SpecificationsDoNotNavigateToOtherEntities` fitness
   rule (the `specifications` category in ADR-015) fails the build if a parameterless specification's
@@ -216,7 +231,7 @@ per entity configuration.
 ADR-006 (database-per-service: the **Name** axis this ADR's **Engine** axis is orthogonal to; they share
 `DataSourceKey`), ADR-002 (navigation populators bridge the relationships the degrade convention strips
 across sources), ADR-003 (the outbox is the cross-source, and cross-relational-engine, consistency
-mechanism; Cosmos has none),
+mechanism; Cosmos has none), ADR-100 (the outbox is on by default only for a broker transport),
 ADR-113 (PostgreSQL as the fourth engine: provider, naming conventions, and migrations).
 
 ## Revision (2026-08-29): engine substitution for a single-engine host
@@ -472,3 +487,34 @@ as written.
    `CosmosDataSourceEngine.cs:44` and resolver lines `:96`/`:127-128`; the current lines are
    `:123-127`, `:237-285`, `:55`, `:43` and `:97`/`:128-129`, as the live sections already cite.
    Cosmos `SubstitutionPriority` is at `CosmosDataSourceEngine.cs:27`.
+
+## Revision (2026-12-18)
+
+Re-verified against current source. The engine registry, the engine-delegated mapping, the
+default-seed rule, the Cosmos key rule and the relational-only outbox gate all behave as described.
+Two statements in the live sections were wrong or too broad and are corrected: how a multi-database
+host names its shared database, and when the outbox carries cross-source consistency.
+
+1. Decision item 4 no longer tells a multi-database host to add a `DataSources:Default` entry. That
+   name is reserved, compared case-insensitively, and the `DataSourcesSettings` constructor throws an
+   `InvalidOperationException` for it
+   (`Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourcesSettings.cs:34-39`),
+   so a host that followed the old text failed at startup. The shared database is named through the
+   top-level `ConnectionStrings` section (`DataSourceResolver.cs:252-255`). The rejection is pinned by
+   `Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/DataSourceResolverTests.cs:133-144`.
+2. Decision item 5, the Trade-offs and Related now say that cross-source consistency flows through the
+   outbox only when the outbox is enabled. An unset `MessageBus:EnableOutbox` resolves to on for a
+   broker transport and off for the in-process one
+   (`Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:187`, ADR-100). With it
+   off, a save writes no outbox rows on any engine. An asynchronous save dispatches every event it
+   captured in-process (`DomainEventSaveChangesInterceptor.cs:283`, `:319-325`, `:125-134`), and a
+   failed handler is logged and not retried (`MessageBusSettings.cs:174-176`). A synchronous save
+   cannot await the dispatcher, so it leaves its events on the aggregate for a later asynchronous
+   save (`DomainEventSaveChangesInterceptor.cs:137-160`), pinned by
+   `Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Interceptors/DomainEventSaveChangesInterceptorOutboxDisabledTests.cs:118-133`.
+3. Anchors re-verified against current source: the `CosmosIntIdValueGenerator` removal is in the
+   `[1.324.0]` section of `MMCA.Common/CHANGELOG.md`, cited here by section because each release adds
+   entries above it and moves the line the 2026-12-08 notes give; `DataSourceResolver.cs:262-297`
+   (`ResolveDefaultSeed`); `EntityTypeConfiguration.cs:78` (the engine mapping call);
+   `DomainEventSaveChangesInterceptor.cs:283` (outbox-write gate) and `:148-149` (synchronous save
+   path); `BrokerEventBus.cs:70-77` (the non-relational refusal).

@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -266,7 +267,8 @@
           Revised 2026-10-26: anchors refreshed after the live poll open handler and question submit handler moved.
           Revised 2026-10-28: the moderation handler&#39;s queue writes (one unconditional event write plus a Pending-count write only for an approved or dismissed Pending question, not one write per branch), with the live poll close and moderation handler anchors refreshed.
           Revised 2026-11-23: the <code>ITransactional</code> premise narrowed to the four enqueuing commands (the ticket roster commands in Engagement do implement it), with the scoring trigger, scoring handler, queue registration, drain processor registration, upvote handler and live poll open handler anchors refreshed.
-          Revised 2026-12-06: the live queue coalesces tallies latest-wins (one slot per key, resolved by the drain), <code>DropOldest</code> becomes the last resort for a stuck drain, and the Rationale no longer claims ordering (no delivery order is promised; clients drop a stale tally by <code>TalliedAtTicks</code>), with queue, drain, scoring and handler anchors refreshed.</p>
+          Revised 2026-12-06: the live queue coalesces tallies latest-wins (one slot per key, resolved by the drain), <code>DropOldest</code> becomes the last resort for a stuck drain, and the Rationale no longer claims ordering (no delivery order is promised; clients drop a stale tally by <code>TalliedAtTicks</code>), with queue, drain, scoring and handler anchors refreshed.
+          Revised 2026-12-18: anchors refreshed after ADC&#39;s MMCA.Common v1.343.0 bump moved the ticket roster commands.</p>
           <h2 id="context">Context</h2>
           <p>ADR-052 ran two different kinds of work through one mechanism: ephemeral broadcasts that must not
           put a gRPC round trip on the hot path of a vote, and an AI scoring pass that takes minutes and issues
@@ -394,7 +396,7 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TransactionalCommandDecorator.cs:30-31</code>,
           marker at <code>.../UseCases/Markers/ITransactional.cs:6</code>); none of the four enqueuing commands
           implements it (the Engagement commands that do are the ticket roster ones, for example
-          <code>.../Tickets/UseCases/DeleteRoster/DeleteTicketRosterCommand.cs:10</code>), so for these handlers
+          <code>.../Tickets/UseCases/DeleteRoster/DeleteTicketRosterCommand.cs:11</code>), so for these handlers
           <code>SaveChangesAsync</code> <strong>is</strong> the commit. Three of the four sites get the ordering
           structurally, because a <code>MutateEntityHandlerBase</code> subclass
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:347</code>,
@@ -716,6 +718,20 @@
           scopes and <code>BestEffort</code> lines, and the live poll and moderation base declarations and queue
           writes (<code>CloseLivePollHandler.cs:24</code>, <code>:92-93</code>; <code>OpenLivePollHandler.cs:27</code>, <code>:109-110</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision, rationale and trade-offs are unchanged, and so is
+          the <code>ITransactional</code> premise (the same three ticket roster commands are the only Engagement commands
+          that implement it, and none of them enqueues a live broadcast); only line numbers moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the <code>ITransactional</code> declarations at
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Tickets/UseCases/DeleteRoster/DeleteTicketRosterCommand.cs:11</code>
+          (also in the Decision), <code>.../Tickets/UseCases/LinkExistingAccounts/LinkExistingAccountsCommand.cs:12</code>
+          and <code>.../Tickets/UseCases/StartRosterImport/StartTicketRosterImportCommand.cs:19</code>; and the
+          framework hosted services the 2026-10-01 and 2026-10-06 revisions cite, now registered at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:307</code>
+          (<code>OutboxProcessor</code>), <code>.../DependencyInjection.Jobs.cs:186</code> (<code>InternalCommandProcessor</code>) and
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:156</code> (<code>WarmupHostedService</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="114-internal-commands-durable-job-queue.html">ADR-114</a> (the durable, leased, retrying queue that owns
           expensive and must-run work),
@@ -750,6 +766,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

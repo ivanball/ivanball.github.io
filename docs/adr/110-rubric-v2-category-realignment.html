@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -274,7 +275,9 @@
           line, and the messaging rationale no longer names MassTransit, which left MMCA.Common in v1.316.0.
           Revised 2026-12-08: evidence dates for MMCA.Common and MMCA.ADC moved to the 2026-12-06 re-scores
           at v1.338.0 with every cited value unchanged, and only MMCA.Store&#39;s headers still carry a facts
-          re-verification line.</p>
+          re-verification line. Revised 2026-12-18: evidence dates for all three repos moved to the 2026-12-08
+          re-scores at v1.341.0 with every cited value unchanged, and no scorecard or backlog header carries a
+          facts re-verification line any more.</p>
           <h2 id="context">Context</h2>
           <p>The 34-category Architecture Evaluation Criteria
           (<code>Website/docs-src/governance/ArchitectureEvaluationCriteria.md</code>) is the only basis on which the
@@ -318,7 +321,7 @@
           and stating the scope-out in the scorecard&#39;s N/A note (Sigma-weight 79). MMCA.Common was scoped
           out the same way at the rebase and is no longer: it scores the category from 2026-09-11, first at
           M2/I5 when <code>MMCA.Common.AI</code> shipped under <a href="120-governed-chat-client-boundary.html">ADR-120</a>, and at
-          M3/I6 from 2026-09-15 (M4/I8 as of 2026-12-06, <code>Website/docs-src/governance/common-ArchitectureScorecard.md:80</code>), so its weight-2 row rejoined both denominators (Sigma-weight 82).
+          M3/I6 from 2026-09-15 (M4/I8 as of 2026-12-08, <code>Website/docs-src/governance/common-ArchitectureScorecard.md:80</code>), so its weight-2 row rejoined both denominators (Sigma-weight 82).
           MMCA.ADC scores it: its AI
           session-scoring feature calls the Anthropic Messages API in production, so the weight-2 category
           is live in both of its denominators from the 2026-09-04 re-score
@@ -349,10 +352,10 @@
           its weight-2 row re-enters both denominators and its sum returns to 81. Since the rebase, every
           repo has re-scored section 10 against the v2 criteria, so no row carries a merged-prior figure:
           MMCA.Common re-scored it on 2026-09-04 and confirmed it, and its row reads M4/I8 after the
-          2026-12-06 re-score (<code>Website/docs-src/governance/common-ArchitectureScorecard.md:74</code>); MMCA.Store&#39;s row reads M3/I8
-          (<code>Website/docs-src/governance/store-ArchitectureScorecard.md:53</code>, evidence as of 2026-11-23); MMCA.ADC&#39;s
+          2026-12-08 re-score (<code>Website/docs-src/governance/common-ArchitectureScorecard.md:74</code>); MMCA.Store&#39;s row reads M3/I8
+          (<code>Website/docs-src/governance/store-ArchitectureScorecard.md:51</code>, evidence as of 2026-12-08); MMCA.ADC&#39;s
           row scores it on the v2 criteria at M3/I8 (<code>Website/docs-src/governance/adc-ArchitectureScorecard.md:74</code>,
-          evidence as of 2026-12-06 per <code>:5</code>). MMCA.Common&#39;s section 16 scope-out ended on 2026-09-11, taking its sum to 82.</p>
+          evidence as of 2026-12-08 per <code>:5</code>). MMCA.Common&#39;s section 16 scope-out ended on 2026-09-11, taking its sum to 82.</p>
           </li>
           <li><p><strong>Landing order.</strong> The rubric, the three scorecards, the three backlogs, and this record land in
           one Website PR, because the workflow reads its category list from the scorecard rows and a rubric
@@ -379,10 +382,8 @@
           <li>The index trend line carries a denominator change. The headers recorded both the old and the
           new fractions only in the 2026-09-04 cycle where it happened (the rubric v2 PR, Website <code>b697c84</code>,
           and the same-day MMCA.ADC re-score, Website <code>994fad9</code>); today both the scorecard and the backlog
-          headers carry the current fractions alone, with the evidence date and the framework pin (MMCA.Store&#39;s
-          scorecard and backlog headers also carry a separate &quot;Facts re-verified&quot; line naming the later
-          framework version at which the scores were re-checked unchanged; MMCA.Common&#39;s and MMCA.ADC&#39;s
-          carry none), and only the scorecard adds the rubric version (no backlog header names one),
+          headers carry the current fractions alone, with the evidence date and the framework pin, and only
+          the scorecard adds the rubric version (no backlog header names one),
           so a cross-boundary comparison has to read the scorecard&#39;s version line rather than a header note.</li>
           <li>§10 is scored at carried figures that were earned against different criteria until the first
           re-score, which the row says explicitly. Store&#39;s §10 sits at implementation 8, so its
@@ -567,6 +568,38 @@
           <code>store-ArchitectureScorecard.md:5</code>, <code>:7</code>, <code>:53</code>, <code>:59</code>; <code>common-RemediationBacklog.md:3</code>;
           <code>adc-RemediationBacklog.md:3</code>; <code>store-RemediationBacklog.md:3</code>, <code>:5</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision, the 34-category numbering, the section 10 and
+          section 16 replacements, the three weight sums and every scored value this record cites are
+          unchanged; what moved is the evidence date of all three scorecards and backlogs, the facts
+          re-verification line MMCA.Store&#39;s headers no longer carry, and the line positions of the MMCA.Store
+          rows, the article Notes and the messaging evidence.</p>
+          <ol>
+          <li>All three repos were re-scored on 2026-12-08 at v1.341.0, still on rubric version 2
+          (<code>Website/docs-src/governance/common-ArchitectureScorecard.md:5</code>, <code>adc-ArchitectureScorecard.md:5</code>,
+          <code>store-ArchitectureScorecard.md:5</code>; backlogs <code>common-RemediationBacklog.md:3</code>,
+          <code>adc-RemediationBacklog.md:3</code>, <code>store-RemediationBacklog.md:3</code>), so they share one evidence date
+          and one framework version. Items 2 and 5 of the Decision now carry the 2026-12-08 date.</li>
+          <li>The values are unchanged: MMCA.Common section 10 weight 3, M4/I8, 12/24
+          (<code>common-ArchitectureScorecard.md:74</code>) and section 16 weight 2, M4/I8, 8/16 (<code>:80</code>), Sigma-weight
+          82 (<code>:104</code>, 328/4 at <code>:9</code>); MMCA.ADC section 10 weight 3, M3/I8, 9/24
+          (<code>adc-ArchitectureScorecard.md:74</code>) and section 16 weight 2, M4/I9, 8/18 (<code>:80</code>), Sigma-weight 81
+          (324/4 at <code>:9</code>, weight total 81 at <code>adc-RemediationBacklog.md:3</code>); MMCA.Store section 10 weight 3,
+          M3/I8, 9/24 (<code>store-ArchitectureScorecard.md:51</code>) and section 16 N/A (<code>:57</code>), Sigma-weight 79
+          (<code>:82</code>, 316/4 at <code>:9</code>).</li>
+          <li>No scorecard or backlog header in any of the three repos carries a &quot;Facts re-verified&quot; line. The
+          first Trade-offs bullet no longer describes one.</li>
+          <li>Anchors re-verified against current source: <code>common-ArchitectureScorecard.md:5</code>, <code>:9</code>, <code>:74</code>,
+          <code>:80</code>, <code>:104</code>; <code>adc-ArchitectureScorecard.md:5</code>, <code>:9</code>, <code>:74</code>, <code>:80</code>;
+          <code>store-ArchitectureScorecard.md:5</code>, <code>:9</code>, <code>:51</code>, <code>:57</code>, <code>:82</code>; <code>common-RemediationBacklog.md:3</code>;
+          <code>adc-RemediationBacklog.md:3</code>; <code>store-RemediationBacklog.md:3</code>;
+          <code>Website/docs-src/articles/feature-flags-cqrs-pipeline.md:401</code> (Notes from <code>:312</code>);
+          <code>architecture-fitness-functions.md:174</code> (the body sentence), <code>:819-821</code> (Notes from <code>:643</code>);
+          <code>34-category-architecture-rubric.md:61</code>; <code>ArchitectureEvaluationCriteria.md:768</code>;
+          <code>Docs/Planning/Drift/DriftAnalysis-prompt.md:158</code>, <code>:164</code> (the latter still reading N/A in both
+          apps); <code>MMCA.Common/CHANGELOG.md:754-756</code> (MassTransit removed in v1.316.0);
+          <code>MMCA.Common/Directory.Packages.props:172-175</code> (broker transports over the vendor SDKs, ADR-118).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -587,6 +620,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

@@ -26,6 +26,7 @@ Revised 2026-11-23: the client backoff is recorded as 0.5s / 1s / 2s plus up to 
 Revised 2026-11-30: the `Result` dispatch bullet no longer names a domain exception type that MMCA.Common v1.323.0 removed; see Revision below.
 Revised 2026-12-06: `ChildEntityServiceBase` join POSTs are keyed and every join call is retried (the "outside `RetryPolicy`, no key" bullet and two trade-offs were wrong), `SendRequestAsync` is recorded on the root with non-CRUD services dispatching through it, a `CommitOutcomeUnknown` 500 is recorded as never retried by either layer, `GetAllAsync`'s paged re-read past the server page cap is recorded, the `ChildEntityServiceBase` count is three and the ADC list-page split is six direct and seven through `EventFilteredListPageBase`, and anchors are refreshed; see Revision below.
 Revised 2026-12-08: the per-circuit UI state rule is recorded as running in all four repos (Helpdesk declares a subclass), Common's `ApiFileFetcher` is recorded as running its GET through `IdempotentReadRetry`, the list-page base is cited across its partial files, and anchors are refreshed; see Revision below.
+Revised 2026-12-18: Store's guest-cart merge is recorded as single-flight and four ADC reads (the speaker, event and category-item lookups and `LiveEventService`) as memoized per scope, the quote path is cited in its new `CartStateService.Quote.cs` partial, and anchors are refreshed; see Revision below.
 
 ## Context
 ADR-034 decided the **server** half of entity data access: a generic controller base with a dynamic
@@ -142,7 +143,7 @@ Client-side entity data access goes through one hand-written base hierarchy in `
   it, `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:115`; the default resilience
   handler that call adds to every factory client, `:83`, is taken back off this one client by
   `AddMmcaBlazorWebHost`, `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:108`,
-  through `RemoveApiClientResilienceHandler`, `:263`,
+  through `RemoveApiClientResilienceHandler`, `:278`,
   so every render mode runs one 90 s `HttpClient.Timeout` under these retries), stamps each transport failure that passes through it with the request's replay safety
   (`.../MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:178`, in the catch at `:174`, through `MarkReplaySafety`,
   `AuthenticatedServiceBase.cs:347-348`, under `ReplaySafeDataKey`, `:336`). `IsRetryableException`
@@ -199,8 +200,8 @@ Client-side entity data access goes through one hand-written base hierarchy in `
   ([ADR-013](013-result-pattern.md)). This replaces the earlier arrangement, in which the client
   pulled the domain wording out of the ProblemDetails body and **rethrew** it as a domain exception
   before falling back to `EnsureSuccessStatusCode`: that helper is deleted, not deprecated, and the
-  framework no longer ships a domain exception type for a client to rethrow into
-  (`MMCA.Common/CHANGELOG.md:549`). `ChildEntityServiceBase` dispatches through the same
+  framework no longer ships a domain exception type for a client to rethrow into (removed in
+  v1.323.0, `MMCA.Common/CHANGELOG.md:657`). `ChildEntityServiceBase` dispatches through the same
   `SendRequestAsync` (`.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:45`, `:61`, `:83`).
 - **Join entities use `ChildEntityServiceBase`**
   (`.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:20`), the many-to-many sibling: two
@@ -255,8 +256,14 @@ Client-side entity data access goes through one hand-written base hierarchy in `
   `.../Services/Events/EventLookupService.cs:79`,
   `.../Services/Categories/CategoryItemLookupService.cs:93`, and
   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Lookups/SessionLookupService.cs:74,94`)
-  plus `.../Services/SessionLive/LiveEventService.cs:58` and
-  `.../Services/HappeningNow/NowNextService.cs:26`. In Store, five across three files: four in its
+  plus `.../Services/SessionLive/LiveEventService.cs:104` and
+  `.../Services/HappeningNow/NowNextService.cs:26`. Four of those six services hold the read in a
+  per-scope `ScopedMemo`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ScopedMemo.cs:33`), so every caller in
+  the scope shares one retried read and a successful result is reused: for 5 minutes in
+  `SpeakerLookupService` (`:40`, `:42`), `EventLookupService` (`:41`, `:43`) and
+  `CategoryItemLookupService` (`:26`, `:28`), and for 60 seconds in `LiveEventService` (`:39`, `:50`).
+  In Store, five across three files: four in its
   two Sales lookup services
   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/CustomerLookupService.cs:44,96`
   and `.../Services/Lookups/ProductVariantLookupService.cs:44,94`), which enrich the admin grids
@@ -341,16 +348,22 @@ in Engagement, five in Conference (four files:
 (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/CustomerLookupService.cs:33`,
 see the `IdempotentReadRetry` bullet), `CartStateService`
 (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/ShoppingCarts/CartStateService.cs:48`,
-base at `:58`), which sends its writes mostly through the inherited `SendRequestAsync` (for example
-`:155`, `:286`, `:564`; the inherited `RetryPolicy` is still run by hand at `:381`, `:436` and
-`:740`) and uses `NewIdempotencyKey()` under the same rule: one key per add request, reused by
-every attempt (`:561` in `SendAddItemAsync`, `:555`, which runs once per user add at `:116` and
-once per line, `:625`, when `MergeGuestCartAsync`, `:587`, merges a guest cart; `:282` per
-checkout, shared by the checkout PUT at `:286` and the payment POST at `:318`). It also mints one
-per quote request in `FetchQuoteAsync` (`:722`, the key at `:739`, sent through
-`CheckoutApiService.QuoteRequest`, `:742`), but that key is not a dedup key: the quote writes
-nothing, its endpoint is `[NonIdempotent]` and the server ignores the key and re-prices on every
-attempt, so the key only lets the client retry policy resend the POST (`:737-738`).
+base at `:58`, a partial class whose quote path sits in `CartStateService.Quote.cs`), which sends its
+writes mostly through the inherited `SendRequestAsync` (for example `:155`, `:286`, `:558`; the
+inherited `RetryPolicy` is still run by hand at `:381`, `:430` and
+`CartStateService.Quote.cs:86`) and uses `NewIdempotencyKey()` under the same rule: one key per add
+request, reused by every attempt (`:555` in `SendAddItemAsync`, `:549`, which runs once per user add
+at `:116` and once per line, `:619`, when `MergeGuestCartCoreAsync`, `:606`, merges a guest cart;
+`:282` per checkout, shared by the checkout PUT at `:286` and the payment POST at `:318`). The key
+does not dedup two merges of the same bag, since each would mint its own, so `MergeGuestCartAsync`
+(`:581`) is single-flight: concurrent callers for one customer await the merge already running
+(`:586-588`) instead of sending the lines again. The service also mints one key per quote request in
+`FetchQuoteAsync` (`CartStateService.Quote.cs:68`, the key at `:85`, sent through
+`CheckoutApiService.QuoteRequest`, `:88`), but that key is not a dedup key: the quote writes
+nothing, its endpoint is `[NonIdempotent]`
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrderQuotesController.cs:37`) and
+the server ignores the key and re-prices on every attempt, so the key only lets the client retry
+policy resend the POST (`CheckoutApiService.cs:59-62`).
 `CheckoutApiService`
 (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Checkout/CheckoutApiService.cs:23`,
 base at `:26`) mints one key per keyed guest action, three in all: order placement
@@ -1037,6 +1050,37 @@ split across partial files, and anchors moved.
    call `:96`, `CatalogBrowse.razor.cs` inject `:30` and loads `:211`, `:285`;
    `OrganizerFeedbackService.cs` base clauses `:16` and `:58`; and the removal of the client
    rethrow exception types at `MMCA.Common/CHANGELOG.md:549`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The hierarchy, the retry policy, the idempotency-key mint, the
+`Result` dispatch, the `IdempotentReadRetry` call sites (twelve in nine files), the twenty list-page
+inheritors and the list-page contract are unchanged. Sharing behavior in five app services, most of it
+older than this revision, is now recorded; one service was split across partial files, and anchors
+moved.
+
+1. **Store's guest-cart merge is single-flight**, which earlier revisions did not record.
+   `MergeGuestCartAsync`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/ShoppingCarts/CartStateService.cs:581`)
+   starts `MergeGuestCartCoreAsync` (`:606`) only when no merge is in flight for that customer
+   (`:586-588`), so concurrent callers share one merge. The per-line add, and its one key per request,
+   is unchanged (`:619`).
+2. **`CartStateService` is a partial class.** `FetchQuoteAsync` is in `CartStateService.Quote.cs:68`
+   (key `:85`, hand-run `RetryPolicy` `:86`, `QuoteRequest` `:88`). The reason its key is retry-only is
+   now cited where it is stated, at `CheckoutApiService.cs:59-62` and the `[NonIdempotent]` attribute
+   at `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrderQuotesController.cs:37`.
+3. **Four ADC reads are memoized per scope.** Their `IdempotentReadRetry` GETs run behind a
+   `ScopedMemo` that reuses a successful read. Three hold it for 5 minutes, which earlier revisions did
+   not record, under `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/`:
+   `Speakers/SpeakerLookupService.cs:40-43`, `Events/EventLookupService.cs:41-44` and
+   `Categories/CategoryItemLookupService.cs:26-29`. The fourth is new:
+   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/SessionLive/LiveEventService.cs:50`
+   holds its published events read (`:104`) for 60 seconds (`:39`).
+4. Anchors re-verified against current source: `RemoveApiClientResilienceHandler`
+   `BlazorWebHostExtensions.cs:278` (call `:108` holds); in `CartStateService.cs` the
+   `SendAddItemAsync` dispatch `:558` (method `:549`, key `:555`) and the variant-enrichment
+   `RetryPolicy` `:430` (cart read `:381` holds); the v1.323.0 removal of the domain exception types
+   `MMCA.Common/CHANGELOG.md:657`; and the `DataGridListPageBase` partial-file anchors in the
+   list-page section, which all hold.
 
 ## Related
 [ADR-034](034-generic-entity-query-layer.md) (the server surface this contract calls, and the filter

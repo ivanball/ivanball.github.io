@@ -11,6 +11,8 @@ is re-justified (a file extension exempts nothing; `/service-worker.js` is count
 Revised 2026-12-06: Helpdesk is no longer described as CSP-free or limiter-free (it enforces the
 framework's static CSP, which forbids inline script in every environment, and runs the UI limiter),
 so the no-inline-script constraint and the limiter reasoning cover all three hosts; anchors
+refreshed. Revised 2026-12-18: the rejected native Windows head names its target without a .NET
+version (the ADC and Store heads follow `MmcaNet`), and the shared-pipeline and Helpdesk anchors are
 refreshed.
 
 ## Context
@@ -40,9 +42,9 @@ Three properties of the hosts constrain how a service worker may behave:
   environment).** On ADC and Store, `BlazorCspPolicyProvider`
   emits `default-src 'self'` and `script-src 'self' 'wasm-unsafe-eval'`, adding `'unsafe-inline'` in
   Development only (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs:101-102`),
-  and both hosts register it through `AddMmcaBlazorWebHost` (`BlazorWebHostExtensions.cs:156`).
+  and both hosts register it through `AddMmcaBlazorWebHost` (`BlazorWebHostExtensions.cs:159`).
   Helpdesk registers the security headers itself
-  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:35`, `Program.cs:84`) and so
+  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:36`, `Program.cs:104`) and so
   enforces the framework's static default policy, which carries the same `default-src 'self'` and
   `script-src 'self' 'wasm-unsafe-eval'` with no `'unsafe-inline'` in `script-src` in any environment
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:67-72`); its
@@ -65,10 +67,10 @@ MMCA.Common.UI.Web ships the mechanism; each host supplies its own identity.
    The script is an embedded resource, and the endpoint writes the package's informational version
    into it, so every framework release is a byte change the browser installs on its next update
    check. The shared `UseMmcaBlazorWebPipeline` maps it right after `MapStaticAssets()`
-   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:215-216`),
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:230-231`),
    so ADC and Store get the endpoint from that one pipeline call; Helpdesk, which does not use the
    shared pipeline, maps it itself after its own `MapStaticAssets()`
-   (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:102`, `Program.cs:106`).
+   (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:122`, `Program.cs:126`).
 2. **The worker handles GET navigations only** and never caches a page or response other than the
    precached offline page (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Pwa/service-worker.js:40`,
    `service-worker.js:16-17`). Each navigation goes to the network, with navigation preload enabled
@@ -101,9 +103,9 @@ and worker: neither the Blazor policy nor Helpdesk's static default declares `ch
 `worker-src` or `manifest-src`, so the manifest falls back to `default-src 'self'` and the worker
 to `script-src 'self' 'wasm-unsafe-eval'` (`BlazorCspPolicyProvider.cs:101-110`,
 `SecurityHeaders.cs:67-69`). The UI limiter runs on every host (ADC and Store through
-`BlazorWebHostExtensions.cs:187`, Helpdesk through its own `AddUiRateLimiting` and
-`UseUiRateLimiting`, `MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:34`,
-`Program.cs:87`). It exempts a request from both limiters by path prefix (`/health`, `/alive`,
+`BlazorWebHostExtensions.cs:202`, Helpdesk through its own `AddUiRateLimiting` and
+`UseUiRateLimiting`, `MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:35`,
+`Program.cs:107`). It exempts a request from both limiters by path prefix (`/health`, `/alive`,
 `/_framework`, `/_content`, `/hubs`, plus the proxied `{SameOriginApiProxy:PathPrefix}/hubs`) or
 because its endpoint is a real static asset; a file extension alone exempts nothing
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:58`,
@@ -157,9 +159,10 @@ device.
 
 ## Alternatives rejected
 - **A native Windows desktop head (MAUI WinUI), weighed 2026-10-26.** The MAUI head already compiles
-  for `net10.0-windows10.0.19041.0`, but shipping it means MSIX packaging and signing, a WNS push
-  provider, Windows Hello and a Windows OAuth flow for one consumer, all to duplicate the web UI.
-  Revisit if a consumer needs offline-first data or OS integration a browser cannot provide.
+  for `windows10.0.19041.0` on a Windows build machine, but shipping it means MSIX packaging and
+  signing, a WNS push provider, Windows Hello and a Windows OAuth flow for one consumer, all to
+  duplicate the web UI. Revisit if a consumer needs offline-first data or OS integration a
+  browser cannot provide.
 - **Caching static assets or pages in the worker (cache-first or stale-while-revalidate), weighed
   2026-10-26.** The framework's fingerprinted static assets are already immutable in the HTTP cache,
   so a worker cache adds a second source of truth for no speed gain, and caching navigations leaks
@@ -298,3 +301,24 @@ the Helpdesk scoping of the CSP and rate-limiter statements, which no longer hol
    `:24-26`, `:30`, `:38-42`, `:46-47`, `pwa-register.js:5`, `ServiceWorkerEndpointTests.cs:45` and
    `:50-51`, and ADC `App.razor:38-40`, `:63`, `:81` and Store `App.razor:56` unchanged. The dated
    anchors inside the earlier revisions stay as written.
+
+## Revision (2026-12-18)
+Re-verified against current source. The mechanism is unchanged: the endpoint, the worker (GET
+navigations only, only the offline page cached), the register script, the kill switch, the
+host-owned identity, the CSP and rate-limiter reasoning and the shared-pipeline adoption on ADC and
+Store read as written. What moved is one framework version in a rejected alternative, plus anchors.
+
+1. **The native Windows head is not tied to `net10.0`.** The MAUI heads declare
+   `$(MmcaNet)-windows10.0.19041.0`, added only on a Windows build machine
+   (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:9`,
+   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MMCA.Store.UI.csproj:9`), and `MmcaNet` defaults to
+   `net11.0` in ADC (`MMCA.ADC/Directory.Build.props:17`) and `net10.0` in Store
+   (`MMCA.Store/Directory.Build.props:14`). The first Alternatives bullet now names the Windows
+   target without a .NET version; the reasons for rejecting it are unaffected.
+2. Anchors re-verified against current source: `BlazorWebHostExtensions.cs:156` -> `:159`
+   (`AddCommonBlazorCsp`), `:187` -> `:202` (`UseUiRateLimiting`) and `:215-216` -> `:230-231`
+   (`MapStaticAssets`, `MapCommonServiceWorker`), with `:123-124` and `:134` unchanged; Helpdesk
+   `Program.cs:34` -> `:35` (`AddUiRateLimiting`), `:35` -> `:36` (`AddCommonSecurityHeaders`),
+   `:84` -> `:104` (`UseCommonSecurityHeaders`), `:87` -> `:107` (`UseUiRateLimiting`), `:102` ->
+   `:122` (`MapStaticAssets`) and `:106` -> `:126` (`MapCommonServiceWorker`). The dated anchors
+   inside the earlier revisions stay as written.

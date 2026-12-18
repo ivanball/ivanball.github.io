@@ -25,18 +25,20 @@ used to add, the viewport double answers with a desktop breakpoint, the `AngleSh
 1.11.0 and is recorded as a compatibility hold, the consumer and call-site counts and the navigation
 and palette fitness bases are recorded, and anchors are refreshed. See Revision (2026-12-06) at the
 end. Revised 2026-12-08: the `AngleSharp` hold moved to 1.11.1, and anchors refreshed after
-the v1.341.0 release. See Revision (2026-12-08) at the end.
+the v1.341.0 release. See Revision (2026-12-08) at the end. Revised 2026-12-18: the helper's call-site
+count refreshed, MMCA.Common's raised bUnit wait timeout recorded, the direct `bunit` reference scoped
+to the component-test projects, and anchors refreshed. See Revision (2026-12-18) at the end.
 
 ## Context
 Three test tiers in this workspace are decided in writing and one is not. ADR-015 gates **structure**
 with NetArchTest. ADR-058 ships the **runtime conformance** suites as abstract bases in
 `MMCA.Common.Testing` and scopes itself explicitly to contracts that only a booted host can prove
-(`058-runtime-conformance-suites-as-a-package.md:19-27,35-37`). ADR-063 and ADR-092 ship the **browser**
+(`058-runtime-conformance-suites-as-a-package.md:20-29,36-39`). ADR-063 and ADR-092 ship the **browser**
 tier as Playwright contracts and deploy gates (WCAG 2.1 AA scans, Core Web Vitals budgets). Between a
 plain unit test over a handler and a Playwright run against a live stack sits the **component** tier:
 render one Blazor page or component in process, drive it, assert on its markup. That tier exists in
 all four code repos with a Blazor UI and was recorded nowhere. ADR-101 names the `Testing.*` packages only
-to keep them out of the metapackage (`101-common-metapackage.md:68-71`), which decides their packaging
+to keep them out of the metapackage (`101-common-metapackage.md:69-73`), which decides their packaging
 and nothing about the tier itself.
 
 A component test is cheap to write and expensive to set up, and the expensive part is not per test.
@@ -62,12 +64,12 @@ fixes every choice above once, in one file.
   and derived test classes call `RenderUnderTest` / `RenderAs` and never touch the version-specific
   symbols, so a move off that line changes this file and no other
   (`BunitComponentTestBase.cs:32-37`). The line is pinned at `bunit` 2.15.2 in each repo's central
-  package file (`MMCA.Common/Directory.Packages.props:330-331`,
+  package file (`MMCA.Common/Directory.Packages.props:336-337`,
   `MMCA.ADC/Directory.Packages.props:77`, `MMCA.Store/Directory.Packages.props:77`,
   `MMCA.Helpdesk/Directory.Packages.props:29`), and the
   package carries a direct `AngleSharp` reference that holds it at the central version, because the
   test helpers use AngleSharp DOM types (`MMCA.Common.Testing.UI.csproj:15-17`,
-  `MMCA.Common/Directory.Packages.props:332-339`).
+  `MMCA.Common/Directory.Packages.props:338-345`).
 - **MudBlazor services plus the ADR-067 facades, registered once.** The constructor calls
   `Services.AddMudServices()` (`BunitComponentTestBase.cs:49`) and then
   `Services.AddCommonUiFacades()` (`:56`), which is the same call the production shell makes from
@@ -124,8 +126,8 @@ fixes every choice above once, in one file.
   for the prerender boundary (`:136`), and calls `SetRendererInfo` **last** (`:139`). The rule is
   written where the helper is: `SetRendererInfo` builds and freezes the bUnit service provider, so any
   registration made after it is silently ignored and the page resolves the framework default instead
-  of the test's double (`:100-103`). Fifty-one test files across MMCA.Common, MMCA.ADC and MMCA.Store
-  call the helper today (twelve in MMCA.Common, twenty-nine in MMCA.ADC, ten in MMCA.Store, none in
+  of the test's double (`:100-103`). Fifty-four test files across MMCA.Common, MMCA.ADC and MMCA.Store
+  call the helper today (twelve in MMCA.Common, thirty-two in MMCA.ADC, ten in MMCA.Store, none in
   MMCA.Helpdesk), and the package's own `DataGridListPageTestsBase` calls it on its first render
   (`Pages/DataGridListPageTestsBase.cs:143`).
 - **The rest of the harness ships with it.** `RenderMudProviders` renders the popover, dialog and
@@ -179,11 +181,13 @@ fixes every choice above once, in one file.
   (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/BunitTestBase.cs:24,32-71`), and
   MMCA.Common's adds the layout-chrome services only its own tests render (`ThemeService`,
   `ICultureApplier`), the not-found page's always-false `IForbiddenReExecutionDetector` and a TryAdd
-  of `SignOutNavigator`, which the layout chrome and the gates sign out through
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs:18-45`). ADC Engagement and
+  of `SignOutNavigator`, which the layout chrome and the gates sign out through, and its static
+  constructor raises bUnit's static `DefaultWaitTimeout` from 1 s to 5 s, so a test that holds a
+  JSInterop call open does not lose it to the bound on a loaded machine
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs:19-53`). ADC Engagement and
   MMCA.Helpdesk have no subclass: their test classes derive from `BunitComponentTestBase` directly
   (`MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Pages/SessionLive/SessionLiveQuestionPanelTests.cs:22`,
-  `MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Pages/TicketsPageTests.cs:27`).
+  `MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Pages/TicketsPageTests.cs:28`).
 
 Every consumer project sits in a gating CI set, so the tier runs on every pull request rather than
 on a schedule: ADC's and Store's six UI test projects and two architecture projects through their CI
@@ -233,15 +237,15 @@ the full solution its required build-and-test job runs (`MMCA.Helpdesk/MMCA.Help
   (`MMCA.Common.Testing.UI.csproj:18,23`), so a repo that wanted a different mocking library in its UI
   tests still takes Moq transitively, and a non-MudBlazor UI could not use this base at all.
 - **The bUnit version is pinned per repo, not by the package.** The package references `bunit` without
-  a version (`MMCA.Common.Testing.UI.csproj:15`), and every consuming test project references `bunit`
-  directly as well
+  a version (`MMCA.Common.Testing.UI.csproj:15`), and every consuming component-test project references
+  `bunit` directly as well
   (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/MMCA.ADC.Conference.UI.Tests.csproj:10`),
   so each repo's central package file names the number
-  (`MMCA.Common/Directory.Packages.props:331`, `MMCA.ADC/Directory.Packages.props:77`,
+  (`MMCA.Common/Directory.Packages.props:337`, `MMCA.ADC/Directory.Packages.props:77`,
   `MMCA.Store/Directory.Packages.props:77`, `MMCA.Helpdesk/Directory.Packages.props:29`; MMCA.Helpdesk's
   file also names `MMCA.Common.Testing.UI` at `:95`, which its UI test project references), so four
   files have to agree. The `AngleSharp` pin does not spread that way: it is named once, in
-  `MMCA.Common/Directory.Packages.props:340`, and reaches consumers transitively through the
+  `MMCA.Common/Directory.Packages.props:346`, and reaches consumers transitively through the
   package's own direct reference (`MMCA.Common.Testing.UI.csproj:17`); MMCA.Common's own UI tests
   take a direct reference as well
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/MMCA.Common.UI.Tests.csproj:14`). It is a
@@ -251,7 +255,7 @@ the full solution its required build-and-test job runs (`MMCA.Helpdesk/MMCA.Help
   It is still constrained by the `bunit` number: an `AngleSharp` that adds an interface member an
   older `bunit` build does not implement fails every `Find` with a `TypeLoadException`, which is why
   the central file's comment ties the two together and asks that the current `bunit` be confirmed
-  to load against a new version before it is raised (`MMCA.Common/Directory.Packages.props:332-339`).
+  to load against a new version before it is raised (`MMCA.Common/Directory.Packages.props:338-345`).
 
 ## Related
 [ADR-058](058-runtime-conformance-suites-as-a-package.md) (the runtime conformance tier this sits
@@ -547,5 +551,34 @@ central package file. The `AngleSharp` number and several anchors moved.
    `DependencyInjection.cs:308-310` (was `:295-299`, which now falls inside the method's XML doc
    comment), `BunitComponentTestBase.cs:49,56,85-92`,
    `MMCA.Common.Testing.UI/packages.lock.json:5-10,17-29`, `MMCA.ADC/Directory.Packages.props:77`,
+   `MMCA.Store/Directory.Packages.props:77` and `MMCA.Helpdesk/Directory.Packages.props:29,95`
+   (unchanged).
+
+## Revision (2026-12-18)
+**The decision and the mechanism are unchanged.** Re-verified against current source: `bunit` is
+still pinned at 2.15.2 in all four central package files, `AngleSharp` is still held at 1.11.1 and
+named only in MMCA.Common's central package file, and the base's constructor, freeze rule and helper
+body behave as recorded. The helper's call-site count, one subclass inventory, the scope of one
+trade-off sentence and several anchors moved.
+1. `ConfigureDataGridListPageHost` has fifty-four calling test files, not fifty-one (twelve in
+   MMCA.Common, thirty-two in MMCA.ADC, ten in MMCA.Store, none in MMCA.Helpdesk). Three ADC files
+   call it more than once: `PublicSessionListMyScheduleTests.cs` three times, `QuestionListTests.cs`
+   and `AttendeeSearchPanelRoleTests.cs` twice each. Files that name the helper only in a comment are
+   not counted.
+2. MMCA.Common's subclass has a static constructor that sets `BunitContext.DefaultWaitTimeout` to 5 s,
+   from bUnit's 1 s default
+   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs:19-24`); its inventory now
+   lists it. The shipped base does not set it, so consumer repos keep bUnit's default.
+3. The per-repo pin trade-off said every consuming test project references `bunit` directly. Only the
+   seven component-test projects do: the ADC and Store architecture test projects reference
+   `MMCA.Common.Testing.UI` without it
+   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/MMCA.ADC.Architecture.Tests.csproj:63`,
+   `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/MMCA.Store.Architecture.Tests.csproj:50`).
+   Four central package files still have to agree.
+4. Anchors re-verified against current source: `MMCA.Common/Directory.Packages.props:336-337,338-345,346`
+   (were `:330-331,332-339,340`), MMCA.Common's subclass at `BunitTestBase.cs:19-53` (was `:18-45`),
+   `MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Pages/TicketsPageTests.cs:28` (was `:27`),
+   `058-runtime-conformance-suites-as-a-package.md:20-29,36-39` (was `:19-27,35-37`),
+   `101-common-metapackage.md:69-73` (was `:68-71`), and `MMCA.ADC/Directory.Packages.props:77`,
    `MMCA.Store/Directory.Packages.props:77` and `MMCA.Helpdesk/Directory.Packages.props:29,95`
    (unchanged).

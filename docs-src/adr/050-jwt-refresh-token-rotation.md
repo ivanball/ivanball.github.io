@@ -19,7 +19,7 @@ type declares them; neither Domain analyzer ledger mentions them any more (the u
 only `#nullable enable`, `Source/Core/MMCA.Common.Domain/PublicAPI.Unshipped.txt:1`, and the shipped
 `IAuthUser` entries list only the type, `IsServiceAccount`, `PasswordHash` and `PasswordSalt`,
 `PublicAPI.Shipped.txt:20-23`), so the
-removal record survives only in Common's changelog (`MMCA.Common/CHANGELOG.md:5240`). The only callable copies left are on a
+removal record survives only in Common's changelog (`MMCA.Common/CHANGELOG.md:5349`). The only callable copies left are on a
 Common test double
 (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/UserUseCaseTestDoubles.cs:88,94`), which is
 not dead code: `DeleteUserHandlerBaseTests.cs:85` still calls `UpdateRefreshToken` on it. Beyond that,
@@ -58,7 +58,9 @@ records that login and registration issue through a private core path while the 
 successor was itself just rotated answers 409 with nothing revoked, and that ADC's `User` no longer
 overrides `Delete()` (it inherits the base soft delete); anchors refreshed. Revised 2026-12-08:
 anchors refreshed after `AuthenticationServiceBase` was split into partial files, and the rotation
-bullet's false pointer to `RevokeTokenAsync` at a historical line is removed.
+bullet's false pointer to `RevokeTokenAsync` at a historical line is removed. Revised 2026-12-18:
+anchors refreshed after later Common releases moved the changelog removal record and the
+`AddTwoFactorAuthentication` declaration.
 
 Note (2026-09-03): the body bullet on account deactivation and erasure described shipped code when this
 record was written (ADC revoked in `Delete()` and `Anonymize()`, Store in `Deactivate()` and
@@ -230,7 +232,7 @@ with a token mismatch triggering revocation.
   the virtual `ChallengeSecondFactorAsync` then falls back to `validators.TwoFactor`
   (`AuthenticationServiceBase.SignInGates.cs:50-56`, fallback at `:54-56`), which is set only when a host calls
   `AddTwoFactorAuthentication`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:48`), and ADC
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49`), and ADC
   neither calls it nor overrides the challenge. The core then issues for any account that is not a
   service account (it refuses one, `AuthenticationServiceBase.Sessions.cs:229-233`).
 
@@ -577,6 +579,18 @@ refresh path's delegation to `AuthSessionIssuer` are unchanged; what moved is wh
    `validators.TwoFactor` fallback `:54-56`; the removal record in Status
    `MMCA.Common/CHANGELOG.md:5240` (`:5171` is now unrelated). The 2026-12-06 and earlier revisions
    keep the anchors they recorded.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision, the superseded status, the lifetime defaults, the
+rotation grace window, the issuance entry points and the refresh path's delegation to
+`AuthSessionIssuer` are unchanged; only two line anchors moved.
+
+1. Anchors re-verified against current source: the removal record in Status is
+   `MMCA.Common/CHANGELOG.md:5349` (the BREAKING multi-device refresh sessions entry, which opens at
+   `:5348`; `:5240` is now unrelated), and `AddTwoFactorAuthentication` in the Decision's subclass
+   bullet is declared at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49` (was `:48`);
+   ADC still does not call it. The 2026-12-08 and earlier revisions keep the anchors they recorded.
 
 ## Related
 ADR-004 (the stateless RS256/JWKS access token this refresh flow reissues, and the algorithm pinning

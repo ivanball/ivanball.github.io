@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -278,6 +279,9 @@
           declarations and the Infrastructure persistence tests 12 methods; anchors refreshed. Revised
           2026-12-08: anchors refreshed after <code>ApplicationDbContext</code> was split into partial files by concern
           and the Infrastructure <code>DependencyInjection.cs</code> and <code>CHANGELOG.md</code> lines moved; behavior unchanged.
+          Revised 2026-12-18: Decision point 9 describes filter-strategy resolution as it stands (no
+          per-identifier registration method exists, and the strategy is instantiated on each resolve with the
+          first instance kept); anchors refreshed.
           <strong>Revisits <a href="048-primitive-identifier-type-aliases.html">ADR-048</a> and
           <a href="085-identifier-type-aliases-revisited.html">ADR-085</a></strong> by adding the capability those records deferred,
           without a workspace-wide migration. ADR-048&#39;s decision (every entity identity is a primitive named through a
@@ -369,8 +373,8 @@
           <code>value.Value</code> and reads the primitive back through <code>From</code>. Dictionary keys are covered too, so
           <code>Dictionary&lt;OrderId, T&gt;</code> serializes exactly like <code>Dictionary&lt;int, T&gt;</code> (<code>:53-70</code>). <code>AddAPI</code> adds
           the factory to <code>JsonSerializerOptions.Converters</code> beside <code>EnumerationJsonConverterFactory</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:68</code>, rationale at
-          <code>:64-67</code>), for the same reason ADR-104 gives: an attribute would have to be repeated on every
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:69</code>, rationale at
+          <code>:65-68</code>), for the same reason ADR-104 gives: an attribute would have to be repeated on every
           wrapper a consumer declares.</p>
           </li>
           <li><p><strong>MVC route and query binding goes through a <code>TypeConverter</code>, not through <code>IParsable</code>.</strong> That is
@@ -396,7 +400,7 @@
           <li><p><strong>EF Core maps a wrapper as a PRE-CONVENTION type mapping, registered once on the base
           context.</strong> <code>ApplicationDbContext.ConfigureConventions</code> resolves the registry with <code>GetService</code> and
           applies it
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:141-143</code>);
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:148-150</code>);
           <code>StronglyTypedIdModelConfiguration.Apply</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/StronglyTypedIdModelConfiguration.cs:29</code>)
           declares <code>configurationBuilder.Properties(identifierType).HaveConversion(converterType, comparerType)</code>
@@ -427,9 +431,11 @@
           IN, IS EMPTY, IS NOT EMPTY, <code>:28-31</code>): a record struct declares <code>==</code> and <code>!=</code> and nothing else, so
           there is no <code>&gt;</code> to build a range predicate from, and an ordering operator on a wrapped column is
           refused by <code>ValidateFilters</code> as a 400 rather than silently widening the result set.
-          <code>QueryFilterService.ResolveStrategy</code> builds and memoizes the strategy on first use
+          <code>QueryFilterService.ResolveStrategy</code> derives the strategy from the property type
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:438-449</code>),
-          so a consumer never calls <code>RegisterStrategy</code> per identifier. Sorting is untouched: an <code>ORDER BY</code>
+          so a consumer registers nothing per identifier, and no method to do so exists. For an identifier
+          type, each resolve instantiates a strategy (<code>:446</code>) and a per-type cache returns the first one
+          stored (<code>:447</code>). Sorting is untouched: an <code>ORDER BY</code>
           over a converted column is the primitive&#39;s ordering
           (<a href="034-generic-entity-query-layer.html">ADR-034</a> sort keys).</p>
           </li>
@@ -495,9 +501,9 @@
           name <code>TicketCommentId</code> directly
           (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketComment.cs:17</code>,
           <code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentDTO.cs:8</code>,
-          <code>:10</code>), so one module shows both styles side by side.
+          <code>:16</code>), so one module shows both styles side by side.
           The web host opts in with one call over the module&#39;s Shared assembly
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:88-94</code>). The adoption needed no
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:93-97</code>). The adoption needed no
           migration, as point 8 predicts: the column stays the <code>int</code> it was, and the newest migration in
           the Tickets migrations project (<code>20261130191802_InboxConsumerAndOutboxDeadLetters</code>) names no
           comment column.
@@ -549,7 +555,7 @@
           (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/DesignTimeSQLServerDbContextFactory.cs:52</code>).
           Because the declared set changes the model, it also joins EF&#39;s model cache key:
           <code>ApplicationDbContext</code> resolves the registry while configuring and records its identifier types
-          as one string of assembly-qualified names (<code>ApplicationDbContext.Model.cs:64-68</code>, property at
+          as one string of assembly-qualified names (<code>ApplicationDbContext.Model.cs:71-75</code>, property at
           <code>ApplicationDbContext.cs:110</code>, computed once per registry through a weak table at
           <code>ApplicationDbContext.cs:82</code>), and <code>DataSourceModelCacheKeyFactory</code>
           puts that string in the key
@@ -557,7 +563,7 @@
           Two contexts that declare different wrappers never share a cached model, and two registries
           over the same types do, because the key is the content rather than the registry instance
           (<code>ApplicationDbContext.cs:107-108</code>). Both design-time members are shipped public API
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:599</code>, <code>:626</code>).</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:621</code>, <code>:648</code>).</p>
           </li>
           </ol>
           <h2 id="rationale">Rationale</h2>
@@ -644,9 +650,9 @@
           in each of the four packages) and are frozen under
           <a href="015-architecture-fitness-functions.html">ADR-015</a>&#39;s RS0016/RS0017 gate; the two design-time
           members of Decision point 15 shipped with v1.289.0
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:599</code>, <code>:626</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:621</code>, <code>:648</code>).
           Removing any of it later is a breaking change to the package surface, recorded as one in
-          <code>MMCA.Common/CHANGELOG.md</code>, as v1.330.0 did for the nullable converter (<code>:270</code>, <code>:276</code>).</li>
+          <code>MMCA.Common/CHANGELOG.md</code>, as v1.330.0 did for the nullable converter (<code>:378</code>, <code>:384</code>).</li>
           <li><strong>EF discovery needs the type list up front.</strong> The mapping has to be declared pre-convention, and
           at <code>ConfigureConventions</code> time no entity type exists yet, so the framework cannot discover wrappers
           from the model. <code>AddStronglyTypedIds</code> therefore takes assemblies: a host that declares a wrapper in
@@ -952,6 +958,45 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision is unchanged: the framework still ships the
+          capability, the aliases are still the default, and adoption is still one identifier in the
+          reference app. Decision point 9&#39;s account of how a filter strategy is resolved was corrected, and
+          the live anchors that moved were re-pointed; the dated anchors in the earlier revisions stay as
+          recorded.</p>
+          <ol>
+          <li><strong>There is no per-identifier strategy registration to call.</strong> Decision point 9 said a consumer
+          never calls <code>RegisterStrategy</code>. That method was removed in v1.324.0
+          (<code>MMCA.Common/CHANGELOG.md:604</code>, <code>:616</code>): the built-in strategies are a <code>FrozenDictionary</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:61</code>),
+          and an identifier&#39;s strategy is derived from its type alone.</li>
+          <li><strong>An identifier&#39;s strategy is cached, but instantiated on each resolve.</strong> Decision point 9 said
+          <code>ResolveStrategy</code> builds the strategy on first use. After the built-in lookup (<code>:443</code>) it calls
+          <code>StronglyTypedIdFilterStrategy.TryCreate</code> every time (<code>:446</code>), which creates an instance through
+          <code>Activator.CreateInstance</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/StronglyTypedIdFilterStrategy.cs:82-83</code>);
+          <code>IdentifierStrategies.GetOrAdd</code> (<code>:447</code>, cache declared at <code>:84</code>) then returns the first instance
+          stored for that type and drops the new one. Filter results are the same either way.</li>
+          <li>Anchors re-verified against current source:<ul>
+          <li>Decision point 4: <code>AddAPI</code> adds the factory at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:69</code>, rationale at
+          <code>:65-68</code> (<code>:63</code> is the <code>EnumerationJsonConverterFactory</code> registration).</li>
+          <li>Decision point 7: <code>ConfigureConventions</code> is
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:119</code>;
+          it resolves and applies the registry at <code>:148-150</code> (comment <code>:143-147</code>), below the
+          restrict-by-default delete convention registered at <code>:141</code>.</li>
+          <li>Decision point 13: <code>TicketCommentDTO</code> names the wrapper at <code>TicketCommentDTO.cs:8</code> and <code>:16</code>;
+          the web host opts in at <code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:93-97</code>
+          (comment <code>:91-92</code>), one call over an assembly array that names the Tickets Shared project.</li>
+          <li>Decision point 15: the model-cache key is recorded at <code>ApplicationDbContext.Model.cs:71-75</code>
+          (comment <code>:70</code>).</li>
+          <li>Decision point 15 and Trade-offs: the design-time members sit at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:621</code> and <code>:648</code>.</li>
+          <li>Trade-offs: the v1.330.0 removal of <code>NullableStronglyTypedIdValueConverter</code> is recorded at
+          <code>MMCA.Common/CHANGELOG.md:378</code> (release heading) and <code>:384</code> (the removed-surface entry).</li>
+          </ul>
+          </li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -977,6 +1022,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

@@ -15,7 +15,9 @@ after the v1.315.0 release. Revised 2026-12-06: anchors refreshed after the MMCA
 scorecard's section 5 row moved to line 70. Revised 2026-12-08: Decision 5 now counts a partial
 `Type.Part.cs` with the `Type.cs` beside it, walks `Resources/` and skips `Platforms/` only beneath a
 MAUI head, Decision 1 adds the Conference `Application/Participants/` folder, and anchors were
-refreshed after the v1.340.0 release moved the folder-width rule and base under `Layout/`.
+refreshed after the v1.340.0 release moved the folder-width rule and base under `Layout/`. Revised 2026-12-18:
+Decision 11 and the trade-offs now record the 400-line source-file length cap and its shrink-only
+baseline as a sibling of the folder-width rule, anchors refreshed after the v1.346.0 release.
 
 ## Context
 The rubric's section 5 asks that "code is organized by feature/capability, so a change touches one
@@ -26,12 +28,12 @@ already gates the *contents* of a slice: `SliceCohesionTestsBase`
 fails a build when a handler is stranded from its command or query contract.
 
 Nothing gated the *shape of the tree* until 2026-09-02, when a folder-width fitness function and a
-repo-wide reorganization shipped together (`MMCA.Common/CHANGELOG.md:4204-4207`, `:4237-4241`). That
-reorganization, and a second pass the next day (`:4145-4151`), were both marked **Breaking**, because in
+repo-wide reorganization shipped together (`MMCA.Common/CHANGELOG.md:4312-4315`, `:4345-4349`). That
+reorganization, and a second pass the next day (`:4253-4259`), were both marked **Breaking**, because in
 this workspace namespaces follow folders: moving a file renames a namespace, and a namespace is
 public API on a package family released in lockstep (ADR-016). Two consecutive MMCA.Common
 releases (v1.183.0 and v1.184.0) were therefore layout releases, and they are what forced
-`UPGRADING.md` into existence (`MMCA.Common/CHANGELOG.md:4192-4193`).
+`UPGRADING.md` into existence (`MMCA.Common/CHANGELOG.md:4300-4301`).
 
 The convention itself is written down only in the workspace `CLAUDE.md` and in the rubric text
 above. The bill it produces (public namespace renames, a scripted consumer sweep, an UPGRADING
@@ -40,8 +42,9 @@ states it.
 
 ## Decision
 **Folder structure is a governed architectural property, not a matter of taste: an aggregate or
-feature names a folder, a folder holds at most twelve direct code files, namespaces follow folders,
-and a layout change ships as a breaking release with a migration map.**
+feature names a folder, a folder holds at most twelve direct code files, a source file holds at most
+400 lines, namespaces follow folders, and a layout change ships as a breaking release with a
+migration map.**
 
 1. **The aggregate names the first folder level in Domain, Application and Shared.** MMCA.ADC's
    Conference module carries `Activities`, `Categories`, `Events`, `Partners`, `Questions`,
@@ -107,8 +110,8 @@ and a layout change ships as a breaking release with a migration map.**
    one-concept folders: `MMCA.Common.Application/UseCases/Decorators`, its test twin, and
    `MMCA.Common.Domain/Interfaces` (`FolderWidthTests.cs:26-31`). ADC, Store and Helpdesk run
    against the empty default (`FolderWidthTestsBase.cs:29`). The base is public API and is baselined
-   under the ADR-015 gate (`Testing.Architecture/PublicAPI.Shipped.txt:173-175`, `:514`,
-   `:838-839`).
+   under the ADR-015 gate (`Testing.Architecture/PublicAPI.Shipped.txt:180-182`, `:530`,
+   `:865-866`).
 
 7. **Namespaces follow folders, so a folder move is a compile error until every namespace moves with
    it.** The shared analyzer baseline sets `dotnet_style_namespace_match_folder = true:warning`
@@ -150,17 +153,45 @@ and a layout change ships as a breaking release with a migration map.**
 9. **The move is scripted, not hand-edited.** `Tools/Scripts/move-namespace.ps1` rewrites namespaces
    and usings repo-wide and across the consumers, and `Tools/Scripts/auto-add-usings.py` plus
    `Tools/Scripts/fix-build-usings.py` settle the usings the compiler then reports. The framework's
-   own changelog names the script as the consumer sweep (`MMCA.Common/CHANGELOG.md:4149`,
-   `:4206`).
+   own changelog names the script as the consumer sweep (`MMCA.Common/CHANGELOG.md:4257`,
+   `:4314`).
 
 10. **A layout change ships as a breaking minor release with an old-to-new map.** v1.183.0 dissolved
     `MMCA.Common.Infrastructure.Services` and `.Settings` into the features they implement and split
-    the UI capability, service and component grab-bags (`CHANGELOG.md:4211-4229`), and added the
-    folder-width rule (`:4237-4241`). v1.184.0 split the eight remaining flat public namespaces
-    (`:4145-4151`, `:4153-4188`) and added `UPGRADING.md` (`:4192-4193`). There is no dual-namespace grace
+    the UI capability, service and component grab-bags (`CHANGELOG.md:4319-4337`), and added the
+    folder-width rule (`:4345-4349`). v1.184.0 split the eight remaining flat public namespaces
+    (`:4253-4259`, `:4263-4294`) and added `UPGRADING.md` (`:4300-4301`). There is no dual-namespace grace
     release and no `[Obsolete]` shim, because C# cannot forward a type across namespaces inside one
     assembly (`MMCA.Common/UPGRADING.md:10-12`); the first-party consumers are swept in the same
     release (`UPGRADING.md:32-33`).
+
+11. **No hand-written source file holds more than 400 lines, and the list of exceptions only
+    shrinks.** The folder cap bounds how many files sit together; this sibling rule bounds how long
+    each one is. `SourceFileLengthTestsBase.MaxLines` defaults to 400
+    (`Bases/Governance/Layout/SourceFileLengthTestsBase.cs:20`, test method at `:28-31`) and the rule
+    body is `ArchitectureRules.SourceFilesStayShort(repoRoot, maxLines, baseline)`
+    (`Rules/Governance/Layout/ArchitectureRules.SourceFileLength.cs:34`), which counts every line of
+    the file (`:138`) and tells the author to split a long type into `Type.Concern.cs` partials or
+    collaborators (`:69-71`). Those partials count as one unit with their `Type.cs` under Decision 5,
+    so splitting that way does not widen the folder.
+    - **Scope.** Every `.cs` file under `Source/` (`:122`, `:129`), except the skipped path segments
+      and generated-file suffixes of Decision 5 (`:133`). `Tests/` is not capped, because "a long test
+      class is many independent facts" (`:17-18`), and a MAUI `Platforms` tree gets no skip here.
+    - **Baseline.** A repo lists its existing offenders in a text file, one
+      `<lines> <repo-relative path>` entry per line (`:74-82`), named by `BaselinePath`, which
+      defaults to null, meaning no exceptions (`SourceFileLengthTestsBase.cs:26`). The test fails on
+      an over-cap file with no entry, on a listed file that grows past its recorded length
+      (`ArchitectureRules.SourceFileLength.cs:43-53`), and on an entry whose file is gone or back
+      within the cap (`:55-65`).
+    - **Adoption.** All four repos subclass the base: MMCA.Common
+      (`Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Layout/SourceFileLengthTests.cs:11`),
+      MMCA.ADC
+      (`Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Layout/SourceFileLengthTests.cs:9`)
+      and MMCA.Store
+      (`Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/Layout/SourceFileLengthTests.cs:9`)
+      each with a `source-file-length-baseline.txt` beside the class, and MMCA.Helpdesk
+      (`Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Layout/SourceFileLengthTests.cs:8`) with
+      none, so there any file over the cap fails. No repo overrides `MaxLines`.
 
 ## Rationale
 - **A wide folder has stopped naming a feature.** The rule's own statement of intent is that a
@@ -205,9 +236,19 @@ and a layout change ships as a breaking release with a migration map.**
 - **The cap is a round number and the exemption match is loose.** Twelve is a `virtual` default with
   no derivation (`FolderWidthTestsBase.cs:23`), and an exemption matches by
   `relativeFolder.EndsWith(suffix)` (`ArchitectureRules.FolderWidth.cs:110`), so a short suffix
-  can exempt more folders than its author intended.
-- **The skip list hides real trees.** `wwwroot` is skipped outright by segment (`:83-87`), so an
-  asset folder can grow without bound even when its shape is authored rather than generated.
+  can exempt more folders than its author intended. The 400-line cap is also a `virtual` default
+  (`SourceFileLengthTestsBase.cs:20`), but its number has a recorded origin: it extends the
+  `*.razor.cs` code-behind cap to every source file (`ArchitectureRules.SourceFileLength.cs:11-12`),
+  and that cap was set above every conforming page and below the known oversized dashboards
+  (`Bases/Ui/UIArchitectureConventionTestsBase.cs:18-22`).
+- **The length baseline is held partly by review.** The test compares each file with the number
+  written in the baseline, so it cannot see an edit that adds an entry or raises a number. "Never add
+  an entry or raise a number" is an instruction in the baseline file's header
+  (`Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Layout/source-file-length-baseline.txt:3`),
+  and a listed file that shrinks but stays over the cap may grow back to its recorded length.
+- **The skip list hides real trees.** `wwwroot` is skipped outright by segment
+  (`ArchitectureRules.FolderWidth.cs:83-87`), so an asset folder can grow without bound even when
+  its shape is authored rather than generated.
 - **Namespace-follows-folder is not universal.** Five documented IDE0130 exclusions (the four
   MMCA.Common-specific ones at `MMCA.Common/.editorconfig:825-835`, plus the MAUI `Platforms/`
   rule at `:794-795` of the shared baseline every repo carries) mean that in those trees a folder
@@ -407,6 +448,29 @@ repos' test subclasses followed).
    `:4145-4151`, splits `:4153-4188`, UPGRADING.md `:4192-4193`; v1.183.0 Breaking `:4204-4207`,
    dissolutions `:4211-4229`, folder-width rule `:4237-4241`), with the script named at `:4149` and
    `:4206` (MMCA.Common v1.341.0, `CHANGELOG.md:7`).
+
+## Revision (2026-12-18)
+Re-verified against current source. The folder inventories, the twelve-file cap and its counting
+rules, the three Common exemptions, the five IDE0130 exclusions, the module-name derivation and the
+scripted move are unchanged; the Decision gained the source-file length cap, and the changelog and
+PublicAPI anchors moved.
+1. Decision 11 (new) and the Decision summary: a hand-written `.cs` file under `Source/` holds at
+   most 400 lines
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/Layout/SourceFileLengthTestsBase.cs:20`,
+   rule at `Rules/Governance/Layout/ArchitectureRules.SourceFileLength.cs:34`), shipped in v1.340.0
+   (`MMCA.Common/CHANGELOG.md:126`). Files already over the cap sit in a per-repo
+   `source-file-length-baseline.txt`: 47 entries in MMCA.Common, 14 in MMCA.ADC and 7 in MMCA.Store
+   at this date, and no baseline in MMCA.Helpdesk.
+2. Trade-offs: unlike the twelve-file default, the 400-line one has a recorded origin, the
+   `*.razor.cs` code-behind cap (`ArchitectureRules.SourceFileLength.cs:11-12`,
+   `Bases/Ui/UIArchitectureConventionTestsBase.cs:18-22`), and adding or raising a baseline entry is
+   caught by review, not by the test.
+3. Anchors re-verified against current source: the `FolderWidthTestsBase` baseline is still six
+   entries, now at `Testing.Architecture/PublicAPI.Shipped.txt:180-182`, `:530`, `:865-866`; the
+   v1.184.0 and v1.183.0 entries now sit at `MMCA.Common/CHANGELOG.md:4251` and `:4310` (v1.184.0
+   Breaking `:4253-4259`, splits `:4263-4294`, UPGRADING.md `:4300-4301`; v1.183.0 Breaking
+   `:4312-4315`, dissolutions `:4319-4337`, folder-width rule `:4345-4349`), with the script named
+   at `:4257` and `:4314` (MMCA.Common v1.346.0, `CHANGELOG.md:7`).
 
 ## Related
 [ADR-015](015-architecture-fitness-functions.md) (the fitness-function tier this rule joins, and the

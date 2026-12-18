@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -268,6 +269,8 @@
           Revised 2026-12-06: Helpdesk is no longer described as CSP-free or limiter-free (it enforces the
           framework&#39;s static CSP, which forbids inline script in every environment, and runs the UI limiter),
           so the no-inline-script constraint and the limiter reasoning cover all three hosts; anchors
+          refreshed. Revised 2026-12-18: the rejected native Windows head names its target without a .NET
+          version (the ADC and Store heads follow <code>MmcaNet</code>), and the shared-pipeline and Helpdesk anchors are
           refreshed.</p>
           <h2 id="context">Context</h2>
           <p>The Blazor Web hosts (ADC, Store and Helpdesk) can be added to a phone home screen or installed as a
@@ -295,9 +298,9 @@
           environment).</strong> On ADC and Store, <code>BlazorCspPolicyProvider</code>
           emits <code>default-src &#39;self&#39;</code> and <code>script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;</code>, adding <code>&#39;unsafe-inline&#39;</code> in
           Development only (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs:101-102</code>),
-          and both hosts register it through <code>AddMmcaBlazorWebHost</code> (<code>BlazorWebHostExtensions.cs:156</code>).
+          and both hosts register it through <code>AddMmcaBlazorWebHost</code> (<code>BlazorWebHostExtensions.cs:159</code>).
           Helpdesk registers the security headers itself
-          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:35</code>, <code>Program.cs:84</code>) and so
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:36</code>, <code>Program.cs:104</code>) and so
           enforces the framework&#39;s static default policy, which carries the same <code>default-src &#39;self&#39;</code> and
           <code>script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;</code> with no <code>&#39;unsafe-inline&#39;</code> in <code>script-src</code> in any environment
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:67-72</code>); its
@@ -319,10 +322,10 @@
           The script is an embedded resource, and the endpoint writes the package&#39;s informational version
           into it, so every framework release is a byte change the browser installs on its next update
           check. The shared <code>UseMmcaBlazorWebPipeline</code> maps it right after <code>MapStaticAssets()</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:215-216</code>),
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:230-231</code>),
           so ADC and Store get the endpoint from that one pipeline call; Helpdesk, which does not use the
           shared pipeline, maps it itself after its own <code>MapStaticAssets()</code>
-          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:102</code>, <code>Program.cs:106</code>).</li>
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:122</code>, <code>Program.cs:126</code>).</li>
           <li><strong>The worker handles GET navigations only</strong> and never caches a page or response other than the
           precached offline page (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Pwa/service-worker.js:40</code>,
           <code>service-worker.js:16-17</code>). Each navigation goes to the network, with navigation preload enabled
@@ -355,9 +358,9 @@
           <code>worker-src</code> or <code>manifest-src</code>, so the manifest falls back to <code>default-src &#39;self&#39;</code> and the worker
           to <code>script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;</code> (<code>BlazorCspPolicyProvider.cs:101-110</code>,
           <code>SecurityHeaders.cs:67-69</code>). The UI limiter runs on every host (ADC and Store through
-          <code>BlazorWebHostExtensions.cs:187</code>, Helpdesk through its own <code>AddUiRateLimiting</code> and
-          <code>UseUiRateLimiting</code>, <code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:34</code>,
-          <code>Program.cs:87</code>). It exempts a request from both limiters by path prefix (<code>/health</code>, <code>/alive</code>,
+          <code>BlazorWebHostExtensions.cs:202</code>, Helpdesk through its own <code>AddUiRateLimiting</code> and
+          <code>UseUiRateLimiting</code>, <code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:35</code>,
+          <code>Program.cs:107</code>). It exempts a request from both limiters by path prefix (<code>/health</code>, <code>/alive</code>,
           <code>/_framework</code>, <code>/_content</code>, <code>/hubs</code>, plus the proxied <code>{SameOriginApiProxy:PathPrefix}/hubs</code>) or
           because its endpoint is a real static asset; a file extension alone exempts nothing
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:58</code>,
@@ -409,9 +412,10 @@
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
           <ul>
           <li><strong>A native Windows desktop head (MAUI WinUI), weighed 2026-10-26.</strong> The MAUI head already compiles
-          for <code>net10.0-windows10.0.19041.0</code>, but shipping it means MSIX packaging and signing, a WNS push
-          provider, Windows Hello and a Windows OAuth flow for one consumer, all to duplicate the web UI.
-          Revisit if a consumer needs offline-first data or OS integration a browser cannot provide.</li>
+          for <code>windows10.0.19041.0</code> on a Windows build machine, but shipping it means MSIX packaging and
+          signing, a WNS push provider, Windows Hello and a Windows OAuth flow for one consumer, all to
+          duplicate the web UI. Revisit if a consumer needs offline-first data or OS integration a
+          browser cannot provide.</li>
           <li><strong>Caching static assets or pages in the worker (cache-first or stale-while-revalidate), weighed
           2026-10-26.</strong> The framework&#39;s fingerprinted static assets are already immutable in the HTTP cache,
           so a worker cache adds a second source of truth for no speed gain, and caching navigations leaks
@@ -552,6 +556,27 @@
           <code>:50-51</code>, and ADC <code>App.razor:38-40</code>, <code>:63</code>, <code>:81</code> and Store <code>App.razor:56</code> unchanged. The dated
           anchors inside the earlier revisions stay as written.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The mechanism is unchanged: the endpoint, the worker (GET
+          navigations only, only the offline page cached), the register script, the kill switch, the
+          host-owned identity, the CSP and rate-limiter reasoning and the shared-pipeline adoption on ADC and
+          Store read as written. What moved is one framework version in a rejected alternative, plus anchors.</p>
+          <ol>
+          <li><strong>The native Windows head is not tied to <code>net10.0</code>.</strong> The MAUI heads declare
+          <code>$(MmcaNet)-windows10.0.19041.0</code>, added only on a Windows build machine
+          (<code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI/MMCA.ADC.UI.csproj:9</code>,
+          <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MMCA.Store.UI.csproj:9</code>), and <code>MmcaNet</code> defaults to
+          <code>net11.0</code> in ADC (<code>MMCA.ADC/Directory.Build.props:17</code>) and <code>net10.0</code> in Store
+          (<code>MMCA.Store/Directory.Build.props:14</code>). The first Alternatives bullet now names the Windows
+          target without a .NET version; the reasons for rejecting it are unaffected.</li>
+          <li>Anchors re-verified against current source: <code>BlazorWebHostExtensions.cs:156</code> -&gt; <code>:159</code>
+          (<code>AddCommonBlazorCsp</code>), <code>:187</code> -&gt; <code>:202</code> (<code>UseUiRateLimiting</code>) and <code>:215-216</code> -&gt; <code>:230-231</code>
+          (<code>MapStaticAssets</code>, <code>MapCommonServiceWorker</code>), with <code>:123-124</code> and <code>:134</code> unchanged; Helpdesk
+          <code>Program.cs:34</code> -&gt; <code>:35</code> (<code>AddUiRateLimiting</code>), <code>:35</code> -&gt; <code>:36</code> (<code>AddCommonSecurityHeaders</code>),
+          <code>:84</code> -&gt; <code>:104</code> (<code>UseCommonSecurityHeaders</code>), <code>:87</code> -&gt; <code>:107</code> (<code>UseUiRateLimiting</code>), <code>:102</code> -&gt;
+          <code>:122</code> (<code>MapStaticAssets</code>) and <code>:106</code> -&gt; <code>:126</code> (<code>MapCommonServiceWorker</code>). The dated anchors
+          inside the earlier revisions stay as written.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -572,6 +597,7 @@
             <li><a href="#revision-2026-10-28">Revision (2026-10-28)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

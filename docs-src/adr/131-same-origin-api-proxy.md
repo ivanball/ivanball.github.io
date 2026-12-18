@@ -7,7 +7,7 @@ hub traffic is exempt from the UI rate limiter.
 Records the owner's TD-08 decision for Option A of the token-storage design note; the implementing
 MMCA.Common commits are 4cfb4a35 (the proxy), b542dde1 (downloads through the proxy) and fba02c29
 (refresh outcomes and the same-origin gate). Opt-in per host: a host that does not call
-`AddCommonSameOriginApiProxy` is unchanged (`MMCA.Common/UPGRADING.md:2064`). Extends
+`AddCommonSameOriginApiProxy` is unchanged (`MMCA.Common/UPGRADING.md:2323`). Extends
 [ADR-022](022-browser-session-cookie-auth.md) (the HttpOnly session cookie, until now read only for
 server-side rendering) and [ADR-051](051-client-auth-token-lifecycle.md) (the client token
 lifecycle) without changing [ADR-088](088-gateway-edge-responsibilities.md) (the gateway stays the
@@ -40,6 +40,10 @@ Revised 2026-12-08: the composed Blazor Web host helper registers and maps the p
 so the opt-in is per host only for a host that wires the primitives itself; sign-out first ends the
 refresh session at the identity endpoint; the session-cookie endpoints' cross-site 403 bypasses
 status-code pages (v1.339.0); and anchors are refreshed through MMCA.Common v1.341.0.
+Revised 2026-12-18: the circuit's token handoff forces a real refresh when an API refused its token
+and answers 503 rather than 401 when the identity endpoint cannot decide (v1.343.0), the composed
+pipeline runs response compression ahead of the proxy outside Development (v1.346.0), and anchors are
+refreshed through MMCA.Common v1.346.0.
 
 ## Context
 A Blazor WebAssembly client calls the API through the gateway, which is a different origin from the
@@ -88,7 +92,7 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   opt-in is per host only for a host that wires these primitives itself: the composed Blazor Web host
   helper `AddMmcaBlazorWebHost` registers the proxy unconditionally
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:141-142`)
-  and `UseMmcaBlazorWebPipeline` maps it unconditionally (`:213`), with no option to turn it off, so
+  and `UseMmcaBlazorWebPipeline` maps it unconditionally (`:228`), with no option to turn it off, so
   every host built on the composed helper runs the proxy (MMCA.ADC,
   `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:27`, and MMCA.Store,
   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30`, `:86`).
@@ -182,9 +186,9 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:63-66`),
   which first ends the refresh session behind the cookies at the identity endpoint, best effort and
   only when `ICookieSessionEnder` is registered (`SessionCookieEndpoints.cs:57-60`, registered by
-  `AddServerAuthSessionCookie` at `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:200`),
+  `AddServerAuthSessionCookie` at `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:201`),
   and on the circuit's cookie handoff, which opens a new session
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:79-82`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:86-89`).
   A browser POST to the refresh path is answered by the proxy itself from the refresh cookie, with
   the claims-only `accessToken`, an empty `refreshToken` and the `accessTokenExpiry`; under a live
   overlay it answers from the overlay's claims and expiry and rotates nothing
@@ -204,7 +208,7 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   (`SessionCookieEndpoints.cs:17-19`), through the proxy's `TokenIssuing` rewrite, which writes the
   pair and hands the browser the claims copy with `refreshToken` emptied
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginProxyTransformer.cs:258-260`),
-  and the circuit's protected cookie handoff (`SessionHandoffEndpoints.cs:73`).
+  and the circuit's protected cookie handoff (`SessionHandoffEndpoints.cs:80`).
 - **Refresh outcomes are three, not two.** `SessionRefreshStatus`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionRefreshOutcome.cs:4`) is
   `Refreshed`, `Rejected` (no refresh cookie, or the identity endpoint answered 400, 401 or 403) and
@@ -219,7 +223,15 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   server-to-server; it exchanges tokens with the cookies only as data-protected, purpose-bound
   handoffs that live one minute
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffProtector.cs:19`,
-  `:21-27`).
+  `:21-27`). The token handoff validates or refreshes from the cookies; when the circuit renews a token
+  an API refused (a locked or revoked account, a rotated key) it posts
+  `/auth/session/handoff?refresh=1`, which forces a refresh, because the access cookie still holds
+  that unexpired token and the circuit's API calls never pass through the proxy's own forced refresh
+  (`SessionHandoffEndpoints.cs:47-53`, `:103-104`, called from `HandoffSessionServices.cs:24-32`). A
+  live view-as overlay answers first and is never refreshed (`SessionHandoffEndpoints.cs:39-45`). The
+  endpoint answers 401 `no_session` only when the session is over; an `Unavailable` refresh is 503
+  `session_refresh_unavailable` with the upstream `Retry-After`, or 5 seconds when there is none, and
+  the circuit does not read it as a sign-out (`:101`, `:111-126`, `HandoffSessionServices.cs:31-49`).
 - **The WebAssembly client switches by configuration.** `/client-config` adds
   `SameOriginApiEndpoint` only on an opted-in host
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs:151-160`),
@@ -329,16 +341,26 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
   the scheme, host and port as the app sees them (`SameOriginApiProxyEndpoint.cs:156-177`), so a host
   behind a TLS-terminating ingress must call `UseCommonUiForwardedHeaders()`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeadersExtensions.cs:24`)
-  first, or every browser POST is refused (`UPGRADING.md:2133-2136`).
+  first, or every browser POST is refused (`UPGRADING.md:2313-2316`).
 - **Registration order matters.** `AddCommonSameOriginApiProxy` must come after every
   `ITokenRefresher` and `ISessionCookieSync` registration; the boot fails otherwise
   (`SameOriginApiProxyServiceExtensions.cs:29-35`).
 - **Client code that presented the browser-held token breaks.** Decoding it for claims still works;
-  sending it to the gateway does not (`UPGRADING.md:2137-2138`), and requests a host writes by hand
-  must add `X-CSRF: 1` on unsafe methods (`UPGRADING.md:2131-2132`).
+  sending it to the gateway does not (`UPGRADING.md:2317-2318`), and requests a host writes by hand
+  must add `X-CSRF: 1` on unsafe methods (`UPGRADING.md:2311-2312`).
 - **Script on the page can still act as the user.** The proxy removes theft, not use: an injected
   script runs same-origin and passes both gates. Content Security Policy
   ([ADR-023](023-security-response-headers.md)) stays the control for that.
+- **Response compression sits in front of the proxy.** Outside Development the composed pipeline runs
+  `UseResponseCompression` ahead of the proxy endpoint (`BlazorWebHostExtensions.cs:197-200`, `:228`),
+  enabled for HTTPS
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs:70-82`).
+  It acts only on a response that arrives unencoded. The proxy never decompresses an upstream body
+  (`SameOriginProxyInvoker.cs:54`), and a response that already carries a `Content-Encoding` passes
+  through unchanged (`BlazorWebCompressionTests.cs:128-159`), so an answer the API host has already
+  compressed (`ServiceHostBuilderExtensions.cs:118`) is not compressed again. The sign-in and view-as
+  grant bodies are the exception: the proxy asks for them unencoded in order to rewrite them
+  (`SameOriginProxyTransformer.cs:83-87`), so any compression of those happens on the UI host.
 
 ## Alternatives rejected
 - **Option B: a same-site cookie sent straight to the API** (weighed 2026-10-01). Rejected because it
@@ -367,11 +389,11 @@ bearer it reads from the HttpOnly cookie. The browser never holds a token that a
 ## Consequences
 - **Adoption, per Blazor Web host.** A host on the composed `AddMmcaBlazorWebHost` /
   `UseMmcaBlazorWebPipeline` helpers already registers and maps the proxy
-  (`BlazorWebHostExtensions.cs:141-142`, `:213`) and only configures the section where a default
+  (`BlazorWebHostExtensions.cs:141-142`, `:228`) and only configures the section where a default
   does not fit. A host that wires the primitives itself registers after the session-cookie and token
   registrations, maps next to the session-cookie endpoints after `UseAuthorization`, configures the
   section only where a default does not fit, and calls `UseCommonUiForwardedHeaders()` first behind
-  an ingress (`UPGRADING.md:2112-2143`). Step 4 there (`:2128`) still names a
+  an ingress (`UPGRADING.md:2292-2323`). Step 4 there (`:2308`) still names a
   `POST /auth/session-cookie`, which is not mapped: the session-cookie endpoints are
   `DELETE /auth/session-cookie` and `POST /auth/session/token` (`SessionCookieEndpoints.cs:50`,
   `:79`).
@@ -696,6 +718,36 @@ recorded, and the anchors in `SessionCookieEndpoints.cs`, the UI `DependencyInje
    `MmcaClientConfigBootstrap.cs:98`, `ApiSettings.cs:39`, `SameOriginProxyRequestHandler.cs:11`,
    `:18-20`, `SameOriginApiProxyEndpoint.cs:94-99` and `SameOriginProxyTransformer.cs:258-260` still
    hold. Anchors inside the dated revisions above stay as written.
+
+## Revision (2026-12-18)
+Re-verified against current source (MMCA.Common v1.346.0). No decision changed: the gates, their
+order, the proxy's refresh outcomes, the claims-only browser token, the WebAssembly switch, the hub
+transport, the rate limiter and the SameSite rules hold as written. The Blazor Server circuit's token
+handoff changed behavior in v1.343.0 (MMCA.Common #885, commit cb414525), the composed pipeline gained
+response compression in v1.346.0 (#901, commit fc8d7150), and a few anchors moved.
+
+1. **The circuit can force a refresh.** `POST /auth/session/handoff?refresh=1` calls
+   `ICookieSessionRefresher.RefreshAsync` instead of validate-or-refresh
+   (`SessionHandoffEndpoints.cs:47-53`, `:103-104`). The circuit sends it when it renews a token an
+   API refused (`ServerTokenStorageService.cs:177`, `:266-267`, `HandoffSessionServices.cs:24-32`,
+   `mmca-auth-cookie.js:76`), so a locked or revoked account's session ends instead of being handed
+   its own unexpired token back. The circuit bullet now says so, and
+   `SameOriginApiProxyAuthFlowTests.cs:184` covers it.
+2. **The handoff tells "over" from "unavailable".** The endpoint answers 503
+   `session_refresh_unavailable` with `Retry-After` (5 seconds by default) for an `Unavailable` refresh
+   and 401 `no_session` only for a session that is over (`SessionHandoffEndpoints.cs:101`,
+   `:111-126`); the circuit bullet now says so. `SameOriginApiProxyAuthFlowTests` covers the 503 with
+   `Retry-After` (`SameOriginApiProxyAuthFlowTests.cs:213`) and the 401 for a refused forced refresh
+   (`:202`).
+3. **Response compression ahead of the proxy.** `UseMmcaBlazorWebPipeline` runs
+   `UseResponseCompression` outside Development, before the proxy endpoint
+   (`BlazorWebHostExtensions.cs:197-200`, `:228`). It leaves a response that already carries a
+   `Content-Encoding` unchanged; a new Trade-offs bullet records both.
+4. Anchors re-verified against current source: `BlazorWebHostExtensions.cs:213` -> `:228`;
+   `SessionHandoffEndpoints.cs:73`, `:79-82` -> `:80`, `:86-89`; `MMCA.Common.API/DependencyInjection.cs:200`
+   -> `:201`; `UPGRADING.md:2064` (Status), `:2133-2136`, `:2137-2138`, `:2131-2132`, `:2112-2143`,
+   `:2128` -> `:2323`, `:2313-2316`, `:2317-2318`, `:2311-2312`, `:2292-2323`, `:2308`. Anchors inside
+   the dated revisions above stay as written.
 
 ## Related
 [ADR-022](022-browser-session-cookie-auth.md) (the HttpOnly session cookie the proxy reads),

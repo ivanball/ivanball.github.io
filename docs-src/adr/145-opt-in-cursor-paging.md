@@ -2,7 +2,7 @@
 
 ## Status
 Accepted (2026-11-12). Released in MMCA.Common v1.289.0
-(`MMCA.Common/CHANGELOG.md:1192`, `:1210`). Off for every controller unless it carries
+(`MMCA.Common/CHANGELOG.md:1300`, `:1318`). Off for every controller unless it carries
 `[SupportsCursorPaging]`
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Pagination/SupportsCursorPagingAttribute.cs:3-14`).
 Revised 2026-11-23: anchors refreshed after later MMCA.Common releases (through v1.315.0) moved them.
@@ -11,6 +11,8 @@ v1.330.0 (`MMCA.Common/CHANGELOG.md:201`, `:209`), so a custom query service mus
 compile instead of answering 500; anchors refreshed.
 Revised 2026-12-08: anchors refreshed after the `ApplicationDbContext` split into partial files and
 later MMCA.Common releases moved them.
+Revised 2026-12-18: anchors refreshed after later MMCA.Common releases (through v1.346.0) and edits to
+the Helpdesk ticket page moved them.
 
 ## Context
 The generic list surface of [ADR-034](034-generic-entity-query-layer.md) pages by offset:
@@ -25,7 +27,7 @@ header (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityContr
   every later row by one, so "load more" over offsets can show a row twice or skip one. A seek reads
   "what comes after this row", which an insert elsewhere does not move. The reference adopter's ticket
   list states this as its reason for paging by cursor
-  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/Tickets.razor:92-94`).
+  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/Tickets.razor:94-96`).
 
 A keyset read already existed below the controller. [ADR-055](055-repository-and-specification-contract.md)
 records `IEntityQuerier.GetPageByCursorAsync` with `KeysetPageRequest`, `KeysetCollectionResult<T>`
@@ -90,7 +92,7 @@ that carries its marker; on every other controller it does not exist.**
 10. **The service method is an abstract interface member.** `IEntityQueryService.GetPageByCursorAsync`
     has no default body, so every implementation of the interface provides it or does not compile
     (`IEntityQueryService.cs:152-167`; the default body was removed in v1.330.0,
-    `MMCA.Common/CHANGELOG.md:278`). `EntityQueryService` implements it and maps the rows with
+    `MMCA.Common/CHANGELOG.md:386`). `EntityQueryService` implements it and maps the rows with
     `DTOMapper` in repository order (`EntityQueryService.cs:590-621`, `:620`).
 11. **The opt-in marker and the convention.** `[SupportsCursorPaging]` is a public, inherited class
     attribute, so declaring it on an abstract base opts in every derived controller
@@ -179,7 +181,7 @@ that carries its marker; on every other controller it does not exist.**
   by `id` descending because ids are database-generated, so a higher id is a later ticket, and `id` is a
   column the ticket's response contract declares, which the endpoint requires of a sort column
   (`HelpdeskApiClient.cs:33-35`). The page loads 20 tickets at a time, appends each later page, and
-  shows "Load more" only while the server returns a next cursor (`Tickets.razor:95-109`, `:135-160`).
+  shows "Load more" only while the server returns a next cursor (`Tickets.razor:97-108`, `:137-162`).
 - **Nothing changes for a controller that does not opt in**: no route, no API document change, no new
   authorization row. ADC and Store opt in nowhere today, so their committed documents are unchanged.
 - **Watch:** a reflection-based authorization or anonymous-read fitness test added in any consumer must
@@ -270,3 +272,21 @@ later releases pushed the changelog entries down.
    - `HasQueryFilter(SoftDeleteFilterName, filter)` and `HasQueryFilter(TenantFilterName, filter)`:
      `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:30`,
      `:126`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision is unchanged: the `GET {controller}/cursor` action, its
+clamping and validation, the opaque cursor, the probe row, the read scope, the opt-in convention and the
+Helpdesk adoption all behave as Decision and Consequences state. Only anchors moved, in the MMCA.Common
+changelog and in the Helpdesk ticket page.
+
+1. Anchors re-verified against current source:
+   - The v1.289.0 release heading and its cursor-paging entry: `MMCA.Common/CHANGELOG.md:1300`, `:1318`
+     (the entry still describes the default body, which was accurate for that release).
+   - The v1.330.0 release heading: `MMCA.Common/CHANGELOG.md:378`; the removed-surface note naming
+     `IEntityQueryService.CursorPagingNotSupportedErrorCode` at `:384`; the abstract-members Breaking note
+     naming `IEntityQueryService.GetPageByCursorAsync` at `:386`.
+   - The ticket list's reason for paging by cursor:
+     `MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/Tickets.razor:94-96`; the
+     "Load more" block guarded by `_nextCursor is not null` at `:97-104`; `PageSize = 20` at `:108`;
+     `LoadAsync`, `LoadMoreAsync` and `LoadPageAsync`, through the `_nextCursor` assignment, at
+     `:137-162`.

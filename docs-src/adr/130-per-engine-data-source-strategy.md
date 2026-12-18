@@ -1,7 +1,7 @@
 # ADR-130: Per-Engine Data Source Strategy (Engine Facts Instead of Branching on the Enum)
 
 ## Status
-Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (`MMCA.Common/CHANGELOG.md:2499`). Revised
+Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (`MMCA.Common/CHANGELOG.md:2607`). Revised
 2026-10-06: the release status now records v1.218.0 as shipped. Refines [ADR-018](018-polyglot-persistence.md) (engine as
 a routing decision) and [ADR-113](113-postgresql-as-a-first-class-engine.md) (the fourth engine)
 without changing [ADR-006](006-database-per-service.md) (one sealed context class per engine, one
@@ -24,6 +24,7 @@ migrations-assembly properties and a design-time `Create` method, plus the branc
 list and allow-list); anchors refreshed after the v1.338.0 release.
 Revised 2026-12-08: anchors refreshed after the v1.341.0 release (the row-version mapping read now
 sits in the `ApplicationDbContext.QueryFilters.cs` partial).
+Revised 2026-12-18: anchors refreshed after the v1.346.0 release.
 
 ## Context
 MMCA.Common persists through four engines named by one shipped public enum, `DataSource`
@@ -150,8 +151,8 @@ registry keyed by the shipped enum. Call sites read engine facts; they no longer
   `ConnectionStringSettings.cs:18`, `:28`, `:40`, `:43`;
   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceEntrySettings.cs:22`,
   `:28`, `:40`, `:58`), and so does the per-tenant `TenantDataSourceOverrideSettings`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:151`,
-  `:154-163`); each engine reads its own from all three (`SQLServerDataSourceEngine.cs:52-70`). A
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:154`,
+  `:157-166`); each engine reads its own from all three (`SQLServerDataSourceEngine.cs:52-70`). A
   fifth engine adds one connection-string property per settings class. A migrated engine also has a
   migrations-assembly property on `DataSourceEntrySettings` (`DataSourceEntrySettings.cs:37`, `:55`,
   `:64`) and, where it takes a top-level assembly as SQL Server and PostgreSQL do, on
@@ -171,7 +172,7 @@ stale-entry message tells the reader to remove the entry and does not name it (`
 detector's engine names are a constant regex alternation, `DataSourceMembers` (`:27`), because a
 generated regex needs a constant pattern, and `Detector_NamesEveryDataSourceMember` (`:111-122`) pins
 that list to `Enum.GetNames<DataSource>()`, so a new engine fails the gate until the detector names it
-(MMCA.Common v1.335.0, `MMCA.Common/CHANGELOG.md:132`).
+(MMCA.Common v1.335.0, `MMCA.Common/CHANGELOG.md:240`).
 
 ## Rationale
 - **One place per engine.** An engine's behavior is now one class, and routing a fifth engine is one
@@ -214,7 +215,7 @@ that list to `Enum.GetNames<DataSource>()`, so a new engine fails the gate until
 - **`IsRelational` is coarse by design.** An engine that is relational but lacks one of the features
   it stands for (`DataSourceEngineCapabilities.cs:15-20`) would force the flag to split.
 - **Settings stay engine-shaped.** Each engine is a named property on each settings class
-  (`ConnectionStringSettings.cs:18-49`, `TenancySettings.cs:154-163`), so a fifth engine touches
+  (`ConnectionStringSettings.cs:18-49`, `TenancySettings.cs:157-166`), so a fifth engine touches
   every settings class and its validator, not just the engine.
 - **The gate is textual.** `DataSourceBranchingFitnessTests` matches source text, so a branch written
   without naming an engine value or an engine context type (for example on a provider-name string)
@@ -446,6 +447,19 @@ and the row-version mapping read now sits in a partial file of the context.
    `DataSourceService.cs:32`, `InProcessEventBus.cs:117`, `BrokerEventBus.cs:70`,
    `DomainEventSaveChangesInterceptor.cs:149` and `:283`, and `DataSourceBranchingFitnessTests.cs:20`
    and `:27` are unchanged.
+
+## Revision (2026-12-18)
+Re-verified against current source. The engine contract, the registry, the capabilities table, the
+call sites that read engine facts, the outbox routing, the raw-SQL registration and the branching
+gate are unchanged; only line anchors moved.
+
+1. Anchors re-verified against current source: the v1.218.0 release heading is
+   `MMCA.Common/CHANGELOG.md:2607`, with the `RequestIdentityInsert` rename entry at `:2613` and the
+   Removed entry at `:2663` (the heading is cited in the Status block; the anchors in the earlier
+   revisions are left as written), and the v1.335.0 section starts at `:240`;
+   `TenantDataSourceOverrideSettings` is declared at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:154`,
+   with its one connection-string property per engine at `:157-166`.
 
 ## Related
 [ADR-006](006-database-per-service.md) (one sealed context per engine),
