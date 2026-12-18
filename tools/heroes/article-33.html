@@ -1,0 +1,19 @@
+<hero topic="resilience &amp; recovery" accent="yellow" glow="yellow">
+<div class="left">
+  <div class="kicker">A backup you never restored is a hypothesis</div>
+  <h1 style="max-width:495px">Retries are not a recovery plan.</h1>
+  <p class="lede">A Polly pipeline answers one question: what if a single call transiently fails. It says nothing about how much data you can lose, how long until you are back, or whether you have ever proven you can restore.</p>
+  <div class="stats">
+    <div class="stat" style="padding-right:30px"><b class="fg-yellow">RPO</b><span>~10 min declared<br>for data loss</span></div>
+    <div class="stat" style="padding:0 30px"><b class="fg-green">10</b><span>timed restores,<br>four databases</span></div>
+    <div class="stat" style="padding:0 0 0 30px"><b class="fg-teal">8d</b><span>freshness gate blocks<br>a stale DR proof</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Two decisions, bolted together<small>ADR-009</small></div>
+  <div class="card bar tint blue" style="padding:14px 20px;font-size:15px;line-height:22px"><h4>Half 1 &middot; the easy 80%: resilience</h4><span class="fg-text">standard Polly handler (30s / 60s / 90s HTTP, 8s / 20s gRPC) on every outbound client, applied at the defaults layer so no caller can forget it. It is what lets a bidirectional gRPC pair even boot.</span></div>
+  <div class="card bar tint yellow" style="padding:14px 20px;font-size:15px;line-height:24px"><h4>Half 2 &middot; the part most skip: recovery</h4><span class="fg-text"><b class="fg-yellow">declared</b> RTO/RPO per scenario, SPOFs accepted in writing<br><b class="fg-yellow">drilled</b> ten PITR restores, 1.8m to 58.7m vs a 2-hour RTO<br><b class="fg-yellow">gated</b> weekly cron + deploy blocks on a stale drill</span></div>
+  <div class="card dashed" style="padding:12px 18px;font-size:14px;line-height:21px"><h4 class="plain" style="color:var(--green)">Database-per-service multiplies the restore surface</h4>four DBs, four PITR windows, a restore order to get right. The weekly cron rotates its target by ISO week, so each database earns its own proof about monthly.</div>
+  <div class="note green">Resilience keeps a call alive. <b>A drilled restore keeps the business alive.</b></div>
+</div>
+</hero>

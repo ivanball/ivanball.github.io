@@ -1,0 +1,39 @@
+<hero topic="JWKS cross-service auth" accent="green" glow="green">
+<div class="left">
+  <div class="kicker">The validator never holds the minting key</div>
+  <h1>Cross-service auth without a shared secret.</h1>
+  <p class="lede">Copy the HS256 secret into every service and one leak forges the whole fleet. RS256 plus a published JWKS document means the issuer signs, everyone else verifies, and nobody else can mint.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-green">1</b><span>private key, held by<br>the issuer only</span></div>
+    <div class="stat"><b class="fg-teal">0</b><span>secrets held by<br>any validator</span></div>
+    <div class="stat"><b class="fg-yellow">alg</b><span>pinned by the validator,<br>never read off the token</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Symmetric leak vs. asymmetric boundary<small>ADR-004 &middot; ADR-149</small></div>
+  <div class="card bar red">
+    <h4>&times; HS256 secret copied into every service</h4>
+    <div class="fg-text">the key that validates is the key that mints</div>
+    <div class="fg-red">every holder can forge &middot; one leak = fleet-wide impersonation</div>
+  </div>
+  <div class="card bar green tint">
+    <h4>&check; RS256 &middot; PS256 &middot; ES384 + JWKS discovery</h4>
+    <div style="display:grid;grid-template-columns:190px 1fr 190px;gap:12px;align-items:center;margin:8px 0 10px">
+      <div class="card" style="padding:10px 12px;text-align:center;line-height:17px"><div class="fg-text" style="font-weight:700;font-size:15.5px;margin-bottom:4px">Identity</div><div style="font-size:13px">signs with the one<br>private key</div></div>
+      <div style="text-align:center;line-height:17px">
+        <div class="fg-green" style="font-size:13.5px">/.well-known/jwks.json</div>
+        <div class="fg-green" style="font-size:13px">gateway locally &middot; internal<br>ingress when deployed</div>
+        <div style="height:2px;background:var(--green);margin:6px 0 4px;position:relative"><span class="fg-green" style="position:absolute;right:-4px;top:-9px;font-size:14px">&#9656;</span></div>
+        <div class="small" style="font-size:13px">public parameters only</div>
+      </div>
+      <div class="card" style="padding:10px 12px;text-align:center;line-height:17px"><div class="fg-text" style="font-weight:700;font-size:15.5px;margin-bottom:4px">Any service</div><div style="font-size:13px">verifies, cannot<br>mint, holds nothing</div></div>
+    </div>
+    <div style="font-size:14px;line-height:19px">JWKS off? RsaJwksProvider returns an empty set, never an error: monolith and extracted run the same path</div>
+  </div>
+  <div class="card bar yellow tint">
+    <h4 class="plain">Algorithm pinning closes the confusion attack</h4>
+    <div style="font-size:14.5px;line-height:21px">ValidAlgorithms = [RsaSha256, RsaSsaPssSha256, EcdsaSha384]. A token claiming alg: HS256 is rejected. Never let the token tell you how to verify it.</div>
+  </div>
+  <div class="note green">A leaked public key is a non-event. <b>That is the property you want at the boundary.</b></div>
+</div>
+</hero>

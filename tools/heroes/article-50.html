@@ -1,0 +1,25 @@
+<hero topic="the governed LLM boundary" accent="pink" glow="purple">
+<div class="left">
+  <div class="kicker">Govern it like any other dependency</div>
+  <h1>The LLM is<br>a dependency.</h1>
+  <p class="lede">A chat completion is an unbounded, metered, non-deterministic call to somebody else's server. Compose it once as a pipeline that caps it, lets the app refuse it, and counts what it cost.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-pink">5</b><span>bounds, on buffered<br>and streaming paths</span></div>
+    <div class="stat"><b class="fg-green">56</b><span>types across four<br>optional packages</span></div>
+    <div class="stat"><b class="fg-blue">0</b><span>clients registered<br>while disabled</span></div>
+  </div>
+</div>
+<div class="right" style="gap:9px">
+  <div class="label">One IChatClient, outermost first<small>ADR-120</small></div>
+  <div class="card bar tint pink" style="padding:10px 18px"><div class="t" style="color:var(--pink)">BoundedChatClient</div><div class="small fg-muted">tokens &middot; timeout &middot; tool policy &middot; input budget &middot; pinned model</div></div>
+  <div class="card bar tint dashed yellow" style="padding:10px 18px; margin-left:18px; border-style:dashed; border-left-style:solid"><div class="t" style="color:var(--yellow)">GuardrailChatClient <span class="small" style="font-weight:400">optional</span></div><div class="small fg-muted">app-registered IChatGuardrail; a default verdict blocks</div></div>
+  <div class="card bar tint green" style="padding:10px 18px; margin-left:36px"><div class="t" style="color:var(--green)">UsageRecordingChatClient</div><div class="small fg-muted">provider-reported tokens + duration, tagged by prompt version</div></div>
+  <div class="card bar tint blue" style="padding:10px 18px; margin-left:54px"><div class="t" style="color:var(--blue)">cache &middot; OpenTelemetry &middot; tagging &middot; logging</div><div class="small fg-muted">traces under MMCA.Common.AI; prompt text only in Development</div></div>
+  <div class="card bar tint purple" style="padding:10px 18px; margin-left:72px"><div class="t" style="color:var(--purple)">provider client</div><div class="small fg-muted">Anthropic or OpenAI, via each SDK's own AsIChatClient adapter</div></div>
+  <div class="grid2" style="margin-top:4px">
+    <div class="card topbar purple" style="padding:11px 16px"><h4 class="plain">PromptContract</h4><div class="small fg-muted">SHA-256 over name, version, model and text</div></div>
+    <div class="card topbar tint green" style="padding:11px 16px"><h4>Fitness test</h4><div class="small fg-muted">vendor SDKs and the package stay behind Infrastructure</div></div>
+  </div>
+  <div class="note pink" style="margin-top:4px">If you cannot say what one call can spend, <b>you have a subscription with a code path attached.</b></div>
+</div>
+</hero>

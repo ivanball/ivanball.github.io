@@ -1,0 +1,42 @@
+<hero topic="permission-based auth" accent="purple" glow="purple">
+<div class="left">
+  <div class="kicker">Declare what, not who</div>
+  <h1>Capabilities<br>over role<br>checks.</h1>
+  <p class="lede">[Authorize(Roles="Organizer")] couples every endpoint to a role name. Name the capability instead, keep the role-to-capability map in one place, and the role you did not foresee is a one-line grant.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-purple">1</b><span>registry: the single<br>source of truth</span></div>
+    <div class="stat"><b class="fg-green">1</b><span>line to add a<br>narrow new role</span></div>
+    <div class="stat"><b class="fg-teal">0</b><span>registry grants until<br>a host opts in</span></div>
+  </div>
+</div>
+<div class="right" style="justify-content:flex-start; padding-top:22px">
+  <div class="label">RBAC with one level of indirection<small>ADR-020</small></div>
+  <div class="card bar purple" style="padding:12px 20px">
+    <h4>The endpoint names a capability</h4>
+    <div class="fg-text" style="font-size:16.5px; margin-bottom:2px">[HasPermission("conference:sessions:manage")]</div>
+    <div class="small" style="font-size:13.5px">resolves to an on-demand perm: policy &middot; other policy names fall through</div>
+  </div>
+  <div style="display:flex; align-items:center; gap:12px; margin:-2px 0">
+    <div style="flex:1; height:1px; background:var(--line)"></div>
+    <div class="fg-purple" style="font-size:14px; font-weight:700">PermissionRegistry maps &darr;</div>
+    <div style="flex:1; height:1px; background:var(--line)"></div>
+  </div>
+  <div class="row green" style="height:42px; gap:0; background:color-mix(in srgb, var(--green) 4%, var(--card))">
+    <span class="n" style="flex:none; white-space:nowrap; font-size:15.5px; width:150px">Organizer</span>
+    <span class="d" style="margin-left:0; font-size:13.5px; white-space:nowrap">Grant(All) &middot; every conference capability</span>
+  </div>
+  <div class="row green" style="height:42px; gap:0; background:color-mix(in srgb, var(--green) 4%, var(--card))">
+    <span class="n" style="flex:none; white-space:nowrap; font-size:15.5px; width:150px">Admin <span class="small" style="font-weight:400">(Store)</span></span>
+    <span class="d" style="margin-left:0; font-size:13.5px; white-space:nowrap">Grant(whole set) &middot; Catalog, Sales, Identity</span>
+  </div>
+  <div class="row yellow" style="height:42px; gap:0; background:color-mix(in srgb, var(--yellow) 4%, var(--card))">
+    <span class="n fg-yellow" style="flex:none; white-space:nowrap; font-size:15.5px; width:150px">ContentEditor</span>
+    <span class="d" style="margin-left:0; font-size:13.5px; white-space:nowrap">Grant(ContentManagement) &middot; catalog only, no events/rooms</span>
+  </div>
+  <div class="card dashed" style="padding:12px 18px; font-size:14px; line-height:21px">
+    <div class="fg-green" style="font-weight:700; font-size:15px; margin-bottom:4px">Two grant sources, one check</div>
+    the HTTP handler and the CQRS gate succeed on an explicit permission claim OR a role the registry grants. TokenService stamps permission claims at sign-in, so a service without the grant map still answers.
+  </div>
+  <div class="note green">Still RBAC, not ABAC. <b>Per-resource ownership is a different tool.</b></div>
+</div>
+</hero>

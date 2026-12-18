@@ -1,0 +1,43 @@
+<hero topic="saga compensation" accent="yellow" glow="yellow">
+<div class="left">
+  <div class="kicker">There is no transaction to roll back</div>
+  <h1>Undo is<br>a feature.</h1>
+  <p class="lede">A cancelled order must give back stock a closed transaction already took, and a payment confirmation that never arrives strands the order forever. Compensation is its own handler; a sweep is the backstop.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-yellow">1</b><span>commit: marker +<br>writes, together</span></div>
+    <div class="stat"><b class="fg-green">30+10</b><span>min webhook window,<br>chosen not discovered</span></div>
+    <div class="stat"><b class="fg-teal">50</b><span>order batch, bounded<br>in SQL not memory</span></div>
+  </div>
+</div>
+<div class="right" style="gap:12px">
+  <div class="label">Cannot roll back &middot; cannot confirm<small>ADR-054</small></div>
+  <div class="card bar red" style="padding:12px 18px; font-size:14.5px; line-height:22px">
+    <h4 style="font-size:13.5px">&times; Two failures no transaction fixes</h4>
+    <div class="fg-text">cancel &rarr; stock stays decremented, its transaction closed</div>
+    <div class="fg-text">dropped webhook &rarr; stuck in PaymentInitiated, stock held</div>
+    <div class="fg-red">no 2PC across a database and a payment provider</div>
+  </div>
+  <div class="card bar tint green" style="padding:12px 18px; font-size:14px; line-height:22px">
+    <h4 style="font-size:13.5px">Compensation is a handler, not a branch</h4>
+    <div><span class="c">own DI scope</span> &middot; <span class="fg-text">commits after the save it compensates for</span></div>
+    <div><span class="c">InventoryRestored</span> &middot; <span class="fg-text">marker + increments in one transaction</span></div>
+    <div><span class="c">RowVersion</span> &middot; <span class="fg-text">serializes concurrent redeliveries</span></div>
+    <div class="small" style="margin-top:2px">idempotency stops being discipline and becomes a database invariant</div>
+  </div>
+  <div class="grid2">
+    <div class="card topbar yellow" style="padding:12px 16px; font-size:13.5px; line-height:20px">
+      <h4 style="font-size:13.5px">Throw</h4>
+      force a redelivery; the outbox already owns retry &amp; backoff
+    </div>
+    <div class="card topbar purple" style="padding:12px 16px; font-size:13.5px; line-height:20px">
+      <h4 style="font-size:13.5px">Make it durable</h4>
+      schedule the side effect as an internal command when a re-run is worse
+    </div>
+  </div>
+  <div class="card bar tint blue" style="padding:12px 18px; font-size:13.5px; line-height:20px">
+    <h4 class="plain" style="font-size:15px">PaymentReconciliationService: the backstop sweep</h4>
+    asks Stripe for authoritative status and drives the <b class="fg-text">same guarded transitions</b> the lost webhook would have. Loses races to the primary path on purpose.
+  </div>
+  <div class="note green">Write both down as code, or your consistency story is <b>hope with extra steps.</b></div>
+</div>
+</hero>

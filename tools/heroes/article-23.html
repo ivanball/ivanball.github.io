@@ -1,0 +1,35 @@
+<hero topic="explicit DTO mapping" accent="green" glow="green">
+<div class="left">
+  <div class="kicker">A rename should fail the build, not production</div>
+  <h1>Delete<br>AutoMapper.</h1>
+  <p class="lede">Reflection mappers fail silently: a renamed property maps to null and you hear it from a support ticket. Named mapper classes, source-generated at compile time, make an unmapped DTO member a red build.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-green">2</b><span>roles: read map<br>+ write map</span></div>
+    <div class="stat"><b class="fg-teal">0</b><span>reflection at<br>mapping time</span></div>
+    <div class="stat"><b class="fg-yellow">400</b><span>a bad request stays<br>a value, not a 500</span></div>
+  </div>
+</div>
+<div class="right" style="justify-content:flex-start; padding-top:22px">
+  <div class="label">Two roles, not mirror images<small>ADR-001</small></div>
+  <div class="card bar red" style="background:color-mix(in srgb, var(--red) 4%, var(--card)); padding:12px 20px">
+    <h4>&times; The silent mis-map</h4>
+    <div class="fg-text">Product.<s class="fg-red">Title</s> &rarr; Name &middot; DTO still has Title</div>
+    <div class="fg-red">convention stops mapping &middot; API returns title: null &middot; no error</div>
+  </div>
+  <div class="card bar green" style="background:color-mix(in srgb, var(--green) 4%, var(--card)); padding:12px 20px">
+    <h4>Outbound &middot; <span style="text-transform:none">IEntityDTOMapper</span></h4>
+    <div class="fg-text" style="margin-bottom:6px">MapToDTO(entity) &rarr; DTO</div>
+    <div style="font-size:14px; line-height:20px">reading valid data cannot fail, so it returns the DTO directly. Batch map is a free default interface method.</div>
+  </div>
+  <div class="card bar purple" style="background:color-mix(in srgb, var(--purple) 4%, var(--card)); padding:12px 20px">
+    <h4>Inbound &middot; <span style="text-transform:none">IEntityRequestMapper</span></h4>
+    <div class="fg-text" style="margin-bottom:6px">CreateEntityAsync(req) &rarr; Task&lt;<span class="fg-purple">Result</span>&lt;Entity&gt;&gt;</div>
+    <div style="font-size:14px; line-height:20px">accepting input IS validation. A malformed request is a Result.Failure, awaits DB checks, never throws.</div>
+  </div>
+  <div class="card dashed" style="padding:12px 18px; font-size:14px; line-height:21px">
+    <div class="fg-green" style="font-weight:700; font-size:15px; margin-bottom:4px">Riok.Mapperly writes the body at build time</div>
+    explicit named class you can breakpoint &middot; compile-time checked &middot; reflection-free straight-line assignments. The module scan auto-registers each mapper scoped; the map itself stays static.
+  </div>
+  <div class="note green">Cheap up front, <b>or a null in production in month six.</b></div>
+</div>
+</hero>

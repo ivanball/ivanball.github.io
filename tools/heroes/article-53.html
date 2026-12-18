@@ -1,0 +1,56 @@
+<hero topic="cloud-neutral core" accent="teal" glow="teal">
+<div class="left">
+  <div class="kicker">No consumer pays for a cloud it skips</div>
+  <h1>One framework,<br>three clouds.</h1>
+  <p class="lede">The core references no cloud SDK and ships inert defaults. Each cloud is an adapter package with one call per capability, and a startup check names the call a host forgot.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-teal">0</b><span>cloud SDKs in<br>the core packages</span></div>
+    <div class="stat"><b class="fg-purple">4</b><span>cloud adapter packages<br>for three clouds</span></div>
+    <div class="stat"><b class="fg-yellow">2</b><span>gates that keep<br>the core honest</span></div>
+  </div>
+</div>
+<div class="right" style="gap:12px">
+  <div class="label">One call per capability<small>ADR-134</small></div>
+  <div style="display:grid; grid-template-columns:140px repeat(3, minmax(0, 1fr)); gap:8px; align-items:center; font-size:14px">
+    <span></span>
+    <span class="fg-blue" style="font-weight:700; font-size:13.5px; letter-spacing:0.1em">AZURE</span>
+    <span class="fg-yellow" style="font-weight:700; font-size:13.5px; letter-spacing:0.1em">AWS</span>
+    <span class="fg-green" style="font-weight:700; font-size:13.5px; letter-spacing:0.1em">GOOGLE CLOUD</span>
+
+    <span class="fg-muted">Secrets</span>
+    <span class="chip blue" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--blue) 5%, var(--card))">Key Vault</span>
+    <span class="chip yellow" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--yellow) 5%, var(--card))">Secrets Manager</span>
+    <span class="chip green" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--green) 5%, var(--card))">Secret Manager</span>
+
+    <span class="fg-muted">Key ring</span>
+    <span class="chip" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--blue) 5%, var(--card))">Blob Storage</span>
+    <span class="chip" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--yellow) 5%, var(--card))">S3</span>
+    <span class="chip" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--green) 5%, var(--card))">Cloud Storage</span>
+
+    <span class="fg-muted">File storage</span>
+    <span class="chip" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--blue) 5%, var(--card))">Blob</span>
+    <span class="chip" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--yellow) 5%, var(--card))">S3</span>
+    <span class="chip" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--green) 5%, var(--card))">Cloud Storage</span>
+
+    <span class="fg-muted">Native push</span>
+    <span class="chip" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--blue) 5%, var(--card))">Notification Hubs</span>
+    <span class="chip" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--yellow) 5%, var(--card))">SNS</span>
+    <span class="chip" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--green) 5%, var(--card))">FCM</span>
+
+    <span class="fg-muted">Broker</span>
+    <span class="chip" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--blue) 5%, var(--card))">Service Bus</span>
+    <span class="chip" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--yellow) 5%, var(--card))">SQS</span>
+    <span class="chip" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--green) 5%, var(--card))">core PostgreSql</span>
+
+    <span class="fg-muted">Telemetry</span>
+    <span class="chip" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--blue) 5%, var(--card))">Azure Monitor</span>
+    <span class="chip" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--yellow) 5%, var(--card))">X-Ray, CloudWatch</span>
+    <span class="chip" style="justify-content:flex-start; font-size:13.5px; padding:8px 11px; background:color-mix(in srgb, var(--green) 5%, var(--card))">Cloud Telemetry</span>
+  </div>
+  <div class="card bar tint red" style="padding:12px 20px; margin-top:4px">
+    <h4>Startup tripwire</h4>
+    <div style="font-size:14.5px; line-height:22px"><span class="fg-text">KeyVault:Uri is set, but no Key Vault configuration source was added.</span> The host refuses to start.</div>
+  </div>
+  <div class="note teal">The PostgreSql broker <b>needs a database, not a cloud.</b></div>
+</div>
+</hero>

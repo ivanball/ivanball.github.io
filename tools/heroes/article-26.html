@@ -1,0 +1,40 @@
+<hero topic="external OAuth login" accent="red" glow="red">
+<div class="left">
+  <div class="kicker">A token never rides the redirect</div>
+  <h1>Google, GitHub,<br>Apple login without<br>leaking tokens.</h1>
+  <p class="lede">Redirect the session token back on the query string and it lands in browser history, the Referer header, and every proxy log. Terminate federation at the edge and hand the browser a single-use code instead.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-red">1</b><span>local identity;<br>federate at edge</span></div>
+    <div class="stat"><b class="fg-green">32B</b><span>single-use code,<br>2-minute TTL</span></div>
+    <div class="stat"><b class="fg-teal">3</b><span>resolve paths: find,<br>guarded link, or create</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Exchange external identity for a local JWT<small>ADR-036 / 043</small></div>
+  <div class="card bar red" style="padding:12px 20px">
+    <h4 style="font-size:13.5px;margin-bottom:5px">&times; The naive redirect</h4>
+    <div class="fg-text" style="font-size:15px;line-height:22px">?access_token=eyJ... on the URL &rarr; a GET</div>
+    <div class="fg-red" style="font-size:15px;line-height:22px">history &middot; Referer header &middot; proxy logs &middot; four places you don't control</div>
+  </div>
+  <div class="card bar red" style="display:flex;align-items:center;gap:22px;padding:10px 20px">
+    <span style="color:var(--c);font-weight:700;font-size:14px;width:20px">01</span>
+    <div><div class="fg-text" style="font-weight:700;font-size:16px;line-height:22px">Provider callback &rarr; 10-min ExternalLogin cookie</div><div style="font-size:13.5px;line-height:20px;color:var(--dim)">throwaway cookie carries external claims, never the app session</div></div>
+  </div>
+  <div class="arrow" style="text-align:left;padding-left:26px">&darr;</div>
+  <div class="card bar yellow" style="display:flex;align-items:center;gap:22px;padding:10px 20px">
+    <span style="color:var(--c);font-weight:700;font-size:14px;width:20px">02</span>
+    <div><div class="fg-text" style="font-weight:700;font-size:16px;line-height:22px">ExternalLoginAsync: find / link / create</div><div style="font-size:13.5px;line-height:20px;color:var(--dim)">by provider key, then a guarded email link, then a new local User</div></div>
+  </div>
+  <div class="arrow" style="text-align:left;padding-left:26px">&darr;</div>
+  <div class="card bar green" style="display:flex;align-items:center;gap:22px;padding:10px 20px">
+    <span style="color:var(--c);font-weight:700;font-size:14px;width:20px">03</span>
+    <div><div class="fg-text" style="font-weight:700;font-size:16px;line-height:22px">Mint local JWT pair, stash under a 32B code</div><div style="font-size:13.5px;line-height:20px;color:var(--dim)">token pair cached server-side, 2-minute TTL</div></div>
+  </div>
+  <div class="arrow" style="text-align:left;padding-left:26px">&darr;</div>
+  <div class="card bar purple" style="display:flex;align-items:center;gap:22px;padding:10px 20px">
+    <span style="color:var(--c);font-weight:700;font-size:14px;width:20px">04</span>
+    <div><div class="fg-text" style="font-weight:700;font-size:16px;line-height:22px">Redirect with code, exchange out of band</div><div style="font-size:13.5px;line-height:20px;color:var(--dim)">UI POSTs the code; burned on first read; a replay is a 400</div></div>
+  </div>
+  <div class="note green" style="margin-top:6px">The redirect carries <b>code=...</b>, never <b>access_token=...</b> Web and native, same invariant.</div>
+</div>
+</hero>

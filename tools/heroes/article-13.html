@@ -1,0 +1,28 @@
+<hero topic="optimistic concurrency" accent="yellow" glow="yellow">
+<div class="left">
+  <div class="kicker">The write you never see fail</div>
+  <h1>Optimistic concurrency<br>with a required<br>If-Match.</h1>
+  <p class="lede">Two editors, one row, last write wins, and nobody notices. The read hands out the row token as an ETag, the edit must send it back in If-Match, and the compare runs inside the UPDATE.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-yellow">412</b><span>stale edit<br>refused</span></div>
+    <div class="stat"><b class="fg-green">0</b><span>race windows:<br>one statement</span></div>
+    <div class="stat"><b class="fg-teal">428</b><span>no If-Match,<br>no write</span></div>
+  </div>
+</div>
+<div class="right" style="gap:10px">
+  <div class="label">The token's round trip<small>ADR-035</small></div>
+  <div class="row teal" style="height:auto; padding:11px 20px"><span class="k" style="width:28px">01</span><div><div class="n" style="font-size:17px">Database row</div><div class="small" style="font-size:13.5px; color:var(--muted)">rowversion on SQL Server; client-stamped on PostgreSQL, SQLite</div></div></div>
+  <div class="fg-faint" style="font-size:12px; line-height:12px; margin:-6px 0 -6px 28px; color:var(--faint)">&darr;</div>
+  <div class="row blue" style="height:auto; padding:11px 20px"><span class="k" style="width:28px">02</span><div><div class="n" style="font-size:17px">Read DTO : IConcurrencyAware</div><div class="small" style="font-size:13.5px; color:var(--muted)">the API renders the token as a weak response ETag</div></div></div>
+  <div style="font-size:12px; line-height:12px; margin:-6px 0 -6px 28px; color:var(--faint)">&darr;</div>
+  <div class="row purple" style="height:auto; padding:11px 20px"><span class="k" style="width:28px">03</span><div><div class="n" style="font-size:17px">If-Match carries it back</div><div class="small" style="font-size:13.5px; color:var(--muted)">required header; the request body carries no token</div></div></div>
+  <div style="font-size:12px; line-height:12px; margin:-6px 0 -6px 28px; color:var(--faint)">&darr;</div>
+  <div class="row purple" style="height:auto; padding:11px 20px"><span class="k" style="width:28px">04</span><div><div class="n" style="font-size:17px">SetOriginalRowVersion(entity, token)</div><div class="small" style="font-size:13.5px; color:var(--muted)">handler base plants it as EF's ORIGINAL value &rarr; lands in the UPDATE's WHERE clause</div></div></div>
+  <div style="font-size:12px; line-height:12px; margin:-6px 0 -6px 28px; color:var(--faint)">&darr;</div>
+  <div class="grid2">
+    <div class="card topbar tint green" style="padding:12px 16px; color:var(--text); font-size:14.5px; line-height:21px"><h4 style="font-size:13px">Token matches</h4>UPDATE hits the row, RowVersion increments, save succeeds</div>
+    <div class="card topbar tint yellow" style="padding:12px 16px; color:var(--text); font-size:14.5px; line-height:21px"><h4 style="font-size:13px">Someone wrote first</h4>zero rows affected &rarr; DbUpdateConcurrencyException &rarr; RFC 9457 <b class="fg-yellow">412</b></div>
+  </div>
+  <div class="note green">No read-compare-save race: <b>the check and the write are the same statement.</b></div>
+</div>
+</hero>

@@ -1,0 +1,31 @@
+<hero topic="notifications vertical slice" accent="teal" glow="teal">
+<div class="left">
+  <div class="kicker">One feature, top to bottom</div>
+  <h1>Notifications as<br>a vertical slice.</h1>
+  <p class="lede">The one concrete bounded context the framework ships: domain, ports, adapters, and API owned by a single feature. Persist the durable record first, then deliver best-effort.</p>
+  <div class="stats">
+    <div class="stat" style="padding:0 34px 0 0"><b class="fg-teal">4</b><span>channels, one<br>set of ports</span></div>
+    <div class="stat"><b class="fg-green">1</b><span>inbox = the single<br>source of truth</span></div>
+    <div class="stat" style="padding:0 0 0 34px"><b class="fg-purple">3</b><span>controllers, split<br>by who may call</span></div>
+  </div>
+</div>
+<div class="right" style="gap:12px">
+  <div class="label">Send flow &middot; durable first, delivery second<small>ADR-024 / 044</small></div>
+  <div class="row teal" style="height:60px"><span class="k">01</span><div><div class="n" style="font-size:17px">Count recipients</div><div class="small" style="font-size:13.5px; color:var(--muted)">app decides "who" via INotificationRecipientProvider</div></div><span class="d fg-teal" style="font-size:13px; font-weight:700; letter-spacing:0.08em">APP</span></div>
+  <div class="arrow">&darr;</div>
+  <div class="row green" style="height:60px"><span class="k">02</span><div><div class="n" style="font-size:17px">Persist audit row, queue page 1</div><div class="small" style="font-size:13.5px; color:var(--muted)">PushNotification.Create &rarr; Pending &middot; 201 Created</div></div><span class="d fg-green" style="font-size:13px; font-weight:700; letter-spacing:0.08em">DURABLE</span></div>
+  <div class="arrow">&darr;</div>
+  <div class="row green" style="height:60px"><span class="k">03</span><div><div class="n" style="font-size:17px">Fan out inbox rows, page by page</div><div class="small" style="font-size:13.5px; color:var(--muted)">one UserNotification per recipient, storage first</div></div><span class="d fg-green" style="font-size:13px; font-weight:700; letter-spacing:0.08em">DURABLE</span></div>
+  <div class="arrow">&darr;</div>
+  <div class="row blue" style="height:60px"><span class="k">04</span><div><div class="n" style="font-size:17px">Deliver: SignalR + native push</div><div class="small" style="font-size:13.5px; color:var(--muted)">try/catch swallows: a hiccup never loses the row</div></div><span class="d fg-blue" style="font-size:13px; font-weight:700; letter-spacing:0.08em">BEST-EFFORT</span></div>
+  <div class="arrow">&darr;</div>
+  <div class="row purple" style="height:60px"><span class="k">05</span><div><div class="n" style="font-size:17px">End of the walk: Sent or Failed</div><div class="small" style="font-size:13.5px; color:var(--muted)">MarkAsSent / MarkAsFailed &rarr; audit trail</div></div><span class="d fg-purple" style="font-size:13px; font-weight:700; letter-spacing:0.08em">RECORD</span></div>
+  <div class="grid3" style="grid-template-columns:repeat(4,1fr); gap:10px; margin-top:2px">
+    <div class="card topbar tint green" style="padding:8px 10px; text-align:center; font-size:13.5px; line-height:19px"><div class="c">Inbox</div>durable</div>
+    <div class="card topbar tint blue" style="padding:8px 10px; text-align:center; font-size:13.5px; line-height:19px"><div class="c">SignalR</div>best-effort</div>
+    <div class="card topbar tint purple" style="padding:8px 10px; text-align:center; font-size:13.5px; line-height:19px"><div class="c">Native</div>FCM / APNs</div>
+    <div class="card topbar tint yellow" style="padding:8px 10px; text-align:center; font-size:13.5px; line-height:19px"><div class="c">Email</div>SMTP</div>
+  </div>
+  <div class="note green" style="font-size:15px; line-height:22px">The sender is a composition-root choice, <b>never an if-branch in the handler.</b></div>
+</div>
+</hero>

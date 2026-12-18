@@ -1,0 +1,37 @@
+<hero topic="i18n &amp; theming" accent="purple" glow="purple">
+<div class="left">
+  <div class="kicker">Two switches, the same problem</div>
+  <h1>One preference,<br>two switches.</h1>
+  <p class="lede">A user picking Spanish and a user picking dark mode are doing the same thing: stating a per-user preference that must survive a refresh, three render modes, and a trip across the gateway. So share one path.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-purple">1</b><span>cookie + profile<br>column, one migration</span></div>
+    <div class="stat" style="padding:0 26px"><b class="fg-green">2</b><span>preferences: culture<br>+ theme, same rails</span></div>
+    <div class="stat" style="padding:0 0 0 26px"><b class="fg-teal">Code</b><span>stable Error.Code<br>keys the translation</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Readable before first paint, across every runtime<small>ADR-027 / 028</small></div>
+  <div class="grid2">
+    <div class="card topbar blue" style="padding:14px 16px; font-size:14px; line-height:20px">
+      <h4 class="plain" style="font-size:14px">i18n (ADR-027)</h4>
+      <div class="t" style="margin-bottom:6px">en-US + es</div>
+      errors localized at the one edge, keyed by code; Accept-Language carries culture past the gateway
+    </div>
+    <div class="card topbar purple" style="padding:14px 16px; font-size:14px; line-height:20px">
+      <h4 style="font-size:14px">Theme (ADR-028)</h4>
+      <div class="t" style="margin-bottom:6px">day / dark</div>
+      reuses the same cookie + profile; palette was pre-built, ADR just bound the provider
+    </div>
+  </div>
+  <div class="card" style="padding:14px 18px">
+    <div class="label" style="font-size:13px; margin-bottom:12px">One preference, four places it has to agree</div>
+    <div class="flow" style="gap:10px"><span class="chip">SSR prerender</span><span class="arrow">&rarr;</span><span class="chip">Server circuit</span><span class="arrow">&rarr;</span><span class="chip">WASM</span><span class="arrow">&rarr;</span><span class="chip">the gateway edge</span></div>
+    <div class="small" style="margin-top:12px">the only state all of them read before first paint is a non-HttpOnly cookie</div>
+  </div>
+  <div class="card dashed" style="padding:14px 18px; font-size:14.5px; line-height:21px">
+    <div class="fg-green" style="font-weight:700; margin-bottom:4px">Gates, not vigilance</div>
+    a fitness test fails the build on an untranslated string; MA0076 (culture-less interpolation) is error severity.
+  </div>
+  <div class="note green">Two features for <b>not much more than one mechanism.</b></div>
+</div>
+</hero>

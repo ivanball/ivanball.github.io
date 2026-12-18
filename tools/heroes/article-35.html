@@ -1,0 +1,36 @@
+<hero topic="the test pyramid" accent="teal" glow="teal">
+<div class="left">
+  <div class="kicker">A suite you run constantly beats one you run nervously</div>
+  <h1 style="max-width:620px">The pyramid, not the ice-cream cone.</h1>
+  <p class="lede">15,000+ fast tests per leg form a wide base that runs in milliseconds, with real-database integration coverage against embedded SQLite, and no Docker in that loop. Speed is what keeps tests in the inner loop.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-teal">15,000+</b><span>tests per leg,<br>non-inverted</span></div>
+    <div class="stat"><b class="fg-green">0</b><span>Docker containers<br>in the inner loop</span></div>
+    <div class="stat"><b class="fg-yellow">68.3%</b><span>coverage floor,<br>enforced in CI</span></div>
+  </div>
+</div>
+<div class="right" style="align-items:center">
+  <div class="label" style="width:100%">Right shape, fast base<small>category 14</small></div>
+  <div class="card tint yellow" style="width:330px;padding:9px 14px;text-align:center">
+    <div class="c" style="font-size:15px">E2E &middot; Playwright</div>
+    <div style="font-size:13.5px;line-height:19px">thinnest: few broad journeys</div>
+  </div>
+  <div class="card tint purple" style="width:442px;padding:9px 14px;text-align:center">
+    <div class="c" style="font-size:15px">Component &middot; bUnit</div>
+    <div style="font-size:13.5px;line-height:19px">Blazor primitives in isolation</div>
+  </div>
+  <div class="card tint blue" style="width:560px;padding:9px 14px;text-align:center">
+    <div class="c" style="font-size:15px">Integration &middot; real SQLite, two DBs</div>
+    <div style="font-size:13.5px;line-height:19px">real EF stack, WebApplicationFactory, no Docker</div>
+  </div>
+  <div class="card tint green" style="width:100%;padding:9px 14px;text-align:center">
+    <div class="c" style="font-size:15px">Unit &middot; pure, in-memory, milliseconds</div>
+    <div style="font-size:13.5px;line-height:19px">domain, handlers, validators, mappers &middot; FakeTimeProvider</div>
+  </div>
+  <div class="card dashed green" style="width:100%">
+    <h4 class="plain">Outside the pyramid: architecture-fitness tests</h4>
+    <div style="font-size:14.5px;line-height:21px">pure reflection over compiled assemblies, no DB, no browser. The cheapest, fastest tier of all. Seven shipped test packages let consumers reuse the harness, not rebuild it.</div>
+  </div>
+  <div class="note" style="width:100%">If a unit test needs a container, <b>it is not a unit test.</b></div>
+</div>
+</hero>

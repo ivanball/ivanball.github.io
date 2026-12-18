@@ -1,0 +1,61 @@
+<hero topic="decorator pipeline" accent="purple" glow="purple">
+<div class="left">
+  <div class="kicker">Cross-cutting concerns wrap, not invade</div>
+  <h1>The CQRS<br>decorator pipeline.</h1>
+  <p class="lede">Logging, validation, and transactions wrap every command and query in a known order. The handler stays a single method of business logic and never knows they are there.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-purple">7</b><span>decorators on a command,<br>one deliberate order</span></div>
+    <div class="stat"><b class="fg-green">1</b><span>use-case method<br>per handler</span></div>
+    <div class="stat"><b class="fg-teal">opt-in</b><span>by marker<br>interface</span></div>
+  </div>
+</div>
+<div class="right" style="gap:12px">
+  <div class="label">Outermost &rarr; innermost, on a command<small>ADR-014</small></div>
+  <div style="--lv-pad:6px 12px 10px 12px">
+  <div class="nest pink" style="border:2px solid var(--c);border-radius:9px;padding:6px 12px 10px;background:color-mix(in srgb,var(--c) 5%,var(--card))">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;height:26px"><span style="font-weight:700;font-size:16.5px;color:var(--c)">ViewAs</span><span class="small">view-as token &rarr; Forbidden</span></div>
+    <div class="purple" style="border:2px solid var(--c);border-radius:9px;padding:6px 12px 10px;background:color-mix(in srgb,var(--c) 5%,var(--card))">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;height:26px"><span style="font-weight:700;font-size:16.5px;color:var(--text)">FeatureGate</span><span class="small">off &rarr; NotFound, zero work</span></div>
+      <div class="red" style="border:2px solid var(--c);border-radius:9px;padding:6px 12px 10px;background:color-mix(in srgb,var(--c) 5%,var(--card))">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;height:26px"><span style="font-weight:700;font-size:16.5px;color:var(--c)">Authorization</span><span class="small">no permission &rarr; Forbidden</span></div>
+        <div class="purple" style="border:2px solid color-mix(in srgb,var(--c) 70%,var(--blue));border-radius:9px;padding:6px 12px 10px;background:color-mix(in srgb,var(--c) 5%,var(--card))">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;height:26px"><span style="font-weight:700;font-size:16.5px;color:var(--c)">Logging</span><span class="small">scope + timing + histogram</span></div>
+          <div class="blue" style="border:2px dashed var(--c);border-radius:9px;padding:6px 12px 10px;background:color-mix(in srgb,var(--c) 5%,var(--card))">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;height:26px"><span style="font-weight:700;font-size:16.5px;color:var(--c)">[Caching]</span><span class="small">host opt-in &middot; evict after commit</span></div>
+            <div class="orange" style="border:2px solid var(--c);border-radius:9px;padding:6px 12px 10px;background:color-mix(in srgb,var(--c) 5%,var(--card))">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;height:26px"><span style="font-weight:700;font-size:16.5px;color:var(--yellow)">Validating</span><span class="small">fail &rarr; 400, no DB opened</span></div>
+              <div class="teal" style="border:2px solid var(--c);border-radius:9px;padding:6px 12px 10px;background:color-mix(in srgb,var(--c) 5%,var(--card))">
+                <div style="display:flex;justify-content:space-between;align-items:baseline;height:26px"><span style="font-weight:700;font-size:16.5px;color:var(--c)">Timeout</span><span class="small">IHasTimeout budget</span></div>
+                <div class="green" style="border:2px solid var(--c);border-radius:9px;padding:6px 12px 10px;background:color-mix(in srgb,var(--c) 5%,var(--card))">
+                  <div style="display:flex;justify-content:space-between;align-items:baseline;height:26px"><span style="font-weight:700;font-size:16.5px;color:var(--c)">Transactional</span><span class="small">tightest unit-of-work</span></div>
+                  <div style="border:1px dashed var(--line);border-radius:7px;background:var(--bg);text-align:center;padding:8px 0 7px">
+                    <div style="font-weight:800;font-size:17px;color:var(--text)">Concrete Handler</div>
+                    <div class="small">four lines of use-case logic</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  </div>
+  <div style="display:grid;grid-template-columns:1.25fr 1fr;gap:14px">
+    <div class="card dashed" style="padding:10px 14px">
+      <div class="label" style="font-size:13px;margin-bottom:6px">Opt in by marker</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        <span class="chip" style="padding:4px 8px;font-size:13px;font-weight:500">ITransactional</span>
+        <span class="chip" style="padding:4px 8px;font-size:13px;font-weight:500">ICacheInvalidating</span>
+        <span class="chip" style="padding:4px 8px;font-size:13px;font-weight:500">IQueryCacheable</span>
+        <span class="chip" style="padding:4px 8px;font-size:13px;font-weight:500">IRequiresPermission</span>
+        <span class="chip" style="padding:4px 8px;font-size:13px;font-weight:500">IHasTimeout</span>
+      </div>
+    </div>
+    <div class="card dashed" style="padding:10px 14px;font-size:13.5px;line-height:19px">
+      <div class="fg-purple" style="font-weight:700;font-size:14px;margin-bottom:4px">TryDecorateWith</div>
+      chains written outermost first, applied innermost first. AddApplicationDecorators() runs last.
+    </div>
+  </div>
+</div>
+</hero>

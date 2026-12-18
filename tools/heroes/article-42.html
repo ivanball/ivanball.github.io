@@ -1,0 +1,27 @@
+<hero topic="device-capability layer" accent="purple" glow="blue">
+<div class="left">
+  <div class="kicker">A portable UI never asks where it runs</div>
+  <h1>One Blazor UI,<br>two hosts.</h1>
+  <p class="lede">A share sheet, a fingerprint prompt, a haptic tap only exist on the phone. The shared UI talks to native hardware through small per-capability contracts, and never has to ask "am I on mobile?"</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-purple">27</b><span>small contracts,<br>one per capability</span></div>
+    <div class="stat"><b class="fg-green">1</b><span>line per host after<br>AddUIShared</span></div>
+    <div class="stat"><b class="fg-teal">0</b><span>"am I on mobile?"<br>checks in components</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Default seeded, host overrides, last wins<small>ADR-042 / 043</small></div>
+  <div class="card bar purple" style="font-size:14.5px; line-height:22px">
+    <h4>Unavailability is a value, never a throw</h4>
+    <span class="fg-text">ShareLinkAsync &rarr; Task&lt;bool&gt; &middot; GetCurrentOrLastKnownAsync &rarr; GeoPoint? &middot; a component written against it handles the browser case for free.</span>
+  </div>
+  <div class="row" style="--c: var(--dim); height:44px"><span class="n" style="font-size:15.5px; width:120px">DEFAULT</span><span class="d" style="margin-left:0; font-size:13.5px; white-space:nowrap">TryAdd null-object / stub / neutral state: always resolves</span></div>
+  <div class="row blue tint" style="height:44px; margin-top:-4px"><span class="n fg-blue" style="font-size:15.5px; width:120px">BROWSER</span><span class="d" style="margin-left:0; font-size:13.5px; white-space:nowrap">AddBrowserDeviceCapabilities: navigator.share, clipboard</span></div>
+  <div class="row green" style="height:44px; margin-top:-4px"><span class="n fg-green" style="font-size:15.5px; width:120px">MAUI</span><span class="d" style="margin-left:0; font-size:13.5px; white-space:nowrap">UseMauiDeviceCapabilities: native sheet, haptics, biometrics</span></div>
+  <div class="card dashed" style="font-size:14.5px; line-height:22px">
+    <h4 class="plain fg-text">One funnel, no translation table</h4>
+    notification tap, app action, app link, QR code all funnel through IDeepLinkDispatcher onto one shared Blazor route table. Native adapters live in the 13th package, built and packed on Windows CI jobs.
+  </div>
+  <div class="note green">The component asks for a capability; <b>it never asks for a platform.</b></div>
+</div>
+</hero>

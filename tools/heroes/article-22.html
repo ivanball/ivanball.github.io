@@ -1,0 +1,44 @@
+<hero topic="live channel push" accent="blue" glow="teal">
+<div class="left">
+  <div class="kicker">Split on the contract, not the transport</div>
+  <h1>Ephemeral by<br>design: live<br>channels.</h1>
+  <p class="lede">Sub-second polls and Q&amp;A fan out to whoever is watching right now, and persisting them is wrong. One SignalR hub carries both kinds; the durable-vs-ephemeral call is made at the publisher boundary.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-blue">1</b><span>hub, one WebSocket,<br>two publisher paths</span></div>
+    <div class="stat"><b class="fg-green">0</b><span>rows persisted for<br>a live event</span></div>
+    <div class="stat"><b class="fg-teal">&lt;1s</b><span>to every screen<br>in the group</span></div>
+  </div>
+</div>
+<div class="right" style="justify-content:flex-start; padding-top:22px">
+  <div class="label">One hub, two contracts<small>ADR-039</small></div>
+  <div class="grid2">
+    <div class="card topbar green" style="background:color-mix(in srgb, var(--green) 4%, var(--card)); padding:14px 16px; font-size:14px; line-height:20px">
+      <h4>Durable</h4>
+      <div class="t" style="font-size:15px; margin-bottom:4px">IPushNotificationSender</div>
+      inbox-backed, targets user IDs, survives an offline user. Losing it is a bug.
+    </div>
+    <div class="card topbar blue" style="padding:14px 16px; font-size:14px; line-height:20px">
+      <h4>Ephemeral</h4>
+      <div class="t" style="font-size:15px; margin-bottom:4px">ILiveChannelPublisher</div>
+      group broadcast, never persisted, no guarantee. Losing it is fine.
+    </div>
+  </div>
+  <div class="card" style="padding:14px 18px">
+    <div class="small" style="letter-spacing:0.12em; margin-bottom:10px">ONE NotificationHub &middot; 4 METHOD-NAME CONSTANTS</div>
+    <div class="flow" style="gap:8px">
+      <span class="chip c green" style="font-size:13px; padding:7px 10px">ReceiveNotification</span>
+      <span class="chip c blue" style="font-size:13px; padding:7px 10px">ReceiveChannelEvent</span>
+      <span class="chip c blue" style="font-size:13px; padding:7px 10px">JoinChannel</span>
+      <span class="chip c blue" style="font-size:13px; padding:7px 10px">LeaveChannel</span>
+    </div>
+  </div>
+  <div class="card bar purple" style="font-size:14px; line-height:21px; padding:14px 20px">
+    <h4 class="plain">Commit first, publish best-effort after</h4>
+    SaveChanges &rarr; a post-commit domain-event handler enqueues pre-serialized JSON for <span class="code">event:1</span> / <span class="code">session:123</span>; a bounded DropOldest queue drains off the request path. A dropped push never fails the vote. Keys validated against a configurable regex.
+  </div>
+  <div class="card dashed" style="font-size:14px; line-height:21px; padding:14px 18px">
+    <span class="t">Remote module?</span> A gRPC adapter Replaces the port and forwards the opaque payload to the hub-owning host. Handlers never learn the publish crossed a process boundary.
+  </div>
+  <div class="note green">A live event is <b>a hint over fetchable state,</b> not the state itself.</div>
+</div>
+</hero>

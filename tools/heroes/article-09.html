@@ -1,0 +1,45 @@
+<hero topic="transactional outbox" accent="green" glow="green">
+<div class="left">
+  <div class="kicker">One transaction, then at-least-once delivery</div>
+  <h1>The transactional<br>outbox in .NET 10.</h1>
+  <p class="lede">Save then publish is a dual write with no atomicity. Record the event in the same commit as the data, then drain it with a retrying worker. Never lose an event again.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-green">1</b><span>transaction: data<br>+ outbox together</span></div>
+    <div class="stat"><b class="fg-purple">50</b><span>row batches,<br>5 attempts each</span></div>
+    <div class="stat"><b class="fg-teal">2</b><span>buses, one<br>IMessageBus</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Dual write vs. atomic outbox<small>ADR-003</small></div>
+  <div class="card bar red tint" style="padding:12px 20px">
+    <h4>&times; Dual write &middot; no atomicity</h4>
+    <div style="color:var(--text);font-size:15.5px;line-height:23px">SaveChangesAsync(); <span class="fg-dim">// commits</span><br>bus.Publish(evt); <span class="fg-red">// broker down &rarr; event lost</span></div>
+  </div>
+  <div class="card bar green tint" style="padding:14px 20px">
+    <h4>Phase 1 &middot; record intent atomically</h4>
+    <div class="flow" style="margin:8px 0 10px">
+      <span class="chip" style="flex:1;height:44px;font-size:16px">data row</span>
+      <span class="fg-green" style="font-weight:800;font-size:18px">+</span>
+      <span class="chip" style="flex:1;height:44px;font-size:16px">OutboxMessage</span>
+      <span class="pill green">1 COMMIT</span>
+    </div>
+    <div class="small">both commit or neither. No window where data exists and event does not</div>
+  </div>
+  <div class="arrow" style="margin:-8px 0;font-size:15px">&darr;</div>
+  <div class="card bar purple tint" style="padding:14px 20px">
+    <h4>Phase 2 &middot; <span style="text-transform:none">OutboxProcessor</span> drains, retries</h4>
+    <div class="flow" style="margin-top:8px;align-items:flex-start">
+      <span class="chip" style="height:40px;font-size:15.5px">unprocessed</span>
+      <span class="fg-purple" style="line-height:40px">&rarr;</span>
+      <div style="flex:1">
+        <div class="grid2" style="gap:8px">
+          <span class="chip c purple" style="font-size:14px;padding:7px 8px">InProcessMessageBus</span>
+          <span class="chip c purple" style="font-size:14px;padding:7px 8px">BrokerMessageBus</span>
+        </div>
+        <div class="small" style="text-align:center;margin-top:6px">same durable record &middot; monolith today, broker tomorrow</div>
+      </div>
+    </div>
+  </div>
+  <div class="note yellow">At-least-once: delivery may repeat, never drops. <b>Consumers must be idempotent.</b></div>
+</div>
+</hero>

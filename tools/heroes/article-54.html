@@ -1,0 +1,39 @@
+<hero topic="borrowed identities" accent="yellow" glow="red">
+<div class="left">
+  <div class="kicker">Two callers sign-in does not fit</div>
+  <h1>Borrowed and<br>machine identities.</h1>
+  <p class="lede">A support view that cannot write, and a program with a user id of its own. Both are ordinary tokens, each narrowed by one claim, and each refuses the other.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-yellow">15</b><span>minute cap,<br>nothing renews it</span></div>
+    <div class="stat"><b class="fg-purple">2</b><span>layers keep<br>view-as read-only</span></div>
+    <div class="stat"><b class="fg-red">4</b><span>permissions a machine<br>client never holds</span></div>
+  </div>
+</div>
+<div class="right" style="justify-content:flex-start;padding-top:24px">
+  <div class="grid2" style="gap:16px">
+    <div class="card topbar yellow" style="font-size:14px;line-height:19px;padding:16px 18px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><h4 style="margin-bottom:5px">View-as</h4><span class="small" style="color:var(--faint)">ADR-137</span></div>
+      <div class="t" style="font-size:15.5px;margin-bottom:12px">A staff user, reading</div>
+      <div style="margin-bottom:9px"><span class="c">act_sub</span> + <span class="c">vag</span> on the viewed account's claims</div>
+      <div style="margin-bottom:9px">reason of 10 to 500 chars, row written before the token</div>
+      <div style="margin-bottom:9px">GET, HEAD, OPTIONS only at the HTTP layer</div>
+      <div style="margin-bottom:9px">every command refused by the outermost decorator</div>
+      <div>shown to the user as <span class="t">"Viewed by support"</span></div>
+    </div>
+    <div class="card topbar blue" style="font-size:14px;line-height:19px;padding:16px 18px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><h4 style="margin-bottom:5px">Machine client</h4><span class="small" style="color:var(--faint)">ADR-140</span></div>
+      <div class="t" style="font-size:15.5px;margin-bottom:12px">A program, as a user</div>
+      <div style="margin-bottom:9px"><span class="c">grant_type=client_credentials</span> at auth/token</div>
+      <div style="margin-bottom:9px">sub is its own service-account user</div>
+      <div style="margin-bottom:9px">its role's permissions, baked in like a person's</div>
+      <div style="margin-bottom:9px"><span class="c">client_id</span> + <span class="c">token_use=machine</span></div>
+      <div>no refresh, no sid, no mfa claim</div>
+    </div>
+  </div>
+  <div class="card tint red" style="font-size:14px;line-height:21px;padding:14px 18px">
+    <h4 style="margin-bottom:8px">Each refuses the other &middot; <span style="text-transform:none;letter-spacing:0">users:view-as</span></h4>
+    <div class="fg-text" style="margin-bottom:5px">A machine client's role is checked at create and at every mint, and can never hold it.</div>
+    <div><span class="fg-text">View-as refuses a service account as its target:</span> no person to support.</div>
+  </div>
+</div>
+</hero>

@@ -1,0 +1,38 @@
+<hero topic="fitness functions" accent="green" glow="green">
+<div class="left">
+  <div class="kicker">A rule that is not a check is a hope</div>
+  <h1 style="max-width:600px">Rules that fail the build, not a wiki page.</h1>
+  <p class="lede">The inward-dependency rule everyone agrees on is the one everyone eventually breaks, one convenient shortcut at a time. Enforce it twice, define it once, run it identically across four codebases.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-green">2</b><span>gates: compile-time<br>+ runtime</span></div>
+    <div class="stat"><b class="fg-purple">1</b><span>rule body, shipped<br>as a package</span></div>
+    <div class="stat"><b class="fg-teal">4</b><span>codebases, one<br>identical rule</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Enforced twice, defined once<small>category 3 / 34</small></div>
+  <div class="grid2">
+    <div class="card topbar tint green" style="padding:14px 16px">
+      <h4>Compile-time</h4>
+      <div class="t" style="margin-bottom:6px">MSBuild .targets</div>
+      <div style="font-size:14px;line-height:20px">scans ProjectReferences, fails before compile. Catches the direct violation instantly.</div>
+    </div>
+    <div class="card topbar tint blue" style="padding:14px 16px">
+      <h4>Runtime</h4>
+      <div class="t" style="margin-bottom:6px">Metadata rules</div>
+      <div style="font-size:14px;line-height:20px">walks compiled assembly deps. Catches the transitive reach a .csproj scan never sees.</div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="label" style="font-size:13.5px;margin-bottom:6px">The rules that matter most</div>
+    <div><span class="fg-green" style="font-weight:700">LayerDependency</span> &middot; <span class="fg-text">deps point inward, never out</span></div>
+    <div><span class="fg-green" style="font-weight:700">DomainPurity</span> &middot; <span class="fg-text">no EF, ASP.NET, or serialization in Domain</span></div>
+    <div><span class="fg-green" style="font-weight:700">MicroserviceExtraction</span> &middot; <span class="fg-text">no transport types above Infrastructure</span></div>
+  </div>
+  <div class="card dashed purple">
+    <h4 class="plain">One IArchitectureMap per repo</h4>
+    <div style="font-size:14.5px;line-height:21px">rule bodies live in MMCA.Common.Testing.Architecture; each repo supplies a map and thin subclasses. The rule improves once, every consumer inherits it.</div>
+  </div>
+  <div class="note">You only enforce <b>what you write a rule for.</b></div>
+</div>
+</hero>

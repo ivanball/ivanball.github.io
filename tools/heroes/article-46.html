@@ -1,0 +1,34 @@
+<hero topic="field-level encryption" accent="red" glow="red">
+<div class="left">
+  <div class="kicker">TDE stops a stolen disk, not a stolen query</div>
+  <h1>AES-GCM for<br>PII columns.</h1>
+  <p class="lede">Transparent encryption protects the file, then decrypts for anyone who can query it. When a column should be ciphertext even to a database reader, encrypt per property at the value boundary.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-red">256</b><span>bit key, refused<br>if not 32 bytes</span></div>
+    <div class="stat"><b class="fg-green">GCM</b><span>authenticated: tamper<br>fails, not decrypts</span></div>
+    <div class="stat"><b class="fg-teal">1</b><span>value converter,<br>per property</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Move the trust boundary to the key holder<small>ADR-037</small></div>
+  <div class="card bar purple">
+    <h4 class="plain fg-text" style="font-size:14.5px">EncryptedStringConverter &middot; <span style="letter-spacing:0.06em">SELF-DESCRIBING LAYOUT</span></h4>
+    <div style="display:grid; grid-template-columns:1.1fr 1fr 1.5fr 1fr; gap:8px; margin:10px 0 10px">
+      <div class="card" style="padding:7px 8px; text-align:center; line-height:19px"><div class="fg-purple" style="font-weight:700; font-size:15px">version</div><div class="small">1B, authed</div></div>
+      <div class="card" style="padding:7px 8px; text-align:center; line-height:19px"><div class="fg-blue" style="font-weight:700; font-size:15px">nonce</div><div class="small">12B random</div></div>
+      <div class="card" style="padding:7px 8px; text-align:center; line-height:19px"><div class="fg-green" style="font-weight:700; font-size:15px">ciphertext</div><div class="small">non-deterministic</div></div>
+      <div class="card" style="padding:7px 8px; text-align:center; line-height:19px"><div class="fg-yellow" style="font-weight:700; font-size:15px">tag</div><div class="small">16B auth</div></div>
+    </div>
+    <div class="small" style="line-height:20px">Base64 into a string column &middot; fresh nonce per write, so equal plaintext never repeats &middot; the version byte picks the key from the ring</div>
+  </div>
+  <div class="card bar tint blue">
+    <h4 class="plain">Plaintext to the app, ciphertext to the DB</h4>
+    domain, DTOs, handlers keep an ordinary string. The keys come from a vault, never the code: no DI opinion, no key-provider baked in.
+  </div>
+  <div class="card dashed tint yellow">
+    <h4 class="plain">The trade: no queryability, rotation not automated</h4>
+    non-deterministic ciphertext cannot be filtered, indexed, sorted, or joined. Encrypt the columns you read by key. Shipped &amp; tested; zero columns adopted yet.
+  </div>
+  <div class="note green">A boundary <b>the database itself cannot cross.</b></div>
+</div>
+</hero>

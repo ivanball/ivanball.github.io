@@ -1,0 +1,45 @@
+<hero topic="refresh-token rotation" accent="red" glow="red">
+<div class="left">
+  <div class="kicker">Make a stolen token end its own session</div>
+  <h1>Refresh tokens<br>that rotate<br>per device.</h1>
+  <p class="lede">A stateless access token cannot be revoked, so it stays short and forces a long-lived refresh token, a stealable bearer credential. Store only its hash, rotate it on every use, and treat a replay as evidence.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-red">1</b><span>session row<br>per device</span></div>
+    <div class="stat"><b class="fg-green">64B</b><span>random bytes,<br>stored hashed</span></div>
+    <div class="stat"><b class="fg-teal">15m</b><span>access token TTL;<br>7-day refresh window</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Rotate on use, revoke on reuse<small>ADR-097</small></div>
+  <div class="card bar red" style="display:flex;align-items:center;gap:22px;padding:10px 20px">
+    <span style="color:var(--c);font-weight:700;font-size:14px;width:20px">01</span>
+    <div><div class="fg-text" style="font-weight:700;font-size:16px;line-height:22px">Access token stateless, refresh = one row per device</div><div style="font-size:13.5px;line-height:20px;color:var(--dim)">signed JWT (exp 15m) + a RefreshSession row holding only a hash</div></div>
+  </div>
+  <div class="arrow" style="text-align:left;padding-left:26px">&darr;</div>
+  <div class="card bar yellow" style="display:flex;align-items:center;gap:22px;padding:10px 20px">
+    <span style="color:var(--c);font-weight:700;font-size:14px;width:20px">02</span>
+    <div><div class="fg-text" style="font-weight:700;font-size:16px;line-height:22px">IAuthSessionIssuer.IssueAsync opens a session</div><div style="font-size:13.5px;line-height:20px;color:var(--dim)">login and registration open one; refresh rotates via RotateAsync</div></div>
+  </div>
+  <div class="arrow" style="text-align:left;padding-left:26px">&darr;</div>
+  <div class="card bar green" style="display:flex;align-items:center;gap:22px;padding:10px 20px">
+    <span style="color:var(--c);font-weight:700;font-size:14px;width:20px">03</span>
+    <div><div class="fg-text" style="font-weight:700;font-size:16px;line-height:22px">Refresh binds to the expired access token</div><div style="font-size:13.5px;line-height:20px;color:var(--dim)">GetPrincipalFromExpiredToken: issuer, audience, key, pinned alg</div></div>
+  </div>
+  <div class="arrow" style="text-align:left;padding-left:26px">&darr;</div>
+  <div class="card bar purple" style="display:flex;align-items:center;gap:22px;padding:10px 20px">
+    <span style="color:var(--c);font-weight:700;font-size:14px;width:20px">04</span>
+    <div><div class="fg-text" style="font-weight:700;font-size:16px;line-height:22px">Resolve the session by token hash</div><div style="font-size:13.5px;line-height:20px;color:var(--dim)">live &rarr; rotate; rotated &lt;10s ago &rarr; 409; expired &rarr; this device only</div></div>
+  </div>
+  <div class="grid2" style="margin-top:4px">
+    <div class="card topbar tint green" style="padding:12px 16px">
+      <h4 style="font-size:13.5px">Token matches</h4>
+      <div class="fg-text" style="font-size:14.5px;line-height:21px">new pair issued, old token dead, expiry slides forward</div>
+    </div>
+    <div class="card topbar tint red" style="padding:12px 16px">
+      <h4 style="font-size:13.5px">Rotated token replayed</h4>
+      <div class="fg-text" style="font-size:14.5px;line-height:21px">past the grace &rarr; every live session revoked (ReuseDetected)</div>
+    </div>
+  </div>
+  <div class="note green">A captured token becomes <b>a session that ends itself.</b></div>
+</div>
+</hero>

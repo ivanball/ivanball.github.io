@@ -1,0 +1,23 @@
+<hero topic="Aspire, one command" accent="teal" glow="teal">
+<div class="left">
+  <div class="kicker">The AppHost is the single source of truth</div>
+  <h1 style="max-width:440px">One command brings up the whole stack.</h1>
+  <p class="lede">Four services, four databases, a broker, a cache, a mail interceptor, and a live telemetry dashboard, all from a single dotnet run. No Compose file, no hand-set env vars, no stale start-order README.</p>
+  <div class="stats">
+    <div class="stat" style="padding-right:30px"><b class="fg-teal">1</b><span>command from clone<br>to running dashboard</span></div>
+    <div class="stat" style="padding:0 30px"><b class="fg-green">30/60/90</b><span>Polly timeouts, on<br>every client (sec)</span></div>
+    <div class="stat" style="padding:0 0 0 30px"><b class="fg-purple">3</b><span>probes: /health<br>/alive /health/ready</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Topology as code, dashboard for free<small style="text-transform:none">Aspire</small></div>
+  <div class="card bar teal" style="padding:12px 20px"><div class="small" style="font-size:14px">$ dotnet run --project ...AppHost</div><div class="fg-green" style="font-size:15px;line-height:23px">4 SQL DBs &middot; Redis &middot; RabbitMQ &middot; MailDev &middot; 4 services &middot; YARP gateway &middot; Blazor UI</div></div>
+  <div class="grid2">
+    <div class="card topbar tint green" style="padding:12px 16px;font-size:14px;line-height:20px"><h4>Service side</h4><div class="fg-text" style="font-weight:700;font-size:15.5px;margin-bottom:6px">AddServiceDefaults()</div>OpenTelemetry, service discovery, Polly resilience, warm-up gate</div>
+    <div class="card topbar tint purple" style="padding:12px 16px;font-size:14px;line-height:20px"><h4>AppHost side</h4><div class="fg-text" style="font-weight:700;font-size:15.5px;margin-bottom:6px">.WithBroker /<br>.WithSQLServerDataSource</div>broker, per-service DB, gRPC edges, JWKS discovery</div>
+  </div>
+  <div class="card bar blue" style="padding:12px 20px;font-size:14px;line-height:21px"><h4 class="plain">Liveness and readiness are not the same probe</h4>/alive ignores a downstream outage so a blip never triggers a restart storm; /health/ready stays unhealthy until the warm-up gate opens, so no replica serves cold.</div>
+  <div class="card dashed" style="padding:12px 18px;font-size:14px;line-height:21px"><h4 class="plain" style="color:var(--yellow)">Coherent telemetry, capped bill</h4>idle OutboxPoll spans filtered before export &middot; one correlation id ties logs to trace &middot; TracesSampleRatio fails safe toward keeping data, so a typo can never silence telemetry.</div>
+  <div class="note green">Same pipeline feeds <b>the laptop dashboard and the cloud,</b> with no code change between them.</div>
+</div>
+</hero>

@@ -1,0 +1,36 @@
+<hero topic="two real apps" accent="teal" glow="purple">
+<div class="left">
+  <div class="kicker">A README can claim anything</div>
+  <h1>Two real apps<br>on one<br>framework.</h1>
+  <p class="lede">The real test is whether two unrelated applications, different domains, different deployments, both run on it without a fork. A conference platform and an e-commerce store, on one lockstep set of framework packages.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-teal">30</b><span>packages, released<br>in lockstep</span></div>
+    <div class="stat"><b class="fg-green">6</b><span>container images in<br>ADC's production</span></div>
+    <div class="stat"><b class="fg-purple">0</b><span>forks of the<br>framework</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Two domains, one substrate<small>97.3% MAT / 85.1% IMPL</small></div>
+  <div class="grid2">
+    <div class="card topbar blue" style="padding:14px 16px; font-size:14px; line-height:20px">
+      <h4 class="plain" style="font-size:14px">MMCA.ADC</h4>
+      <div class="t" style="margin-bottom:6px">conference platform</div>
+      4 modules: Identity, Conference, Engagement, Notification. Cross-service UserRegistered event, live SignalR hub.
+    </div>
+    <div class="card topbar green tint" style="padding:14px 16px; font-size:14px; line-height:20px">
+      <h4 class="plain" style="font-size:14px">MMCA.Store</h4>
+      <div class="t" style="margin-bottom:6px">e-commerce</div>
+      3 modules: Catalog, Sales, Identity. Stripe + webhook, a compensating saga handler, ProductVariantChanged feeds inventory.
+    </div>
+  </div>
+  <div class="card" style="padding:14px 18px">
+    <div class="label" style="font-size:13px; margin-bottom:12px">What they share, none of it hand-rolled</div>
+    <div class="flow" style="gap:8px; flex-wrap:wrap"><span class="chip" style="font-size:14px; padding:8px 12px">Result&lt;T&gt;</span><span class="chip" style="font-size:14px; padding:8px 12px">CQRS pipeline</span><span class="chip" style="font-size:14px; padding:8px 12px">outbox</span><span class="chip" style="font-size:14px; padding:8px 12px">DB-per-service</span><span class="chip" style="font-size:14px; padding:8px 12px">fitness rules via own map</span></div>
+  </div>
+  <div class="card bar purple tint" style="padding:14px 20px; font-size:14.5px; line-height:21px">
+    <div class="fg-purple" style="font-weight:700; margin-bottom:4px">They diverge where they should</div>
+    on registration, Store raises an in-process domain event (Customer is co-hosted); ADC raises a cross-service integration event. Same idea, right call per topology.
+  </div>
+  <div class="note green">Fits one domain = template. <b>Fits two = infrastructure.</b></div>
+</div>
+</hero>
