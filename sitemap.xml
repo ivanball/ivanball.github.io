@@ -72,7 +72,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/006-database-per-service.html</loc>
-    <lastmod>2026-12-08</lastmod>
+    <lastmod>2026-12-18</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -242,7 +242,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/040-authenticated-output-caching-for-public-reads.html</loc>
-    <lastmod>2026-12-08</lastmod>
+    <lastmod>2026-12-18</lastmod>
     <priority>0.6</priority>
   </url>
   <url>

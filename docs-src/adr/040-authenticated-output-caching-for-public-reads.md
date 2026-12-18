@@ -52,7 +52,10 @@ ADC policy `ConferenceCache` is dropped, the Redis output-cache store now rides 
 `IConnectionMultiplexer`, and anchors are refreshed (see the Revision (2026-12-06)). Revised
 2026-12-08: the Trade-offs now say that no test asserts which `IOutputCacheStore` a provider
 resolves over the `TryAdd` memory store (several tests do resolve one, none asserting which wins),
-and anchors are refreshed (see the Revision (2026-12-08)).
+and anchors are refreshed (see the Revision (2026-12-08)). Revised 2026-12-17: ADC's bookmark
+counts evict their own `conference:bookmark-counts` tag instead of the sessions tag, Store's image
+blobs carry their own `catalog:product-images` tag, and Store Sales registers its first public
+policy, `BestSellersCache` (see the Revision (2026-12-17)).
 
 ## Context
 
@@ -61,12 +64,14 @@ endpoints (`[AllowAnonymous]` GETs like event/session/speaker catalogs) carry na
 tag-based eviction, primed by startup warmup and load-tested by k6. Five minutes is the usual TTL,
 but it is a default, not a rule: a payload that cannot wait five minutes takes a shorter one. Two
 of Store Catalog's three policies run five minutes
-(`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:60-61`, `:69-70`), while
+(`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:60-61`, `:70-71`), while
 `ProductsCache` runs 60 seconds because each variant's effective price moves on the clock when a
 discount window opens or closes, with no mutation to evict on (`:65-66`, the reasoning at
-`:63-64`). ADC runs two 60-second policies (`NowNextCache`, a clock-dependent now-and-next
-snapshot, and `BookmarkCountsCache`, written by another service;
-`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:200,214`).
+`:63-64`). Store Sales adds one five-minute policy, `BestSellersCache`, over the anonymous
+best-sellers ranking (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:84-85`).
+ADC runs two 60-second policies (`NowNextCache`, a clock-dependent now-and-next snapshot, and
+`BookmarkCountsCache`, written by another service;
+`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:200,218`).
 
 That design was silently inert for the traffic that matters. The shared UI HttpClient pipeline
 attaches the stored Bearer token to every outgoing API request: the main authenticated path,
@@ -147,7 +152,10 @@ apps use both. ADC Conference marks 14 controllers with `[PublicCachedReads]` (f
 controller files, with no hand-written `EvictByTagAsync` left in that project. Store Catalog uses
 both on its categories and products controllers
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/CategoriesController.cs:32-33`,
-`ProductsController.cs:45-46`).
+`ProductsController.cs:45-46`). Image blobs are the one Store payload on a tag of their own: image
+upload, image delete and product delete add a method-level
+`[EvictOutputCache(CatalogCacheTags.ProductImages)]` (`ProductImagesController.cs:133`, `:152`;
+`ProductsController.cs:149`), so a product edit or a review write leaves the cached bytes in place.
 
 The contract for applying it is strict: ONLY endpoints that are `[AllowAnonymous]` AND whose
 response does not vary by caller identity. A cached response is served verbatim to every
@@ -310,17 +318,19 @@ version makes the next save throw `DbUpdateConcurrencyException` (`Program.cs:16
   per tag. ADC's bookmark counts, written by Engagement and read through Conference, now use
   exactly that: `UserSessionBookmarkCacheEvictionHandler`
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/UserSessionBookmarks/DomainEventHandlers/UserSessionBookmarkCacheEvictionHandler.cs:38`)
-  only signals a request (`:58`), and the hosted `BookmarkCacheEvictionProcessor` raises the event
-  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Caching/BookmarkCacheEvictionProcessor.cs:71`),
+  only signals a request (`:59`), and the hosted `BookmarkCacheEvictionProcessor` raises the event
+  (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Caching/BookmarkCacheEvictionProcessor.cs:70`)
+  for the `conference:bookmark-counts` tag alone (`:73`), which only `BookmarkCountsCache`
+  carries, so a star evicts the counts and never the session reads,
   paced to at most one broadcast per 10-second `PacingWindow` per replica (`:46`) so a burst of
   stars cannot keep the tag permanently cold. The Conference host consumes it
   (`AddOutputCacheEvictionHandler()` at
-  `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:259`, and
+  `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:263`, and
   `RegisterOutputCacheEvictionConsumer()` at
   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs:36`, wired
-  through `AddBrokerMessaging` at `Program.cs:364`), keeping the short TTL as the backstop for a
+  through `AddBrokerMessaging` at `Program.cs:368`), keeping the short TTL as the backstop for a
   lost or late event rather than the only defense (`BookmarkCountsCache`, 60 seconds,
-  `Program.cs:214`). A payload that changes on the clock still has no mutation to evict on, so a
+  `Program.cs:218`). A payload that changes on the clock still has no mutation to evict on, so a
   short TTL remains its whole answer (`NowNextCache`, 60 seconds, ADC `Program.cs:200`; Store's
   `ProductsCache`, 60 seconds, `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:65-66`, whose discount
   edits still evict the `catalog:products` tag at once but whose discount windows open and close with
@@ -761,3 +771,47 @@ shifted.
    `Sessions/SessionsController.cs:42`, `Speakers/SpeakersController.cs:48`,
    `Sponsors/SponsorsController.cs:39`); `MMCA.ADC/infra/main.bicep` (`conferenceScaledMaxReplicas`
    `:241`, the Conference `http-scale` rule `:3064` inside `conferenceApp` `:2909`).
+
+## Revision (2026-12-17)
+
+Re-verified against current source. The decision, the four departures, the eleven/ten ADC bypass
+count and the 14 `[PublicCachedReads]` controllers are unchanged. What changed is which tags three
+payloads ride, all from the 2026-12-17 performance work (ADC #423, Store #341), and anchors moved.
+
+1. **ADC bookmark counts have their own tag.** `ConferenceCacheTags.BookmarkCounts`
+   (`"conference:bookmark-counts"`,
+   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Caching/ConferenceCacheTags.cs:52`)
+   joins the Conference and Sessions tags on `BookmarkCountsCache`
+   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:218`, was `:214`), and the
+   Engagement side requests eviction of that tag alone
+   (`UserSessionBookmarkCacheEvictionHandler.BookmarkCountsCacheTag`, `:48` of its file;
+   `BookmarkCacheEvictionProcessor.cs:73`). Before, every paced broadcast evicted the sessions tag,
+   which also emptied the 5-minute session list and session detail entries on conference day. A
+   session write still evicts the counts, because the policy keeps the Sessions tag. Trade-offs
+   updated.
+2. **Store image blobs have their own tag.** `CatalogCacheTags.ProductImages`
+   (`"catalog:product-images"`,
+   `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Caching/CatalogCacheTags.cs:27`)
+   replaces the products tag on `ProductImagesCache`
+   (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:70-71`, was `:69-70`).
+   Image upload, image delete and product delete evict it
+   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductImagesController.cs:133`,
+   `:152`; `ProductsController.cs:149`); an image URL is keyed by product and image id, so those
+   are the only writes that can change what a cached URL serves. Product edits, variant, attribute
+   and discount writes, and review writes no longer re-read multi-megabyte blobs from SQL. Decision
+   updated.
+3. **Store Sales registers a public policy.** `BestSellersCache` (five minutes, tags `sales` and
+   `sales:best-sellers`, `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/Caching/SalesCacheTags.cs:11-21`)
+   is registered on the Sales host with the Redis-backed store
+   (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:77`, `:84-85`) and applied to
+   the anonymous best-sellers ranking
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/BestSellersController.cs:38`),
+   whose payload (variant ids and unit counts over every paid order) is identical for every caller.
+   Nothing evicts it, so the TTL bounds its staleness; the endpoint keeps its per-IP rate limit,
+   which runs before the output cache. Context updated.
+4. Anchors re-verified against current source:
+   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs` (`NowNextCache` `:200`,
+   unchanged; `AddOutputCacheEvictionHandler()` `:263`, was `:259`; `AddBrokerMessaging` `:368`,
+   was `:364`); `UserSessionBookmarkCacheEvictionHandler.cs` (class `:38`, unchanged; signal
+   request `:59`, was `:58`); `BookmarkCacheEvictionProcessor.cs` (publish `:70`, was `:71`;
+   `PacingWindow` `:46`, unchanged).
