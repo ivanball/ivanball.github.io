@@ -30,6 +30,8 @@ Revised 2026-12-06: the retired `AtlDevCon` downgrade runbook is no longer cited
 #392 deleted it; `infra/DISASTER-RECOVERY.md` records its retirement), and anchors are refreshed.
 Revised 2026-12-08: anchors refreshed after `infra/main.bicep` grew above the database
 declarations.
+Revised 2026-12-17: all four ADC databases, not two, now move to S2 Standard while
+`conferenceMode` is on (ADC #423); anchors refreshed (see the Revision (2026-12-17)).
 
 ## Context
 When the modules were first extracted into independently-deployable services, all services in an
@@ -62,9 +64,8 @@ Adopt **database-per-service**: each service owns its own physical database with
   `DataSourceResolver`, and to an engine by configuration base class (`[UseDataSource]`, ADR-018).
   The forbidden split is *per-module*, not per-engine.
 - **ADC** runs `ADC_Identity`, `ADC_Conference`, `ADC_Engagement`, `ADC_Notification`: locally on
-  the shared Aspire SQL container and in Azure as four Basic-tier databases, of which
-  `ADC_Conference` and `ADC_Engagement` move to S2 Standard while `conferenceMode` is on
-  (`MMCA.ADC/infra/main.bicep:242-245`, `:1559-1561`). Those four are the
+  the shared Aspire SQL container and in Azure as four Basic-tier databases, all four of which move to S2 Standard while `conferenceMode` is
+  on (`MMCA.ADC/infra/main.bicep:246-251`, `:1579-1581`). Those four are the
   entire application data estate: the legacy `AtlDevCon` database was exported to a bacpac blob in the
   `sql-archive` container and dropped on 2026-09-02, and `infra/main.bicep` no
   longer declares it. That bacpac was itself deleted permanently on 2026-10-03 (blob soft delete and
@@ -286,3 +287,19 @@ the anchors they recorded.
    `serviceDatabaseLtr` policy at `MMCA.ADC/infra/main.bicep:1574` (was `:1567`), weekly `P4W`,
    monthly `P12M`, yearly `P1Y` at `:1579-1581` (values unchanged);
    `MMCA.ADC/infra/DISASTER-RECOVERY.md:27` and `:31-32` are unchanged.
+
+## Revision (2026-12-17)
+Re-verified against current source. The decision is unchanged: one sealed context class per engine,
+one instance per database, no module DbContext class, and four per-service `ADC_*` databases with
+PITR plus LTR as the only restore path. What changed is the conference-mode tier: all four
+databases now leave Basic for the day, not only the two attendee hot-path ones. The earlier
+revisions keep the wording and anchors they recorded; their two-database statements are superseded
+by this revision.
+
+1. `conferenceScaledDatabaseNames` (`MMCA.ADC/infra/main.bicep:246-251`, was `:242-245`) now
+   lists `ADC_Identity`, `ADC_Conference`, `ADC_Engagement` and `ADC_Notification`, and the
+   per-service database resource gives each of them `S2` / `Standard` while `conferenceMode` is
+   on and `Basic` (capacity 5) otherwise (`:1579-1581`, was `:1559-1561`, expression unchanged),
+   with the comment at `:1576` recording the change. Conference-day load reaches every database:
+   sign-in and token refresh on Identity, push and in-app notifications on Notification. ADC #423
+   made the change.

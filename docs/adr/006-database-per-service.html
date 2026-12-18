@@ -285,7 +285,9 @@
           Revised 2026-12-06: the retired <code>AtlDevCon</code> downgrade runbook is no longer cited as evidence (ADC
           #392 deleted it; <code>infra/DISASTER-RECOVERY.md</code> records its retirement), and anchors are refreshed.
           Revised 2026-12-08: anchors refreshed after <code>infra/main.bicep</code> grew above the database
-          declarations.</p>
+          declarations.
+          Revised 2026-12-17: all four ADC databases, not two, now move to S2 Standard while
+          <code>conferenceMode</code> is on (ADC #423); anchors refreshed (see the Revision (2026-12-17)).</p>
           <h2 id="context">Context</h2>
           <p>When the modules were first extracted into independently-deployable services, all services in an
           app still pointed at a <strong>single shared SQL database</strong> with a single <code>OutboxMessages</code> table. That
@@ -315,9 +317,8 @@
           <code>DataSourceResolver</code>, and to an engine by configuration base class (<code>[UseDataSource]</code>, ADR-018).
           The forbidden split is <em>per-module</em>, not per-engine.</li>
           <li><strong>ADC</strong> runs <code>ADC_Identity</code>, <code>ADC_Conference</code>, <code>ADC_Engagement</code>, <code>ADC_Notification</code>: locally on
-          the shared Aspire SQL container and in Azure as four Basic-tier databases, of which
-          <code>ADC_Conference</code> and <code>ADC_Engagement</code> move to S2 Standard while <code>conferenceMode</code> is on
-          (<code>MMCA.ADC/infra/main.bicep:242-245</code>, <code>:1559-1561</code>). Those four are the
+          the shared Aspire SQL container and in Azure as four Basic-tier databases, all four of which move to S2 Standard while <code>conferenceMode</code> is
+          on (<code>MMCA.ADC/infra/main.bicep:246-251</code>, <code>:1579-1581</code>). Those four are the
           entire application data estate: the legacy <code>AtlDevCon</code> database was exported to a bacpac blob in the
           <code>sql-archive</code> container and dropped on 2026-09-02, and <code>infra/main.bicep</code> no
           longer declares it. That bacpac was itself deleted permanently on 2026-10-03 (blob soft delete and
@@ -542,6 +543,22 @@
           monthly <code>P12M</code>, yearly <code>P1Y</code> at <code>:1579-1581</code> (values unchanged);
           <code>MMCA.ADC/infra/DISASTER-RECOVERY.md:27</code> and <code>:31-32</code> are unchanged.</li>
           </ol>
+          <h2 id="revision-2026-12-17">Revision (2026-12-17)</h2>
+          <p>Re-verified against current source. The decision is unchanged: one sealed context class per engine,
+          one instance per database, no module DbContext class, and four per-service <code>ADC_*</code> databases with
+          PITR plus LTR as the only restore path. What changed is the conference-mode tier: all four
+          databases now leave Basic for the day, not only the two attendee hot-path ones. The earlier
+          revisions keep the wording and anchors they recorded; their two-database statements are superseded
+          by this revision.</p>
+          <ol>
+          <li><code>conferenceScaledDatabaseNames</code> (<code>MMCA.ADC/infra/main.bicep:246-251</code>, was <code>:242-245</code>) now
+          lists <code>ADC_Identity</code>, <code>ADC_Conference</code>, <code>ADC_Engagement</code> and <code>ADC_Notification</code>, and the
+          per-service database resource gives each of them <code>S2</code> / <code>Standard</code> while <code>conferenceMode</code> is
+          on and <code>Basic</code> (capacity 5) otherwise (<code>:1579-1581</code>, was <code>:1559-1561</code>, expression unchanged),
+          with the comment at <code>:1576</code> recording the change. Conference-day load reaches every database:
+          sign-in and token refresh on Identity, push and in-app notifications on Notification. ADC #423
+          made the change.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -566,6 +583,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-17">Revision (2026-12-17)</a></li>
             </ul>
           </nav>
         </aside>
