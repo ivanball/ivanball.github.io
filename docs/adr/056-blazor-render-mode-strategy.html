@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -294,7 +295,12 @@
           and Helpdesk resolves its mode through a property; citations re-anchored to current source. Revised
           2026-12-06: anchors refreshed after the v1.337.0 release. Revised 2026-12-08: the server-side
           registration now names the circuit-retention argument it passes, and the anchors were refreshed after
-          <code>DataGridListPageBase</code> was split into partial files.</p>
+          <code>DataGridListPageBase</code> was split into partial files. Revised 2026-12-18: the composed web-host call is
+          recorded as registering response compression, ADC&#39;s 5-second prerender bound is recorded as covering the
+          session list&#39;s speaker and room lookups but not the public session catalog&#39;s speaker lookup,
+          the list-page base&#39;s persisted snapshot and its 5000 ms fetch bound are recorded as unreached by the
+          static prerender, where no list page loads rows, the &quot;nothing enforces the root render mode&quot; trade-off is
+          narrowed to &quot;no shared check&quot;, and citations were re-anchored to current source.</p>
           <h2 id="context">Context</h2>
           <p>Both web applications are Blazor Web Apps: a static server-rendered (SSR) prerender pass produces the
           first HTML, then an interactive runtime takes over, either a Blazor Server SignalR circuit or a
@@ -303,14 +309,14 @@
           authentication, localization, theming, data fetching, and the test suite.</p>
           <p>Four accepted ADRs already reason about that transition and each treats it as <strong>given context</strong> rather
           than deciding it: ADR-022 solves <code>[Authorize]</code> on fresh GETs by reading an HttpOnly cookie &quot;during SSR
-          prerender&quot; (<code>022-browser-session-cookie-auth.md:38-39</code>); ADR-027 states that its hard part is flowing one
+          prerender&quot; (<code>022-browser-session-cookie-auth.md:42-43</code>); ADR-027 states that its hard part is flowing one
           culture decision through &quot;a Blazor <code>InteractiveAuto</code> app (SSR prerender -&gt; InteractiveServer circuit -&gt;
           InteractiveWebAssembly client)&quot; (<code>027-multi-locale-i18n.md:13-16</code>); ADR-028 repeats the same three-phase
           premise for the theme and records that &quot;there is no free no-flash for InteractiveAuto&quot;
-          (<code>028-dark-theme-mode.md:19-21</code>, <code>028-dark-theme-mode.md:188</code>); ADR-051 builds the whole client token
+          (<code>028-dark-theme-mode.md:21-23</code>, <code>028-dark-theme-mode.md:205</code>); ADR-051 builds the whole client token
           lifecycle around three heads with three storage stories and ends with &quot;the UI code above them never
-          branches on render mode&quot; (<code>051-client-auth-token-lifecycle.md:48-56</code>,
-          <code>051-client-auth-token-lifecycle.md:70</code>). ADR-042 covers the MAUI head and never mentions render modes at
+          branches on render mode&quot; (<code>051-client-auth-token-lifecycle.md:54-63</code>,
+          <code>051-client-auth-token-lifecycle.md:76</code>). ADR-042 covers the MAUI head and never mentions render modes at
           all. So four decisions depend on a render-mode policy that no ADR states, and the policy itself is only
           discoverable by reading two <code>App.razor</code> files, two AppHosts, two CI workflows, and one framework base
           class. This ADR states it.</p>
@@ -361,19 +367,20 @@
           <li><strong>The shared web-host registrations and pipeline are one composed call; render-mode registration stays
           per head.</strong> <code>MMCA.Common.UI.Web</code> carries
           <code>AddMmcaBlazorWebHost</code> and <code>UseMmcaBlazorWebPipeline</code>
-          (<code>BlazorWebHostExtensions.cs:75</code>, <code>BlazorWebHostExtensions.cs:181</code>). The first owns the registration
+          (<code>BlazorWebHostExtensions.cs:75</code>, <code>BlazorWebHostExtensions.cs:185</code>). The first owns the registration
           order, from the configuration-source callback and Serilog through the server-side interactive
           components, bounded circuits and the UI rate limiter, MudBlazor, the shared UI services, the
           trusted-caller header, session-cookie authentication, the same-origin proxy, the antiforgery cookie
-          policy and the CSP ahead of the security headers (<code>BlazorWebHostExtensions.cs:82-158</code>); the second owns
-          the pipeline order, from forwarded headers through the static-asset and service-worker endpoints
-          (<code>BlazorWebHostExtensions.cs:185-216</code>). Which render modes a head adds stays the head&#39;s own code or a
-          head callback: the WebAssembly components arrive through <code>ConfigureRazorComponents</code>, WebAssembly
-          debugging through <code>DevelopmentPipeline</code> (<code>BlazorWebHostExtensions.cs:189-192</code>;
+          policy, response compression and the CSP ahead of the security headers
+          (<code>BlazorWebHostExtensions.cs:82-160</code>); the second owns the pipeline order, from forwarded headers
+          through the static-asset and service-worker endpoints, with response compression applied only outside
+          Development (<code>BlazorWebHostExtensions.cs:189-231</code>, <code>:197-200</code>). Which render modes a
+          head adds stays the head&#39;s own code or a head callback: the WebAssembly components arrive through
+          <code>ConfigureRazorComponents</code>, WebAssembly debugging through <code>DevelopmentPipeline</code> (<code>BlazorWebHostExtensions.cs:204-207</code>;
           <code>MMCA.Store/.../Program.cs:88</code>; ADC passes it only on its <code>net10.0</code> line and none on <code>net11.0</code>,
           <code>MMCA.ADC/.../Program.cs:117-127</code>), and the head maps its own <code>MapRazorComponents&lt;App&gt;()</code> chain after
           the pipeline call, passing <code>GetMmcaRazorComponentAssemblies</code> as the additional assemblies
-          (<code>BlazorWebHostExtensions.cs:175-176</code>, <code>BlazorWebHostExtensions.cs:228-246</code>). The type&#39;s summary
+          (<code>BlazorWebHostExtensions.cs:179-180</code>, <code>BlazorWebHostExtensions.cs:243-261</code>). The type&#39;s summary
           records that split and that it keeps the package free of a WebAssembly server dependency
           (<code>BlazorWebHostExtensions.cs:32-39</code>). Both web heads adopt it (<code>MMCA.ADC/.../Program.cs:27</code>,
           <code>MMCA.Store/.../Program.cs:30</code>).</li>
@@ -381,11 +388,11 @@
           constructs a render mode with prerendering disabled; every render mode in use is the stock static
           instance. Prerender is what ADR-022&#39;s SSR cookie scheme exists to serve, so it is kept and its cost is
           paid down elsewhere.</li>
-          <li><strong>The SSR/interactive double fetch is removed once, in the shared list-page base.</strong>
+          <li><strong>The shared list-page base carries a persist/restore path, which the static prerender does not reach.</strong>
           <code>DataGridListPageBase&lt;TDto&gt;</code> injects <code>PersistentComponentState</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:30</code>), restores a
           per-page-type key <code>grid:{TypeFullName}</code> in <code>OnInitialized</code> (<code>DataGridListPageBase.cs:255-259</code>), and
-          registers a persist callback so the prerender pass hands its rows forward
+          registers a persist callback that hands forward the rows of the last successful paged load, if any
           (<code>DataGridListPageBase.cs:268-281</code>). The callback persists only within the framework&#39;s prerender
           state budget (<code>TryPersistAsJsonWithinBudget</code>, default <code>PrerenderStateBudget.MaxJsonBytes</code> = 14 KB;
           <code>DataGridListPageBase.cs:276</code>,
@@ -395,10 +402,18 @@
           past 16 KB, for example a catalog page and a grid beside it (<code>PrerenderStateBudget.cs:45</code>, <code>:85-91</code>).
           Over either budget nothing is persisted and the first interactive load fetches
           (<code>DataGridListPageBase.cs:271-277</code>).
-          The first interactive <code>ServerData</code> call returns that snapshot and clears it instead of issuing a
-          redundant API round-trip (<code>DataGridListPageBase.PagedLoad.cs:142-159</code>), which the base&#39;s own comment
-          records as the fix for the visible cancel-retry cycle caused by the SSR to Server to WASM transition
-          (<code>DataGridListPageBase.cs:251-254</code>). The payload is a <code>PersistedGridState</code> record of items plus total
+          When a snapshot exists, the first interactive <code>ServerData</code> call returns it and clears it instead of
+          fetching (<code>DataGridListPageBase.PagedLoad.cs:142-159</code>). At prerender none exists: <code>MudDataGrid</code> fetches
+          from <code>OnAfterRenderAsync</code>, which a static render never reaches (<code>DataGridListPageBase.cs:33-36</code>), and
+          <code>ListPageShell</code> and the gated pages render no grid until the viewport has answered
+          (<code>DataGridListPageBase.cs:75-84</code>,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Lists/ListPageShell.razor:34-44</code>). Only a paged
+          grid load records the rows the callback persists (<code>DataGridListPageBase.PagedLoad.cs:228</code>,
+          <code>DataGridListPageBase.cs:274-277</code>), so the prerendered HTML carries the loading state, nothing is
+          persisted, and the first interactive load makes the only row fetch. The persist-then-restore round trip
+          is exercised by bUnit tests that call the loader directly
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Pages/Common/DataGridListPageBasePrerenderStateTests.cs:103-117</code>).
+          The payload is a <code>PersistedGridState</code> record of items plus total
           (<code>DataGridListPageBase.cs:343</code>). <strong>Twenty types
           inherit this base</strong> (thirteen in ADC, seven in Store), nineteen of them routable list pages plus ADC&#39;s
           non-routable Engagement <code>AttendeeSearchPanel</code>
@@ -409,24 +424,32 @@
           apps&#39; user list pages host that component
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/UserList.razor:8</code>,
           <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.UI/Pages/Users/UserList/UserList.razor:12</code>), so
-          the same policy reaches those two pages by composition.</li>
+          the same policy reaches those two pages by composition. ADC&#39;s
+          <code>PublicSpeakerList</code> renders no <code>ServerData</code> grid at all: it loads its cards through the base&#39;s
+          <code>LoadMobileDataAsync</code>, and it skips that fetch during prerender explicitly, because the base&#39;s state
+          write navigates, which throws there
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Speakers/PublicSpeakerList.razor.cs:163-168</code>,
+          <code>PublicSpeakerList.razor.cs:178-189</code>).</li>
           <li><strong>The persist callback declares <code>InteractiveAuto</code> explicitly.</strong> The base passes
           <code>RenderMode.InteractiveAuto</code> as the second argument to <code>RegisterOnPersisting</code>
           (<code>DataGridListPageBase.cs:281</code>) because a page that inherits its mode from
           <code>&lt;Routes @rendermode=&quot;...&quot;&gt;</code> declares none of its own, and the callback would otherwise fail render-mode
           inference during the static prerender pass; the reasoning is recorded inline
           (<code>DataGridListPageBase.cs:261-267</code>).</li>
-          <li><strong>The list-page prerender fetch is time-bounded so a cold backend cannot block the page.</strong>
-          <code>CreateFetchCts</code> links to the request token and, when <code>RendererInfo.IsInteractive</code> is false, cancels
-          after <code>PrerenderFetchTimeoutMs</code> (5000 ms) (<code>DataGridListPageBase.cs:125</code>,
-          <code>DataGridListPageBase.Fetch.cs:238-249</code>). On timeout the page returns an empty grid that the first
-          interactive call refills (<code>DataGridListPageBase.cs:121-124</code>, <code>DataGridListPageBase.PagedLoad.cs:233</code>,
-          <code>DataGridListPageBase.Fetch.cs:149-163</code>). ADC applies a separate 5-second bound to the prerender events
+          <li><strong>Prerender time bounds exist at two levels, and list pages reach only the lookup one.</strong>
+          The base&#39;s <code>CreateFetchCts</code> links to the request token and, when <code>RendererInfo.IsInteractive</code> is false,
+          cancels after <code>PrerenderFetchTimeoutMs</code> (5000 ms) (<code>DataGridListPageBase.cs:125</code>,
+          <code>DataGridListPageBase.Fetch.cs:238-249</code>). On timeout the load returns an empty grid
+          (<code>DataGridListPageBase.PagedLoad.cs:233</code>, <code>DataGridListPageBase.Fetch.cs:149-163</code>). That bound is a
+          safeguard no list page exercises today, because none loads rows during the static prerender (previous
+          bullets). What list pages do run there is lookups: ADC applies a 5-second bound to the prerender events
           lookup of its event-filtered list pages and its public session catalog
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Common/PrerenderLookupBudget.cs:17</code>,
           <code>.../Pages/Common/EventFilteredListPageBase.cs:165</code>,
-          <code>.../Pages/Public/Sessions/PublicSessionEventCatalog.cs:82</code>); the detail-page prerender fetches below
-          carry no prerender timeout.</li>
+          <code>.../Pages/Public/Sessions/PublicSessionEventCatalog.cs:89</code>), and <code>SessionList</code> runs its speaker and
+          room lookups under the same bound (<code>.../Pages/Sessions/SessionList.razor.cs:66-68</code>). The public session
+          catalog&#39;s speaker lookup is deliberately outside it (<code>PublicSessionEventCatalog.cs:84-88</code>), and the
+          detail-page prerender fetches below carry no prerender timeout.</li>
           <li><strong>Most detail and dashboard pages skip the prerender fetch entirely.</strong> A
           <code>RendererInfo.IsInteractive</code> check in <code>OnParametersSetAsync</code> / <code>OnInitializedAsync</code> (an early return,
           or in <code>SpeakerDashboard</code> a ternary that returns a completed task) appears across both apps, with four
@@ -451,10 +474,10 @@
           <code>SponsorVisit.razor.cs:87</code>, <code>.../Pages/CheckIns/Rooms/RoomCheckIn.razor.cs:69-94</code>, <code>RoomCheckIn.razor.cs:97</code>),
           and <code>HappeningNow</code> gates its SignalR join on the same
           flag, in <code>OnAfterRenderAsync</code> rather than an initialization method
-          (<code>.../Pages/HappeningNow/HappeningNow.razor.cs:142</code>, <code>:148</code>). The fourth is that an un-timed call to a cold or
+          (<code>.../Pages/HappeningNow/HappeningNow.razor.cs:129</code>, <code>:135</code>). The fourth is that an un-timed call to a cold or
           unreachable backend would block the prerender, and with it the page load and the post-login navigation:
           ADC&#39;s home page skips its event fetch and countdown timer at prerender for that reason
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Home/ADCHome.razor.cs:147-152</code>).</li>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Home/ADCHome.razor.cs:128-138</code>).</li>
           <li><strong>Three ADC public detail pages persist their prerendered DTO declaratively.</strong> <code>PublicEventDetail</code>,
           <code>PublicSessionDetail</code> and <code>PublicSpeakerDetail</code> each carry a pair of .NET 10 <code>[PersistentState]</code>
           properties, the DTO plus the route id it was fetched for, which the interactive instance reads at most
@@ -536,15 +559,15 @@
           for a request that does not accept interactive routing, without calling <code>E2eRenderMode</code>
           (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/App.razor:25</code>, <code>App.razor:29</code>,
           <code>App.razor:41-42</code>), and registers only the server render mode
-          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:31-32</code>, <code>Program.cs:114-115</code>). It has <strong>no <code>.Client</code> project at
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:32-33</code>, <code>Program.cs:134-135</code>). It has <strong>no <code>.Client</code> project at
           all</strong>, so <code>InteractiveAuto</code> is not available to it, and neither of its two ticket pages uses the shared
           list-page base: the list page renders a <code>MudTable</code> directly
-          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/Tickets.razor:50-90</code>) and the
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Components/Pages/Tickets.razor:52-92</code>) and the
           detail page is a plain MudBlazor form, so none of the persistence machinery above applies there. The framework&#39;s own component gallery is likewise
           <code>InteractiveServer</code>-only (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/Components/App.razor:21</code>,
           <code>App.razor:25</code>, <code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Gallery/GalleryHost.cs:69-70</code>, <code>GalleryHost.cs:180-181</code>). ADR-028
           already noted Helpdesk&#39;s status (&quot;As an <code>InteractiveServer</code>-only host it has no WASM boundary&quot;,
-          <code>028-dark-theme-mode.md:160</code>); this ADR makes it part of the record rather than an aside.</li>
+          <code>028-dark-theme-mode.md:176</code>); this ADR makes it part of the record rather than an aside.</li>
           </ul>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -552,18 +575,20 @@
           Server circuit&#39;s immediate interactivity while the WASM bundle downloads in the background; return
           visits run client-side and stop consuming a server circuit. Because the mode is applied at the root
           router, no page has to opt in or know which runtime it is in, which is the same posture ADR-051 takes
-          for tokens (<code>051-client-auth-token-lifecycle.md:70</code>).</li>
+          for tokens (<code>051-client-auth-token-lifecycle.md:76</code>).</li>
           <li><strong>Keeping prerender is not negotiable, so the double fetch had to be fixed instead.</strong> Prerender is the
           entire reason ADR-022&#39;s SSR cookie scheme exists, and it is what makes public browse pages render
           without waiting on a runtime boot. Disabling it would have removed the duplicate fetch by removing the
           feature; persisting the prerender result keeps both.</li>
-          <li><strong>Encoding the policy in a base class beats documenting it.</strong> Twenty types inherit the
-          persist/restore path, the explicit render-mode registration, and the bounded prerender fetch by
-          inheriting one type; the alternative was the same 30 lines repeated per page, which is what
+          <li><strong>Encoding the policy in a base class beats documenting it.</strong> Twenty types get the
+          persist/restore path, the explicit render-mode registration, the bounded fetch and the prerender loading
+          state by inheriting one type, even though the static prerender gives the persisted rows and the fetch
+          bound nothing to act on today; the alternative was the same 30 lines repeated per page, which is what
           the three hand-rolled Store pages show happening the moment a page falls outside the family.</li>
-          <li><strong>Three anti-double-fetch mechanisms, matched to page shapes.</strong> A list page has data worth carrying
-          across the transition (the grid would otherwise flash empty), so it persists through the base&#39;s
-          registered callback. Most detail and dashboard pages, public or authenticated, skip and render their
+          <li><strong>Anti-double-fetch mechanisms, matched to page shapes.</strong> A grid page loads no rows at prerender, so it
+          shows its loading state and the interactive pass makes the only row read; the base&#39;s registered callback
+          would carry rows only if a load ran there. Store&#39;s three hand-rolled pages do load at prerender and
+          persist what they loaded. Most detail and dashboard pages, public or authenticated, skip and render their
           loading state, so the interactive pass makes the only read; for <code>OrderDetail</code> skipping is also forced,
           because no token can be read at prerender time. ADC&#39;s three public detail pages persist just their
           primary DTO through <code>[PersistentState]</code>, which needs no callback registration, so the prerender carries
@@ -592,22 +617,30 @@
           the shared ones from the composed call (<code>BlazorWebHostExtensions.cs:98-109</code>) and the per-module ones from
           its own <code>Program.cs</code>; nothing checks that the two lists agree, so a service added to one and not the
           other fails only in the runtime that missed it.</li>
-          <li><strong>The double-fetch fix is opt-in per page, not a framework guarantee.</strong> Only pages that inherit
-          <code>DataGridListPageBase</code>, hand-roll the pattern (Store&#39;s <code>CatalogBrowse</code>, <code>CatalogProductDetail</code> and
+          <li><strong>The double-fetch fix is opt-in per page, not a framework guarantee.</strong> A page that loads its rows through
+          a <code>MudDataGrid</code> fetches them only once interactive. Any page that fetches from an initialization or
+          parameter method runs that fetch on both passes, the lookups of a <code>DataGridListPageBase</code> page included,
+          unless it does one of three things: hand-roll the pattern (Store&#39;s <code>CatalogBrowse</code>, <code>CatalogProductDetail</code> and
           <code>StoreHome</code>), declare <code>[PersistentState]</code> (the three
-          ADC public detail pages) or take the <code>RendererInfo.IsInteractive</code> guard avoid the duplicate work; a new
-          page that does none of the four silently fetches twice on every load. No test or analyzer flags that.</li>
-          <li><strong>Only the list-page prerender fetch and ADC&#39;s prerender events lookup are time-bounded.</strong> The detail
+          ADC public detail pages) or take the <code>RendererInfo.IsInteractive</code> guard. A new
+          page that does none of the three silently fetches twice on every load. No test or analyzer flags that.</li>
+          <li><strong>In practice only ADC&#39;s <code>PrerenderLookupBudget</code> lookups are time-bounded at prerender.</strong> The base&#39;s
+          <code>PrerenderFetchTimeoutMs</code> covers a paged load that no list page makes during the static prerender
+          (<code>DataGridListPageBase.cs:33-36</code>, <code>DataGridListPageBase.Fetch.cs:243-246</code>). ADC&#39;s
+          public session catalog starts its speaker lookup with <code>CancellationToken.None</code> and awaits it once the
+          events have loaded (<code>PublicSessionEventCatalog.cs:88</code>, <code>:110</code>), so a slow speaker read can hold that
+          list page&#39;s prerender. The detail
           pages that fetch during prerender pass either the page&#39;s <code>PageToken</code> (<code>CancellablePageBase.cs:27</code>,
           <code>PublicSessionDetail.razor.cs:129</code>, <code>PublicSpeakerDetail.razor.cs:107</code>) or, on the event page, a
           per-load token (<code>PublicEventDetail.razor.cs:111</code>), with no <code>CancelAfter</code> on either, so a cold or unreachable backend can hold
-          their prerender, which is the hazard <code>ADCHome</code> skips its fetch to avoid and <code>PrerenderFetchTimeoutMs</code>
-          caps for the grids.</li>
-          <li><strong>Persisting grid rows inflates the prerendered HTML, up to a budget.</strong> The page of DTOs is serialized
-          into the response so the interactive pass can reuse it, trading response size for one fewer API
-          round-trip, but only when it fits the prerender state budget, both the 14 KB per key and the 16 KB
-          page-wide total (<code>DataGridListPageBase.cs:276</code>, <code>PrerenderStateBudget.cs:30</code>, <code>:45</code>); a grid that
-          outgrows either persists nothing and pays the second fetch instead (<code>DataGridListPageBase.cs:271-277</code>).</li>
+          their prerender, which is the hazard <code>ADCHome</code> skips its fetch to avoid.</li>
+          <li><strong>Persisted prerender state inflates the HTML, up to a budget.</strong> A page that persists what it loaded
+          serializes it into the response so the interactive pass can reuse it, trading response size for one
+          fewer API round-trip. The base&#39;s callback and Store&#39;s three pages do so only within the prerender state
+          budget, both the 14 KB per key and the 16 KB page-wide total (<code>DataGridListPageBase.cs:276</code>,
+          <code>PrerenderStateBudget.cs:30</code>, <code>:45</code>); over either, nothing is persisted and the interactive pass fetches
+          again. Grid pages pay neither cost at prerender, since they have no rows to persist there; the price is
+          that their prerendered HTML shows a loading state instead of rows (<code>DataGridListPageBase.cs:33-38</code>).</li>
           <li><strong>The deploy-gating E2E suite measures a mode production does not run.</strong> Because CI pins
           <code>InteractiveServer</code>, the chromium e2e-gate never exercises the <code>InteractiveAuto</code> transition it was pinned
           away from, so a regression specific to the WASM handover cannot be caught by that gate. The Core Web
@@ -617,12 +650,17 @@
           suite likewise had to route its activation through the culture cookie because the pinned circuit reads
           cookies but not the original query string
           (<code>MMCA.ADC/Tests/E2E/MMCA.ADC.E2E.Tests/Workflows/PseudoLocalizationTests.cs:17-21</code>).</li>
-          <li><strong>Nothing enforces the root render mode.</strong> There is no fitness test asserting that <code>Routes</code> carries
-          <code>InteractiveAuto</code>, so a new host picks whatever it picks; Helpdesk and the gallery already differ
-          (deliberately), and a fourth host could differ by accident.</li>
+          <li><strong>No shared check enforces the root render mode.</strong> Store pins its own head: a test boots the real host
+          and asserts that <code>/login</code> carries only the <code>auto</code> component marker when neither E2E flag is set
+          (<code>MMCA.Store/Tests/Hosts/MMCA.Store.UI.Web.Tests/E2eRenderModeTests.cs:33-47</code>), and it runs in CI
+          (<code>MMCA.Store/MMCA.Store.CI.slnf:55</code>). The framework tests only the <code>E2eRenderMode</code> switch itself
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Hosting/E2eRenderModeTests.cs:28-35</code>). ADC has
+          no equivalent of Store&#39;s test and the shared architecture tests have no such rule, so a new host picks
+          whatever it picks; Helpdesk and the gallery already differ (deliberately), and another host could differ
+          by accident.</li>
           <li><strong>A first-paint flash remains for anything restored after hydration.</strong> ADR-028&#39;s theme read runs in
           <code>OnAfterRenderAsync</code> and deliberately not during prerender, so <code>InteractiveAuto</code> still permits a brief
-          wrong-theme paint (<code>028-dark-theme-mode.md:46-51</code>, <code>028-dark-theme-mode.md:188</code>); the render-mode
+          wrong-theme paint (<code>028-dark-theme-mode.md:50-55</code>, <code>028-dark-theme-mode.md:205</code>); the render-mode
           choice does not close that gap, it defines it.</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
@@ -854,6 +892,37 @@
           <code>TryPersistAsJsonWithinBudget</code> <code>:276</code> and <code>InteractiveAuto</code> <code>:281</code>, <code>PersistedGridState</code> <code>:343</code>,
           also in the serialization trade-off), and the ADR-022 quote (<code>022-browser-session-cookie-auth.md:38-39</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The <code>InteractiveAuto</code> default, kept prerendering, the static
+          <code>/Error</code> exception, the E2E pin and its precedence, the code of the list-page base&#39;s budgeted
+          persist/restore and 5000 ms fetch bound, the inheritor counts and the Helpdesk and gallery
+          <code>InteractiveServer</code>-only adoption are unchanged; the composed call&#39;s contents, the reach of ADC&#39;s
+          prerender bound, what the list-page base does at prerender and the enforcement trade-off moved. The
+          2026-12-08 entry&#39;s anchors stand as recorded on that date.</p>
+          <ol>
+          <li>The composed-call bullet names response compression: <code>AddMmcaBlazorWebHost</code> registers it between the
+          antiforgery cookie policy and the CSP (<code>BlazorWebHostExtensions.cs:155-156</code>), and
+          <code>UseMmcaBlazorWebPipeline</code> applies it only outside Development (<code>BlazorWebHostExtensions.cs:197-200</code>).</li>
+          <li>The bounded-fetch bullet and its trade-off: <code>SessionList</code> runs its speaker and room lookups through
+          <code>PrerenderLookupBudget</code> as well (<code>SessionList.razor.cs:66-68</code>), while the public session catalog&#39;s
+          speaker lookup is deliberately unbounded and is awaited once the events load
+          (<code>PublicSessionEventCatalog.cs:84-88</code>, <code>:110</code>).</li>
+          <li>The list-page and bounded-fetch bullets, the Rationale and three trade-offs no longer say a list page
+          fetches rows at prerender and hands them forward. The grid loads from <code>OnAfterRenderAsync</code>, which a
+          static render never reaches (<code>DataGridListPageBase.cs:33-36</code>), so on every inheritor the persist callback
+          has nothing to write and <code>PrerenderFetchTimeoutMs</code> has no fetch to bound. <code>PublicSpeakerList</code>, which has
+          no <code>ServerData</code> grid, returns before its speaker fetch during prerender
+          (<code>PublicSpeakerList.razor.cs:163-168</code>, <code>:178-189</code>).</li>
+          <li>The enforcement trade-off is narrowed from &quot;nothing enforces the root render mode&quot; to &quot;no shared
+          check&quot;: Store&#39;s <code>E2eRenderModeTests</code> asserts the <code>auto</code> marker on its booted host
+          (<code>MMCA.Store.UI.Web.Tests/E2eRenderModeTests.cs:33-47</code>).</li>
+          <li>Anchors re-verified against current source: <code>BlazorWebHostExtensions.cs</code> (<code>:82-160</code>, <code>:179-180</code>,
+          <code>:185</code>, <code>:189-231</code>, <code>:204-207</code>, <code>:243-261</code>), <code>PublicSessionEventCatalog.cs:89</code>,
+          <code>ADCHome.razor.cs:128-138</code>, <code>HappeningNow.razor.cs</code> (<code>:129</code>, <code>:135</code>), the Helpdesk host
+          (<code>Program.cs:32-33</code>, <code>:134-135</code>; <code>Tickets.razor:52-92</code>), and the cross-ADR quotes in ADR-022
+          (<code>022-browser-session-cookie-auth.md:42-43</code>), ADR-028 (<code>028-dark-theme-mode.md:21-23</code>, <code>:48-53</code>,
+          <code>:171</code>, <code>:199</code>) and ADR-051 (<code>051-client-auth-token-lifecycle.md:54-63</code>, <code>:76</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-022 (reads the HttpOnly session cookie during the SSR prerender pass this decision keeps enabled),
           ADR-027 (flows one culture through the SSR to Server to WASM sequence this decision establishes, and owns
@@ -887,6 +956,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

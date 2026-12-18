@@ -20,7 +20,7 @@ Revised 2026-12-06: create and rotate also hold the operator to a privilege ceil
 `MachineClients` table is mapped by a model contributor (ADR-148) on the source
 `MachineClients:DataSourceName` names, and anchors refreshed against current source.
 Revised 2026-12-08: anchors refreshed after v1.340.0 split `AuthenticationServiceBase` into partial
-files.
+files. Revised 2026-12-18: anchors refreshed after releases through v1.346.0.
 
 ## Context
 Only a person could obtain a token: every token-issuing path in the framework is an interactive
@@ -36,7 +36,7 @@ Four forces shaped the decision:
   access token would need no new validation path in any service or the gateway.
 - **Audit, ownership and rate limiting key on an integer user id.** Audit stamps and ownership rules
   read the token's `sub`, and the per-user rate-limit partition is the caller's user id
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:180-183`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:139-142`).
   A caller that is not a user id breaks all three.
 - **Common has no user entity.** The user row is the app's
   ([ADR-116](116-identity-completions-opt-in.md)); `IAuthUser` is a narrow contract
@@ -186,7 +186,7 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
 
 ## Trade-offs
 - **Turning it on needs consumer code:** the provisioner, the `IsServiceAccount` answer on the app's
-  user type and the view-as resolver flag (`MMCA.Common/UPGRADING.md:976-989`). MMCA.ADC is the first
+  user type and the view-as resolver flag (`MMCA.Common/UPGRADING.md:1156-1169`). MMCA.ADC is the first
   consumer to carry that code (see Consequences).
 - **A machine identity is a user row.** It shows up wherever the app lists users unless the app
   filters on `IsServiceAccount`.
@@ -213,7 +213,7 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
 ## Consequences
 - A consumer that opts in implements the provisioner, calls `AddMachineClients`, adds the
   `MachineClients` migration on its Identity database, routes the two controller subclasses, and grants
-  `clients:manage` to an operator role that no client can hold (`MMCA.Common/UPGRADING.md:976-989`).
+  `clients:manage` to an operator role that no client can hold (`MMCA.Common/UPGRADING.md:1156-1169`).
   It also points `MachineClients:DataSourceName` at the source its Identity database resolves to
   whenever that is not `Default`, because the contributor matches the source name exactly and maps
   the table nowhere else
@@ -265,7 +265,7 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
   notice in place of the create form and the list, because its list load answers not found
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/MachineClientAdmin.razor.cs:56-61`;
   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/MachineClientAdmin.razor:7-13`;
-  `MMCA.Common/CHANGELOG.md:1246`). The
+  `MMCA.Common/CHANGELOG.md:1354`). The
   `AddMachineClients` migration adds `Identity.User.IsServiceAccount` (default false), creates the
   `MachineClients` table and a unique index on `ServiceAccountUserId` filtered to undeleted rows
   (`MMCA.ADC/Source/Hosting/MMCA.ADC.Migrations.SqlServer.Identity/Migrations/20261112192549_AddMachineClients.cs:14-55`).
@@ -280,12 +280,12 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
   declared on a controller it covers every action, the permission-gated ones included, and it adds
   nothing to the API description
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/RefuseMachineClientsAttribute.cs:13-37`,
-  check at `:44-49`; `MMCA.Common/CHANGELOG.md:1207`). ADC declares it at class level on eight
+  check at `:44-49`; `MMCA.Common/CHANGELOG.md:1315`). ADC declares it at class level on eight
   controllers: Engagement's `BookmarksController`, `CheckInsController`, `LivePollVotingController`,
   `PointsController`, `SessionQuestionsController` and `TicketsController`
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/BookmarksController.cs:36`,
-  `CheckInsController.cs:44`, `LivePollVotingController.cs:38`, `PointsController.cs:37`,
-  `SessionQuestionsController.cs:39`, `TicketsController.cs:44`), and Conference's
+  `CheckInsController.cs:46`, `LivePollVotingController.cs:38`, `PointsController.cs:37`,
+  `SessionQuestionsController.cs:39`, `TicketsController.cs:46`), and Conference's
   `SessionQuestionAnswersController` and `EventQuestionAnswersController`
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionQuestionAnswersController.cs:67`,
   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventQuestionAnswersController.cs:67`).
@@ -398,6 +398,20 @@ of the 2026-11-23 and 2026-12-06 revisions stay as written.
    `:229-233`); `CloudAdapterTripwire.cs:46-51`, `:81-85`;
    `MMCA.Common.UI/DependencyInjection.cs:400`; `MMCA.Common/UPGRADING.md:976-989`;
    `MMCA.Common/CHANGELOG.md:1207`, `:1246`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision and every behavior are unchanged: the per-user
+rate-limit partition is still keyed on the caller's user id, the consumer opt-in steps are the same,
+and ADC still declares `[RefuseMachineClients]` at class level on eight controllers. Only locations
+moved, with the MMCA.Common releases through v1.346.0 and edits to two ADC controllers. The dated
+anchor lists of the earlier revisions stay as written.
+
+1. Anchors re-verified against current source:
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:139-142`;
+   `MMCA.Common/UPGRADING.md:1156-1169` (both citations); `MMCA.Common/CHANGELOG.md:1315`, `:1354`;
+   in MMCA.ADC,
+   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/CheckInsController.cs:46`
+   and `TicketsController.cs:46` (the other six `[RefuseMachineClients]` anchors unchanged).
 
 ## Related
 [ADR-004](004-authentication-dual-fetch.md) (the JWKS validation every service already does),

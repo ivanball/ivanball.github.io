@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-130: Per-Engine Data Source Strategy (Engine Facts Instead of Branching on the Enum) · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (MMCA.Common/CHANGELOG.md:2499). Revised 2026-10-06: the release status now records v1.218.0 as…">
+  <meta name="description" content="Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (MMCA.Common/CHANGELOG.md:2607). Revised 2026-10-06: the release status now records v1.218.0 as…">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-130: Per-Engine Data Source Strategy (Engine Facts Instead of Branching on the Enum)">
-  <meta property="og:description" content="Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (MMCA.Common/CHANGELOG.md:2499). Revised 2026-10-06: the release status now records v1.218.0 as…">
+  <meta property="og:description" content="Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (MMCA.Common/CHANGELOG.md:2607). Revised 2026-10-06: the release status now records v1.218.0 as…">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-130: Per-Engine Data Source Strategy (Engine Facts Instead of Branching on the Enum)">
-  <meta name="twitter:description" content="Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (MMCA.Common/CHANGELOG.md:2499). Revised 2026-10-06: the release status now records v1.218.0 as…">
+  <meta name="twitter:description" content="Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (MMCA.Common/CHANGELOG.md:2607). Revised 2026-10-06: the release status now records v1.218.0 as…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"130 · Per-Engine Data Source Strategy (Engine Facts Instead of Branching on the Enum)","item":"https://ivanball.github.io/docs/adr/130-per-engine-data-source-strategy.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -258,7 +259,7 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-130-per-engine-data-source-strategy-engine-facts-instead-of-branching-on-the-enum">ADR-130: Per-Engine Data Source Strategy (Engine Facts Instead of Branching on the Enum)</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (<code>MMCA.Common/CHANGELOG.md:2499</code>). Revised
+          <p>Accepted (2026-10-01). Shipped in MMCA.Common v1.218.0 (<code>MMCA.Common/CHANGELOG.md:2607</code>). Revised
           2026-10-06: the release status now records v1.218.0 as shipped. Refines <a href="018-polyglot-persistence.html">ADR-018</a> (engine as
           a routing decision) and <a href="113-postgresql-as-a-first-class-engine.html">ADR-113</a> (the fourth engine)
           without changing <a href="006-database-per-service.html">ADR-006</a> (one sealed context class per engine, one
@@ -280,7 +281,8 @@
           migrations-assembly properties and a design-time <code>Create</code> method, plus the branching gate&#39;s member
           list and allow-list); anchors refreshed after the v1.338.0 release.
           Revised 2026-12-08: anchors refreshed after the v1.341.0 release (the row-version mapping read now
-          sits in the <code>ApplicationDbContext.QueryFilters.cs</code> partial).</p>
+          sits in the <code>ApplicationDbContext.QueryFilters.cs</code> partial).
+          Revised 2026-12-18: anchors refreshed after the v1.346.0 release.</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common persists through four engines named by one shipped public enum, <code>DataSource</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IDataSourceService.cs:6</code>):
@@ -464,8 +466,8 @@
           <code>ConnectionStringSettings.cs:18</code>, <code>:28</code>, <code>:40</code>, <code>:43</code>;
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceEntrySettings.cs:22</code>,
           <code>:28</code>, <code>:40</code>, <code>:58</code>), and so does the per-tenant <code>TenantDataSourceOverrideSettings</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:151</code>,
-          <code>:154-163</code>); each engine reads its own from all three (<code>SQLServerDataSourceEngine.cs:52-70</code>). A
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:154</code>,
+          <code>:157-166</code>); each engine reads its own from all three (<code>SQLServerDataSourceEngine.cs:52-70</code>). A
           fifth engine adds one connection-string property per settings class. A migrated engine also has a
           migrations-assembly property on <code>DataSourceEntrySettings</code> (<code>DataSourceEntrySettings.cs:37</code>, <code>:55</code>,
           <code>:64</code>) and, where it takes a top-level assembly as SQL Server and PostgreSQL do, on
@@ -486,7 +488,7 @@
           detector&#39;s engine names are a constant regex alternation, <code>DataSourceMembers</code> (<code>:27</code>), because a
           generated regex needs a constant pattern, and <code>Detector_NamesEveryDataSourceMember</code> (<code>:111-122</code>) pins
           that list to <code>Enum.GetNames&lt;DataSource&gt;()</code>, so a new engine fails the gate until the detector names it
-          (MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md:132</code>).</p>
+          (MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md:240</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>One place per engine.</strong> An engine&#39;s behavior is now one class, and routing a fifth engine is one
@@ -530,7 +532,7 @@
           <li><strong><code>IsRelational</code> is coarse by design.</strong> An engine that is relational but lacks one of the features
           it stands for (<code>DataSourceEngineCapabilities.cs:15-20</code>) would force the flag to split.</li>
           <li><strong>Settings stay engine-shaped.</strong> Each engine is a named property on each settings class
-          (<code>ConnectionStringSettings.cs:18-49</code>, <code>TenancySettings.cs:154-163</code>), so a fifth engine touches
+          (<code>ConnectionStringSettings.cs:18-49</code>, <code>TenancySettings.cs:157-166</code>), so a fifth engine touches
           every settings class and its validator, not just the engine.</li>
           <li><strong>The gate is textual.</strong> <code>DataSourceBranchingFitnessTests</code> matches source text, so a branch written
           without naming an engine value or an engine context type (for example on a provider-name string)
@@ -765,6 +767,19 @@
           <code>DomainEventSaveChangesInterceptor.cs:149</code> and <code>:283</code>, and <code>DataSourceBranchingFitnessTests.cs:20</code>
           and <code>:27</code> are unchanged.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The engine contract, the registry, the capabilities table, the
+          call sites that read engine facts, the outbox routing, the raw-SQL registration and the branching
+          gate are unchanged; only line anchors moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the v1.218.0 release heading is
+          <code>MMCA.Common/CHANGELOG.md:2607</code>, with the <code>RequestIdentityInsert</code> rename entry at <code>:2613</code> and the
+          Removed entry at <code>:2663</code> (the heading is cited in the Status block; the anchors in the earlier
+          revisions are left as written), and the v1.335.0 section starts at <code>:240</code>;
+          <code>TenantDataSourceOverrideSettings</code> is declared at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:154</code>,
+          with its one connection-string property per engine at <code>:157-166</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="006-database-per-service.html">ADR-006</a> (one sealed context per engine),
           <a href="018-polyglot-persistence.html">ADR-018</a> (engines behind one model and the resolver),
@@ -800,6 +815,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

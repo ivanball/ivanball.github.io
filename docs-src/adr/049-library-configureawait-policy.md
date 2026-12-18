@@ -3,7 +3,7 @@
 ## Status
 Accepted (2026-07-20; measurements re-anchored 2026-08-07, 2026-08-14, 2026-08-18, 2026-08-23,
 2026-08-31, 2026-09-01, 2026-09-03, 2026-09-11, 2026-09-19, 2026-10-01, 2026-10-06, 2026-10-07, 2026-10-21,
-2026-10-26, 2026-10-28, 2026-11-23, 2026-12-06 and 2026-12-08).
+2026-10-26, 2026-10-28, 2026-11-23, 2026-12-06, 2026-12-08 and 2026-12-18).
 Revised 2026-09-19: the framework site counts and the consumer-scale upper bound are re-measured, and
 the occurrence-versus-line delta still turns on the same two ADC handler lines. The policy, the gate
 and the exemption are unchanged.
@@ -31,6 +31,10 @@ refreshed.
 Revised 2026-12-08: the framework site counts (2,284, 236 exempt, 2,048 gated) and the
 consumer-scale upper bound (2,422 combined, ADC 1,560) are re-measured, and the calls are
 re-measured to 2,047 gated and 234 exempt.
+Revised 2026-12-18: the gate is described as requiring an explicit `ConfigureAwait` choice, which four
+awaits in `MMCA.Common.Testing.UI` make with `ConfigureAwait(true)`, and the framework site counts
+(2,313, 239 exempt, 2,074 gated) and the consumer-scale upper bound (2,437 combined, Store 871, ADC
+1,566) are re-measured.
 
 ## Context
 MMCA.Common ships as NuGet packages consumed by host applications, not as an application itself.
@@ -48,14 +52,16 @@ context-hopping cost. Until now the framework relied on the ASP.NET-only assumpt
 standard .NET library guidance (libraries call `ConfigureAwait(false)`; applications do not need to).
 
 ## Decision
-Packaged non-UI framework code awaits with `ConfigureAwait(false)`; UI component packages and
-application code do not.
+Packaged non-UI framework code awaits with an explicit `ConfigureAwait` call, `ConfigureAwait(false)`
+by default; UI component packages and application code are not held to this.
 
-- **Enforcement is a build gate, not a convention.** The MMCA.Common `.editorconfig` repo-delta
-  section raises `CA2007` to `warning` for `[Source/**.cs]` (a build error under
-  `TreatWarningsAsErrors`), scoped back to `none` for `[Source/Presentation/MMCA.Common.UI*/**.cs]`.
-  Tests keep the baseline (xUnit has no synchronization context worth preserving, and test code is
-  not shipped).
+- **The explicit call is enforced by a build gate; choosing `false` is a convention.** The
+  MMCA.Common `.editorconfig` repo-delta section raises `CA2007` to `warning` for `[Source/**.cs]` (a
+  build error under `TreatWarningsAsErrors`), scoped back to `none` for
+  `[Source/Presentation/MMCA.Common.UI*/**.cs]`. CA2007 rejects an await that omits `ConfigureAwait`
+  and accepts either argument, so a `ConfigureAwait(true)` is left to review (Trade-offs names the
+  four that exist). Tests keep the baseline (xUnit has no synchronization context worth preserving,
+  and test code is not shipped).
 - **UI component packages are excluded deliberately.** The exemption glob covers the whole
   `MMCA.Common.UI*` family, which is three packaged projects, not two: `MMCA.Common.UI` (the Blazor
   component library), `MMCA.Common.UI.Web` (the Blazor Web host services) and `MMCA.Common.UI.Maui`
@@ -79,22 +85,29 @@ application code do not.
 - **Standard .NET library guidance, applied at the boundary where it holds.** The rule is scoped to
   exactly the code that ships in packages; it is not blanket-applied to the apps, where it would be
   360+ sites of pure noise (measured across Store/ADC before this decision, and the current scale is
-  far past that: a raw `\bawait\b` scan of `*.cs` on 2026-12-08 counts 862 occurrences in
-  `MMCA.Store/Source` and 1,560 in `MMCA.ADC/Source`, 2,422 combined, which is the upper bound on the
+  far past that: a raw `\bawait\b` scan of `*.cs` on 2026-12-18 counts 871 occurrences in
+  `MMCA.Store/Source` and 1,566 in `MMCA.ADC/Source`, 2,437 combined, which is the upper bound on the
   CA2007 sites the rule would open there).
 - **Mechanical, with the enforcement and the remediation at different levels.** The build gate is the
-  enforced half: a new context-capturing await in packaged non-UI code fails the build, so it costs no
-  review effort. The remediation is a convention rather than an artifact: `dotnet format analyzers
-  --diagnostics CA2007` fixes a batch in place, but no script, CI step or `CONTRIBUTING.md` entry
-  invokes it, so it is guidance for whoever trips the gate and not automation the repo runs.
+  enforced half: a new await in packaged non-UI code that omits `ConfigureAwait` fails the build, so
+  catching the omission costs no review effort. An explicit `ConfigureAwait(true)` states a choice and
+  passes, so whether a capture is warranted stays a review question. The remediation is a convention
+  rather than an artifact: `dotnet format analyzers --diagnostics CA2007` fixes a batch in place, but
+  no script, CI step or `CONTRIBUTING.md` entry invokes it, so it is guidance for whoever trips the
+  gate and not automation the repo runs.
 
 ## Trade-offs
-- **Visual noise in framework source.** Every await in `Source/` (except UI packages) carries
-  `.ConfigureAwait(false)` (the adoption commit added 324 calls, bringing the gated total to 537;
-  2,048 gated occurrences as of the 2026-12-08 snapshot, out of 2,284 across `Source/` once the 236
-  occurrences in the exempt UI packages are counted back in; three of those occurrences are comments
-  rather than calls, one gated and two exempt, so the call counts are 2,047 gated and 234 exempt).
-  The gate makes it uniform, so the noise is consistent rather than sporadic.
+- **Visual noise in framework source.** Every await CA2007 covers in `Source/` (except UI packages)
+  states its choice with an explicit `ConfigureAwait` call, and that call is `.ConfigureAwait(false)`
+  everywhere but four awaits in the bUnit test base `DetailPageLoadStateTestsBase`, which use
+  `ConfigureAwait(true)`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/DetailPageLoadStateTestsBase.cs:155`,
+  `:157`, `:158` and `:176`). The adoption commit added 324 `ConfigureAwait(false)` calls, bringing
+  the gated total to 537; the 2026-12-18 snapshot has 2,074 gated occurrences, out of 2,313 across
+  `Source/` once the 239 occurrences in the exempt UI packages are counted back in. Three of those
+  occurrences are comments rather than calls, one gated and two exempt, so the call counts are 2,073
+  gated and 237 exempt. The gate makes an explicit call uniform, so the noise is consistent rather
+  than sporadic.
 - **A per-repo delta in an otherwise shared analyzer baseline.** The workspace keeps one
   byte-identical `.editorconfig` baseline across the four repos; this policy lives in the marked
   repo-delta section of MMCA.Common's file (`MMCA.Common/.editorconfig:797-816`), so the divergence
@@ -873,3 +886,49 @@ Store `origin/main` `fa11a5f1` and ADC `origin/main` `2d68cc032`.
    `MMCA.Common/.editorconfig:812` with `warning` at `:813`, the exemption at `:815` with `none` at
    `:816`, the marker line at `:798`, the rationale comment starting at `:805`, and the
    shared-baseline `CA2007` `none` at `:349`, all unchanged from the 2026-12-06 revision.
+
+## Revision (2026-12-18)
+Re-verified against current source. The policy, the `[Source/**.cs]` gate and the
+`[Source/Presentation/MMCA.Common.UI*/**.cs]` exemption are unchanged, with the same globs,
+severities and anchors. What moved is the description of what the gate rejects, both counted
+figures, and the `ServerTokenStorageService` call anchors. Framework counts are taken with
+`git grep` over tracked files at MMCA.Common `origin/main` `e742c166`; consumer counts at Store
+`origin/main` `fa278d644` and ADC `origin/main` `b47fd7e5d`.
+
+1. **The gate requires an explicit choice, not `false`.** CA2007 reports an await with no
+   `ConfigureAwait` call; an explicit `ConfigureAwait(true)` captures the context and passes. Four
+   awaits in gated, packaged code do so, all in
+   `MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Pages/DetailPageLoadStateTestsBase.cs` at
+   `:155`, `:157`, `:158` and `:176`. That package
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/MMCA.Common.Testing.UI.csproj:3`) sits under
+   `Source/Hosting`, so the gate applies and the `MMCA.Common.UI*` exemption glob does not match it,
+   and no CA2007 suppression exists outside `.editorconfig`. The Decision now separates the enforced
+   half (an explicit call) from the convention (choosing `false`), the Rationale says that omitting
+   `ConfigureAwait` is what fails the build, and the Trade-offs entry names the four exceptions.
+2. **Framework site counts.** `MMCA.Common/Source/**/*.cs` holds 2,313 `ConfigureAwait(false)`
+   occurrences across 387 files (2,313 matching lines, so no line carries two), of which 239 sit
+   inside the exempt UI packages across 56 files (`MMCA.Common.UI` 116 across 29 files and
+   `MMCA.Common.UI.Maui` 90 across 23, both unchanged; `MMCA.Common.UI.Web` 33 across 4, previously
+   30), leaving 2,074 under the gate across 331 files. In the `MMCA.Common.UI.Web` per-file split,
+   `ServerTokenStorageService.cs` holds 6 (previously 4) and `SessionHandoffEndpoints.cs` 2
+   (previously 1); `SameOriginApiProxyEndpoint.cs` 16 and `SameOriginProxyTransformer.cs` 9 are
+   unchanged. The same three comment lines are included, one gated and two exempt, so the call
+   counts are 2,073 gated and 237 exempt. The Trade-offs entry now carries these figures.
+3. **Consumer-scale upper bound.** A raw `\bawait\b` scan of `*.cs` gives 871 occurrences (868
+   matching lines) across 174 files in `MMCA.Store/Source` (previously 862) and 1,566 occurrences
+   (1,563 lines) across 360 files in `MMCA.ADC/Source` (previously 1,560), 2,437 occurrences (2,431
+   lines) combined. The Rationale now carries the occurrence figures. Raw `await` still overcounts
+   CA2007 sites, so this remains an upper bound.
+4. **Anchors re-verified against current source:** the `ServerTokenStorageService` declaration at
+   `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/ServerTokenStorageService.cs:53`
+   (unchanged), with six `ConfigureAwait(false)` calls at `:124`, `:241`, `:263`, `:267`, `:268` and
+   `:284` (previously four, at `:124`, `:237`, `:267` and `:274`); the `SessionHandoffEndpoints` calls
+   at `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SessionHandoffEndpoints.cs:52`
+   and `:53`; the three comment lines at
+   `MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/GracefulShutdownTestsBase.cs:40`,
+   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Transitions/IdentityTransitionRunner.cs:26`
+   and
+   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Capabilities/Media/IBarcodeScannerService.cs:63`;
+   the gate `[Source/**.cs]` at `MMCA.Common/.editorconfig:812` with `warning` at `:813`, the
+   exemption at `:815` with `none` at `:816`, and the shared-baseline `CA2007` `none` at `:349`, all
+   unchanged.

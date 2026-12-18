@@ -16,6 +16,8 @@ Revised 2026-12-06: the `PasskeyCredentials` gate is a model contributor registe
 `ApplicationDbContext`, and the `auth_time` step-up also gates two-factor enrollment; anchors refreshed.
 Revised 2026-12-08: anchors refreshed after `AuthenticationServiceBase` was split into partial files
 by concern.
+Revised 2026-12-18: deleting a passkey needs the same recent sign-in as registering one, and startup
+validation refuses an http origin outside loopback and an origin outside the relying party.
 
 ## Context
 A password plus a TOTP code is phishable: a convincing proxy page collects both and replays them
@@ -52,8 +54,8 @@ Five forces shaped the decision:
 ## Decision
 **Passkeys are a framework opt-in: WebAuthn verification lives in its own package, credentials in a
 gated framework table, and a passkey sign-in mints the normal token pair with `mfa=passkey`.
-Registering a passkey needs an interactive sign-in under ten minutes old, judged by a new `auth_time`
-claim. Web heads only.**
+Registering or deleting a passkey needs an interactive sign-in at most ten minutes old, judged by a new
+`auth_time` claim. Web heads only.**
 
 1. **One package holds the WebAuthn library, behind a core contract.** `MMCA.Common.Passkeys`
    references Application and the `Fido2` package and nothing else
@@ -76,11 +78,16 @@ claim. Web heads only.**
      (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Passkeys/PasskeysIsolationTests.cs:14-25`,
      `:29-50`).
 2. **One call registers it.** `services.AddPasskeys(configuration)` binds the `Passkeys` section with
-   `ValidateOnStart` and a validator that names a missing key, and registers the ceremony, the
-   challenge store and `IPasskeyService`
+   `ValidateOnStart` and a validator, and registers the ceremony, the challenge store and
+   `IPasskeyService`
    (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeysServiceCollectionExtensions.cs:37-56`). The
    section carries `Enabled`, `RelyingPartyId`, `RelyingPartyName`, `Origins` and `DataSourceName`
-   (`PasskeySettings.cs:24-46`).
+   (`PasskeySettings.cs:24-46`). While `Enabled` is true the validator names each missing key and
+   refuses an origin that is not absolute, an `http` origin whose host is not loopback (`localhost`,
+   `*.localhost`, `127.0.0.1` and `[::1]` are), and an origin whose host is neither `RelyingPartyId`
+   nor a subdomain of it
+   (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs:58-95`, `:101-119`;
+   the two host rules at `:35-41` and `:47-55`).
 3. **A startup tripwire catches the silent half-configuration.** `Passkeys:Enabled` true with no
    `IPasskeyCeremony` registered fails startup naming the package and the call
    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:44`,
@@ -124,8 +131,8 @@ claim. Web heads only.**
    verification, so it satisfies the second factor itself, which is why it skips the second-factor
    challenge `IssueTokensAsync` would run (`AuthenticationServiceBase.AlternateSignIn.cs:80-86`). Failures answer one vague `AssertionFailed` to the caller and log the specific reason as a
    Warning with no key material (`PasskeyService.cs:18-24`, `:277-281`).
-8. **Registration needs a recent interactive sign-in, judged by `auth_time`.** Every interactive
-   sign-in that opens a session stamps `auth_time` (Unix seconds), and a refresh carries it UNCHANGED
+8. **Registration and deletion need a recent interactive sign-in, judged by `auth_time`.** Every
+   interactive sign-in that opens a session stamps `auth_time` (Unix seconds), and a refresh carries it UNCHANGED
    (`AuthClaimTypes.cs:99-112`; `AuthenticationServiceBase.Sessions.cs:73`;
    `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:173-190`).
    `PasskeyStepUp.IsSatisfiedBy` admits a caller whose `auth_time` is at most `MaxSignInAge` (10
@@ -133,8 +140,12 @@ claim. Web heads only.**
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyStepUp.cs:6-36`, `MaxSignInAge` at `:23`,
    `IsSatisfiedBy` at `:32-36`). Both registration actions check it
    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Passkeys/PasskeysControllerBase.cs:81`,
-   `:132`), and the same rule gates starting and confirming two-factor enrollment, since that also
-   adds a way into the account (`PasskeyStepUp.cs:7`, `:20-27`;
+   `:132`), and so does deleting a passkey (`:225-228`), which answers 403 with the same
+   `Passkeys.StepUpRequired` code (`PasskeyErrors.cs:25`, `:73-74`): removing a way into the account
+   is as sensitive as adding one, and a stolen or refreshed token alone must not strip the owner's
+   passkeys (`PasskeysControllerBase.cs:199-201`). Renaming is not gated (`:176-194`). The same rule
+   gates starting and confirming two-factor enrollment, since that also adds a way into the account
+   (`PasskeyStepUp.cs:7`, `:20-27`;
    `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/TwoFactor/TwoFactorControllerBase.cs:134`,
    `:168`). This is stricter than "a token under 10 minutes old, or one that carries `mfa`": both of
    those ride every refresh (a refresh resets `iat` and carries `mfa` over), so either would let a
@@ -144,8 +155,8 @@ claim. Web heads only.**
    serves `register/options` and `register` for a signed-in caller, `GET`, `PATCH {id}` and
    `DELETE {id}`, and anonymous `signin/options` and `signin` on the `auth-ip` rate-limit policy with
    discoverable credentials (`PasskeysControllerBase.cs:41`, `:62-64`, `:110-112`, `:144-145`,
-   `:170-171`, `:204-205`, `:229-232`, `:254-257`). Every action answers 404 while passkeys are
-   disabled (`:54`). The last passkey can be deleted only while the account still has a password or
+   `:170-171`, `:206-207`, `:237-240`, `:262-265`). Every action answers 404 while passkeys are
+   disabled (`:53-54`). The last passkey can be deleted only while the account still has a password or
    an external login, under a per-account lock so two concurrent deletes cannot both see "one more
    remains" (`PasskeyService.cs:153-179`; `PasskeyChallenges.cs:92-94`); the app answers the external
    half by overriding `HasExternalLoginAsync`, which `HasSignInMethodBesidesPasskeysAsync` asks
@@ -193,8 +204,8 @@ claim. Web heads only.**
 - **Login protection does not meter passkey failures by account.** Login protection is keyed by email,
   which a discoverable sign-in does not carry before the assertion, so failures are metered per IP by
   the `auth-ip` policy and logged as Warnings instead (`PasskeyService.cs:19-24`).
-- **A token minted before the claim shipped cannot register a passkey** until its holder signs in
-  again, because it has no `auth_time`.
+- **A token minted before the claim shipped cannot register or delete a passkey** until its holder
+  signs in again, because it has no `auth_time` (`PasskeyStepUp.cs:14`).
 - **An app with external logins must override `HasExternalLoginAsync`,** or the last-passkey rule
   ignores the external login and refuses a delete it could allow.
 
@@ -218,9 +229,11 @@ claim. Web heads only.**
 
 ## Consequences
 - A host opts in by referencing `MMCA.Common.Passkeys` from its Identity service, calling
-  `AddPasskeys`, setting `Passkeys:Enabled`, `Passkeys:RelyingPartyId` and `Passkeys:Origins`, adding the `PasskeyCredentials` migration with
-  `EnablePasskeys`, routing a `PasskeysControllerBase` subclass, setting `SignIn:OfferPasskeys` and
-  placing `PasskeysPanel` on the profile page (`MMCA.Common/UPGRADING.md:991-1007`).
+  `AddPasskeys`, setting `Passkeys:Enabled`, `Passkeys:RelyingPartyId`,
+  `Passkeys:RelyingPartyName` and `Passkeys:Origins` (the last three are required once enabled, or the
+  host fails at startup: `PasskeySettingsValidator.cs:67-87`), adding the `PasskeyCredentials`
+  migration with `EnablePasskeys`, routing a `PasskeysControllerBase` subclass, setting
+  `SignIn:OfferPasskeys` and placing `PasskeysPanel` on the profile page (`MMCA.Common/UPGRADING.md:1171-1187`).
 - MMCA.ADC is the first consumer to carry the code path, and carries it switched OFF in
   production. Its Identity service references
   the package (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/MMCA.ADC.Identity.Service.csproj:34`)
@@ -347,6 +360,30 @@ the anchors around them.
    `MMCA.Common.Infrastructure/DependencyInjection.cs:240-241`;
    `MMCA.Common.UI/Services/Capabilities/DependencyInjection.cs:61`, `:113`, `:129`;
    `Login.razor.cs:202-205`; `MMCA.Common/UPGRADING.md:991-1007`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The package boundary, the startup tripwire, the single-use
+challenges, the signature-counter rule, `mfa=passkey`, the registration and two-factor step-up, the
+last-passkey rule, the controller's routes and rate-limit policy, and ADC's switched-off adoption are
+unchanged. What moved is the scope of the step-up rule and what startup validation refuses, both
+shipped in MMCA.Common v1.343.0 (`MMCA.Common/UPGRADING.md:58-91`).
+
+1. **Deleting a passkey needs a recent sign-in.** `DeleteAsync` checks `PasskeyStepUp.IsSatisfiedBy`
+   and answers 403 `Passkeys.StepUpRequired` otherwise
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Passkeys/PasskeysControllerBase.cs:225-228`;
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyErrors.cs:73-74`); renaming
+   is not gated. The Decision summary, decision 8 and Trade-offs now say so.
+2. **Startup validation judges each origin.** With passkeys enabled, the validator refuses an `http`
+   origin on a host that is not loopback and an origin outside the relying party
+   (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/PasskeySettingsValidator.cs:110-118`); decision 2
+   now states both.
+3. **The opt-in list names `Passkeys:RelyingPartyName`.** It is required when enabled and has no
+   default (`PasskeySettingsValidator.cs:72-75`; `PasskeySettings.cs:33-34`), so Consequences now
+   lists it.
+4. Anchors re-verified against current source: `PasskeysControllerBase.cs:206-207` (delete),
+   `:237-240` (`signin/options`), `:262-265` (`signin`), `:53-54` (the 404 gate);
+   `PasskeyStepUp.cs:6-36`; `TwoFactorControllerBase.cs:134`, `:168`;
+   `MMCA.Common/UPGRADING.md:1171-1187`.
 
 ## Related
 [ADR-036](036-external-oauth-login.md) (the exchange-code burn the challenge store copies),

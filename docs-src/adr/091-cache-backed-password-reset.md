@@ -20,6 +20,9 @@ throttle is an atomic `ICounterStore` counter, cache keys carry an address diges
 base no longer declares an abstract account lookup.
 Revised 2026-12-08: anchors refreshed (`EmailIdentity.KeySegment` and MMCA.ADC's
 `PasswordReset__ResetUrl` bicep entry moved).
+Revised 2026-12-18: a successful reset clears the per-account and unknown-network lockouts but not a
+lockout on a known client network, MMCA.Store's Android app declares the reset link (not yet
+verified, as far as its repo shows), and anchors are refreshed.
 
 ## Context
 Both consumer apps shipped authenticated password *change* (`PUT /Auth/password`) and nothing for a
@@ -102,7 +105,11 @@ address, and so does a 500 when the SMTP hop is down.
    the aggregate then rejects the password
    ([ADR-097](097-multi-device-refresh-sessions.md);
    `Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:48`,
-   `:106`, `:110`, `:112`). After the save (`:117`) it clears the account's login lockout (`:120`). A
+   `:106`, `:110`, `:112`). After the save (`:117`) it clears the account-wide login
+   lockout and the one for attempts from an unknown network (`:122`, called with
+   `clientIpAddress: null`); a lockout tripped from a known client network is not lifted and expires
+   on its own ([ADR-029](029-authentication-brute-force-protection.md);
+   `Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:111-114`). A
    consumer therefore inherits the property rather than re-deriving it. The forgot base declares no
    abstract member: it finds the account through the framework's internal `FindUntrackedByEmailAsync`
    extension (`Source/Core/MMCA.Common.Application/Users/UserEmailLookup.cs:38`, called at
@@ -120,8 +127,19 @@ address, and so does a 500 when the SMTP hop is down.
 5. **The email is composed in the handler, with overridable hooks, and delivered through the
    internal-command queue.**
    `ComposeSubject`, `ComposeBody` and `ComposeResetLink` are `protected virtual`. The default body
-   carries the reset link **and** the raw token, because the MAUI head cannot follow a deep link and
-   its user has to type the token into the reset page. A blank `ResetUrl` degrades to the token
+   carries the reset link **and** the raw token, because a client that does not receive the link as a
+   deep link needs the token typed into the reset page. MMCA.Store declares
+   `/reset-password` as an app link, in its Android intent filter (MMCA.Store
+   `Source/Hosts/UI/MMCA.Store.UI/Platforms/Android/MainActivity.cs:38`) and in the Apple association
+   file its web host serves (`Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:107`), but the link does
+   not verify yet, as far as its repo shows: the served Android certificate fingerprints default to
+   an empty list and the Apple app id to a placeholder (`Program.cs:105`, `:106`), no Store
+   configuration sets either, and the iOS app declares no associated-domains entitlement
+   (`Source/Hosts/UI/MMCA.Store.UI/Platforms/iOS/SceneDelegate.cs:20-21`; see
+   [ADR-043](043-mobile-deep-links-and-native-oauth-callback.md)). MMCA.ADC does not declare that
+   path (MMCA.ADC `Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/MainActivity.cs:35`,
+   `Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:145`). So in both apps the link opens in the browser
+   by default and the token is what works inside the app. A blank `ResetUrl` degrades to the token
    alone rather than shipping a broken link. Subject and body come from `UserEmailResources` and are
    composed in the recipient's stored preferred culture when the account has one, otherwise in the
    culture of the forgot-password request (`ForgotPasswordHandlerBase.cs:133`, `:148`, `:163` to `:168`;
@@ -141,18 +159,18 @@ address, and so does a 500 when the SMTP hop is down.
    `ResetPasswordCommand` record, a handler that is a constructor call on the base, and a sealed
    `PasswordResetController` supplying the two command factories. The forgot command is also an
    `IInternalCommand` carrying an `[InternalCommandName]` (MMCA.ADC
-   `Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ForgotPassword/ForgotPasswordCommand.cs:19-21`),
+   `Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ForgotPassword/ForgotPasswordCommand.cs:20-23`),
    and each forgot handler passes an `IInternalCommandScheduler` to the base (MMCA.ADC
    `ForgotPasswordHandler.cs:28`, MMCA.Store `ForgotPasswordHandler.cs:28-31`). Configuration is one
    key (`PasswordReset:ResetUrl`) in each Identity service's `appsettings.json` (MMCA.ADC
    `Source/Services/MMCA.ADC.Identity.Service/appsettings.json:165`, MMCA.Store
    `Source/Services/MMCA.Store.Identity.Service/appsettings.json:120`) and as `PasswordReset__ResetUrl`
-   in `infra/main.bicep` for production (MMCA.ADC `:2778`, MMCA.Store `:2462`). Both Aspire AppHosts
+   in `infra/main.bicep` for production (MMCA.ADC `:2843`, MMCA.Store `:2502`). Both Aspire AppHosts
    also set it for local runs through the shared `WithUiLinks` helper, which derives the link from the
    UI resource's https endpoint
    (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/IdentityLinkExtensions.cs:74`, `:84`;
    MMCA.ADC `Source/Hosting/MMCA.ADC.AppHost/Program.cs:480`, MMCA.Store
-   `Source/Hosting/MMCA.Store.AppHost/Program.cs:381`), so the `appsettings.json` default serves only
+   `Source/Hosting/MMCA.Store.AppHost/Program.cs:382`), so the `appsettings.json` default serves only
    a standalone run outside the AppHost. MMCA.ADC and MMCA.Store both adopted it in v1.160.0.
 
 ## Rationale
@@ -437,3 +455,46 @@ email all hold as recorded; only line anchors moved.
    SHA-256 hex body, recorded as `:24-25`, where `:24` is now the `<returns>` doc line); MMCA.ADC
    `infra/main.bicep:2778` (`PasswordReset__ResetUrl`, was `:2759`). Holding: MMCA.Store
    `infra/main.bicep:2462`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The cache-backed token, the distributed lock on redemption, the
+session revocation ahead of the password write, the internal-command send, the atomic request
+throttle, the address digest in keys, the URL-fragment link and the localized email all hold as
+recorded. Two statements moved: which login lockouts a reset clears, and which apps declare the
+reset link as an app link.
+
+1. **A reset does not lift a lockout on a known client network.** Login lockout is scoped per account
+   and client network, plus a per-account ceiling
+   ([ADR-029](029-authentication-brute-force-protection.md); `MMCA.Common/CHANGELOG.md:74` under
+   `[1.343.0]`, heading `:50`). The reset command carries no client address, so
+   `ResetPasswordHandlerBase` passes `clientIpAddress: null`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs:119-122`),
+   which clears the unknown-network bucket and the per-account scope
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:111-114`).
+   A lockout on a known network expires on its own, after at most `MaxLockoutSeconds` (default 300,
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionSettings.cs:36`).
+   Decision 3 now says this.
+2. **MMCA.Store declares the reset link, but it does not verify yet.** `/reset-password` is among the
+   `AutoVerify` path prefixes of its Android app (MMCA.Store
+   `Source/Hosts/UI/MMCA.Store.UI/Platforms/Android/MainActivity.cs:38-39`) and the applinks
+   components in the Apple association file its web host serves
+   (`Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:107`). As far as the repo shows, neither platform
+   can verify it: `AndroidCertFingerprints` falls back to an empty array (`Program.cs:105`) and
+   `AppleAppId` to a `TODO-apple-team-id` literal (`:106`), no Store configuration sets
+   `AppAssociation` (the release script only instructs adding the fingerprint,
+   `publish-android-release.ps1:28`), and Universal Links stay inert until the iOS app declares the
+   associated-domains entitlement (`Source/Hosts/UI/MMCA.Store.UI/Platforms/iOS/SceneDelegate.cs:20-21`).
+   A value supplied outside the repo is not determinable from source. MMCA.ADC's lists
+   omit the path (MMCA.ADC `Source/Hosts/UI/MMCA.ADC.UI/Platforms/Android/MainActivity.cs:35`,
+   `Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:145`). The raw token in the email therefore still
+   matters in both apps. Decision 5 now says this.
+3. Anchors re-verified against current source: `ResetPasswordHandlerBase.cs:122`
+   (`ResetFailedAttemptsAsync`, was `:120`); MMCA.ADC `ForgotPasswordCommand.cs:20-23` (the
+   `[InternalCommandName]` attribute and the record, was `:19-21`); MMCA.ADC
+   `infra/main.bicep:2843` (`PasswordReset__ResetUrl`, was `:2778`) and MMCA.Store
+   `infra/main.bicep:2502` (was `:2462`); the MMCA.Store `WithUiLinks` call at
+   `Source/Hosting/MMCA.Store.AppHost/Program.cs:382` (was `:381`). Holding:
+   `ResetPasswordHandlerBase.cs:106`, `:110`, `:112`, `:117`; MMCA.ADC
+   `ForgotPasswordHandler.cs:28` and MMCA.Store `ForgotPasswordHandler.cs:28-31`; MMCA.ADC
+   `Source/Hosting/MMCA.ADC.AppHost/Program.cs:480`; MMCA.ADC Identity `appsettings.json:165` and
+   MMCA.Store Identity `appsettings.json:120`.

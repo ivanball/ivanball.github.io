@@ -16,6 +16,8 @@ and ADR-005 moved in later revisions.
 Revised 2026-12-08: Decision item 10 now lists the in-repo references to the converter that construct
 nothing (the audit-trail interceptor's type check, XML-doc mentions, and the cryptography-usage fitness
 test's allowlist entry), and the ADR-005 citations point at its Decision item 2 again.
+Revised 2026-12-18: anchors refreshed after the v1.343.0 release moved the converter's entry in the
+cryptography-usage fitness test.
 
 ## Context
 Transparent database encryption (TDE) protects the data files as a whole, but it decrypts
@@ -169,7 +171,7 @@ rest with authenticated encryption, applied per property in an entity configurat
     (`Source/Core/MMCA.Common.Domain/Interfaces/IAnonymizable.cs:18`,
     `Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailEntry.cs:65`, `:76`), and the
     cryptography-usage fitness test, which lists the converter by full name, as a string, in its reviewed
-    set of key-holding types (`Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs:32`).
+    set of key-holding types (`Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs:35`).
     No `*Configuration.cs` in any
     repo calls `.HasConversion(new EncryptedStringConverter(...))`, and Store, ADC, and Helpdesk contain no
     reference to the type at all. The encrypt/decrypt path is exercised by tests, not by any live column.
@@ -496,3 +498,17 @@ point-in-time record and is left as recorded.
    `Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailTestHarness.cs:291`, and
    the re-encryption suite's converters still sit at `EncryptedStringConverterReEncryptionTests.cs:90`
    and `:96`.
+
+## Revision (2026-12-18)
+Re-verified against current source. Anchor-only refresh; no decision, rationale, trade-off or adoption
+fact changed. The cryptography-usage fitness test still lists the converter by full name in its reviewed
+set of key-holding types, and production adoption is still zero: Store, ADC and Helpdesk contain no
+reference to the type. Every anchor inside a dated revision above (including the
+`CryptographyUsageTests.cs:32` in the 2026-12-08 revision) is a point-in-time record and is left as
+recorded.
+1. Anchors re-verified against current source: the converter's entry in the reviewed set now sits at
+   `Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs:35`
+   (`:32` is now the `OriginSigner` entry), and Decision item 10 now cites that line;
+   `EncryptedStringConverter.cs:76`, `:129` and `:143`, `AuditTrailSaveChangesInterceptor.cs:779`,
+   `AuditTrailTestHarness.cs:291`, `EncryptedStringConverterReEncryptionTests.cs:90` and `:96`,
+   `SECURITY.md:40` and `Website/docs-src/adr/005-soft-delete-vs-erasure.md:33` still hold.

@@ -24,6 +24,10 @@ Store infrastructure templates moved.
 Revised 2026-12-08: the `apphost-testing` job is recorded as a required MMCA.Common merge check
 whose sample AppHost also runs a container outage scenario, the ADC cross-service tier is recorded
 as a required pull-request check as well as a weeknight run, and live anchors are refreshed.
+Revised 2026-12-18: the alert windows behind the 300-second metric export interval are
+recorded as fifteen minutes or longer rather than five, the note that the `apphost-testing` job's
+comment is stale is removed because that comment now states the required check, and live anchors are
+refreshed.
 
 ## Context
 Aspire is used on exactly two surfaces here.
@@ -59,11 +63,11 @@ The repeated per-resource wiring is a set of `MMCA.Common.Aspire.Hosting` helper
   Identity resource's OAuth UI base URL and its password-reset, email-confirmation and sign-in links
   from the UI's `https` endpoint, adding no reference and no wait (`:81-91`); both AppHosts adopt it
   (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:480`,
-  `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:381`).
+  `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:382`).
 - `WithIssuer` (`IdentityLinkExtensions.cs:100`) sets the Identity resource's `Jwt__Issuer` to the
   gateway's `https` endpoint (`:105`); both AppHosts adopt it
   (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:388`,
-  `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:380`).
+  `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:381`).
 - `WithE2eForceServer` and `WithE2eForceWebAssembly` (`Extensions.cs:490`, `:514`) forward the E2E
   render-mode switches to the UI resource; [ADR-056](056-blazor-render-mode-strategy.md) describes them.
 
@@ -87,7 +91,7 @@ like an unfinished adoption:
    run by the blocking `apphost-testing` job at `MMCA.Common/.github/workflows/ci.yml:1494`, the
    blocking note at `:1499`, the `MMCA_APPHOST_TESTS` opt-in at `:1546`, set at `:1554`, and a
    required merge check per `MMCA.Common/AGENTS.md:37`, `:39`). The
-   package is pinned in MMCA.Common only (`MMCA.Common/Directory.Packages.props:484`) and referenced
+   package is pinned in MMCA.Common only (`MMCA.Common/Directory.Packages.props:490`) and referenced
    by `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/MMCA.Common.Testing.Aspire.csproj:23`,
    which owns the only `DistributedApplicationTestingBuilder.CreateAsync` call in the workspace
    (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/Fixtures/AppHostFixtureBase.Generic.cs:31-32`).
@@ -161,9 +165,8 @@ readiness budget and the opt-in gate live once in `MMCA.Common.Testing.Aspire`
 per pull request in MMCA.Common over a sample AppHost, in the `apphost-testing` job, which is blocking
 (no `continue-on-error` in the file; `MMCA.Common/.github/workflows/ci.yml:1494`, the blocking note
 at `:1499`) and one of the required merge checks on MMCA.Common's `main` (`MMCA.Common/AGENTS.md:37`,
-`:39`, where branch protection is named as the authority). The job's own comment still says it is
-not a required merge check (`ci.yml:1500`); that comment is stale. It sets
-the framework's `MMCA_APPHOST_TESTS` opt-in (`:1546`, `:1554`); without it the fixture never boots an
+`:39`, where branch protection is named as the authority). The job sets the framework's
+`MMCA_APPHOST_TESTS` opt-in (`ci.yml:1546`, `:1554`); without it the fixture never boots an
 orchestrator and every test skips with that reason, which is what a developer machine gets. The
 sample AppHost carries two scenarios: a default one that needs no container runtime, and an outage
 scenario (`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests/SampleOutageTests.cs:23`,
@@ -204,30 +207,31 @@ extension of it.
 
 - **The sink is workspace-based Application Insights**, backed by the existing Log Analytics
   workspace, with telemetry landing in the workspace tables under its PerGB2018 pricing and retention
-  (`MMCA.ADC/infra/main.bicep:312-322`, the workspace binding at `:319`); hosts export to it through
+  (`MMCA.ADC/infra/main.bicep:318-328`, the workspace binding at `:325`); hosts export to it through
   `MMCA.Common.Azure`'s `AddAzureMonitorExporter` (it lives in the `MMCA.Common.Azure.Startup`
   project under the same namespace, which `MMCA.Common.Azure` references at
   `MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39`), called after
   `AddServiceDefaults` and wrapping `UseAzureMonitor`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:55`, the
   ordering guard at `:57-65` with its throw at `:63-64`, `UseAzureMonitor` at `:86`), whenever the
-  injected connection string is present (`main.bicep:306-311`, the injected
-  `APPLICATIONINSIGHTS_CONNECTION_STRING` entry at `:327-330`).
+  injected connection string is present (`main.bicep:312-317`, the injected
+  `APPLICATIONINSIGHTS_CONNECTION_STRING` entry at `:333-336`).
 - **The stream is deliberately thinned, and each cut is priced in the template.** Head-based trace
-  sampling keeps 25% (`Telemetry__TracesSampleRatio` = `0.25`, `:332-339`); the OpenTelemetry logging
+  sampling keeps 25% (`Telemetry__TracesSampleRatio` = `0.25`, `:338-345`); the OpenTelemetry logging
   provider ships `Warning` and above while Serilog still writes `Information` to container stdout
-  (`:341-351`); the Gateway's YARP per-request `Information` lines are floored to `Warning`
-  (`:352-361`); the two highest-volume instrument groups (`http.client.*` gauges and the `dotnet.*`
-  runtime instruments, measured at about 65% of AppMetrics ingestion, `:363-369`) are switched off
-  (`:370-377`); the whole ASP.NET Core meter family (measured at 73% of workspace ingestion over
-  2026-09-22..28, read by no alert) is dropped (`:379-386`); Live Metrics is disabled
-  (`AzureMonitor__EnableLiveMetrics` = `false`, `:388-396`); and the metric export interval is
+  (`:347-357`); the Gateway's YARP per-request `Information` lines are floored to `Warning`
+  (`:358-367`); the two highest-volume instrument groups (`http.client.*` gauges and the `dotnet.*`
+  runtime instruments, measured at about 65% of AppMetrics ingestion, `:369-375`) are switched off
+  (`:376-383`); the whole ASP.NET Core meter family (measured at 73% of workspace ingestion over
+  2026-09-22..28, read by no alert) is dropped (`:385-392`); Live Metrics is disabled
+  (`AzureMonitor__EnableLiveMetrics` = `false`, `:394-402`); and the metric export interval is
   stretched from the 60-second default to 300 seconds, cutting roughly 80% of the remaining
-  datapoints while five-minute alert windows keep the same signal (`:398-407`).
+  datapoints while the alert windows, none shorter than fifteen minutes, keep the same signal
+  (`:404-413`, the windows at `:607` and `:781`).
 - **What an operator actually reads is alerts and a workbook, not a live console.** SLO rules ship as
-  code (`main.bicep:568`, `:751`, and the Gateway availability alert at `:1277` over the web test at
-  `:1244`, all wired to the unconditional action group at `:415`, its comment at `:412-414`), and a
-  saved Azure Monitor workbook visualizes the same SLOs per service (`:1319`), which is the
+  code (`main.bicep:574`, `:770`, and the Gateway availability alert at `:1296` over the web test at
+  `:1263`, all wired to the unconditional action group at `:421`, its comment at `:418-420`), and a
+  saved Azure Monitor workbook visualizes the same SLOs per service (`:1338`), which is the
   deployed-environment view (ADR-062, ADR-041).
 - **The ACA Aspire dashboard is not provisioned**, and that is the decision rather than a to-do. It is
   ephemeral (no retention behind it), full fidelity (it would be looking at the very stream this
@@ -236,15 +240,15 @@ extension of it.
 
 ## Rationale
 - **Test at the boundary that ships.** A service is deployed as its own container app
-  (`MMCA.ADC/infra/main.bicep:2609`, `:2909`, `:3072`, `:3234`), configured entirely through
+  (`MMCA.ADC/infra/main.bicep:2665`, `:2974`, `:3141`, `:3307`), configured entirely through
   environment variables. `WebApplicationFactory` plus an environment-variable override channel is a
   closer model of that than an app model the deployment does not use: production topology comes from
-  Bicep (`MMCA.ADC/.github/workflows/deploy.yml:2224-2230`), not from the AppHost.
+  Bicep (`MMCA.ADC/.github/workflows/deploy.yml:2269-2275`), not from the AppHost.
 - **The cheapest tier that could have failed.** The per-service tier needs no Docker at all, because
   `AddBrokerMessaging` returns early on the default `InProcess` provider, which is what an absent
   `MessageBus` section resolves to
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:63`, the missing-section
-  fallback at `:69-70` and the early return at `:72-75`, over the `InProcess` default on
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:66`, the missing-section
+  fallback at `:72-73` and the early return at `:75-78`, over the `InProcess` default on
   `Messaging/MessageBusSettings.cs:26`), and only the
   genuinely cross-process flows pay for containers, in a separate workflow outside the deploy chain
   that gates the merge: it runs on every pull request to `main`, where its `cross-service` and
@@ -279,12 +283,14 @@ extension of it.
   production code.
 - **Sampling means a reported request may have no trace.** At 0.25, three of four traces are dropped
   at the head, so an operator investigating a specific user report will often find the request counted
-  and not traced (`main.bicep:332-339`).
+  and not traced (`main.bicep:338-345`).
 - **The `Warning` floor moves `Information` logs off the queryable path.** They exist in container
-  stdout only (`:341-351`), so the correlation-id story (ADR-041) is complete only for what the floor
+  stdout only (`:347-357`), so the correlation-id story (ADR-041) is complete only for what the floor
   admits.
-- **A 300-second export interval delays metric-driven signal.** Alert rules use five-minute windows,
-  so the design holds, but a metric change is not visible in near real time (`:398-407`).
+- **A 300-second export interval delays metric-driven signal.** No alert rule evaluates a
+  window shorter than fifteen minutes (the default at `main.bicep:605-607` and the fixed values at
+  `:780-781`), so each window holds several export intervals and the design holds, but a metric change
+  is not visible in near real time (`:404-413`).
 - **Neither absence is enforced.** Nothing fails a build if a project adds `Aspire.Hosting.Testing` or
   a dashboard resource: unlike the pins of ADR-016 or the fitness rules of ADR-015, this record is a
   convention, and its only guard is review.
@@ -554,6 +560,39 @@ revisions, stay as written and are superseded by the live sections.
    (`MMCA.ADC/.github/workflows/deploy.yml:2224-2230`); and Store's eight thinning settings
    (`MMCA.Store/infra/main.bicep:269`, `:280`, `:291`, `:302`, `:306`, `:315`, `:325`, `:336`). The
    helpers (`Extensions.cs:587`, `:490`, `:514`) hold as written.
+
+## Revision (2026-12-18)
+Re-verified against current source. The orchestration and observability decisions are unchanged:
+`Aspire.Hosting.Testing` is still pinned in MMCA.Common only, the `apphost-testing` job is still
+blocking and a required MMCA.Common merge check, and every ADC thinning value still reads as the
+2026-12-06 revision lists. Two statements moved, and the live anchors moved with them. The anchors
+inside the earlier revisions and Status sentences stay as written and are superseded by the live
+sections.
+1. Decision 2 and the export-interval Trade-off said the alert rules use five-minute windows. No alert
+   rule in ADC's template uses a window shorter than fifteen minutes: the SLO rules default to
+   `PT15M` for frequency and window (`MMCA.ADC/infra/main.bicep:605-607`), the scheduled-query rules,
+   which include the outbox and internal-command metric rules (`:735`, `:741`, `:759`), set `PT15M`
+   (`:780-781`), and so does the Gateway availability alert (`:1310-1311`); the AI token ceiling
+   (`:567`) and the log ingestion cap (`:900`) use longer ones. The conclusion holds, because a
+   fifteen-minute window spans three 300-second export intervals. The template's own comment still
+   says five minutes (`:407-408`) and is stale.
+2. Decision 1 no longer says the `apphost-testing` job's comment is stale. The comment now reads
+   "BLOCKING and a required merge check" (`MMCA.Common/.github/workflows/ci.yml:1499`), which agrees
+   with `MMCA.Common/AGENTS.md:37` and `:39`; this supersedes that remark in item 1 of the
+   2026-12-08 revision.
+3. Anchors re-verified against current source: the package pin
+   (`MMCA.Common/Directory.Packages.props:490`); Store's `WithIssuer` and `WithUiLinks` call sites
+   (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:381`, `:382`); ADC App Insights, its
+   workspace binding, comment and connection string (`MMCA.ADC/infra/main.bicep:318-328`, `:325`,
+   `:312-317`, `:333-336`); the thinning cuts (`:338-345`, `:347-357`, `:358-367`, `:369-375`,
+   `:376-383`, `:385-392`, `:394-402`, `:404-413`); the SLO rules, availability alert, web test,
+   action group and its comment, and workbook (`:574`, `:770`, `:1296`, `:1263`, `:421`,
+   `:418-420`, `:1338`); the four container apps (`:2665`, `:2974`, `:3141`, `:3307`); the deploy
+   step that applies the Bicep template (`MMCA.ADC/.github/workflows/deploy.yml:2269-2275`); and
+   `AddBrokerMessaging`, its missing-section fallback and early return
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:66`,
+   `:72-73`, `:75-78`). The `apphost-testing` job and opt-in lines, the ADC AppHost call sites and
+   Store's eight thinning settings hold as written.
 
 ## Related
 [ADR-041](041-observability-and-telemetry.md) (the shared Aspire OpenTelemetry baseline and the

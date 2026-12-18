@@ -34,6 +34,10 @@ Revised 2026-12-06: live anchors refreshed after the MMCA.Common source and the 
 Revised 2026-12-08: anchors refreshed after the MMCA.Common split of `OutboxProcessor` and
 `ApplicationDbContext` into partial files and the ADC `infra/main.bicep` edits; behavior, defaults
 and deployed intervals unchanged.
+Revised 2026-12-18: when origin signing is configured a row's captured identity is verified before it
+is restored, and under an enforced configuration a command whose origin is refused runs with no user
+and no tenant ([ADR-150](150-authenticated-origin-on-background-hops.md)), a view-as capture is restored as
+view-as, and Decision 1 lists the current decorator chain, applied by the framework's own helper.
 
 ## Context
 The framework has had two ways to move work off the request thread and neither of them is a job
@@ -83,9 +87,16 @@ marker deriving from `ICommand<Result>` and nothing else. A command that opts in
 whole point is that a deferred execution IS the inline execution, run later. `InternalCommandDispatcher`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandDispatcher.cs:141`)
 resolves the CLOSED `ICommandHandler<TCommand, Result>` from the execution scope, so what comes back
-is already wrapped by Scrutor in the feature gate, the authorization check, logging, cache
-invalidation, validation, the timeout budget and the transaction
-([ADR-014](014-cqrs-decorator-pipeline.md)'s order, unchanged).
+is already wrapped in the profiling layer (outermost, only where the host opted in with
+`AddApplicationProfiling`,
+`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:241-244`), the view-as check,
+the feature gate, the authorization check, logging, cache
+invalidation (only where the host opted in with `AddQueryCaching`), validation, the timeout budget
+and the transaction
+(`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:172-182`, applied by the
+framework's own `TryDecorateWith`,
+`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:115`). That is
+[ADR-014](014-cqrs-decorator-pipeline.md)'s order, the same chain an inline command runs through.
 
 **2. Scheduling rides the caller's unit of work.** `IInternalCommandScheduler`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandScheduler.cs:16`)
@@ -144,13 +155,25 @@ deployment decision.
 permission claims (`InternalCommandMessage.UserPermissions`,
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandMessage.cs:146`),
 tenant and correlation id. The processor does not restore that context itself: before the dispatcher
-runs it calls the shared `AmbientOrigin.Restore`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:254`, called at `InternalCommandProcessor.cs:532`), the same helper
-the other background hops use, so every hop restores the same shape. `Restore` sets the tenant
-first, then rebuilds a `ClaimsPrincipal` carrying the `sub` claim, one role claim per stored role and one
-`AuthClaimTypes.Permission` claim per captured permission (`AmbientOrigin.BuildPrincipal`, same file
-`:178`, permissions added at `:202`; the processor passes `row.UserPermissions` at
-`InternalCommandProcessor.cs:536`) and hands it to `ScopedUserOverride`
+runs it calls the shared `AmbientOrigin.RestoreRow`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:284`, called at
+`InternalCommandProcessor.cs:532`), which the outbox processor also calls. When origin
+signing is configured (a key is set and the mode is not `Off`,
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs:65`),
+`RestoreRow` verifies the row's captured origin; otherwise it restores the origin unchecked. Either
+way it ends in `AmbientOrigin.Restore` (`AmbientOrigin.cs:218`), the helper every background hop ends
+in, so every hop restores the same shape. Only an enforced `MessageBus:OriginSigning` refuses an
+origin; the default `Permissive` mode restores one that fails the check and logs a Warning
+(`OriginSigner.cs:119-128`). A row whose origin is refused still runs, but with no user, roles,
+permissions or tenant, keeping only its correlation id (`AmbientOrigin.cs:299-305`).
+[ADR-150](150-authenticated-origin-on-background-hops.md) owns the modes and the rollout. `Restore` sets the
+tenant first, then rebuilds a `ClaimsPrincipal` carrying the `sub` claim, one role claim per stored role and one
+`AuthClaimTypes.Permission` claim per captured permission (`AmbientOrigin.BuildPrincipal`,
+`AmbientOrigin.cs:141`, permissions added at `:166`; the processor passes `row.UserPermissions` at
+`InternalCommandProcessor.cs:536`). A capture taken from a view-as caller also gets its view-as claims
+back (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/OriginClaims.cs:192-201`), so the
+deferred command is refused as the inline one would be
+([ADR-137](137-read-only-view-as-support-access.md)). `Restore` hands the principal to `ScopedUserOverride`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ScopedUserOverride.cs:28`), a scoped
 carrier read by `ImpersonatingCurrentUserService`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ImpersonatingCurrentUserService.cs:22`),
@@ -161,7 +184,7 @@ set every member reads straight through, so an HTTP request behaves exactly as b
 **5. Failure policy: the outbox's, with one deliberate divergence.** `InternalCommandProcessor`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:44`)
 claims the due prefix of each batch with a lease token
-(`ClaimDueAsync`, `:314`), executes each row in a fresh DI scope, and stamps the outcome through a
+(`ClaimDueAsync`, `:315`), executes each row in a fresh DI scope, and stamps the outcome through a
 set-based update guarded by that token (`StampAsync`, `:729`) so a replica whose lease expired
 mid-execution silently drops its stale outcome. A `Result.Failure` and a thrown exception are the
 same operational fact and both consume an attempt; the backoff is
@@ -170,9 +193,9 @@ same operational fact and both consume an attempt; the backoff is
 `PollingLoop.ComputeRetryBackoffSeconds` at
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs:197`). A
 payload that no longer deserializes is dead-lettered on the first attempt as `payload_invalid`
-(`:408`), because retrying cannot change the stored bytes. The divergence: an unresolvable
-command type (`type_unresolvable`, `:421`) and a missing handler registration (`handler_missing`,
-`:443`) are terminal on the FIRST attempt, where the outbox
+(`:409`), because retrying cannot change the stored bytes. The divergence: an unresolvable
+command type (`type_unresolvable`, `:422`) and a missing handler registration (`handler_missing`,
+`:444`) are terminal on the FIRST attempt, where the outbox
 retries an unresolvable type once. An outbox row's type may live in an assembly that has simply not
 loaded yet; a queue row can only run on a host that registers a handler for it, and a host that
 cannot name the type has no such handler, so retrying would burn the attempt budget waiting for a
@@ -210,7 +233,8 @@ deserializes, so a replica that lost its lease runs none and a `payload_invalid`
 `type_unresolvable` row has no typed command to hand over
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:656-660`).
 They run in a fresh DI scope with the scheduling user, tenant and correlation id restored through
-`AmbientOrigin`, as the command itself ran, but not through the command pipeline and not in the
+`AmbientOrigin.RestoreRow`, as the command itself ran (so a row whose origin is refused runs its
+callbacks with no user and no tenant, Decision 4), but not through the command pipeline and not in the
 stamp's transaction (`:681-713`). They are best-effort: a failing callback is logged and never
 retried, and one that throws does not stop the others (`:707-712`, the per-callback isolation at
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandDispatcher.cs:92-120`;
@@ -237,11 +261,11 @@ the `InternalCommandLanes` registry and the lane hosted service only when `Webho
 (`InternalCommandLanes.cs:10`, `InternalCommandLane.cs:23`, `InternalCommandLaneProcessor.cs:51`,
 `WebhookDeliveryLane.cs:20`), so there is no public API through which an arbitrary command names a
 lane. The shared processor resolves the excluded type once, on its first cycle, from an optional
-`InternalCommandLanes` service (`InternalCommandProcessor.cs:296`, `:301`). In a host that registers
+`InternalCommandLanes` service (`InternalCommandProcessor.cs:297`, `:302`). In a host that registers
 no lane that lookup returns null and the shared loop's fetch and backlog count are the pending
-predicate alone (`:235-237`, `:276-278`), with the same claim order (`:245-246`); its behaviour, queries and
+predicate alone (`:236-238`, `:277-279`), with the same claim order (`:246-247`); its behaviour, queries and
 metrics are those described above. With a lane registered each of the two queries gains exactly one
-predicate, `CommandType != excluded` (`:241`, `:282`). A lane row is an ordinary
+predicate, `CommandType != excluded` (`:242`, `:283`). A lane row is an ordinary
 `InternalCommandMessage` row in the same table, so the lane brought no schema change and the
 unconditional mapping of Decision 3 stands. The lane reuses the shared row runner rather than a copy
 of it: it owns a not-started `InternalCommandProcessor` (`InternalCommandLaneProcessor.cs:52`,
@@ -249,14 +273,14 @@ constructed at `WebhookDeliveryLane.cs:74`), polls with the shared pending predi
 size (`InternalCommandLaneProcessor.cs:23`), and calls that processor's `ClaimDueAsync`,
 `RenewClaimAsync`, `ExecuteClaimedAsync` and `RecordFailedAttemptAsync`
 (`InternalCommandLaneProcessor.cs:276`, `:479`, `:486`, `:529`), which the processor exposes as
-internal members (`InternalCommandProcessor.cs:314`, `:362`, `:388`, `:475`) along with its
+internal members (`InternalCommandProcessor.cs:315`, `:363`, `:389`, `:476`) along with its
 `Settings` (`:72`). Retry, backoff, `MaxAttempts`, dead-lettering and requeue therefore run through
 the same code for a lane row as for a shared row. What differs is what counts as an attempt: while a
 receiver cools down the lane charges each of its due rows one failed attempt without running the
 handler (`InternalCommandLaneProcessor.cs:519-540`), so a lane row can reach `MaxAttempts` and
 dead-letter on fewer real sends than a shared row gets runs
 ([ADR-142](142-outbound-webhooks-and-delivery-lane.md)). The one addition to the row runner is an optional observer on
-`ExecuteClaimedAsync` (`:394`), invoked just before a failed attempt is recorded, which the shared
+`ExecuteClaimedAsync` (`:395`), invoked just before a failed attempt is recorded, which the shared
 loop never passes and the lane uses to cool a failing receiver down (`ReceiverCooldowns.cs:10`). One
 `Signal()` wakes both loops: the framework signal keeps a second wake that exists only once a lane
 creates it (`InternalCommandSignal.cs:19`, `:28`, `:39`), so neither steals the other's permit. The
@@ -333,7 +357,9 @@ commands too, which previously only ever ran once per request.
 That is what makes an `IRequiresPermission` command schedulable at all, and it means the row is a
 durable record of an authorization decision. If the user's roles change between scheduling and
 execution, the stored roles win. That is deliberate (the decision was taken when the work was
-requested) and it is why the row is subject to the same retention discipline as the outbox: the
+requested). The stored authority counts only while the row's origin is accepted: a row whose origin
+is refused runs with no user and no tenant (Decision 4,
+[ADR-150](150-authenticated-origin-on-background-hops.md)). The durable record is also why the row is subject to the same retention discipline as the outbox: the
 sweep (`InternalCommandCleanupService`) is the retention policy, and the payload can carry personal
 data ([ADR-003](003-outbox-dual-dispatch.md) / [ADR-005](005-soft-delete-vs-erasure.md)).
 
@@ -346,8 +372,8 @@ poll. `InternalCommands:PollingIntervalSeconds` ships at 2
 which is the same default `OutboxSettings` ships
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:36`),
 so the divergence is a deployment decision rather than a framework one: ADC and Store both run the
-queue at 60 seconds (`MMCA.ADC/infra/main.bicep:2693`, `MMCA.Store/infra/main.bicep:2407`) while
-pushing the outbox to 300 (`MMCA.ADC/infra/main.bicep:2687`, `MMCA.Store/infra/main.bicep:2400`).
+queue at 60 seconds (`MMCA.ADC/infra/main.bicep:2751`, `MMCA.Store/infra/main.bicep:2447`) while
+pushing the outbox to 300 (`MMCA.ADC/infra/main.bicep:2745`, `MMCA.Store/infra/main.bicep:2440`).
 A host that raises the interval to cut idle polling accepts that much latency on any
 transaction-scheduled work the post-commit wake does not reach.
 
@@ -592,6 +618,52 @@ partial `ApplicationDbContext.FrameworkTables.cs`. `ConfigureInternalCommands` i
    the queue and `:2687` for the outbox, `MMCA.Store/infra/main.bicep:2407` and `:2400`, both
    unchanged). The earlier revisions keep their dated anchors as written.
 
+## Revision (2026-12-18)
+Re-verified against current source. The decision, the scheduling and commit rules, the failure
+policy, every `InternalCommandsSettings` default, the dedicated lane, the process timeouts and the
+deployed 60-second queue and 300-second outbox intervals in ADC and Store are unchanged. What moved
+is how a row's captured context is signed and restored, and how Decision 1 describes the decorator
+chain.
+
+1. **The captured identity is verified before it is restored, when origin signing is configured.** The
+   processor calls
+   `AmbientOrigin.RestoreRow`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:284`) both for
+   execution and for the dead-letter callbacks
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:532`,
+   `:688`). With no key configured, or the mode `Off`, nothing is checked
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs:65`,
+   `:106-109`), and the default `Permissive` mode
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningSettings.cs:34`)
+   restores an origin that fails the check with a Warning. Under an enforced
+   `MessageBus:OriginSigning` a row whose origin is refused is not dead-lettered for it: it runs, and
+   runs its dead-letter callbacks, with no user and no tenant (`AmbientOrigin.cs:299-305`).
+   Decisions 4 and 5 and the scheduling-user trade-off now say so. The signing side (rows signed on
+   save, and pending unsigned rows signed once per process start during the grace window,
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.OriginSigning.cs:24-56`)
+   is recorded in [ADR-150](150-authenticated-origin-on-background-hops.md), which owns the design.
+2. **A view-as capture stays view-as.** `BuildPrincipal` restores the view-as claims along with the
+   permission claims
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/OriginClaims.cs:185-202`), so
+   `ViewAsCommandDecorator` refuses the deferred command as it would the inline one
+   ([ADR-137](137-read-only-view-as-support-access.md)).
+3. **Decision 1 lists the current decorator chain.** The view-as check is outermost in the chain
+   `AddApplicationDecorators` builds, cache invalidation is present only when the host opted in
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:172-182`), a host that
+   opts in with `AddApplicationProfiling` gets the profiling layer outside it (`:241-244`), and the
+   wrapping is done by the framework's own `TryDecorateWith`
+   (`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:115`), not Scrutor.
+4. Anchors re-verified against current source: `AmbientOrigin.Restore` (`AmbientOrigin.cs:218`),
+   `BuildPrincipal` (`:141`) and its permission claims (`:166`); `ClaimDueAsync`,
+   `RenewClaimAsync`, `ExecuteClaimedAsync` and `RecordFailedAttemptAsync`
+   (`InternalCommandProcessor.cs:315`, `:363`, `:389`, `:476`), the failed-attempt observer
+   (`:395`), the `payload_invalid`, `type_unresolvable` and `handler_missing` dead letters (`:409`,
+   `:422`, `:444`), the lane exclusion (`:297`, `:302`), the pending predicate (`:236-238`,
+   `:277-279`), the claim order (`:246-247`) and the lane predicate (`:242`, `:283`); and the
+   deployed polling settings (`MMCA.ADC/infra/main.bicep:2751` for the queue and `:2745` for the
+   outbox, `MMCA.Store/infra/main.bicep:2447` and `:2440`). The earlier revisions keep their dated
+   anchors as written.
+
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the claim-lease, backoff and dead-letter machinery this
 record borrows as an idiom),
@@ -607,4 +679,8 @@ keyspaces, which does not reach this per-source table),
 [ADR-142](142-outbound-webhooks-and-delivery-lane.md) (outbound webhooks, whose deliveries are the one
 command type drained by a dedicated lane),
 [ADR-143](143-process-manager-primitive.md) (the process-manager primitive, whose timeouts are
-internal commands).
+internal commands),
+[ADR-137](137-read-only-view-as-support-access.md) (view-as access, whose read-only rule follows a
+command onto the queue),
+[ADR-150](150-authenticated-origin-on-background-hops.md) (the verification a row's captured origin
+goes through before this queue restores it).

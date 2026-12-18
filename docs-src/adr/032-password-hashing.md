@@ -21,7 +21,9 @@ costs what a current-format account costs and a legacy record is the slower bran
 Revised 2026-12-08: `AuthenticationServiceBase` is now a partial class split by concern, so the
 login, burn and rehash call sites are cited in `AuthenticationServiceBase.Login.cs` and registration in
 `AuthenticationServiceBase.Registration.cs`; behavior is unchanged and the remaining anchors are
-refreshed.
+refreshed. Revised 2026-12-18: the adoption bullet now lists the email-confirmation account claim
+(`AccountClaimService`), a framework service rather than a shared base, among the hasher call sites, and
+the change-password anchors are refreshed.
 
 ## Context
 Identity stores a credential as a (salt, hash) pair, never plaintext. The framework needs one
@@ -117,11 +119,12 @@ parameters), so the singleton lifetime is safe.
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:56`, passed to the base
   constructor call at `AuthenticationService.cs:63` as the argument at `:65`); Store's does the same
   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:29`, base call at `:34`,
-  argument at `:36`). The remaining hasher call sites are hoisted the same way, each into
-  its own shared base. Change-password lives in `ChangePasswordHandlerBase<TUser, TCommand>`
+  argument at `:36`). The remaining hasher call sites are framework code too:
+  change-password, reset-password and seeding are each hoisted into their own shared base, and the
+  email-confirmation account claim is a sealed framework service. Change-password lives in `ChangePasswordHandlerBase<TUser, TCommand>`
   (`ChangePasswordHandlerBase.cs:55`, `IPasswordHasher` at `:57`), which verifies the current password
-  (`ChangePasswordHandlerBase.cs:108`) before hashing the new one (`ChangePasswordHandlerBase.cs:117`)
-  and applying the aggregate's `ChangePassword` (`ChangePasswordHandlerBase.cs:118`). Reset-password
+  (`ChangePasswordHandlerBase.cs:110`) before hashing the new one (`ChangePasswordHandlerBase.cs:119`)
+  and applying the aggregate's `ChangePassword` (`ChangePasswordHandlerBase.cs:120`). Reset-password
   lives in `ResetPasswordHandlerBase<TUser, TCommand>` (`MMCA.Common.Application.Users.UseCases.ResetPassword`,
   `ResetPasswordHandlerBase.cs:42`, `IPasswordHasher` at `:44`), which hashes the new password
   (`ResetPasswordHandlerBase.cs:110`). Each app's `ChangePasswordHandler` and `ResetPasswordHandler`
@@ -134,7 +137,14 @@ parameters), so the singleton lifetime is safe.
   `IdentityModuleDbSeeder` supplies only the account list, an `EmailExistsAsync` existence check
   (abstract at `IdentityModuleDbSeederBase.cs:99`; ADC `IdentityModuleDbSeeder.cs:41`, Store `:44`)
   and a `CreateUser` factory (abstract at `IdentityModuleDbSeederBase.cs:108`) and forwards the hasher (`IdentityModuleDbSeeder.cs:30` in ADC,
-  `:32` in Store). Every hasher invocation both apps depend on therefore sits in framework code; no
+  `:32` in Store). The account claim lives in `AccountClaimService`
+  (`Source/Core/MMCA.Common.Application/Auth/EmailConfirmation/AccountClaimService.cs:20`,
+  `IPasswordHasher` at `:21`), which verifies the account's current password (`:45`) or hashes a new one
+  (`:83`) and applies the aggregate's `ChangePassword` (`:84`). It is registered through `TryAddScoped`
+  (`Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:98`) and reached through
+  `ConfirmEmailHandlerBase` (`ConfirmEmailHandlerBase.cs:68`); each app's `ConfirmEmailHandler` declares
+  and forwards `IAccountClaimService`, never the hasher (`ConfirmEmailHandler.cs:30` in ADC, `:27` in Store).
+  [ADR-116](116-identity-completions-opt-in.md) owns the claim flow. Every hasher invocation both apps depend on therefore sits in framework code; no
   file under either app's `Source/` calls `HashPassword`, `VerifyPassword` or `NeedsRehash`. The one
   app-side lookup is each app's `IdentityModuleSeeder`, which resolves `IPasswordHasher` through
   `GetRequiredService` (ADC `IdentityModuleSeeder.cs:34`, Store `IdentityModuleSeeder.cs:33`) to
@@ -377,3 +387,20 @@ and the anchors that point at them.
    `RehashPassword` `:261`, `PasswordRehashRejected` `:262-269`, save `:271`;
    `AuthenticationServiceBase.Registration.cs:54` (`HashPassword`); ADC `User.cs:40`, Store
    `User.cs:31`; `PasswordHasher.cs:67` (`BurnIterations`) unchanged.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision is unchanged: one framework-owned `IPasswordHasher`,
+PBKDF2-HMAC-SHA512 at 210,000 iterations for new hashes, the load-bearing header-less 64-byte branch,
+constant-time comparison, opt-in rehash on sign-in, the hasher-owned timing burn at the current work
+factor and every hasher invocation in framework code. What moved is the list of call sites, which
+omitted one, and the change-password anchors.
+
+1. **The email-confirmation account claim is a hasher call site.** `AccountClaimService`
+   (`Source/Core/MMCA.Common.Application/Auth/EmailConfirmation/AccountClaimService.cs:20`) calls
+   `VerifyPassword` at `:45` and `HashPassword` at `:83`. It is a sealed framework service registered
+   at `DependencyInjection.Auth.cs:98` and injected into `ConfirmEmailHandlerBase`
+   (`ConfirmEmailHandlerBase.cs:68`), not a shared base the apps subclass, so the adoption bullet no
+   longer says that every remaining call site is hoisted into its own base.
+2. **Anchors re-verified against current source:** `ChangePasswordHandlerBase.cs` `VerifyPassword`
+   `:110`, `HashPassword` `:119`, `ChangePassword` `:120` (class `:55`, `IPasswordHasher` `:57`
+   unchanged); `ConfirmEmailHandler.cs` ADC `:30`, Store `:27` (new).

@@ -23,10 +23,11 @@ accept-list sentence is corrected in place.
 Revised 2026-12-02: two more first-party composite actions, `aspire-cli` and `gitleaks-install`, each install one exact tool release verified against a pinned digest; the `freshness-gate` input `failure-key-job-prefix` is recorded in ADR-064 (see the Revision below).
 Revised 2026-12-06: the SBOM is now attested together with the packages and attached to the GitHub release by a `github-release` job, the accept-list is described as empty throughout (Rationale and Trade-offs still named the retired Pkcs pair), the comment-proofing of the audit accept-list is stated at its actual line-based scope, and `lint-workflows` is recorded as the eighth first-party action (see the Revision below).
 Revised 2026-12-08: `license-scan` (added in 1.339.0) is recorded as the ninth first-party action, a fail-closed licence allow-list gate that CI runs beside the audit, the local-path `uses:` lines number ten, and the CHANGELOG anchors are refreshed after the v1.339.0 to v1.341.0 releases (see the Revision below).
+Revised 2026-12-18: anchors refreshed after the v1.342.0 to v1.346.0 releases.
 ## Context
 MMCA.Common is a published framework: on every `v*` tag (release.yml:3-5) it packs its NuGet packages
-and pushes them to both GitHub Packages (release.yml:232-235) and nuget.org through OIDC trusted
-publishing (release.yml:237-257), where the two production apps and the reference seed consume
+and pushes them to both GitHub Packages (release.yml:234-237) and nuget.org through OIDC trusted
+publishing (release.yml:239-259), where the two production apps and the reference seed consume
 them. A published framework is a supply-chain amplifier: a vulnerable, substituted, or unreproducible
 dependency does not stay in one repo, it ships downstream to every consumer. Rubric §32 (Dependency &
 Supply-Chain Management) is weighted higher for exactly this reason: its default weight rises to 3 for
@@ -53,9 +54,9 @@ posture ADR-015 applies to architecture rules. Four controls, each a hard gate:
    software bill of materials for the whole solution (action.yml:70). It then fails the release
    (`exit 1`) when the BOM file is missing or empty (`test -s "$bom"`, action.yml:72) or lists zero
    components (action.yml:73-75), and the upload step sets `if-no-files-found: error`
-   (release.yml:169-174). `pack-maui` runs the same action over `./sbom-maui` (release.yml:421-429)
-   with its own upload (release.yml:431-436). The step runs as a blocking gate (release.yml:157-160),
-   and both publish jobs need both pack jobs (release.yml:186, :449), so no packages are pushed
+   (release.yml:169-174). `pack-maui` runs the same action over `./sbom-maui` (release.yml:423-431)
+   with its own upload (release.yml:433-438). The step runs as a blocking gate (release.yml:157-160),
+   and both publish jobs need both pack jobs (release.yml:186, :451), so no packages are pushed
    unless both SBOM gates passed. Each publish job attests its SBOM together with its packages, and
    a `github-release` job attaches both SBOMs to the GitHub release (see Trade-offs).
 
@@ -63,15 +64,15 @@ posture ADR-015 applies to architecture rules. Four controls, each a hard gate:
    repo-wide (Directory.Build.props:20), so each project records its full resolved transitive graph in
    a committed `packages.lock.json` (for example Source/Core/MMCA.Common.Domain/packages.lock.json).
    Restore in CI and in the release pack jobs runs against that committed graph in locked mode
-   (ci.yml:149, :244, release.yml:117, :399), so the versions CI vets and the release packs are the
+   (ci.yml:149, :244, release.yml:117, :401), so the versions CI vets and the release packs are the
    ones on record.
 
 3. **CI fails on any non-suppressed vulnerable package.** The audit step calls the shared
    `nuget-vulnerability-audit` composite action in CI's `build-and-test-checks` job (ci.yml:246-257;
    skipped with the rest of the code steps on a docs-only change, ci.yml:247), and the release `pack`
    job runs the same action (release.yml:131-136) before Test (release.yml:146) and Pack
-   (release.yml:152), as does `pack-maui` over its own project graph (release.yml:403-408) before
-   its Build (release.yml:411-414) and Pack (release.yml:416-419), so an
+   (release.yml:152), as does `pack-maui` over its own project graph (release.yml:405-410) before
+   its Build (release.yml:413-416) and Pack (release.yml:418-421), so an
    advisory published between the PR run and the tag also stops the push. The action runs `dotnet list <solution> package --vulnerable --include-transitive`
    (.github/actions/nuget-vulnerability-audit/action.yml:54) and fails the build (`exit 1`) on any
    vulnerable-package row (action.yml:86-92). Accepted advisories are the sole
@@ -92,16 +93,16 @@ posture ADR-015 applies to architecture rules. Four controls, each a hard gate:
    GHSA-2fmv-rv2c-59x7), added in 1.286.0, left in 1.318.0 together with the direct Pkcs pin, because
    Microsoft.Data.SqlClient 7.1.2, Aspire.Hosting.SqlServer 17.0.0 and Microsoft.AspNetCore.OpenApi now
    require patched versions themselves and the restore audit is clean on both framework lines
-   (CHANGELOG.md:625 under header :611). An empty list stays a handled case, not an error: the action reports `<none>`
+   (CHANGELOG.md:733 under header :719). An empty list stays a handled case, not an error: the action reports `<none>`
    as the accepted set (action.yml:85), skips the filter (action.yml:87-89), and so fails on every
    vulnerable row (action.yml:90-91). The five `SixLabors.ImageSharp` 3.1.12 entries that preceded
    the Pkcs pair were removed in 1.258.0 when image normalization stopped depending on ImageSharp
-   (CHANGELOG.md:1716 under header :1712); see the 2026-10-25 Revision. The earlier SQLite advisory GHSA-2m69-gcr7-jv3q
+   (CHANGELOG.md:1824 under header :1820); see the 2026-10-25 Revision. The earlier SQLite advisory GHSA-2m69-gcr7-jv3q
    (CVE-2025-6965) was suppressed from 2026-06-19 while SQLitePCLRaw shipped no patched build, then
    replaced on 2026-07-20 by a direct `SQLitePCLRaw.bundle_e_sqlite3` pin. That pin is retired too:
    1.307.0 removed it, together with the MessagePack, SSH.NET and System.Formats.Cbor security pins,
    because upstream now floors a patched build (EF Core Sqlite floors SQLitePCLRaw 2.1.13, past the
-   vulnerable range; CHANGELOG.md:900 under header :869), and no `.props`, `.csproj` or `.targets`
+   vulnerable range; CHANGELOG.md:1008 under header :977), and no `.props`, `.csproj` or `.targets`
    file in MMCA.Common references SQLitePCLRaw today. This complements the build-time audit:
    `NuGetAudit` with `NuGetAuditMode=all` (Directory.Build.props:21-22)
    under repo-wide `TreatWarningsAsErrors` (Directory.Build.props:19) already promotes an advisory to a
@@ -138,25 +139,25 @@ posture ADR-015 applies to architecture rules. Four controls, each a hard gate:
 ## Trade-offs
 - **The packages and the SBOM are attested; the release asset comes last.** Both publish jobs
   download the packages and the SBOM their pack job handed on (release.yml:200-212 in `publish`,
-  :462-472 in `publish-maui`) and attach a signed SLSA build-provenance attestation to every
+  :464-474 in `publish-maui`) and attach a signed SLSA build-provenance attestation to every
   `.nupkg` and to the BOM through `actions/attest-build-provenance`, whose `subject-path` names
-  both (release.yml:217-222, :477-482). The SBOM gate proves a bill of materials exists for each
+  both (release.yml:217-222, :479-484). The SBOM gate proves a bill of materials exists for each
   release (.github/actions/cyclonedx-sbom/action.yml:72-75) and hands its path to the job
   (action.yml:76); a separate Upload SBOM step in each pack job stores it as a workflow artifact
-  (release.yml:169-174 in `pack`, :431-436 in `pack-maui`), and neither upload sets
-  `retention-days`. A `github-release` job that needs both publish jobs (release.yml:266-267)
-  downloads both BOMs (:279-284), refuses to create the release unless exactly two are present
-  (:315-320), and attaches them as release assets (:321), so the SBOM outlives the artifact
+  (release.yml:169-174 in `pack`, :433-438 in `pack-maui`), and neither upload sets
+  `retention-days`. A `github-release` job that needs both publish jobs (release.yml:268-269)
+  downloads both BOMs (:281-286), refuses to create the release unless exactly two are present
+  (:317-322), and attaches them as release assets (:323), so the SBOM outlives the artifact
   retention. Two limits remain: the attachment runs only after the irreversible registry pushes, and
-  a re-run on a tag whose release already exists skips the job's work (:299-302), so a release
+  a re-run on a tag whose release already exists skips the job's work (:301-304), so a release
   created by other means carries no BOM. Nothing in the pipeline forces a consumer to run
   `gh attestation verify` before restoring a package.
 - **Accept-list drift is possible.** A `NuGetAuditSuppress` entry silences the audit for that id until
   someone removes it, and its accompanying rationale comment is a review reminder, not an automated
   expiry. The list is empty today (Directory.Build.props:68-69), but the last two entries (the
-  `net11.0` Pkcs pair) left in 1.318.0 together with the direct pin (CHANGELOG.md:625), and the five
+  `net11.0` Pkcs pair) left in 1.318.0 together with the direct pin (CHANGELOG.md:733), and the five
   ImageSharp entries before them left only because the package itself left the graph
-  (CHANGELOG.md:1716), not because anything checked a removal condition.
+  (CHANGELOG.md:1824), not because anything checked a removal condition.
 - **Audit granularity is text-matched.** The audit action matches vulnerable rows and `GHSA-*` ids by
   parsing tool output (.github/actions/nuget-vulnerability-audit/action.yml:82-91). It is deliberately simple and depends on the `dotnet list`
   output shape rather than a structured feed.
@@ -604,6 +605,34 @@ Trade-offs.
    - Consumers pin `lint-workflows` at `@b9639e2b84c7da26625217fe5a14bc7411c6b5e4 # v1.340.0`:
      `MMCA.ADC/.github/workflows/deploy.yml:864`, `MMCA.Store/.github/workflows/deploy.yml:696`,
      `MMCA.Helpdesk/.github/workflows/ci.yml:93` and `:98`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The four controls are unchanged: the CycloneDX SBOM hard gate in
+both pack jobs, committed lock files restored in locked mode, the fail-closed audit that re-applies
+the single `NuGetAuditSuppress` accept-list (still empty, `MMCA.Common/Directory.Build.props:65-69`),
+and nuget.org-only source mapping. The roster of nine first-party actions and the ten local-path
+`uses:` lines hold too. Only anchors moved: in `release.yml` from the GitHub Packages push in
+`publish` onward, and in `CHANGELOG.md`.
+
+1. Anchors re-verified against current source:
+   - `MMCA.Common/.github/workflows/release.yml`: `publish` GitHub Packages push `:234-237`;
+     nuget.org block `:239-259` (OIDC comment `:239-247`, `NuGet/login` `:248-253`, push
+     `:255-259`); `github-release` `:268` (`needs` `:269`), Download SBOMs `:281-286`, existing-release
+     skip `:301-304`, exactly-two check `:317-322`, `gh release create` `:323`; `pack-maui`
+     merged-main assertion `:365-374`, locked restore `:401`, audit `:405-410` (`uses` `:406`), Build
+     `:413-416`, Pack `:418-421`, Generate SBOM `:423-431` (`uses` `:427`), Upload SBOM `:433-438`;
+     `publish-maui` `needs` `:451`, `environment: release` `:457`, downloads `:464-474`, attestation
+     `:479-484`, pushes `:495-498` and `:504-515`. The `pack` job anchors and the `publish` ones up to
+     its attestation (`:217-222`) hold.
+   - `MMCA.Common/CHANGELOG.md`: 1.318.0 Pkcs removal `:733` (header `:719`); 1.307.0 security-pin
+     retirement including the SQLitePCLRaw floor `:1008` (header `:977`); 1.258.0 ImageSharp removal
+     `:1824` (header `:1820`); 1.339.0 `license-scan` `:158` (header `:133`).
+   - Local-path `uses:` lines: `ci.yml:222`, `:253`, `:264`, `:696`, `:821` and `:1540`, and
+     `release.yml:132`, `:162`, `:406` and `:427`.
+   - Consumers pin the first-party actions at
+     `@ae9340d3faca629d08b068f0e3099f6f497299ec # v1.343.0`, for example the audit and SBOM gates at
+     `MMCA.ADC/.github/workflows/deploy.yml:908`, `:938` and
+     `MMCA.Store/.github/workflows/deploy.yml:738`, `:752`.
 
 ## Related
 ADR-016 (lockstep versioning + the MassTransit-v8 license pin; this record extends dependency

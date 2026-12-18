@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -321,7 +322,9 @@
           sites (one of them a panel rather than a page), and the timeout behavior is anchored in the shared
           <code>TimeoutBudget</code> core the Revision (2026-11-30, v1.324.0) already recorded; anchors for the order-test
           base, the three consumer order tests, Common&#39;s two conformance order tests and the timeout core
-          refreshed after MMCA.Common v1.324.0 and later releases. See the Revision (2026-12-08) at the end.</p>
+          refreshed after MMCA.Common v1.324.0 and later releases. See the Revision (2026-12-08) at the end.
+          Revised 2026-12-18: anchors refreshed after the ADC Conference, Store Catalog, Store Sales and Helpdesk
+          hosts moved their pipeline registration lines.</p>
           <h2 id="context">Context</h2>
           <p>Commands and queries share cross-cutting concerns: validation, transactions, cache invalidation,
           logging / timing, and feature gating. Putting that logic inside each handler scatters it, makes the
@@ -352,9 +355,9 @@
           <li>plus an optional pair of <code>Profiling</code> decorators (<code>ProfilingCommandDecorator</code> /
           <code>ProfilingQueryDecorator</code>) registered by a <strong>separate</strong> opt-in <code>AddApplicationProfiling()</code> call,
           not by <code>AddApplicationDecorators()</code>. <code>AddMmcaServiceHost</code> calls it after the sealed pipeline when
-          <code>ApplicationSettings:UseMiniProfiler</code> is true (off by default), together with the profiler&#39;s services
-          and middleware
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:151</code>, <code>:162-165</code>).</li>
+          <code>ApplicationSettings:UseMiniProfiler</code> is true (off by default)
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:162-165</code>),
+          together with the profiler&#39;s services (<code>:151</code>) and middleware.</li>
           </ul>
           </li>
           <li><strong>The order is load-bearing and hard-coded</strong> (not config-driven): validation runs <em>before</em> the
@@ -375,7 +378,7 @@
           <code>AddMmcaApplicationPipeline(pipeline =&gt; ...)</code> instead, directly or through <code>AddMmcaServiceHost</code>, which runs <code>AddApplication</code> first, the
           callback&#39;s registration steps, and <code>AddApplicationDecorators</code> last, and seals the collection (see the
           Revision (2026-08-26) below). The Helpdesk reference host calls it directly
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:138</code>). The seven production service
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:141</code>). The seven production service
           hosts reach it through the composed service-host start-up in <code>MMCA.Common.ServiceHost</code>:
           <code>builder.AddMmcaServiceHost(...)</code> makes the single call
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:158</code>, after
@@ -386,10 +389,10 @@
           <code>pipeline.Register(moduleHost.RegisterModules)</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostContext.cs:69</code>, which runs
           <code>ModuleLoader.DiscoverAndRegister</code> at <code>:73</code>): ADC Identity / Conference / Engagement /
-          Notification (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:286</code>, <code>...Conference.Service/Program.cs:360</code>,
+          Notification (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:286</code>, <code>...Conference.Service/Program.cs:364</code>,
           <code>...Engagement.Service/Program.cs:225</code>, <code>...Notification.Service/Program.cs:117</code>) and Store Identity /
           Catalog / Sales (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:124</code>,
-          <code>...Catalog.Service/Program.cs:107</code>, <code>...Sales.Service/Program.cs:130</code>). Only that decorators-last
+          <code>...Catalog.Service/Program.cs:108</code>, <code>...Sales.Service/Program.cs:144</code>). Only that decorators-last
           ordering is load-bearing; the relative position of <code>AddInfrastructure</code>/<code>AddAPI</code> is not.</li>
           <li><strong>Each kind of validation has one home.</strong> UI form models declare DataAnnotations rules once and
           bridge them onto <code>MudForm</code> through <code>ModelValidation.For(model, validator)</code>
@@ -1148,6 +1151,24 @@
           <code>AddQueryCaching</code> <code>:49</code> (opt-in only), <code>AddApplicationDecorators</code> <code>:51</code>. The <code>MMCA.Common/CHANGELOG.md</code> line anchors in the dated Revisions move with every release
           and are not re-pointed; the entries are found under their version headings.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision, both execution orders, the caching opt-in and the
+          sealed composition path are unchanged. Four host call sites in the Decision moved, and the profiling
+          anchors now sit beside the facts they support. Stale anchors inside the earlier Revision sections are
+          left as historical records.</p>
+          <ol>
+          <li>Anchors re-verified against current source: in the Decision, the <code>ConfigurePipeline</code> sites ADC
+          Conference (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:364</code>), Store Catalog
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:108</code>) and Store Sales
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:144</code>), and the Helpdesk
+          <code>AddMmcaApplicationPipeline</code> call (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:141</code>)
+          are re-pointed. In
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs</code>, <code>:162-165</code> is
+          the flag check around <code>AddApplicationProfiling()</code> and <code>:151</code> is <code>AddMiniProfilerIfEnabled</code>, the
+          profiler&#39;s services; <code>:146</code> (<code>AddInfrastructure</code>), <code>:147</code> (<code>AddAPI</code>) and <code>:158</code>
+          (<code>AddMmcaApplicationPipeline</code>) still match, as do ADC Identity <code>:286</code>, Engagement <code>:225</code> and
+          Notification <code>:117</code>, and Store Identity <code>:124</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1185,6 +1206,7 @@
             <li><a href="#revision-2026-11-30-v13240">Revision (2026-11-30, v1.324.0)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-143: Process-Manager Primitive (Consumer-Owned Process Aggregate, Timeouts over Internal Commands) · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1192,1229); it is opt-in, with no table, no migration and…">
+  <meta name="description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1300,1337); it is opt-in, with no table, no migration and…">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/143-process-manager-primitive.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-143: Process-Manager Primitive (Consumer-Owned Process Aggregate, Timeouts over Internal Commands)">
-  <meta property="og:description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1192,1229); it is opt-in, with no table, no migration and…">
+  <meta property="og:description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1300,1337); it is opt-in, with no table, no migration and…">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/143-process-manager-primitive.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-143: Process-Manager Primitive (Consumer-Owned Process Aggregate, Timeouts over Internal Commands)">
-  <meta name="twitter:description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1192,1229); it is opt-in, with no table, no migration and…">
+  <meta name="twitter:description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1300,1337); it is opt-in, with no table, no migration and…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"143 · Process-Manager Primitive (Consumer-Owned Process Aggregate, Timeouts over Internal Commands)","item":"https://ivanball.github.io/docs/adr/143-process-manager-primitive.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -259,8 +260,8 @@
           <h1 id="adr-143-process-manager-primitive-consumer-owned-process-aggregate-timeouts-over-internal-commands">ADR-143: Process-Manager Primitive (Consumer-Owned Process Aggregate, Timeouts over Internal Commands)</h1>
           <h2 id="status">Status</h2>
           <p>Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0
-          (<code>MMCA.Common/CHANGELOG.md:1192,1229</code>); it is opt-in, with no table, no
-          migration and no configuration key (<code>MMCA.Common/UPGRADING.md:912-913</code>). MMCA.Store is its first
+          (<code>MMCA.Common/CHANGELOG.md:1300,1337</code>); it is opt-in, with no table, no
+          migration and no configuration key (<code>MMCA.Common/UPGRADING.md:1092-1093</code>). MMCA.Store is its first
           adopter. Revised 2026-11-23: Store&#39;s payment deadline and its unpaid-order expiry sweep now measure
           from <code>Order.PaymentWindowStartedOn</code> (falling back to the last transition only for older rows and
           for an order whose checkout could not start the window), so a
@@ -272,7 +273,8 @@
           Common&#39;s #860 and Store&#39;s 2026-12-05 changes. Revised 2026-12-08: anchors refreshed after Store
           split <code>Order</code> into partial files (<code>DecideTimeout</code> now lives in <code>Order.Cancellation.cs</code>) and later
           MMCA.Common releases moved the CHANGELOG and UPGRADING entries; the primitive and Store&#39;s adoption are
-          unchanged.</p>
+          unchanged. Revised 2026-12-18: anchors refreshed after later MMCA.Common releases moved the CHANGELOG
+          and UPGRADING entries and Store&#39;s Sales Application files shifted.</p>
           <h2 id="context">Context</h2>
           <p>A long-running flow (a process that spans several events and has a deadline) had no framework shape.
           Each flow kept its state and its deadlines ad hoc on its own aggregate and its own handlers, and the
@@ -283,7 +285,7 @@
           durable internal command, <code>Sales.ExpireUnpaidOrder</code>, armed inside the checkout transaction
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutDeadlineScheduler.cs:16-20</code>)
           and armed again when a payment fails, so the retry window starts over
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Saga/OrderPaymentFailedSagaHandler.cs:68-98</code>).
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Saga/OrderPaymentFailedSagaHandler.cs:69-99</code>).
           Re-arming leaves the older row in the queue, so the handler cannot trust the instant it was woken
           at: it must re-derive the due instant from what is stored
           (<code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:57-62</code>). A reconciliation sweep stays as the
@@ -426,7 +428,7 @@
           must find at least <code>MinimumTimeoutCommands</code> timeout commands, default 1, so a map that omits the
           declaring module fails instead of letting both rules pass without reading anything
           (<code>.../ProcessTimeoutConventionTestsBase.cs:13-15,28-34</code>). A repo subclasses the base only when it uses
-          the primitive (<code>MMCA.Common/UPGRADING.md:931-934</code>).</p>
+          the primitive (<code>MMCA.Common/UPGRADING.md:1111-1114</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>The aggregate already is the state.</strong> ADR-054&#39;s rationale holds that <code>Order.Status</code> plus
@@ -454,14 +456,14 @@
           (<code>.../ProcessDomainEventHandlerBase.cs:21-24</code>).</li>
           <li><strong>Nothing new to deploy.</strong> Timeouts ride the existing internal-command queue and steps ride
           existing domain-event dispatch, so the primitive adds no table, no package and no configuration
-          (<code>MMCA.Common/UPGRADING.md:912-913</code>).</li>
+          (<code>MMCA.Common/UPGRADING.md:1092-1093</code>).</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>A <code>NotYetDue</code> decision does not re-arm.</strong> The handler completes the row without scheduling
           another (<code>.../ProcessTimeoutHandlerBase.cs:22-24</code>). Every step that moves the process and still
           wants its timeout must schedule it again, as Store&#39;s payment-failure handler does
-          (<code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:48,68-98</code>); a step that forgets leaves the
+          (<code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:48,69-99</code>); a step that forgets leaves the
           process with no live timeout.</li>
           <li><strong>A host keeps a reconciliation sweep.</strong> A timeout can go missing without any step noticing: a
           scheduling failure that is logged and swallowed, a dead-lettered row, a step that moves the process
@@ -537,19 +539,19 @@
           <code>OnStepFailed</code> to return normally, so a failed restoration rolls back and the event stays handled
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Saga/OrderCancelledSagaHandler.cs:49-55,83-87</code>).
           The Sales Application DI calls <code>AddProcessManagers()</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:50</code>), and Store&#39;s
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:53</code>), and Store&#39;s
           architecture suite subclasses the convention base with a floor of 1
           (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/ProcessTimeoutConventionTests.cs:14,18</code>).</p>
           <p>The stored name <code>Sales.ExpireUnpaidOrder</code> and the payload <code>{&quot;OrderId&quot;:n}</code> are a contract with the
           rows already queued. The command keeps its type name, namespace, name attribute and positional
           <code>OrderId</code>, and implements <code>ProcessId</code> explicitly, so the serialized payload stays exactly the
           <code>OrderId</code> property
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommand.cs:24-37</code>).
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommand.cs:25-40</code>).
           Both arming sites build a <code>ProcessTimeoutScheduler</code> over the internal-command scheduler and the
           clock (the checkout scheduler takes them through its constructor, the payment-failure handler resolves
           them from the scope it creates), which writes the same row a direct <code>ScheduleAsync</code> wrote
           (<code>.../CheckOut/CheckOutDeadlineScheduler.cs:22-24,37,63-66</code>;
-          <code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:79-89</code>). The payment-failure handler stays a plain
+          <code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:80-90</code>). The payment-failure handler stays a plain
           <code>IDomainEventHandler&lt;OrderPaymentFailed&gt;</code> (<code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:23-25</code>).</p>
           <p><strong>A new adopter</strong> derives its aggregate from <code>ProcessManagerAggregateRoot&lt;TId&gt;</code> and overrides
           <code>DecideTimeout</code>; declares each timeout command consumer-owned with a stable <code>[InternalCommandName]</code>
@@ -557,7 +559,7 @@
           <code>ProcessDomainEventHandlerBase</code> subclasses that save for themselves; calls <code>AddProcessManagers()</code> in
           the module&#39;s Application DI and re-arms the timeout from every step that moves the process; keeps a
           reconciliation sweep; and subclasses <code>ProcessTimeoutConventionTestsBase</code>, raising the floor to its
-          known count (<code>MMCA.Common/UPGRADING.md:916-934</code>).</p>
+          known count (<code>MMCA.Common/UPGRADING.md:1096-1114</code>).</p>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. The primitive itself (the base aggregate, the step and timeout
           handler bases, the scheduler, the registration and the convention gate) is unchanged; what moved is
@@ -649,6 +651,21 @@
           <code>.../Orders/Order.Cancellation.cs:79-81</code> (stale or doubled timeout is harmless), <code>:84-88</code>
           (fallback) and <code>:94-114</code> (<code>DecideTimeout</code>, due instant at <code>:104</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The primitive (the base aggregate, the step and timeout handler
+          bases, the scheduler, the registration and the convention gate) and Store&#39;s adoption are unchanged;
+          only anchors moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: <code>MMCA.Common/CHANGELOG.md:1300,1337</code> (the 1.289.0
+          section and its process-manager entry); <code>MMCA.Common/UPGRADING.md:1092-1093</code> (opt-in, no table, no
+          migration, no key), <code>:1096-1114</code> (adopter steps) and <code>:1111-1114</code> (convention base only when used);
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:53</code>
+          (<code>AddProcessManagers()</code>);
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommand.cs:25-40</code>
+          (the stored-payload contract: stored name at <code>:34</code>, record at <code>:36</code>, explicit <code>ProcessId</code> at <code>:39</code>);
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Saga/OrderPaymentFailedSagaHandler.cs:69-99</code>
+          (the re-arm, called at <code>:48</code>) and <code>:80-90</code> (the <code>ProcessTimeoutScheduler</code> it builds).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <ul>
           <li><a href="003-outbox-dual-dispatch.html">ADR-003</a>: the outbox that, when enabled, redelivers the events
@@ -681,6 +698,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

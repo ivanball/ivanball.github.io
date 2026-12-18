@@ -30,13 +30,15 @@ ninth being the framework's `PermissionRoleEditUnit`; `OAuthControllerBase` now 
 has no unlocked path; anchors refreshed.
 Revised 2026-12-08: anchors refreshed after the `OutboxProcessor` split into partial files, the
 `AddInfrastructure` shift and the ADC Bicep line shifts.
+Revised 2026-12-18: anchors refreshed after the public API baseline, `DependencyInjection.Auth.cs` and
+ADC Bicep line shifts.
 
 ## Context
 Both deployed apps run more than one replica of every service. ADC's Conference container app
-(`MMCA.ADC/infra/main.bicep:2909`) scales with `minReplicas: 1` and
-`maxReplicas: conferenceScaledMaxReplicas` (scale at `:3064`), which is 2 by default and 4 in
-conference mode (`:241`); Identity and Engagement scale the same way (`:2901`, `:3226`) and
-Notification at a fixed `maxReplicas: 2` (`:3422`). Anything in the framework that
+(`MMCA.ADC/infra/main.bicep:2974`) scales with `minReplicas: 1` and
+`maxReplicas: conferenceScaledMaxReplicas` (scale at `:3133`), which is 2 by default and 4 in
+conference mode (`:245`); Identity and Engagement scale the same way (`:2966`, `:3299`) and
+Notification at a fixed `maxReplicas: 2` (`:3499`). Anything in the framework that
 relies on "only one of these runs at a time" therefore runs once per replica unless the exclusion
 lives somewhere all the replicas can see.
 
@@ -75,7 +77,7 @@ persistence can enforce.**
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IDistributedLock.cs:30`) exposes only
    `TryAcquireAsync(string key, TimeSpan ttl, TimeSpan wait, CancellationToken)` returning
    `Task<IAsyncDisposable?>` (`:59-63`). The interface is public and frozen in the API baseline
-   (`Application/PublicAPI.Shipped.txt:626-627`); both implementations are `internal sealed` in
+   (`Application/PublicAPI.Shipped.txt:630-631`); both implementations are `internal sealed` in
    Infrastructure, so a consumer binds to the contract and never to a backend.
 
 2. **Best-effort, stated on the type.** The contract documents itself as "a best-effort lock, not a
@@ -210,8 +212,8 @@ persistence can enforce.**
     TTL, or a host on the process-local fallback of point 7, is not excluded across replicas), and a
     submission on either path that cannot take the lock is answered as an invalid code, never as a
     second success (`:179-182`, `:125-128`). Only the opt-in `AddTwoFactorAuthentication`
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:48`) registers
-    `TwoFactorAuthenticator` (`:66`). Store's Identity service calls it
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49`) registers
+    `TwoFactorAuthenticator` (`:68`). Store's Identity service calls it
     (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:97`); no host in MMCA.ADC or
     MMCA.Helpdesk does.
     The eighth is the framework's passkey challenge store: `PasskeyChallenges` (in
@@ -233,7 +235,7 @@ persistence can enforce.**
     30 second TTL (`:28`) and a 5 second wait (`:31`), inside one transaction, so two administrators
     editing the same role cannot each diff against rows the other is rewriting; an edit that cannot
     take the lock is answered with a `PermissionGrant.RoleBusy` conflict (`:51-61`). Only the opt-in
-    `AddStoredPermissionGrants` (`DependencyInjection.Auth.cs:183`) registers it (`:205`). ADC's
+    `AddStoredPermissionGrants` (`DependencyInjection.Auth.cs:185`) registers it (`:207`). ADC's
     Identity service calls it
     (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:233`), and so does Store's
     (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:112`); no host in
@@ -289,7 +291,7 @@ persistence can enforce.**
   (`RedisDistributedLock.cs:19-23`), so a primary loss between acquire and replicate is a window in
   which two replicas both believe they hold the key. That is why point 2 is a contract term and not a
   caveat. ADC's instance has no replica to fail over to (`highAvailability: 'Disabled'`,
-  `MMCA.ADC/infra/main.bicep:2162`), so there the same loss arrives by a different route: a node loss
+  `MMCA.ADC/infra/main.bicep:2186`), so there the same loss arrives by a different route: a node loss
   drops the stored lock keys, and a new caller can acquire a key whose previous holder is still
   working.
 - **The fallback is correct only at one replica.** A multi-replica host with no Redis connection gets
@@ -313,8 +315,8 @@ persistence can enforce.**
   `adc` and the same `Cache:KeyPrefix` of `adc:`
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:49`, `:56`, and the same in the
   Identity, Engagement and Notification service hosts) and share one Redis instance
-  (`MMCA.ADC/infra/main.bicep:2154`, injected per app as `ConnectionStrings__redis` at `:2702`,
-  `:2988`, `:3142`, `:3317`). Two ADC
+  (`MMCA.ADC/infra/main.bicep:2178`, injected per app as `ConnectionStrings__redis` at `:2760`,
+  `:3055`, `:3213`, `:3392`). Two ADC
   services choosing the same logical key would collide, and today only the callers' key shapes
   prevent it.
 - **409 is a real cost to a caller.** The idempotency filter answers a duplicate whose original is
@@ -600,6 +602,21 @@ only anchors moved, the outbox claim-lease now living in a partial file of `Outb
      `:2901` and `:3226`, Notification's fixed `maxReplicas: 2` at `:3422`, the Redis resource at
      `:2154` with `highAvailability: 'Disabled'` at `:2162`, and the per-app
      `ConnectionStrings__redis` injections at `:2702`, `:2988`, `:3142` and `:3317`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The primitive, its contract, both implementations, the
+registration, the nine direct call sites, the cycle lock and the choose-between rule are unchanged;
+only anchors moved.
+1. Anchors re-verified against current source:
+   - Public API baseline (point 1): `Application/PublicAPI.Shipped.txt:630-631`.
+   - Opt-in registrations (point 12): `AddTwoFactorAuthentication` at
+     `DependencyInjection.Auth.cs:49` with `TwoFactorAuthenticator` registered at `:68`, and
+     `AddStoredPermissionGrants` at `:185` with `PermissionRoleEditUnit` registered at `:207`.
+   - ADC Bicep (Context, Trade-offs): `conferenceScaledMaxReplicas` at `main.bicep:245`, the
+     Conference app at `:2974` with its scale at `:3133`, the Identity and Engagement scale lines at
+     `:2966` and `:3299`, Notification's fixed `maxReplicas: 2` at `:3499`, the Redis resource at
+     `:2178` with `highAvailability: 'Disabled'` at `:2186`, and the per-app
+     `ConnectionStrings__redis` injections at `:2760`, `:3055`, `:3213` and `:3392`.
 
 ## Related
 [ADR-017](017-request-idempotency.md) (the HTTP idempotency filter, the first consumer, whose

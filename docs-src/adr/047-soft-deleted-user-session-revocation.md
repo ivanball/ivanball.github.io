@@ -36,7 +36,7 @@ erasure base's refresh-session, view-as and push-scheduling steps are required a
 marker write is confirmed by a shared-store read-back that throws after one retry, a lock whose
 marker did not land answers 503, `ICacheService.GetFromSharedStoreAsync` has no default body, and
 anchors are refreshed. Revised 2026-12-08: anchors refreshed after a one-line shift in the pipeline
-builder.
+builder. Revised 2026-12-18: anchors refreshed after the MMCA.Common v1.343.0 adoption in the apps.
 
 ## Context
 Soft-delete is the framework's default deletion model (ADR-005): `AuditableBaseEntity.Delete()` sets
@@ -174,7 +174,7 @@ only, when no marker is set.
   (`SoftDeletedUserMiddleware.cs:119-126`; the method remarks at `:51-67`): Identity is the source of
   truth. Resolving the validator as a constructor/parameter dependency would instead 500 every
   request in those services. MMCA.Helpdesk wires the same pipeline
-  (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:160`) but hosts only a Tickets module and
+  (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:163`) but hosts only a Tickets module and
   registers no validator, so it takes the same marker-only path.
 - **The marker also carries a lock, and only the marker rejects a locked user's issued tokens.** The
   same key means "deleted or locked" (`SoftDeletedUserCache.cs:6-12`). An administrator's lock writes
@@ -254,10 +254,10 @@ so every app that derives from the base gets the identical revocation window wit
   the commit only when the command is not `ITransactional`; under an `ITransactional` command the
   marker and the `afterCommit` actions run before the transaction commits (the base summary,
   `DeleteUserHandlerBase.cs:22-25`). Both apps' `DeleteUserCommand` is `ITransactional`, ADC's
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:21`)
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:22`)
   and Store's
-  (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:24`,
-  its remarks at `:10-17`), so in both the marker precedes the commit. The base's own
+  (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:27`,
+  its remarks at `:12-19`), so in both the marker precedes the commit. The base's own
   remarks give the reason (`:40-43`): the post-save `afterCommit` tail is unbounded app work
   (deleting a blob, calling storage) that can be slow or throw, and every second it takes is a second
   the deleted account's token still works, so revoking first bounds the exposure to the cache round
@@ -879,3 +879,15 @@ Decision's pipeline anchors are re-pointed.
    (from `:273-276`), its documentation item `:245-248` (from `:244-247`). `Build()` still holds no
    invariant between this step and `RateLimiting`, `ViewAsGuard` or `Authorization`, so those stay
    held only by the fitness function.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision, the marker-only path on Helpdesk and the
+`ITransactional` delete commands in both apps are unchanged. Only line anchors in the consumer repos
+moved.
+
+1. **Anchors re-verified against current source:** Helpdesk `app.UseCommonMiddlewarePipeline()`
+   `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:163` (from `:160`; Helpdesk still
+   registers no `ISoftDeletedUserValidator`); the `ITransactional` marker on `DeleteUserCommand`, ADC
+   `MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:22` (from `:21`) and
+   Store `MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:27` (from
+   `:24`), with Store's remarks at `:12-19` (from `:10-17`).

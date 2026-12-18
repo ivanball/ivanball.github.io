@@ -51,15 +51,19 @@ scoped to the named hot-path databases, and anchors are refreshed after both `de
 Bicep templates, ADC's CONTRIBUTING, ADR-064 and `CostTagConventionTestsBase` moved.
 Revised 2026-12-08: anchors refreshed after ADC's `deploy.yml`, ADC's Bicep template and ADC's
 CONTRIBUTING moved; no statement changed.
+Revised 2026-12-18: ADC's conference-mode S2 lift is recorded as covering all four per-service
+databases rather than only the attendee hot-path ones, and anchors are refreshed after both Bicep
+templates, both CONTRIBUTING files and ADR-064 moved.
 
 ## Context
 Both deployed apps run a deliberately small production footprint: every Container App is declared with
 `maxReplicas: 2` (ADC's five scaled apps read `conferenceScaledMaxReplicas`, which `conferenceMode` raises
-to 4, `MMCA.ADC/infra/main.bicep:241`, while Notification keeps a literal `maxReplicas: 2`, `:3422`; the
-same mode lifts only the attendee hot-path databases named in `conferenceScaledDatabaseNames` to S2,
-`:1559-1561`; see Revision (2026-10-06)) and every SQL database with the `Basic` tier
-(`MMCA.Store/infra/main.bicep:2534,2668,2844,2963,3079` and `:1498-1502`;
-`MMCA.ADC/infra/main.bicep:2901,3064,3226,3422,3575,3726` and `:1561`). That
+to 4, `MMCA.ADC/infra/main.bicep:245`, while Notification keeps a literal `maxReplicas: 2`, `:3499`; the
+same mode lifts all four per-service databases, named in `conferenceScaledDatabaseNames`, `:246-251`,
+to S2, `:1579-1581`; see Revision (2026-10-06) and Revision (2026-12-18)) and every SQL
+database with the `Basic` tier
+(`MMCA.Store/infra/main.bicep:2578,2715,2896,3015,3131` and `:1499-1503`;
+`MMCA.ADC/infra/main.bicep:2966,3133,3299,3499,3659,3810` and `:1581`). That
 footprint is the cost baseline, and it is what the monthly bill is planned against.
 
 The footprint is also expected to move temporarily. A conference day, a load test, a slow query under
@@ -69,11 +73,11 @@ it is silent: nothing breaks, no alert fires on a healthy oversized system, and 
 traffic perfectly while costing several times its baseline.
 
 The existing control against that was the monthly Azure budget declared in both Bicep templates
-(`MMCA.Store/infra/main.bicep:1277-1305`, `MMCA.ADC/infra/main.bicep:1340-1368`), which notifies at 80% of
-actual spend and 100% of forecast spend (`MMCA.Store/infra/main.bicep:1287-1298`,
-`MMCA.ADC/infra/main.bicep:1350-1361`). The Store template names the exact case it is meant to catch
+(`MMCA.Store/infra/main.bicep:1278-1306`, `MMCA.ADC/infra/main.bicep:1359-1387`), which notifies at 80% of
+actual spend and 100% of forecast spend (`MMCA.Store/infra/main.bicep:1288-1299`,
+`MMCA.ADC/infra/main.bicep:1369-1380`). The Store template names the exact case it is meant to catch
 in its own comment, "a scale-up (manual SQL-tier / replica) silently running for weeks"
-(`MMCA.Store/infra/main.bicep:1275`). A spend threshold is a lagging indicator: by the time it
+(`MMCA.Store/infra/main.bicep:1276`). A spend threshold is a lagging indicator: by the time it
 trips, weeks of the overspend have already happened, and the notification says a number, not which
 resource is wrong. What was missing was a check on the **configuration** itself, and a moment at which
 someone would have to look at it.
@@ -82,8 +86,8 @@ This is the FinOps sibling of the deploy gates the framework already records: AD
 provenance), ADR-060 (the performance-regression gate against a committed baseline) and ADR-062 (SLO
 alerting as code). ADR-064 decides the four proof-of-recency gates and mentions this gate only in
 passing: as "a FinOps cost check" among the jobs that "have the change itself as their subject"
-(`Website/docs-src/adr/064-deploy-recency-gates.md:52-53`), and as `cost-guard` in its list of
-`deploy.needs` jobs (`:88-89`, four-gate decision `:84-86`), but it does not decide it. This record
+(`Website/docs-src/adr/064-deploy-recency-gates.md:54-55`), and as `cost-guard` in its list of
+`deploy.needs` jobs (`:91-92`, four-gate decision `:86-88`), but it does not decide it. This record
 does.
 
 ## Decision
@@ -120,15 +124,15 @@ The cost baseline is asserted by a **read-only reusable workflow** that both run
   **or** `Standard` at objective `S0` only, through the `sql_sku_ok` function
   (`MMCA.Store/.github/workflows/cost-guard.yml:71-77`, applied at `:111`), so a scaled-up Standard
   (S1 to S12) reports drift even though its tier reads `Standard`. Every Store database is Basic today: the live
-  per-service databases are declared Basic (`MMCA.Store/infra/main.bicep:1498-1502`) and the legacy
+  per-service databases are declared Basic (`MMCA.Store/infra/main.bicep:1499-1503`) and the legacy
   `MMCAStore` archive that used to sit beside them at S0 is gone, exported on 2026-09-02 to the
   bacpac blob `sql-archive/MMCAStore-20260902.bacpac` and then dropped
-  (`MMCA.Store/infra/main.bicep:1468-1475`, blob at `:1472`). The wider window is kept anyway, and the workflow header
+  (`MMCA.Store/infra/main.bicep:1469-1476`, blob at `:1473`). The wider window is kept anyway, and the workflow header
   states why: so that a **deliberate** bump to S0 (the tier a Store database would be raised to under
   real load, or the tier a bacpac restore would land on) does not fail the gate as if it were an
   un-reverted surge, while anything above Standard S0 still does
   (`MMCA.Store/.github/workflows/cost-guard.yml:9-13`). ADC has no comparable headroom case: its
-  archive was dropped the same day (`MMCA.ADC/infra/main.bicep:1522-1528`) and its baseline stayed at
+  archive was dropped the same day (`MMCA.ADC/infra/main.bicep:1541-1547`) and its baseline stayed at
   `Basic` alone. The asymmetry is deliberate in both directions.
 
 - **It never mutates production.** Every Azure call is an `az ... list` or `az ... show`; the one
@@ -176,8 +180,8 @@ The cost baseline is asserted by a **read-only reusable workflow** that both run
   permissions deliberately omit `id-token` (`:47-56`); Store's calling job does the same
   (`MMCA.Store/.github/workflows/deploy.yml:1052-1054`), because its workflow-level permissions omit
   `id-token` too (`:58-67`). Both repos' CONTRIBUTING files list `cost-guard` among the push-only
-  jobs that must **not** be added to branch protection (`MMCA.Store/CONTRIBUTING.md:42,122`,
-  `MMCA.ADC/CONTRIBUTING.md:43,126`).
+  jobs that must **not** be added to branch protection (`MMCA.Store/CONTRIBUTING.md:44,129`,
+  `MMCA.ADC/CONTRIBUTING.md:44,128`).
 
 - **Raising the baseline is a reviewed repo change, not a click.** The ceiling lives in the workflow's
   `env` (`MMCA.Store/.github/workflows/cost-guard.yml:43`,
@@ -206,17 +210,17 @@ The cost baseline is asserted by a **read-only reusable workflow** that both run
   `commonTags` a `service` value derived from the database name prefix (expected line `:107`,
   asserted at `:109`). The check is textual: it does not itself require the union with
   `commonTags` on an app or on a database outside the loop, and each repo declares its per-service
-  databases in one loop resource (`MMCA.ADC/infra/main.bicep:1549-1567`, tag at `:1555`;
-  `MMCA.Store/infra/main.bicep:1490-1508`, tag at `:1496`). Today every app tag in both templates is that union
+  databases in one loop resource (`MMCA.ADC/infra/main.bicep:1568-1587`, tag at `:1574`;
+  `MMCA.Store/infra/main.bicep:1491-1509`, tag at `:1497`). Today every app tag in both templates is that union
   (anchors below). A minimum
   container-app count keeps it non-vacuous (`:36`, `:64-66`), and the database fact asserts at
   least one database declaration before it checks any (`:93-96`). ADC derives it with six apps and the
   `ADC_` prefix
   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/CostTagConventionTests.cs:12,14`;
-  tags at `MMCA.ADC/infra/main.bicep:1555,2611,2911,3074,3236,3436,3599`), and Store with five apps
+  tags at `MMCA.ADC/infra/main.bicep:1574,2667,2976,3143,3309,3513,3683`), and Store with five apps
   and the `Store_` prefix
   (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/CostTagConventionTests.cs:12,14`;
-  tags at `MMCA.Store/infra/main.bicep:1496,2317,2544,2678,2858,2987`). MMCA.Helpdesk has no
+  tags at `MMCA.Store/infra/main.bicep:1497,2356,2588,2725,2910,3039`). MMCA.Helpdesk has no
   derivation, consistent with it having no Azure deploy.
 
 **Adoption is the two deployed apps, in near-identical form apart from ADC's conference window (Revision (2026-10-06)).** The files differ in the resource name
@@ -298,7 +302,7 @@ and `load-tests.yml`, so neither has a rollout for this gate to block.
 - **Only two cost dimensions and one name prefix are covered.** Service Bus, Redis, Log Analytics
   retention and everything else in the resource group are invisible to the gate, as is any resource
   whose name does not start with the app prefix or that lives in another resource group. Store's
-  Service Bus is Standard tier (`MMCA.Store/infra/main.bicep:1537-1544`, tier at `:1543`) and would go unchecked if it
+  Service Bus is Standard tier (`MMCA.Store/infra/main.bicep:1538-1545`, tier at `:1544`) and would go unchecked if it
   were scaled up.
 - **The ceiling is an upper bound, not an equality.** Scaling a resource **below** the baseline is not
   drift, so an accidental `maxReplicas: 1` on a service that needs two, or a downgrade that costs
@@ -612,3 +616,35 @@ earlier dated revisions stay as written.
    `:1361`), AtlDevCon note `:1522-1528` (bacpac deletion `:1527`), database loop `:1549-1567` (tag
    `:1555`), app tags `:2611,2911,3074,3236,3436,3599`. `MMCA.ADC/CONTRIBUTING.md:43,126`
    (`MMCA.Store/CONTRIBUTING.md:42,122` unchanged).
+
+## Revision (2026-12-18)
+Re-verified against current source. The gate mechanism, the `2` replica ceiling, the per-repo SQL
+tier sets, the budget thresholds (80% actual, 100% forecast), ADC's conference-mode window,
+Notification's literal `maxReplicas: 2`, the explicit three-secret caller maps and every archive fact
+are unchanged; one Context statement is corrected and the Bicep, CONTRIBUTING and ADR-064 anchors in
+the live sections moved. Both `cost-guard.yml` files, the cited `deploy.yml` lines and
+`CostTagConventionTestsBase` are unchanged. Anchors inside the earlier dated revisions stay as
+written.
+
+1. **ADC's conference-mode SQL lift covers all four databases.** `conferenceScaledDatabaseNames` lists
+   `ADC_Identity`, `ADC_Conference`, `ADC_Engagement` and `ADC_Notification`
+   (`MMCA.ADC/infra/main.bicep:246-251`), which is every entry of `serviceDatabaseNames`
+   (`:1561-1566`), so `conferenceMode` raises each of them from Basic to S2 (`:1579-1581`). The
+   Context no longer says the lift is limited to the attendee hot-path databases, and item 2 of the
+   Revision (2026-12-06) is superseded: no ADC database stays Basic while the mode is on. The template
+   comment records why the other two are included: Identity reached 38 percent of Basic's 300 sessions
+   in the rehearsals, and Notification was never loaded there (`:228-232`). Outside the window the
+   baseline is still `Basic` alone.
+2. Anchors re-verified against current source: ADC `conferenceMode`
+   (`MMCA.ADC/infra/main.bicep:199`, unchanged), `conferenceScaledMaxReplicas` `:245`, scaled apps
+   `:2966,3133,3299,3659,3810`, Notification literal `:3499` (comment `:3496-3498`), Basic sku `:1581`,
+   budget `:1359-1387` (comment `:1355-1358`, thresholds `:1372`, `:1380`), AtlDevCon note
+   `:1541-1547` (bacpac deletion `:1546`), database loop `:1568-1587` (tag `:1574`), app tags
+   `:2667,2976,3143,3309,3513,3683`; Store `maxReplicas: 2` apps
+   (`MMCA.Store/infra/main.bicep:2578,2715,2896,3015,3131`), budget `:1278-1306` (comment
+   `:1274-1277`, thresholds `:1291`, `:1299`), `MMCAStore` archive note `:1469-1476` (blob `:1473`),
+   database loop `:1491-1509` (tag `:1497`, Basic sku `:1499-1503`), Service Bus `:1538-1545` (tier
+   `:1544`), app tags `:2356,2588,2725,2910,3039`. CONTRIBUTING push-only lists:
+   `MMCA.Store/CONTRIBUTING.md:44,129`, `MMCA.ADC/CONTRIBUTING.md:44,128`. ADR-064's "change itself as
+   their subject" passage (`Website/docs-src/adr/064-deploy-recency-gates.md:54-55`), its
+   `deploy.needs` list (`:91-92`) and four-gate decision (`:86-88`).

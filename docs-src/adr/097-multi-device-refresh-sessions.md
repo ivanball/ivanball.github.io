@@ -58,6 +58,8 @@ Revised 2026-12-08: account erasure always revokes and anonymizes the account's 
 delete handler requires the store), every sign-in path (login, registration, verified-email,
 passkey, the protected `IssueTokensAsync`) issues through one helper, and anchors are refreshed
 after the v1.340.0 partial-file split.
+Revised 2026-12-18: `IAuthUser` carries a service-account flag beside the password material, and
+anchors are refreshed.
 ## Context
 ADR-050 stores a user's refresh token as a single nullable `RefreshToken` string plus its
 `RefreshTokenExpiry` on the app's `User` aggregate. That model settles rotation and reuse detection
@@ -72,7 +74,7 @@ Signing in on a phone overwrites the laptop's token, and the laptop's next refre
 that no longer matches, which the same record's reuse rule then treats as theft: the second device
 is not merely signed out, it is signed out through the compromise path. ADR-050 records this as a
 trade-off and names "a per-device or per-session token table" as the thing that would fix it
-(`050-jwt-refresh-token-rotation.md:211-213`). The contract itself now says the same thing from the
+(`050-jwt-refresh-token-rotation.md`, the "One refresh token per user" trade-off). The contract itself now says the same thing from the
 other side: refresh tokens are "deliberately absent" from `IAuthUser`, with the reason written into
 the interface (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IAuthUser.cs:9-14`).
 
@@ -218,7 +220,7 @@ chained on rotation.
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:224-242`, call
   at `:235-237`); its own summary names it the explicit "sign out of all devices" action (`:218-223`).
   The everyday sign-out is **`POST auth/revoke/current`** (since 1.295.0,
-  `MMCA.Common/CHANGELOG.md:404`; `AuthControllerBase.cs:254-272`), which names the device through
+  `MMCA.Common/CHANGELOG.md`; `AuthControllerBase.cs:254-272`), which names the device through
   the access token's own `sid` claim rather than a body: it revokes that session through
   `RevokeSessionByIdAsync` (`:265-266`), falls back to every session for a token minted before `sid`
   shipped (`:267`), and answers 204 when the session is already revoked or gone (`:269-271`, reasoning
@@ -229,7 +231,7 @@ chained on rotation.
   (`:115-122`, path at `:64`). Since 2026-08-27 a further scope
   ships beside those, revoke-by-session-id, so a consumer no longer has to write its own action for
   per-device sign-out from a device list. Since 1.331.0 a token-only scope ships too
-  (`MMCA.Common/CHANGELOG.md:175`): the anonymous **`POST auth/session/end`**
+  (`MMCA.Common/CHANGELOG.md`): the anonymous **`POST auth/session/end`**
   (`AuthControllerBase.cs:202-216`, `[AllowAnonymous]` at `:204`) takes the refresh token as its
   only proof and calls `IAuthSessionIssuer.SignOutByRefreshTokenAsync` (`:214`;
   `AuthSessionIssuer.cs:222-244`), which revokes only the live session that token names and never
@@ -267,8 +269,8 @@ chained on rotation.
   (`.../Persistence/Auth/RefreshSessionModelBuilderExtensions.cs:140-152`, gate at `:146-148`). It is
   registered by `AddInfrastructure` (`.../MMCA.Common.Infrastructure/DependencyInjection.cs:202-203`)
   and run by `ApplicationDbContext.ApplyModelContributors` in its after-entity-passes phase
-  (`.../Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:173`, method at
-  `:182-189`; rationale at `ApplicationDbContext.cs:53-68`). That keeps the table in exactly one database in a
+  (`.../Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:180`, method at
+  `:189-196`; rationale at `ApplicationDbContext.cs:53-68`). That keeps the table in exactly one database in a
   host that splits its modules across sources, instead of putting an empty `RefreshSessions` table in
   every module's migrations. A host with its own context class calls the public
   `ApplyRefreshSessionConfiguration` directly
@@ -384,7 +386,7 @@ chained on rotation.
     id names nothing the caller owns or a session already revoked. It is explicitly
     `[NonIdempotent]` (`:459`), so a replayed request cannot be served a cached 204 and report success
     for a revoke that never ran.
-  - `PUT auth/sessions/current/device` (`:321`, since 1.298.0, `MMCA.Common/CHANGELOG.md:354`)
+  - `PUT auth/sessions/current/device` (`:321`, since 1.298.0, `MMCA.Common/CHANGELOG.md`)
     records the `DeviceMetadata` a native client reports for the session its own `sid` names,
     through `IAuthSessionIssuer.RecordDeviceAsync` (`AuthSessionIssuer.cs:355-382`). It answers 404
     for a token with no `sid` or for a session that is not the caller's live one
@@ -431,8 +433,8 @@ chained on rotation.
   (`:155`), and sign-out-everywhere confirms because it also ends the session in use
   (`:223`). Any host using the shared
   router gets the route with **zero registration**, because the router's `AppAssembly` *is* `MMCA.Common.UI`
-  (`.../MMCA.Common.UI/Routes.razor:12`); `AdditionalAssemblies` (`:13`) is the separate mechanism that
-  discovers a consumer module's own pages. Nav entry at `Layout/NavMenu.razor:93` (narrowed to one role when a host sets `Layout:SessionsNavRequiredRole`, `:88`, `:91`), route constant at
+  (`.../MMCA.Common.UI/Routes.razor:11`); `AdditionalAssemblies` (`:12`) is the separate mechanism that
+  discovers a consumer module's own pages. Nav entry at `Layout/NavMenu.razor:91` (narrowed to one role when a host sets `Layout:SessionsNavRequiredRole`, `:86`, `:89`), route constant at
   `Common/RoutePaths.cs:16`, 30 localized `Auth.Sessions.*` keys in both `SharedResource.resx` and its `.es` sibling.
 
   Three of its choices are decisions rather than styling. The current device is marked with a **text**
@@ -559,7 +561,9 @@ chained on rotation.
 ## Trade-offs
 - **This is a breaking change with a data migration attached.** `IAuthUser` loses `RefreshToken`,
   `RefreshTokenExpiry`, `UpdateRefreshToken` and `RevokeRefreshToken` (`IAuthUser.cs:9-14`, the
-  interface now being password material only at `:16-25`), so every consumer's `User` aggregate
+  interface now being the password material at `:19` and `:22` plus the defaulted
+  `IsServiceAccount` flag at `:32`, which marks the account behind a machine client,
+  [ADR-140](140-machine-clients-oauth-client-credentials.md)), so every consumer's `User` aggregate
   changes shape. The migration path is expand then contract (ADR-057): create the `RefreshSessions`
   table, carry the live tokens over by hashing them **in place** with the SQL equivalent of
   `HashToken` (which is why the encoding is documented as a contract, `RefreshSession.cs:294-300`),
@@ -1123,6 +1127,25 @@ most of their anchors, plus two statements that no longer held. Content correcte
    (`session/end` `:202`, `revoke` `:224`, `revoke/current` `:254`, `my-sessions` `:285`,
    `sessions/current/device` `:321`, `revoke/{sessionId}` `:458`). Test, `CHANGELOG.md` and client-side
    anchors were not re-checked in this pass.
+
+## Revision (2026-12-18)
+Re-verified against current source. No decision, default or behavior of the session model changed;
+what moved is one statement about the shape of `IAuthUser` and a handful of anchors. Content corrected
+in place:
+1. **`IAuthUser` is no longer password material only.** Beside `PasswordHash` and `PasswordSalt`
+   (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IAuthUser.cs:19`, `:22`) it declares
+   `bool IsServiceAccount => false` (`:32`), the flag for the account behind a machine client
+   ([ADR-140](140-machine-clients-oauth-client-credentials.md)). The default body means an app without
+   machine clients implements nothing, and the sign-in workflow refuses a flagged account
+   (`AuthenticationServiceBase.Login.cs:181`, `AuthenticationServiceBase.Sessions.cs:229`,
+   `AuthenticationServiceBase.AlternateSignIn.cs:50`, `:96`). The refresh-token members stay absent
+   (`IAuthUser.cs:9-14`). The breaking-change trade-off is restated.
+2. Anchors re-verified against current source: `ApplicationDbContext.Model.cs` (after-phase call `:180`,
+   `ApplyModelContributors` `:189-196`), `Routes.razor` (`AppAssembly` `:11`, `AdditionalAssemblies`
+   `:12`) and `NavMenu.razor` (link `:91`, setting comment `:86`, gate `:89`). The live sections cite
+   `MMCA.Common/CHANGELOG.md` by version, because every release shifts its lines (today 1.295.0 is at
+   `:1193`, 1.298.0 at `:1143` and 1.331.0 at `:352`), and cite ADR-050's trade-off by name. Dated
+   revisions and the 2026-11-07 amendment above keep their anchors as written.
 
 ## Related
 [ADR-050](050-jwt-refresh-token-rotation.md) (the single-column model this record replaces, and the

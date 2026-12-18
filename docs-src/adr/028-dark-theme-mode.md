@@ -11,6 +11,7 @@ Revised 2026-10-31: all three Store heads, the MAUI head included, opt in to `La
 Revised 2026-11-23: the MAUI host pre-paint now takes the native `MmcaTheme` user-agent token first on a session's first page (Android, iOS, MacCatalyst) and reads localStorage before the cookie, can stamp `data-mmca-color-mode` before first paint (Store's MAUI head opts in), and also sets the navigation-bar fallback; ADC's `MauiHostShellTests` now requires the pre-paint script and ADC's host `app.css` fallback is gone, the Store WASM client's opt-in arrives through `/client-config`, `ColorModeStamp` catches its failures inline, and anchors are refreshed.
 Revised 2026-12-06: both best-effort theme interop guards now swallow `OperationCanceledException` through the shared `JsInteropFailure.IsUnavailable`, so an interop timeout no longer escapes the startup lifecycle, and anchors are refreshed.
 Revised 2026-12-08: anchors refreshed after `MainPageBase.cs`, Common's `app.css` pre-paint block and the MAUI `DependencyInjection.cs` registration moved.
+Revised 2026-12-18: the Decision 5 login reconciliation is narrowed to sign-ins finished on the Login page (password, second factor or passkey), with external OAuth and emailed-link sign-in recorded as a current limitation, the OS-scheme default is tied to an empty cookie/localStorage rather than the profile, a failed theme write at sign-in is recorded as not best-effort, and the `theme.js` color-mode anchors are refreshed.
 
 ## Context
 `MMCATheme` (`MMCA.Common.UI/Theme/MMCATheme.cs`) has always defined a complete, brand-tuned `PaletteDark`
@@ -42,7 +43,8 @@ intended end state but is not yet wired for theme on web heads (see Decision 3).
    subscribe to, so the shared providers component and the app-bar toggle stay in sync; the layout
    itself subscribes to nothing. First-visit default is the OS `prefers-color-scheme`, read
    via a small JS interop call (`theme.js` `systemPrefersDark()` ->
-   `window.matchMedia('(prefers-color-scheme: dark)')`), used only when no cookie/profile value exists.
+   `window.matchMedia('(prefers-color-scheme: dark)')`), used only when no cookie/localStorage
+   value exists (`ThemeService.cs:53-56`); the profile is not consulted at that point.
 
 3. **Theme is restored after first render (from the cookie/localStorage, or on MAUI from a known
    native value): the no-flash SSR bootstrap is outstanding.** `MmcaThemeProviders.OnAfterRenderAsync(firstRender)` calls
@@ -126,7 +128,7 @@ intended end state but is not yet wired for theme on web heads (see Decision 3).
    opt-in check `:25`), best-effort: it catches inline rather than through `ThemeInterop.TryAsync`
    (`ColorModeStamp.cs:32-41`), with the same `JsInteropFailure.IsUnavailable` filter (`:38`), so the
    same four failure types, interop timeouts included, are swallowed. It is deliberately a
-   separate attribute (`theme.js:91-93`, `:96`) from the pre-paint `data-mmca-theme` (stamped at
+   separate attribute (`theme.js:94-96`, `:99`) from the pre-paint `data-mmca-theme` (stamped at
    `theme-prepaint.js:73`) and runs only after an interactive render, so it does not close the
    web-head first-paint flash. A MAUI head can stamp it before the first paint as well: when the
    script tag carries `data-stamp-color-mode` (`theme-prepaint.js:15-21`, `:26`), the pre-paint also
@@ -151,8 +153,20 @@ intended end state but is not yet wired for theme on web heads (see Decision 3).
 5. **The choice is persisted to the Identity profile (`User.PreferredTheme`)**, in the *same* migration and
    with the *same* login-reconciliation rule as `User.PreferredCulture` (ADR-027): DB is the cross-device
    source of truth, the cookie is the runtime channel (on MAUI a known native value reseeds it when
-   Blazor initializes, Decision 3); on login the cookie is set from the profile, an
-   authenticated toggle writes both, anonymous users get cookie/localStorage only.
+   Blazor initializes, Decision 3); a sign-in finished on the Login page sets the cookie from the
+   profile, an authenticated toggle writes both, anonymous users get cookie/localStorage only. The
+   Login page covers the password sign-in, its second-factor step included
+   (`MMCA.Common.UI/Pages/Auth/Login.razor:368`), and the passkey sign-in (`Login.razor.cs:208-209`);
+   both run `ApplyStoredPreferencesAndNavigateAsync` (`Login.razor:387-407`), which applies a stored
+   theme through `ThemeService.SetDarkModeAsync` (`:391-394`). Only the profile read is best-effort: an
+   empty profile, a non-success status, an `HttpRequestException` or a `TaskCanceledException` reads as
+   no preference (`Services/Preferences/ApiUserPreferenceReader.cs:51-66`) and the page just
+   navigates. The theme write is not guarded (`ThemeService.cs:100-103`), so on the password path a
+   failed write shows the generic login error instead of navigating (`Login.razor:374-377`), although
+   the sign-in itself succeeded. **Current limitation:** the other two ways to sign in do not read the
+   profile. An external OAuth sign-in finishes on `OAuthComplete.razor` (`:104-113`) and an
+   emailed-link sign-in on `SignInLinks/SignInLink.razor.cs` (`:251-256`), and each navigates straight
+   to its destination, so on a new device the stored theme is not applied by those sign-ins.
 
 6. **Helpdesk is brought into line.** Its host's custom `MainLayout` used a bare `<MudThemeProvider />`
    (not even `MMCATheme`); it now renders the framework's `<MmcaThemeProviders />`
@@ -182,7 +196,8 @@ intended end state but is not yet wired for theme on web heads (see Decision 3).
   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MainPage.xaml:8`, both
   `AppThemeBinding Light=#FAFBFC, Dark=#1A2027`), so those copies can drift unnoticed.
 - **Defaulting to the OS preference** respects the user's system setting on first visit while letting an
-  explicit choice win and follow them across devices.
+  explicit choice win on that device, and follow them to another device when they sign in there on the
+  Login page (Decision 5).
 
 ## Trade-offs
 - **The same FOUC hazard as locale is not yet closed for theme on web heads.** The SSR
@@ -405,6 +420,29 @@ scope and the `ColorModeStamp` opt-in are unchanged; only anchors in `MainPageBa
    `:124`, where `:124` is now the `color-scheme` rule) and the pre-paint tokens `:101-102` with their
    mirror comment `:98-100` (superseding `:96-97` and `:93-95`); Store `store.css:117-118` and
    Store MAUI `index.html:15`, `:21` unchanged.
+
+## Revision (2026-12-18)
+Re-verified against current source. The binding, the `ThemeService` preference model, the startup
+initialization path, the MAUI first-frame source, the host pre-paint, the web-head flash scope and
+the `ColorModeStamp` opt-in are unchanged; what moved is the stated reach of the login
+reconciliation, and the `theme.js` color-mode anchors.
+1. Decision 5: the cookie is set from the profile only by a sign-in finished on the Login page,
+   not by every login. `Login.razor:19` is the only place that injects `IUserPreferenceReader`; the
+   password and second-factor path (`Login.razor:368`) and the passkey path
+   (`Login.razor.cs:208-209`) both reach it through `ApplyStoredPreferencesAndNavigateAsync`
+   (`Login.razor:387-407`). External OAuth completion (`OAuthComplete.razor:104-113`) and sign-in-link
+   redemption (`SignInLinks/SignInLink.razor.cs:251-256`) navigate away without reading the profile,
+   which Decision 5 now records as a current limitation.
+2. Decision 2 and Rationale: with no known native value, an empty cookie/localStorage means the OS scheme
+   (`ThemeService.cs:53-56`), whatever the profile holds, so the "no cookie/profile value" wording is
+   corrected and the cross-device claim is scoped to a Login-page sign-in.
+3. Decision 5: best-effort covers only the profile read
+   (`Services/Preferences/ApiUserPreferenceReader.cs:51-66`). A failed `SetDarkModeAsync`
+   (`ThemeService.cs:100-103`) reaches the password path's catch (`Login.razor:374-377`), which shows
+   the generic login error.
+4. Anchors re-verified against current source: the deliberately separate color-mode attribute at
+   `theme.js:94-96` (the comment) and `:99` (the `COLOR_MODE_ATTRIBUTE` constant), superseding
+   `:91-93` and `:96`.
 
 ## Related
 [ADR-027](027-multi-locale-i18n.md) (shares the cookie source-of-truth and the `User` preference migration,

@@ -12,15 +12,16 @@ Revised 2026-11-23: ADC `EngagementModule` registers three stubs (adding `IPendi
 Amended 2026-12-01: the loader adds no per-module `modules.{name}.json` configuration source and `DiscoverAndRegister` takes no environment name, `ValidateRemoteDependencies` is removed (an extracted host never discovers its peers, so it could never fire), `ModulesSettings` matches module names case-insensitively like the loader, and `AddModuleHost` no longer registers `IOptions<ModulesSettings>` (MMCA.Common v1.326.0). See the Revision (2026-12-01) at the end.
 Amended 2026-12-05: `IModule.RegisterDisabledStubs` is removed, so a disabled module registers nothing and a contract an enabled module still resolves is the host's to register (a remote client); the conformance base drops its stub assertion and the consumers delete their `Disabled*` stubs (owner decision Q1 A). See the Revision (2026-12-05) at the end.
 Revised 2026-12-06: the loader fails startup on two modules or two seeders sharing a name and warns on a seeder that names no module, the module host fails startup when every discovered module is disabled (so a module rename in a single-module host fails startup rather than warning), all eight modules subclass the conformance base, the remaining stub language in the Context, Decision, Rationale and Trade-offs is corrected, and anchors are refreshed.
+Revised 2026-12-18: the superseded stub Trade-off names the four deleted Store stub classes instead of citing files that no longer exist, and anchors are refreshed.
 
 ## Context
 The framework's headline claim is that an application is built as a modular monolith and later
 extracted into services without rewriting business logic. ADR-008 states the extracted shape in one
 sentence, "Each service is the monolith with one module enabled"
-(`Website/docs-src/adr/008-service-extraction-topology.md:57`). Its Context names `ModuleLoader` as
-how the monolith loaded every module in-process (`:35-36`), and its Strangler Fig extraction step
+(`Website/docs-src/adr/008-service-extraction-topology.md:63`). Its Context names `ModuleLoader` as
+how the monolith loaded every module in-process (`:41-42`), and its Strangler Fig extraction step
 keeps the combined host running with the extracted module turned off while that host registers the
-module's contracts as typed gRPC clients, because a disabled module registers nothing (`:65-70`).
+module's contracts as typed gRPC clients, because a disabled module registers nothing (`:71-76`).
 ADR-006 decides the database axis
 of the same split. Neither records the composition model itself: how a module declares itself, how a
 host finds it, in what order registrations run, what "disabled" does to the container, and what a
@@ -79,7 +80,7 @@ absence (amended 2026-12-05: stub registrations are removed).
   `AddModuleHost` and refuses when empty
   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:69-74,102-104`):
   Store (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:39`,
-  `MMCA.Store.Identity.Service/Program.cs:44`, `MMCA.Store.Sales.Service/Program.cs:59`) and
+  `MMCA.Store.Identity.Service/Program.cs:44`, `MMCA.Store.Sales.Service/Program.cs:61`) and
   ADC (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:83`,
   `MMCA.ADC.Conference.Service/Program.cs:95`, `MMCA.ADC.Engagement.Service/Program.cs:66`,
   `MMCA.ADC.Notification.Service/Program.cs:65`) each name the single assembly of the one module
@@ -87,7 +88,7 @@ absence (amended 2026-12-05: stub registrations are removed).
   one module assembly to `AddModuleHost`
   (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:27-31`) and runs
   `moduleHost.RegisterModules` inside a `Register` step of its `AddMmcaApplicationPipeline` call
-  (`:138`, the step at `:140`), and the
+  (`:141`, the step at `:143`), and the
   unit tests name their own assembly the same way
   (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Modules/ModuleLoaderTests.cs:43-49`).
 - **A composed service-host call owns the host registration order.** `AddMmcaServiceHost`
@@ -113,7 +114,7 @@ absence (amended 2026-12-05: stub registrations are removed).
   `MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs:30-35`), so the
   module scans, `moduleHost.RegisterModules` (and through it `ModuleLoader.DiscoverAndRegister`), the
   typed gRPC clients and the broker registration run inside the pipeline in the order the host writes
-  (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:130-140`). The decorators-last
+  (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:144-154`). The decorators-last
   rule is therefore unchanged: the pipeline still runs the decorators after that body and seals, and
   the composed call documents that nothing registered after it may add a command or query handler
   (`ServiceHostBuilderExtensions.cs:55-59`). `UseMmcaServiceHostAsync`
@@ -139,14 +140,14 @@ absence (amended 2026-12-05: stub registrations are removed).
   keeps calling `AddModuleHost`, the individual registrations and `AddMmcaApplicationPipeline` in
   that order is still correct. Helpdesk composes by hand without `AddMmcaServiceHost`: it calls
   `AddModuleHost` itself (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:27-31`), makes its
-  own `AddForwardedJwtBearer` call when `Authentication:JwtBearer:Authority` is set (`:58-66`),
-  otherwise registering bare `AddAuthentication` plus `AddAuthorizationPolicies` (`:67-82`, the
+  own `AddForwardedJwtBearer` call when `Authentication:JwtBearer:Authority` is set (`:61-69`),
+  otherwise registering bare `AddAuthentication` plus `AddAuthorizationPolicies` (`:70-85`, the
   branch the issuer-less seed takes by default), and runs `moduleHost.RegisterModules` inside its own
-  `AddMmcaApplicationPipeline` call (`:138`, `:140`). Every
+  `AddMmcaApplicationPipeline` call (`:141`, `:143`). Every
   Store and ADC service host calls it on that branch, one citation each: Store
   Catalog (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33`), Identity
   (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Program.cs:38`) and Sales
-  (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:52`); ADC Identity
+  (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:54`); ADC Identity
   (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:76`), Conference
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88`), Engagement
   (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:59`) and Notification
@@ -219,10 +220,10 @@ absence (amended 2026-12-05: stub registrations are removed).
   (`ModuleLoader.cs:40-43,220`), and `ModuleLoaderTests.cs:133-149` pins that it adds no
   configuration source. A module's settings therefore live in the host's `appsettings*.json` and its
   other configuration sources, so no file a module carries can override Key Vault or environment
-  variables (`MMCA.Common/CHANGELOG.md:369`).
+  variables (`MMCA.Common/CHANGELOG.md:546`).
 - **Composition also shapes the HTTP surface, seeding and health.** `AddAPI(modulesSettings)`
   installs `ModuleControllerFeatureProvider`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:47,72-76`), which removes
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:48,73-77`), which removes
   from MVC discovery any controller whose assembly name or namespace contains a `.{ModuleName}.`
   token for a disabled module, so those endpoints are never mapped instead of mapping and then
   failing with a 500
@@ -231,7 +232,7 @@ absence (amended 2026-12-05: stub registrations are removed).
   invoked from startup database initialization
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:51,138`).
   `AddModuleHealthChecks` publishes one `module-{Name}` check per module, Healthy when enabled and
-  Degraded when disabled (`DependencyInjection.cs:220-254`, the loops at `:236-242` and `:244-251`).
+  Degraded when disabled (`DependencyInjection.cs:234-256`, the loops at `:238-244` and `:246-253`).
 
 The module inventory is small and explicit. **MMCA.Store has three:** `CatalogModule` (leaf,
 `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/CatalogModule.cs:13-31`), `IdentityModule`
@@ -257,7 +258,7 @@ No module in either app registers a stub: `IModule` has no member for one
 **MMCA.Helpdesk has exactly one, `TicketsModule`**: the single-module seed, a leaf that overrides
 neither defaulted member and ships no `IModuleSeeder`, and is enabled
 by the one host with `"Tickets": { "Enabled": true }`
-(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:13-15`). Seeders exist for five of
+(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:24-26`). Seeders exist for five of
 the eight modules (Store Catalog, Identity, Sales; ADC Identity, Conference).
 
 The per-service configuration is where "the monolith with one module enabled" becomes literal. Store
@@ -266,7 +267,7 @@ Catalog enables `Catalog` and disables both peers with no remote declarations
 `Sales` and declares `["Catalog", "Identity"]` as `RemoteDependencies`
 (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:27-34`), then registers typed
 gRPC clients for the two contracts in the pipeline steps after `moduleHost.RegisterModules`
-(`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:131,135-136`); because the host names
+(`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:145,149-150`); because the host names
 only its own module assembly, the peer modules are never discovered there and register nothing.
 Each ADC host's `Modules` section lists only its own module, pinning no peer to `false`. ADC
 Engagement declares
@@ -279,7 +280,7 @@ while ADC Conference and ADC Identity each enable one module and declare nothing
 cover only the peers a module lists in `Dependencies`. Every ADC host also wires at least one peer
 gRPC client it declares nowhere: Conference wires Engagement's `IBookmarkCountService` and
 verified-participant clients
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:362-363`), Engagement wires
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:366-367`), Engagement wires
 Notification's live-channel client and Identity's verified-user lookup client
 (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:229-230`), Notification wires
 Conference's event-live validation client
@@ -302,7 +303,7 @@ those undeclared edges.
   Domain code resolves the same contract interface whether the real implementation is in process or
   the host registered a cross-process adapter for it, which is why a module's non-hosting layers are
   identical in-process and extracted. An extracted host, which never discovers its peers, registers
-  that adapter itself (`Sales.Service/Program.cs:135-136`).
+  that adapter itself (`Sales.Service/Program.cs:149-150`).
 - **Two strictness levels, chosen per module.** A module that genuinely cannot function without a
   peer opts into `RequiresDependencies = true` and fails fast (`SalesModule.cs:38`,
   `EngagementModule.cs:21`, `NotificationModule.cs:23`); everything else starts with a warning when
@@ -324,18 +325,18 @@ those undeclared edges.
   (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:39`). An assembly left out
   of the list contributes nothing: the module is never discovered, so it is neither registered nor
   recorded as disabled and gets no `module-{Name}` health check (`ModuleLoader.cs:115-122`,
-  `DependencyInjection.cs:236-251`). It is invisible rather than an error. The trade is deliberate: an ambient scan would make
+  `DependencyInjection.cs:238-253`). It is invisible rather than an error. The trade is deliberate: an ambient scan would make
   the same omission depend on whether some code path happened to load the assembly first
   (`ModuleLoader.cs:46-51`).
 - **Stubs degraded silently by design (superseded 2026-12-05: stubs are removed, so a contract no
   host registered fails at resolution instead).** A stub answered success-shaped defaults: no product variant
-  and no customer (the two lookups above) and empty exports
-  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Shared/Exports/DisabledUserSalesExportService.cs:10-11`,
-  `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Exports/DisabledUserCatalogExportService.cs:7-12`).
-  The export stubs are the sharpest case: because the stub answers successfully, the consuming
-  section reports itself `Complete` with nothing in it rather than unavailable
-  (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ExportUserData/SalesUserDataExportSection.cs:52-56`),
-  so a data-subject export assembled while a module is disabled reads as a complete document.
+  (`DisabledProductVariantService`), no customer (`DisabledCustomerService`) and empty exports
+  (`DisabledUserSalesExportService`, `DisabledUserCatalogExportService`), four Store classes deleted
+  on 2026-12-05. The export stubs were the sharpest case: because the stub answered successfully, the
+  consuming section reported itself `Complete` with nothing in it rather than unavailable (the section
+  still reports `Complete` for any answer its peer returns,
+  `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ExportUserData/SalesUserDataExportSection.cs:57-62`),
+  so a data-subject export assembled while a module was disabled read as a complete document.
   A wrongly disabled module therefore produced plausible wrong answers rather than an error, with
   a Degraded `module-{Name}` health check and a log line as the only startup signal. Today a disabled
   module registers nothing, so a contract no host registered fails at resolution
@@ -344,7 +345,7 @@ those undeclared edges.
 - **The dependency graph is a hand-written declaration, not a derived fact.** Five modules consume a
   peer over gRPC without listing it in `Dependencies`. ADC Conference consumes Engagement's
   `IBookmarkCountService` and verified-participant contracts (`ConferenceModule.cs:13-21` versus
-  `Conference.Service/Program.cs:362-363`).
+  `Conference.Service/Program.cs:366-367`).
   ADC Engagement declares only `["Conference"]`, and lists only Conference under `RemoteDependencies`,
   yet its host wires Notification's live-channel client and Identity's verified-user lookup client
   (`EngagementModule.cs:18` versus
@@ -379,7 +380,7 @@ those undeclared edges.
   client the host is expected to register after discovery (`:178-181`). The loader carries no
   validator for that, because an extracted host names only its own module assembly and never
   discovers its peers, so there is no peer registration for such a check to re-resolve
-  (`MMCA.Common/CHANGELOG.md:369`). A forgotten or mistyped client registration therefore leaves the
+  (`MMCA.Common/CHANGELOG.md:546`). A forgotten or mistyped client registration therefore leaves the
   contract with no registration at all, which surfaces as a resolution failure rather than as a
   silent default answer.
 - **Names are strings, matched case-insensitively throughout.** The loader's own maps key on `Name`
@@ -405,7 +406,7 @@ those undeclared edges.
   pin each disabled peer to `"Enabled": false`
   (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/appsettings.json:20-24`), and the Helpdesk
   seed has only the one module to list
-  (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:13-15`). Each ADC host lists only its
+  (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:24-26`). Each ADC host lists only its
   own module and pins no peer
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:21-23`), so it leans on the
   absence rule for its peers; the divergence stays latent while such a host carries no peer module's
@@ -827,6 +828,33 @@ stub language that survived the 2026-12-05 revision is corrected, and line numbe
     `:321-327`); the seeding call (`DatabaseInitializationExtensions.cs:51,138`); and the v1.326.0
     CHANGELOG entry (`MMCA.Common/CHANGELOG.md:369`). The anchors in earlier revisions are left as
     written and are superseded by these.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision, the module inventory, the loader, the strictness
+rules, the composed service-host call, the controller filter, the health checks and the five modules
+with undeclared gRPC edges are unchanged. One superseded Trade-off cited deleted files, and line
+numbers moved.
+
+1. **The superseded stub Trade-off no longer cites deleted files.** The bullet "Stubs degraded
+   silently by design" names the four Store stub classes the 2026-12-05 revision records as deleted
+   (`DisabledProductVariantService`, `DisabledCustomerService`, `DisabledUserSalesExportService`,
+   `DisabledUserCatalogExportService`) without file anchors, and describes their effect in the past
+   tense. No `Disabled*` class remains under `MMCA.Store/Source/`. The consuming section is at
+   `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ExportUserData/SalesUserDataExportSection.cs:57-62`.
+2. Anchors re-verified against current source: `AddAPI` and its feature provider
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:48,73-77`) and
+   `AddModuleHealthChecks` (`:234-256`, the loops at `:238-244` and `:246-253`); the Store Sales host
+   (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs`: `AddMmcaServiceHost` `:54`,
+   `ModuleAssemblies` `:61`, pipeline body `:144-154`, `RegisterModules` `:145`, gRPC clients
+   `:149-150`); the ADC Conference host's Engagement clients
+   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:366-367`); the Helpdesk host
+   (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs`: forwarded JWT `:61-69`, bare
+   authentication `:70-85`, pipeline `:141`, `RegisterModules` step `:143`) and its `Modules` section
+   (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:24-26`); the v1.326.0 module-system
+   entry (`MMCA.Common/CHANGELOG.md:546`); and ADR-008
+   (`Website/docs-src/adr/008-service-extraction-topology.md`: Context `:41-42`, the "one module
+   enabled" sentence `:63`, the Strangler Fig step `:71-76`). The anchors in earlier revisions are
+   left as written and are superseded by these.
 
 ## Related
 ADR-008 (the extraction topology that consumes this model: "Each service is the monolith with one

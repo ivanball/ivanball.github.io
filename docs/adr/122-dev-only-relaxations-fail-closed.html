@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -258,7 +259,7 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-122-dev-only-relaxations-are-environment-gated-and-fail-closed">ADR-122: Dev-Only Relaxations Are Environment-Gated and Fail Closed</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-09-11). Revised 2026-10-01: citations re-anchored. Revised 2026-10-06: the plain-check inventory adds the Development-only design-time database skip. Revised 2026-10-07: the inventory names the <code>!IsProduction()</code> OpenAPI and Scalar mappings as outside the rule, the UI-side null-aware pseudo-locale check, and the Serilog file sink as out of scope. Revised 2026-10-26: the session cookies now also set <code>Secure</code> on a Development HTTPS request, so only a plain-http Development run omits it, and the cookie bullet describes the session and culture cookies separately; CORS and pseudo-locale anchors refreshed. Revised 2026-11-17: <code>MapCommonScalarUi</code> and the Scalar dependency are removed (no host called it), so <code>MapCommonOpenApi</code> is the one <code>!IsProduction()</code> mapping the inventory names outside the rule (MMCA.Common v1.300.0). Revised 2026-11-23: the fail-closed gates grow from three to five (the webhook insecure-targets gate and the AI endpoint https rule), the cookie bullet adds the view-as overlay cookie, which reads a nullable environment, the plain-check inventory adds the Development-only anonymous gRPC reflection mapping and the Blazor exception-handler branch, and anchors are refreshed. Revised 2026-12-06: <code>MapCommonOpenApi</code> now maps the document only in Development unless <code>OpenApi:ExposeOutsideDevelopment</code> is true (MMCA.Common v1.332.0), so it joins the plain checks, its configuration opt-in named as the one exception to the rule, and no <code>!IsProduction()</code> mapping remains; the culture cookie takes the session cookies&#39; <code>Secure</code> shape (MMCA.Common v1.321.0); anchors refreshed. Revised 2026-12-08: the fail-closed gates grow from five to six (the JWT key-strength floor on the signing, validation and JWKS keys, which only Development downgrades to a warning), the plain-check inventory adds the Development-only MiniProfiler results routes, so three plain checks read a nullable environment rather than two, and the RabbitMQ connection notice is named out of scope.</p>
+          <p>Accepted (2026-09-11). Revised 2026-10-01: citations re-anchored. Revised 2026-10-06: the plain-check inventory adds the Development-only design-time database skip. Revised 2026-10-07: the inventory names the <code>!IsProduction()</code> OpenAPI and Scalar mappings as outside the rule, the UI-side null-aware pseudo-locale check, and the Serilog file sink as out of scope. Revised 2026-10-26: the session cookies now also set <code>Secure</code> on a Development HTTPS request, so only a plain-http Development run omits it, and the cookie bullet describes the session and culture cookies separately; CORS and pseudo-locale anchors refreshed. Revised 2026-11-17: <code>MapCommonScalarUi</code> and the Scalar dependency are removed (no host called it), so <code>MapCommonOpenApi</code> is the one <code>!IsProduction()</code> mapping the inventory names outside the rule (MMCA.Common v1.300.0). Revised 2026-11-23: the fail-closed gates grow from three to five (the webhook insecure-targets gate and the AI endpoint https rule), the cookie bullet adds the view-as overlay cookie, which reads a nullable environment, the plain-check inventory adds the Development-only anonymous gRPC reflection mapping and the Blazor exception-handler branch, and anchors are refreshed. Revised 2026-12-06: <code>MapCommonOpenApi</code> now maps the document only in Development unless <code>OpenApi:ExposeOutsideDevelopment</code> is true (MMCA.Common v1.332.0), so it joins the plain checks, its configuration opt-in named as the one exception to the rule, and no <code>!IsProduction()</code> mapping remains; the culture cookie takes the session cookies&#39; <code>Secure</code> shape (MMCA.Common v1.321.0); anchors refreshed. Revised 2026-12-08: the fail-closed gates grow from five to six (the JWT key-strength floor on the signing, validation and JWKS keys, which only Development downgrades to a warning), the plain-check inventory adds the Development-only MiniProfiler results routes, so three plain checks read a nullable environment rather than two, and the RabbitMQ connection notice is named out of scope. Revised 2026-12-18: the out-of-scope paragraph adds the key-ring persistence and origin-signing startup notices, which read a nullable environment and only warn, and the Blazor response compression that Development skips; the AI telemetry gate now also decides whether the chat client&#39;s logging layer is added, so prompt and response logging is Development only (MMCA.Common v1.343.0); AI gate, webhook connect callback and Blazor pipeline anchors refreshed.</p>
           <h2 id="context">Context</h2>
           <p>Several capabilities are useful locally and dangerous in a deployed environment: EF Core rendering
           parameter values into logs and exception messages, an SMTP session that skips TLS, prompt and
@@ -292,10 +293,14 @@
           (<code>.../Infrastructure/Mail/SmtpTransportSecurity.cs:37-48</code>). A deployed host that turns TLS off for
           a configured relay is not silent: it logs one startup warning naming the key and the host
           (<code>:60-79</code>, condition and log at <code>:70-76</code>, message text at <code>:84</code>).</li>
-          <li><strong>AI prompt and completion telemetry.</strong> <code>IsDevelopmentHost</code> scans the service collection for a
+          <li><strong>AI prompt and completion telemetry and logging.</strong> <code>IsDevelopmentHost</code> scans the service collection for a
           registered <code>IHostEnvironment</code> instance and returns false when it finds none
-          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs:316-320</code>, called at <code>:192</code>), documented as &quot;Fails
-          CLOSED ... Mirrors the gate on <code>Persistence:EnableSensitiveDataLogging</code>&quot; at <code>:311-313</code>.</li>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs:322-326</code>, called at <code>:192</code>), documented as &quot;Fails
+          CLOSED ... Mirrors the gate on <code>Persistence:EnableSensitiveDataLogging</code>&quot; at <code>:317-320</code>. The one
+          answer controls two relaxations: message content in the OpenTelemetry traces (<code>:195-197</code>), and
+          whether the Microsoft.Extensions.AI logging client, which writes whole prompts and responses at
+          Trace, is in the pipeline at all (<code>:200-205</code>), so lowering the log level on a deployed host does
+          not record user content through it.</li>
           <li><strong>AI endpoint scheme.</strong> When <code>Ai:Enabled</code> is true (validation returns early otherwise,
           <code>MMCA.Common/Source/Core/MMCA.Common.AI/AiSettings.cs:173-176</code>), a non-https <code>Ai:Endpoint</code> fails
           validation outside Development, because every call carries the API key in its headers
@@ -309,7 +314,7 @@
           documentation citing this record at <code>:7-9</code>), and every consumer of the flag goes through it: the
           target validator (<code>.../Webhooks/DnsWebhookTargetValidator.cs:30</code>), the sender
           (<code>.../Webhooks/HttpWebhookSender.cs:45</code>) and the HTTP client&#39;s connect callback
-          (<code>.../Webhooks/WebhookServiceCollectionExtensions.cs:100-104</code>, the gate at <code>:102</code>). A host that sets the flag outside
+          (<code>.../Webhooks/WebhookServiceCollectionExtensions.cs:102-106</code>, the gate at <code>:104</code>). A host that sets the flag outside
           Development logs one startup warning that it is ignored
           (<code>.../Webhooks/InsecureWebhookTargetsNoticeService.cs:27</code>, message text at <code>:40</code>).</li>
           <li><strong>JWT key strength.</strong> <code>JwtKeyStrengthValidator</code> holds an asymmetric signing or validation key to
@@ -393,7 +398,7 @@
           <li>Blazor error handling: <code>UseMmcaBlazorWebPipeline</code> runs the host&#39;s <code>DevelopmentPipeline</code> callback
           in Development and only outside it installs
           <code>UseExceptionHandler(&quot;/Error&quot;, createScopeForErrors: true)</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:189-196</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:204-211</code>).</li>
           <li>MiniProfiler results: when <code>ApplicationSettings:UseMiniProfiler</code> is true, the <code>/profiler</code> result
           and result-list routes authorize a request only when
           <code>RequestServices.GetService&lt;IHostEnvironment&gt;()?.IsDevelopment() == true</code>
@@ -417,7 +422,21 @@
           startup warning about default credentials or a cleartext URI unless the environment is
           Development, reading null as not Development, and refuses nothing
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqConnectionSecurityNoticeService.cs:27</code>,
-          documented at <code>:7-11</code>).</p>
+          documented at <code>:7-11</code>). Two more startup notices take that shape, warning outside Development and
+          when no environment is registered, and refusing nothing: the key-ring persistence notice, for a host
+          that stores protected data under a DataProtection key ring it does not persist, except on Azure App
+          Service, which persists the ring itself (detected by <code>WEBSITE_INSTANCE_ID</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DataProtection/KeyRingPersistenceNoticeService.cs:50-52</code>,
+          documented at <code>:8-27</code>), and the origin-signing notice, for a host that restores origins from a
+          broker or internal-command rows while signing is inactive
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningNoticeService.cs:22</code>,
+          documented at <code>:7-13</code>). Development silences that second warning and nothing else: whether an origin
+          is signed or verified does not depend on the environment
+          (<a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>). Response compression in the Blazor web
+          pipeline is also environment-conditional, skipped in Development so that hot reload can inject its
+          script into the HTML
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:197-200</code>,
+          rationale at <code>:192-196</code>), and it relaxes no control.</p>
           <p>Three fail-closed gates that are pure functions are tested on exactly the closing case: the
           EF gate with no environment registered is false
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/SensitiveDataLoggingGateTests.cs:45-46</code>,
@@ -627,17 +646,43 @@
           <code>SmtpTransportSecurityTests.cs:38-39</code> and the unparseable-value test <code>:54-57</code>. All other
           citations still hold.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The rule, the count of six fail-closed gates and the plain
+          checks are unchanged; the AI telemetry gate now controls a second relaxation, the out-of-scope
+          paragraph missed two startup notices and one environment-conditional pipeline step, and the AI gate,
+          webhook connect callback and Blazor pipeline anchors moved.</p>
+          <ol>
+          <li>The AI gate&#39;s expression is unchanged but its scope is wider: the Microsoft.Extensions.AI logging
+          client, which writes whole prompts and responses at Trace and which <code>AddMmcaChatClient</code> previously
+          added in every environment, is added only when <code>IsDevelopmentHost</code> is true
+          (<code>DependencyInjection.cs:200-205</code>), shipped in MMCA.Common v1.343.0. The Decision bullet names
+          both relaxations.</li>
+          <li>The out-of-scope paragraph adds two warn-only notices that read a nullable environment and treat
+          null as not Development: the key-ring persistence notice
+          (<code>KeyRingPersistenceNoticeService.cs:50-52</code>, documented at <code>:8-27</code>) and the origin-signing notice
+          (<code>OriginSigningNoticeService.cs:22</code>, documented at <code>:7-13</code>). For the second, the environment
+          decides only whether the warning is logged; the first is also skipped on Azure App Service
+          (<code>KeyRingPersistenceNoticeService.cs:52</code>, reason at <code>:24-25</code>). ADR-150 owns origin signing and is added to Related.</li>
+          <li>The same paragraph adds the Blazor pipeline&#39;s response compression, skipped in Development for hot
+          reload (<code>BlazorWebHostExtensions.cs:197-200</code>, rationale <code>:192-196</code>).</li>
+          <li>Anchors re-verified against current source: the AI gate moved to <code>DependencyInjection.cs:322-326</code>
+          (remarks <code>:317-320</code>, call still <code>:192</code>), the webhook connect callback to
+          <code>WebhookServiceCollectionExtensions.cs:102-106</code> (gate <code>:104</code>), and the Blazor exception-handler branch to
+          <code>BlazorWebHostExtensions.cs:204-211</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="070-fail-fast-configuration-contract.html">ADR-070</a> (binds and validates settings at startup; this
           record governs when a validated setting may be honored),
           <a href="023-security-response-headers.html">ADR-023</a> (the HSTS and CSP posture relaxed here),
           <a href="082-two-tier-cors-posture.html">ADR-082</a> (the two CORS policies this selects between),
           <a href="120-governed-chat-client-boundary.html">ADR-120</a> (the chat client whose prompt and completion
-          telemetry the AI gate protects), <a href="024-push-notifications.html">ADR-024</a> (the notification use case
+          telemetry and logging the AI gate restricts), <a href="024-push-notifications.html">ADR-024</a> (the notification use case
           whose email channel rides the SMTP transport gated here),
           <a href="027-multi-locale-i18n.html">ADR-027</a> (the pseudo-locale that is Development-only),
           <a href="046-http-api-versioning.html">ADR-046</a> (the OpenAPI document mapped in Development or by explicit opt-in),
-          <a href="041-observability-and-telemetry.html">ADR-041</a> (the Serilog level and file sink named out of scope).</p>
+          <a href="041-observability-and-telemetry.html">ADR-041</a> (the Serilog level and file sink named out of scope),
+          <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> (origin signing, whose inactive-signing
+          notice is named out of scope).</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -661,6 +706,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

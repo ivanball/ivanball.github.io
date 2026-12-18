@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -309,7 +310,10 @@
           recorded as a second <code>RetryAfter</code> producer, and the gRPC trailers carry <code>-source</code> / <code>-target</code> with
           a per-type decoder that reads an unknown type as <code>Unexpected</code>; anchors refreshed after v1.338.0.
           Revised 2026-12-08: anchors refreshed after v1.339.0 (the <code>SharedResource.resx</code> <code>Http.*</code> keys and
-          the CHANGELOG entries the catalog section cites).</p>
+          the CHANGELOG entries the catalog section cites).
+          Revised 2026-12-18: anchors refreshed after v1.346.0 (the exception-handler registrations, the
+          sign-in lockout&#39;s move into its own partial file, and the CHANGELOG entries the catalog section
+          cites).</p>
           <h2 id="context">Context</h2>
           <p>Operations at every layer fail in <em>expected</em> ways: input is invalid, a domain invariant is broken, a
           requested entity is missing, a uniqueness conflict occurs, the caller lacks permission. There are two
@@ -327,8 +331,9 @@
           <code>TimeSpan? RetryAfter</code> a <code>TooManyRequests</code> or <code>Unavailable</code> producer sets when it knows how long
           the refusal lasts, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:31-38</code>; the
           sign-in lockout sets it from the time left on the lockout,
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:129</code>, and the
-          registration rate limit sets it to the configured window, <code>:244</code>).</p>
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:74</code>,
+          and the registration rate limit sets it to the configured window,
+          <code>LoginProtectionService.cs:105</code>).</p>
           </li>
           <li><p><code>ErrorType</code> is a <strong>transport-agnostic</strong> category: <code>Validation</code>, <code>Invariant</code>, <code>NotFound</code>, <code>Conflict</code>,
           <code>Unauthorized</code>, <code>Forbidden</code>, <code>UnprocessableEntity</code>, <code>Unexpected</code>, <code>TooManyRequests</code>, <code>Unavailable</code>.
@@ -435,8 +440,8 @@
           (which stamps a <code>requestId</code> extension from the request&#39;s trace identifier), then registers the handlers
           in a load-bearing order; ASP.NET Core runs them in registration order and stops at the first handler
           that reports the exception handled, so most-specific-first placement is the mechanism, not a comment
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:159-170</code>, registrations at
-          lines 164-167):</p>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:160-171</code>, registrations at
+          lines 165-168):</p>
           <ul>
           <li><code>OperationCanceledExceptionHandler</code> (registered first) maps a client-disconnect
           <code>OperationCanceledException</code> to the non-standard HTTP 499 Client Closed Request, so monitoring can
@@ -625,7 +630,7 @@
           <code>:48-61</code>) across every module layer of the map except UI: the per-module Domain, Application, Shared,
           API and Infrastructure assemblies (<code>:39-40</code>, the reason at <code>:33-38</code>), because a shared value type, a
           controller, an MCP reader or an infrastructure adapter hands its code to a client exactly as a handler
-          does (since MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md:132</code>). The recognized set covers every
+          does (since MMCA.Common v1.335.0, <code>MMCA.Common/CHANGELOG.md:240</code>). The recognized set covers every
           code-first factory, <code>Error.TooManyRequests</code> included (<code>ArchitectureRules.ErrorCatalog.cs:57</code>, the factory at <code>Error.cs:112-113</code>),
           plus the primary constructor (<code>ArchitectureRules.ErrorCatalog.cs:60</code>, described at <code>:42-47</code>).
           Two other code sites are read from the caller&#39;s IL as well (<code>:80-84</code>): a <code>CommonInvariants.Ensure*</code>
@@ -633,7 +638,7 @@
           the <code>RequireUserId</code> caller guard (<code>:24-31</code>). A code passed to <code>RequireUserId</code> is the module&#39;s one
           &quot;no caller&quot; refusal, reused by every handler that guards a per-user operation, so it is exempt from
           uniqueness but still counts and still meets the prefix rule (<code>:86-89</code>; since MMCA.Common v1.336.0,
-          <code>MMCA.Common/CHANGELOG.md:123</code>).
+          <code>MMCA.Common/CHANGELOG.md:231</code>).
           <code>ErrorCodesAreUnique</code> (<code>:107</code>) fails the build when one literal code is constructed by more than one
           declaring type (<code>:66-68</code>, <code>:91-92</code>), and <code>ErrorCodesUseAnAllowedPrefix</code> (<code>:155</code>) requires the owning
           prefix. A code built at run time is reported as UNVERIFIABLE rather than passed or failed (<code>:98</code>,
@@ -664,7 +669,7 @@
           <code>HandleFailure()</code> or an escaped exception caught by the handler chain, the client receives an
           RFC 9457 ProblemDetails body, so consumers parse one error shape regardless of which channel
           produced it. The shared <code>requestId</code> extension is stamped by the <code>AddProblemDetails</code>
-          customization (<code>DependencyInjection.cs:161-163</code>); on a non-empty error list <code>HandleFailure</code> builds
+          customization (<code>DependencyInjection.cs:162-164</code>); on a non-empty error list <code>HandleFailure</code> builds
           its body directly and returns it through <code>StatusCode(...)</code> (<code>ApiControllerBase.cs:65-77</code>), and the shared conformance
           base accepts either an <code>errors</code> list or a correlation id on that body
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/ProblemDetailsContractTestsBase.cs:76-80</code>),
@@ -720,7 +725,7 @@
           handler that reports the exception handled, a mis-ordered registration (for example the catch-all
           <code>GlobalExceptionHandler</code> ahead of a specific handler) would swallow the more precise status;
           <code>GlobalExceptionHandler</code> must stay registered last
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:164-167</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:165-168</code>).</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
           <p>No decision or rationale changed. Citations were re-anchored to the current source after line
@@ -1054,6 +1059,20 @@
           catalog entry), both cited by the catalog section. The dated entries above keep their anchors
           as written.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source (MMCA.Common v1.346.0, <code>MMCA.Common/CHANGELOG.md:7</code>). No
+          decision, behavior or count changed: the exception handlers register in the same order, and the
+          lockout and the registration rate limit set <code>RetryAfter</code> as described. The lockout code sits in its
+          own partial file of <code>LoginProtectionService</code>, the handler registrations moved down one line, and
+          later releases were prepended to the CHANGELOG, so the live anchors into those files moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: <code>DependencyInjection.cs:160-171</code>
+          (<code>AddProblemDetails</code> at <code>:162-164</code>, registrations <code>:165-168</code>, <code>GlobalExceptionHandler</code> last at
+          <code>:168</code>); <code>LoginProtectionService.Lockout.cs:74</code> (the lockout&#39;s <code>RetryAfter</code>, computed by
+          <code>RemainingLockout</code> at <code>:187-196</code>); <code>LoginProtectionService.cs:105</code> (the registration window);
+          <code>MMCA.Common/CHANGELOG.md:240</code> (the v1.335.0 heading) and <code>:231</code> (the v1.336.0 <code>RequireUserId</code>
+          catalog entry). The dated entries above keep their anchors as written.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="007-grpc-extraction.html">ADR-007</a> (Result over the wire via gRPC, the second edge the shared severity
           ranking now serves),
@@ -1089,6 +1108,7 @@
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

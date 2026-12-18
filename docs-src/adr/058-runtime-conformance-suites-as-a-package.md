@@ -15,11 +15,12 @@ Revised 2026-11-23: four consumer-host bases outside the seven (`AuthPreferences
 Revised 2026-12-05: MMCA.Helpdesk's UI host gains a booted-host test project that subclasses `SecurityHeadersTestsBase` and `UiHostHardeningTestsBase<Program, BoundedCircuitHandler>`, and the three consumer-host bases it does not adopt are recorded as not applicable in its architecture suite; the adoption inventory is corrected in place.
 Revised 2026-12-06: graceful shutdown now also covers both consumer UI web hosts through an overridable default factory, the decorator base gains a `UsesQueryCaching` switch that Helpdesk and a second MMCA.Common subclass set, ADC and Store add the composed-pipeline fact and three hosts add a 409 problem-details test, Helpdesk subclasses the tenancy fitness base, `ServiceHostTestFactory` exposes the OpenAPI document, the lockstep pin is 1.338.0, and anchors are refreshed; see the Revision (2026-12-06) below.
 Revised 2026-12-08: MMCA.ADC, MMCA.Store and MMCA.Helpdesk all pin `MMCA.Common.Shared` 1.341.0; see the Revision (2026-12-08) below.
+Revised 2026-12-18: MMCA.ADC, MMCA.Store and MMCA.Helpdesk all pin `MMCA.Common.Shared` 1.346.0, the graceful-shutdown inventory names the MMCA.Common UI gallery host as a fifth subclass, the Trade-offs bullet on coarse assertions names the removed path, operation and response status code the baseline diff also reports, and anchors are refreshed; see the Revision (2026-12-18) below.
 
 ## Context
 ADR-015 turned the architecture invariants into build-gating tests, and drew its own boundary
 explicitly: the fitness suite asserts "**structure / registration**, not runtime behavior"
-(`015-architecture-fitness-functions.md:160`). NetArchTest can prove a controller lives in the right
+(`015-architecture-fitness-functions.md:175`). NetArchTest can prove a controller lives in the right
 assembly and that an outbound client *wires* resilience. It cannot prove that a booted host answers a
 bad page number with an RFC 9457 problem document, emits HSTS on a liveness probe, drains within a
 bounded stop, serves the OpenAPI document it claims to serve, answers two API versions, or nests the
@@ -196,10 +197,12 @@ hosts (`MMCA.Store/Tests/Hosts/MMCA.Store.UI.Web.Tests/SecurityHeadersTests.cs:1
 `StorefrontHostApplicationFactory`,
 `MMCA.ADC/Tests/Hosts/MMCA.ADC.UI.Web.Tests/ConferenceUiHostApplicationFactory.cs:17` and
 `MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Hosting/HelpdeskUiHostApplicationFactory.cs:12`. Graceful
-shutdown is subclassed on four hosts: the two Gateways and the two consumer UI web hosts (the four
-`GracefulShutdownTests` above); no REST service host asserts it, and MMCA.Helpdesk records it as not
+shutdown is subclassed on five hosts: the two Gateways and the two consumer UI web hosts (the four
+`GracefulShutdownTests` above), and MMCA.Common's own UI gallery host
+(`MMCA.Common/Tests/Presentation/MMCA.Common.UI.E2E.Tests/Lifetime/GalleryGracefulShutdownTests.cs:14`);
+no REST service host asserts it, and MMCA.Helpdesk records it as not
 adopted because it boots the API, which initializes its database first
-(`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:319`). The
+(`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:320-321`). The
 gateway-hardening suite is
 subclassed on both Gateway hosts and nowhere else, which is its whole addressable surface: it asserts
 the shared gateway kit's edge behavior, and only a gateway adopts that kit
@@ -218,8 +221,10 @@ against the Identity module's `ChangePreferencesCommand` / `GetUserPreferencesQu
 `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:32`),
 each adding `ComposedPipeline_LeavesNoHandlerUndecorated` on top of the inherited facts (ADC `:58`,
 Store `:60`), and MMCA.Helpdesk against a real Tickets pair, described below.
-MMCA.Common ships no host of its own, so the decorator suite is the one of the seven it runs as a
-collected subclass, twice: a synthetic `PingCommand`/`PingQuery` pair driven through the framework's
+MMCA.Common ships no host, but it runs two of the seven as collected subclasses. Graceful shutdown
+runs over its UI gallery, a test host booted Production-pinned through the base's default factory
+(`GalleryGracefulShutdownTests` above), in the UI E2E job of its own CI
+(`MMCA.Common/.github/workflows/ci.yml:531`). The decorator suite runs twice: a synthetic `PingCommand`/`PingQuery` pair driven through the framework's
 own registration sequence, once without and once with the caching opt-in
 (`Tests/Hosting/MMCA.Common.Testing.Tests/Conformance/DecoratorPipelineOrderTests.cs:25`,
 `DecoratorPipelineOrderWithQueryCachingTests` at `:75`). The same
@@ -272,7 +277,7 @@ subclasses one of them, `UiHostHardeningTestsBase<Program, BoundedCircuitHandler
 architecture suite's not-adopted block: `AuthPreferencesTestsBase` and the parity base need the
 Identity endpoints, a Gateway and `infra/` Bicep the monolith does not ship, and
 `FallbackAuthorizationTestsBase` pins a fallback policy on a UI host that registers no authentication
-(`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:320-326`).
+(`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:321-327`).
 
 **MMCA.Helpdesk adopts two of them, the decorator suite and the security-headers suite**, having
 adopted none of them when this record was written. The security-headers subclass sits with the UI
@@ -311,7 +316,7 @@ architecture suite, which carries both tiers (the ADR-015 structural bases from 
 `MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Hosting/UiHostHardeningTests.cs:21-22`). The other five booted-host bases (problem details, OpenAPI,
 versioning, graceful shutdown, gateway hardening) have no Helpdesk subclass: the first four boot the
 API through a database the test run does not have, and the monolith ships no Gateway, each recorded in
-the not-adopted block (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:317-321`).
+the not-adopted block (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:318-323`).
 
 ## Rationale
 - **Runtime conformance is the half ADR-015 excluded.** Structural rules answer "is the code shaped
@@ -344,8 +349,8 @@ the not-adopted block (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architect
 - **Opt-in per host, exactly like ADR-015.** The framework ships the suites; a host gets the gate only
   once someone writes the subclass. That is the same audit-the-inventory caveat, and the adoption
   inventory above is the current answer to it, not a claim of completeness.
-- **Coverage is uneven by suite.** Graceful shutdown covers the two Gateways and the two consumer UI
-  web hosts but no REST service host, versioning
+- **Coverage is uneven by suite.** Graceful shutdown covers the two Gateways, the two consumer UI
+  web hosts and the MMCA.Common UI gallery but no REST service host, versioning
   is one host per repo, and Helpdesk has the decorator and security-headers suites. Problem details and OpenAPI are the two
   suites subclassed on every REST host in both consumers (ADC Notification closed the last
   problem-details gap on 2026-08-13).
@@ -369,7 +374,8 @@ the not-adopted block (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architect
   newly required request property, a removed response property, a type change, a removed enum value,
   a removed parameter, a parameter newly required, a new required parameter, a changed parameter
   type, a removed request body, a new required request body, a removed request media type:
-  `OpenApiBreakingChangeDetector.cs:6-13`, `:33-37`), and all seven OpenAPI subclasses opt
+  `OpenApiBreakingChangeDetector.cs:6-13`, `:33-37`). It also reports the wholesale ones: a removed
+  path or operation and a removed response status code (`:8-9`). All seven OpenAPI subclasses opt
   in; a host that does not override `BaselineDocumentPath` gets only the coarse checks, and the
   problem-details shape check has no such diff.
 - **The decorator check reads private fields.** Unwrapping the chain depends on each decorator holding
@@ -817,6 +823,55 @@ moved.
    the 1.338.0 the 2026-12-06 Revision and Status sentence record.
 2. Anchors re-verified against current source: the three pin anchors above are unchanged in position
    (`Directory.Packages.props:146`, `:28`, `:84`).
+
+## Revision (2026-12-18)
+
+Re-verified against current source. The decision stands: the seven contract bases and the four
+consumer-host bases recorded above are unchanged. What moved is the lockstep pin, the
+graceful-shutdown inventory (one more subclass, in MMCA.Common), one incomplete Trade-offs list, the
+shape of three ADC page-test subclasses, and anchors.
+
+1. **The lockstep pin is now 1.346.0.** On merged `main`, MMCA.ADC, MMCA.Store and MMCA.Helpdesk all
+   pin `MMCA.Common.Shared` 1.346.0 (`MMCA.ADC/Directory.Packages.props:146`,
+   `MMCA.Store/Directory.Packages.props:28`, `MMCA.Helpdesk/Directory.Packages.props:84`), replacing
+   the 1.341.0 the 2026-12-08 Revision and Status sentence record.
+2. **The breaking-change list in the Trade-offs is complete.** The detector also reports a removed
+   path or operation and a removed response status code
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/OpenApiBreakingChangeDetector.cs:8-9`,
+   `OpenApiBreakingChangeKind.cs:7`, `:10`, `:13`), which the bullet omitted although the 2026-12-06
+   Revision says it lists every documented kind.
+3. **ADC's identity page-test subclasses carry no constructor.** `ConfirmEmailTests` has a single
+   `Email` override
+   (`MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.UI.Tests/Pages/Users/ConfirmEmailTests.cs:10`,
+   `:12`). `RoleListTests` (`Pages/Roles/RoleListTests.cs:17`) and `RoleEditTests`
+   (`Pages/Roles/RoleEditTests.cs:19`) carry the overrides the role-admin bases require, and each adds
+   one fact of its own on the localized role names (`RoleListTests.cs:31`, `RoleEditTests.cs:34`).
+   This supersedes the 2026-10-01 statement that the first two carry a constructor plus overrides.
+4. **MMCA.Common runs the graceful-shutdown suite over its UI gallery host.**
+   `GalleryGracefulShutdownTests : GracefulShutdownTestsBase<Program>`
+   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.E2E.Tests/Lifetime/GalleryGracefulShutdownTests.cs:14`)
+   is a bodiless sealed subclass, present since v1.339.0, that boots the gallery Production-pinned
+   through the base's default factory and runs in the UI E2E job
+   (`MMCA.Common/.github/workflows/ci.yml:531`). Graceful shutdown therefore has five subclassed
+   hosts, and the decorator suite is no longer the only one of the seven MMCA.Common runs as a
+   collected subclass; the adoption paragraph and the coverage Trade-off now say so.
+5. Anchors re-verified against current source: the runtime-conformance part of the Helpdesk
+   not-adopted block in
+   `MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs` is
+   `:318-327` (the whole block is `:273-327`), with the five runtime bases at `:318-323`, graceful shutdown at `:320-321` and the
+   three consumer-host bases at `:321-327` (the 2026-12-06 Revision cites `:317-321`, `:319` and
+   `:320-326`); the Context cross-reference `015-architecture-fitness-functions.md:175` (was `:160`),
+   with `046-http-api-versioning.md:112` unchanged; the cache-invalidation subclasses at
+   `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/Caching/CacheInvalidationConventionTests.cs:17`
+   (moved from `Cqrs/`) and
+   `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Caching/CacheInvalidationConventionTests.cs:16`;
+   the `buildTransitive` pack item at
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/MMCA.Common.Shared.csproj:14`; and, in
+   `MMCA.Common/Source/Hosting/MMCA.Common.Testing/Fixtures/ServiceHostTestFactory.cs`, the class
+   `:32`, `ConfigureWebHost` `:58`, the environment `:36` and `:87`, `ConfigureHost` `:70` and `:91`,
+   `Audience` `:49` with the bearer re-point `:97-102`, `RateLimiterPartitionName` `:55` with the
+   limiter neutralization `:104-107`, `ConfigureTestServices` `:79` and `:109`, and the
+   no-`CreateHost` note `:27-28`.
 
 ## Related
 ADR-015 (the structural / registration fitness layer this complements; its stated non-goal, "not

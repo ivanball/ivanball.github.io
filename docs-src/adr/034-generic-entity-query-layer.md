@@ -38,6 +38,9 @@ path only (a projector-served list read selects DTO columns instead), `ApplyFilt
 2026-07-23 amendment and the eight-strategy count of the 2026-10-28 revision), and anchors are refreshed.
 Revised 2026-12-08: anchors refreshed after the System.Linq.Dynamic.Core package pin moved; the
 v1.324.0 changelog entries are now cited by section heading rather than by line.
+Revised 2026-12-18: the generic delete honors the caller's read scope (404 for an entity the caller
+cannot read), and a registered `IEntityScopeProvider` supplies one row scope to the reads, the CSV
+export and the write handlers; the System.Linq.Dynamic.Core pin is 1.8.1.
 ## Context
 Every module exposes many entities, and most of them need the same read and write
 surface: list, page, look up for a dropdown, fetch by id, create, delete. Hand
@@ -89,7 +92,15 @@ contract, supplied by two controller bases over a shared query pipeline.
    `:57`), otherwise the new id appended to the collection path the POST was made to (`:95`).
    The create action is decorated with `[Idempotent]`
    (`AggregateRootEntityControllerBase.cs:76`) so a retried POST does not create a
-   duplicate (ADR-017).
+   duplicate (ADR-017). The delete honors the caller's read scope: unless
+   `ScopeWritesToReadSpecification` (`:136`, default `true`) is overridden to `false`,
+   `RefuseOutOfScopeWriteAsync` (`:170`, called at `:115-119`) looks the entity up through
+   `GetReadSpecificationAsync` and answers the same 404 as `GET {id}` when the scope excludes it.
+   When an `IEntityScopeProvider<TEntity, TIdentifierType>`
+   (`Source/Core/MMCA.Common.Application/UseCases/Crud/Scoping/IEntityScopeProvider.cs:29`) is
+   registered for the entity, the controller skips that pre-check (`HandlersApplyScope`,
+   `:144-145`) because `DeleteEntityHandler` applies the scope in the query that loads the target
+   (`Source/Core/MMCA.Common.Application/UseCases/Crud/DeleteEntityHandler.cs:112-113`).
 
 3. **Sparse fieldsets via `fields`.** A comma-separated `fields` query parameter
    (`EntityControllerBase.cs:111`, `:163`, `:380`) drives a server-side projection on the
@@ -230,7 +241,9 @@ contract, supplied by two controller bases over a shared query pipeline.
   `MaxExportRows` (default `DefaultMaxExportRows` 100_000, `EntityControllerBase.cs:527`;
   settings default at `Source/Core/MMCA.Common.Application/Settings/ApplicationSettings.cs:33`),
   announcing that ceiling in the `X-Export-Row-Limit` header (`ExportRowLimitHeaderName`
-  `:536`, appended at `:735`). When the controller declares no row scope it refuses with a
+  `:536`, appended at `:735`). When neither the controller nor a registered
+  `IEntityScopeProvider` supplies a row scope (`GetReadSpecificationAsync`, `:681-683`, resolves
+  the provider first and falls back to `GetExportSpecification`, `:711`) it refuses with a
   403 carrying `Export.RowScopeRequired` (`:288-289`, code at `:542`) unless
   `AllowUnscopedExport` (`:603`, default `false`) opts in, so a controller that forgot to
   scope its export serves no rows rather than every row.
@@ -613,3 +626,38 @@ filter strategy set (one `NumericFilterStrategy<TNumber>` plus five other classe
    implementers at `StringFilterStrategy.cs:26`, `BoolFilterStrategy.cs:20`,
    `DateTimeFilterStrategy.cs:25`, `GuidFilterStrategy.cs:21` and
    `StronglyTypedIdFilterStrategy.cs:34`, with the default member at `IFilterStrategy.cs:49`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The route surface, the dynamic query contract, the filter
+strategy set, the pipeline bounds and the System.Linq.Dynamic.Core decision are unchanged. What moved:
+the generic delete is row-scoped, and a row scope can be declared once in DI for reads and writes.
+
+1. **The generic delete honors the read scope** (v1.342.0). `DeleteAsync`
+   (`Source/Presentation/MMCA.Common.API/Controllers/AggregateRootEntityControllerBase.cs:111`) calls
+   `RefuseOutOfScopeWriteAsync` (`:115-119`, declared `:170`), which looks the entity up through
+   `GetReadSpecificationAsync` and answers the failure `GET {id}` answers (404) without sending the
+   command. A `null` specification costs no extra read (`:178-181`), and a controller whose writes are
+   deliberately broader than its reads overrides `ScopeWritesToReadSpecification` (`:136`, default
+   `true`). Decision item 2 records it.
+2. **One registered scope serves reads and writes** (v1.343.0). `IEntityScopeProvider<TEntity,
+   TIdentifierType>`
+   (`Source/Core/MMCA.Common.Application/UseCases/Crud/Scoping/IEntityScopeProvider.cs:29`) declares
+   the caller's row scope in DI. The default `GetReadSpecificationAsync`
+   (`Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:681-683`) returns the
+   registered provider's scope, else `GetExportSpecification`
+   (`Source/Presentation/MMCA.Common.API/Scoping/EntityReadScope.cs:40-48`). With a provider
+   registered the controller pre-check is skipped (`AggregateRootEntityControllerBase.cs:144-145`) and
+   `DeleteEntityHandler` loads the target through `EntityScope.LoadAsync`
+   (`Source/Core/MMCA.Common.Application/UseCases/Crud/DeleteEntityHandler.cs:112-113`), so the scope
+   applies whatever `ScopeWritesToReadSpecification` returns, and to a delete command sent from
+   outside the controller too. Decision item 2 records it.
+3. **The export refuses when no scope is supplied from either place.** The fail-closed check is on the
+   resolved specification (`EntityControllerBase.cs:285-289`), so a registered provider satisfies it
+   as a controller override does. Trade-offs is corrected.
+4. Anchors re-verified against current source: the System.Linq.Dynamic.Core `PackageVersion` is 1.8.1
+   at `MMCA.Common/Directory.Packages.props:97` (revision 2026-12-08 item 1 records 1.8.0), with its
+   `PackageReference` still at
+   `MMCA.Common/Source/Core/MMCA.Common.Application/MMCA.Common.Application.csproj:26`;
+   `EntityControllerBase.cs` `ExportAsync` `:267`, unscoped refusal `:288-289`,
+   `ExportRowScopeRequiredErrorCode` `:542`, `AllowUnscopedExport` `:603`, `GetExportSpecification`
+   `:711`; `AggregateRootEntityControllerBase.cs` `[HttpPost]` `:75`, `[HttpDelete("{id}")]` `:106`.

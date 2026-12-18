@@ -18,6 +18,7 @@ Revised 2026-11-08: a `BrokenCircuitException` no longer consumes a retry. An op
 Revised 2026-11-23: anchors refreshed after `OutboxProcessor.cs`, the Azure Service Bus transport, the resilience defaults and both applications' alert and runbook files moved; `ComputeCircuitOpenBackoffSeconds` is cited at its `Persistence/Polling/` path.
 Revised 2026-12-06: amended in place for the native transports ([ADR-118](118-message-transport-library-policy.md)): second-level redelivery runs on every transport through the framework receive pipeline (RabbitMQ by per-interval delay queues with no plugin, so the default-off flag and its rationale are gone, and Amazon SQS clamps intervals to its 900-second cap rather than rejecting them), the fault consumer is replaced by the pipeline's dead-letter Error log and `broker.fault.count` (tagged `event_type` and `queue`), `MMCA.Common.Broker` now holds four instruments, the monolith breaker case applies only when the host enables the outbox, both applications alert on the Service Bus dead-letter sub-queue, and anchors are refreshed.
 Revised 2026-12-08: anchors refreshed after `OutboxProcessor` was split into partial files (`Dispatch`, `Retry`, `Log`) and the MMCA.Common `DependencyInjection.cs`, Aspire `Extensions.cs` and MMCA.ADC `infra/main.bicep` lines moved.
+Revised 2026-12-18: the Trade-off on the duplicated meter name now records the architecture test that holds the two copies equal, the Decision states that messages refused before any handler runs (unknown event, poison body, unverified origin, past the inbox horizon) are dead-lettered without incrementing `broker.fault.count`, [ADR-150](150-authenticated-origin-on-background-hops.md) is linked for the unverified-origin case, a new Trade-off records that a refused origin matches both the outbox and the broker dead-letter alerts, and anchors are refreshed.
 
 ## Context
 Delivery in this workspace has always been at-least-once with retries on both legs: the outbox
@@ -65,16 +66,16 @@ initializer because the configuration binder appends a configured list to a non-
 
 The policy lives once, in the framework's receive pipeline, not in the transports.
 `BrokerReceivePipeline`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:12-20`)
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:14-28`)
 runs the subscription's consumer with in-process exponential retry, up to `RetryLimit + 1` attempts,
-each in a fresh DI scope (`:209-249`, loop at `:218`; `RetryLimit` defaults to 5 at `MessageBusSettings.cs:95`, and
+each in a fresh DI scope (`:238-278`, loop at `:247`; `RetryLimit` defaults to 5 at `MessageBusSettings.cs:95`, and
 the delay doubles from `RetryMinIntervalSeconds` up to `RetryMaxIntervalSeconds` through
 `BrokerTransportPolicies.RetryDelay`,
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:38`).
-Only when every retry has failed does `AfterRetriesExhausted` (`BrokerReceivePipeline.cs:181-202`)
-ask the transport for the next redelivery while one is left (`:187-191`), and dead-letter the message
-once they are spent (`:194-201`). Immediate retry is therefore innermost and delayed redelivery
-outside it by construction (`:121-129`), on every transport alike.
+Only when every retry has failed does `AfterRetriesExhausted` (`BrokerReceivePipeline.cs:210-231`)
+ask the transport for the next redelivery while one is left (`:216-221`), and dead-letter the message
+once they are spent (`:223-230`). Immediate retry is therefore innermost and delayed redelivery
+outside it by construction (`:142-150`), on every transport alike.
 
 Each transport only says how it delays a message, and declares any cap through
 `IBrokerTransport.MaxRedeliveryDelay`
@@ -94,7 +95,7 @@ Each transport only says how it delays a message, and declares any cap through
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:28-30`,
   `MaxDelaySeconds` at `:46`, declared at `:65`).
 
-The pipeline builds its intervals once (`BrokerReceivePipeline.cs:87`) through
+The pipeline builds its intervals once (`BrokerReceivePipeline.cs:97`) through
 `BrokerTransportPolicies.BuildRedeliveryIntervals(settings, maxRedeliveryDelay)`
 (`BrokerTransportPolicies.cs:76-86`), which drops non-positive entries (`:83`) and shortens every
 interval longer than the transport's cap to it (`:80`, `:85`). On SQS the framework default
@@ -107,11 +108,11 @@ transport rejects an interval at registration: an over-cap interval is clamped, 
 
 ### The dead-letter point makes an exhausted message visible
 When the retries and redeliveries are spent, `AfterRetriesExhausted` does exactly two things before
-it returns the dead-letter disposition (reason `handler-failed`, `BrokerReceivePipeline.cs:36`,
-`:201`): it writes one source-generated **Error**-level log line, "Integration event {EventType}
+it returns the dead-letter disposition (reason `handler-failed`, `BrokerReceivePipeline.cs:38`,
+`:230`): it writes one source-generated **Error**-level log line, "Integration event {EventType}
 (message {MessageId}) exhausted its retries and redeliveries and was dead-lettered from queue
-{Queue}: {Reasons}" (`:195`, template at `:347`), and it increments `broker.fault.count` tagged
-`event_type` and `queue` (`:196-199`). It never replays the failed message. That restraint is the
+{Queue}: {Reasons}" (`:224`, template at `:376`), and it increments `broker.fault.count` tagged
+`event_type` and `queue` (`:225-228`). It never replays the failed message. That restraint is the
 point: a dead-letter step that tried to recover would be a second, undocumented retry policy layered
 on the two that already exist.
 
@@ -119,8 +120,21 @@ The observation sits at the one place every delivery passes through, so it needs
 No separate fault consumer is registered
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/IBrokerConsumerBuilder.cs:10-13`),
 there is nothing per event type to opt into or out of, and every subscription a host declares is
-covered. The PostgreSQL receiver also counts a message it dead-letters at its delivery limit
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:28-29`).
+covered. The PostgreSQL receiver also logs at Error and counts a message it dead-letters at its
+delivery limit, a row claimed too many times without a decision, which never reaches the pipeline on
+that claim
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:28-29`,
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs:253-255`,
+`:280-295`).
+
+The pipeline's own Error log and counter increment report handler exhaustion, not every dead letter.
+The pipeline also dead-letters a message it refuses before any handler runs, with no retry and
+without incrementing `broker.fault.count`: an event the host does not consume (`unknown-event`,
+`BrokerReceivePipeline.cs:174-182`), a body that does not deserialize (`poison`, `:184-200`) and an
+event older than the host's inbox horizon (`past-inbox-horizon`, `:133-140`), each with one Warning
+(`:361-368`). A message whose origin does not verify while origin signing is enforced is also
+dead-lettered there (`origin-unverified`, `:125-131`), logged and counted by the signer on its own
+meter instead; [ADR-150](150-authenticated-origin-on-background-hops.md) owns when that happens.
 
 ### One meter, `MMCA.Common.Broker`
 `BrokerMetrics` (`BrokerMetrics.cs:20`) is an `internal static` class holding a single meter named
@@ -132,7 +146,7 @@ sweep, tagged `transport` and `queue`) and `broker.circuit.open.count` (`:66-69`
 `event_type`). It is one of the `MMCA.Common.*` meters, beside `MMCA.Common.Cqrs` and
 `MMCA.Common.Outbox` ([ADR-041](041-observability-and-telemetry.md)), and the name is duplicated as
 a literal in `MMCA.Common.Aspire`
-(`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:67`, a duplication the
+(`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:65`, a duplication the
 Infrastructure declaration records in its own doc comment at `BrokerMetrics.cs:11-13`) so the Aspire
 service defaults can subscribe to it without a package reference.
 
@@ -140,9 +154,9 @@ service defaults can subscribe to it without a package reference.
 `OutboxProcessor` holds a per-instance Polly `ResiliencePipeline`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:126`,
 built at `:261-272`) and wraps **exactly one call** in it: `state.Bus.PublishAsync(state.Event, ct)`
-inside `DeliverAsync` (in the `OutboxProcessor.Dispatch.cs` partial, `:185-207`, the `ExecuteAsync`
-at `:196-200`, the publish at `:198`). The branch for a domain event that is not an integration
-event (`IDomainEventDispatcher`, `:202-206`) is outside it, no database call is inside the delegate,
+inside `DeliverAsync` (in the `OutboxProcessor.Dispatch.cs` partial, `:189-211`, the `ExecuteAsync`
+at `:200-204`, the publish at `:202`). The branch for a domain event that is not an integration
+event (`IDomainEventDispatcher`, `:206-210`) is outside it, no database call is inside the delegate,
 and the intent is stated at the field (`OutboxProcessor.cs:111-125`, "never the database calls" at
 `:115`). The wrapped call is `IMessageBus.PublishAsync`, so
 what sits behind the breaker is whichever bus the host registers: the broker in a distributed host,
@@ -156,10 +170,10 @@ monolith reaches the breaker only when it runs the outbox, though: the outbox re
 `OutboxProcessor` is registered only when it is on (`DependencyInjection.cs:305-309`, registration at
 `:307`). In a monolith that enables the outbox, integration events pass through the breaker and only
 the non-integration domain-event branch is outside it. Both the field summary
-(`OutboxProcessor.cs:111-115`) and the inline comment at `OutboxProcessor.Dispatch.cs:191-195` ("Only
+(`OutboxProcessor.cs:111-115`) and the inline comment at `OutboxProcessor.Dispatch.cs:195-199` ("Only
 the IMessageBus publish is wrapped") describe that case: the broker hop with broker messaging, the
 in-process integration-event handlers on a monolith. The inline comment alone adds the consequence,
-that failing handlers can open the breaker too (`:193`); only the
+that failing handlers can open the breaker too (`:197`); only the
 pure domain-event branch is described as having "no transport to be dead".
 
 Its parameters live in `MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/BrokerResilienceDefaults.cs`
@@ -172,8 +186,8 @@ loop that re-leases and retries would multiply the attempt count without changin
 toward opening the circuit.
 
 **An open circuit is a rejection, not an attempt.** `BrokenCircuitException` is caught by the same
-`catch (Exception ex)` as any publish failure (`OutboxProcessor.Dispatch.cs:157`, after the
-shutdown-cancellation rethrow at `:148-155`) and handed to `ApplyDeliveryFailure` (call `:160`,
+`catch (Exception ex)` as any publish failure (`OutboxProcessor.Dispatch.cs:161`, after the
+shutdown-cancellation rethrow at `:152-159`) and handed to `ApplyDeliveryFailure` (call `:164`,
 defined at `OutboxProcessor.Retry.cs:22`), which does not increment `RetryCount` for it (`:34-38`)
 and so cannot dead-letter the row. It still records `LastError` (`:40-41`) and re-leases the row, but
 for about the break rather than a backoff keyed on a count it did not spend:
@@ -192,12 +206,12 @@ dead-letter about one row per five failed probes rather than every undelivered r
 The observability is unchanged: the run increments `broker.circuit.open.count`
 (`OutboxProcessor.Retry.cs:62-64`) and writes one `LogBrokerCircuitOpen` line naming the data source
 **per batch** rather than per message (latch at `OutboxProcessor.Dispatch.cs:101`, passed through
-`:160`, logged at `OutboxProcessor.Retry.cs:66-69`, defined at `OutboxProcessor.Log.cs:43-44`), and
+`:164`, logged at `OutboxProcessor.Retry.cs:66-69`, defined at `OutboxProcessor.Log.cs:43-44`), and
 the per-message retry log is skipped for those rows because the circuit branch returns first
 (`OutboxProcessor.Retry.cs:71`). A batch here is one `DispatchRowsAsync` pass
 (`OutboxProcessor.Dispatch.cs:89`), which `DispatchMessagesAsync` (`:56`) makes once (`:69`) over the
 rows claimed for one data-source target, and each row's outcome is persisted by `RecordOutcomeAsync`
-outside the `try` (`:170`). What the breaker buys in a distributed host is that it fails in
+outside the `try` (`:174`). What the breaker buys in a distributed host is that it fails in
 microseconds instead of a connection timeout, that the log volume during an outage is one line per
 batch instead of one per message, and that an outage does not drain the retry budget of rows that
 never reached the broker.
@@ -241,7 +255,7 @@ provider default.
 - **Redelivery belongs to the framework pipeline, not to a per-transport switch.** Each transport
   states only how it delays a message and how far ahead it can (`IBrokerTransport.MaxRedeliveryDelay`),
   while the retry, redelivery and dead-letter order is one piece of code
-  (`BrokerReceivePipeline.cs:181-202`). The ladder therefore means the same thing on every broker,
+  (`BrokerReceivePipeline.cs:210-231`). The ladder therefore means the same thing on every broker,
   and because RabbitMQ needs no plugin for it, the development broker runs the same ladder as
   production instead of a default-off variant an operator has to remember to turn on.
 - **Clamping to a broker's cap beats refusing to start.** An interval longer than SQS allows is
@@ -282,17 +296,28 @@ provider default.
 - **The dead-letter step observes and stops there.** `broker.fault.count` incrementing means a message
   is in the dead-letter location and will stay there until someone acts. Both applications alert on
   the Service Bus dead-letter sub-queue with a metric alert rather than on the counter (MMCA.ADC
-  `infra/main.bicep:806`, MMCA.Store `infra/main.bicep:577`), their outbox dead-letter log queries
-  exclude the receive pipeline's "Integration event ... was dead-lettered" line so one consumer
-  failure raises one alert (MMCA.ADC `infra/main.bicep:695-698`, MMCA.Store `infra/main.bicep:533-536`),
-  and both document the manual inspect, replay or discard procedure (MMCA.ADC
+  `infra/main.bicep:825`, MMCA.Store `infra/main.bicep:577`), their outbox dead-letter log queries
+  exclude the receive pipeline's "Integration event ... was dead-lettered" line so one message whose
+  handlers are exhausted raises one alert (MMCA.ADC `infra/main.bicep:708-711`, MMCA.Store
+  `infra/main.bicep:533-536`), and both document the manual inspect, replay or discard procedure (MMCA.ADC
   `infra/OPERATIONS.md:254`, MMCA.Store `infra/OPERATIONS.md:187`; see
   [ADR-062](062-slo-alerting-as-code.md)), but `broker.fault.count` itself drives no alert and no
   automated replay path is provided. The gap moved from invisible to visible-and-hand-actioned.
+- **A refused origin matches both dead-letter alerts.** The signer's Error line for an
+  `origin-unverified` message contains "dead-lettered" but starts "The origin of"
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs:234-237`),
+  so the outbox queries' exclusion, which covers only lines starting "Integration event" (MMCA.ADC
+  `infra/main.bicep:711`, MMCA.Store `infra/main.bicep:536`), does not skip it. Both applications
+  configure `Enforce` (MMCA.ADC `infra/main.bicep:2616`, MMCA.Store `infra/main.bicep:2184`), so by the
+  query text one refused broker message matches the outbox dead-letter alert as well as the broker
+  dead-letter metric alert.
 - **`BrokerMetrics` is `internal` and its meter name is written twice.** A consumer cannot reference
   the class to add its own instruments to the meter, and the `MMCA.Common.Aspire` copy of the name
-  (`Extensions.Telemetry.cs:67`) can drift from the Infrastructure declaration with no compiler error and
-  no test: the symptom would be a meter that exports nothing.
+  (`Extensions.Telemetry.cs:65`) can drift from the Infrastructure declaration with no
+  compiler error. An architecture test catches it instead: `FrameworkMeterExportTests`
+  (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkMeterExportTests.cs:18`,
+  `:29`) compares the meters the Common packages publish with the exported list in both directions,
+  so a mismatch fails the test run rather than surfacing as a meter that exports nothing.
 - **The breaker is per processor instance, so its state is not shared.** The pipeline is a per-instance
   field (`OutboxProcessor.cs:126`, rationale `:119-124`), so with N replicas the broker sees up to N
   independent circuits and the effective failure threshold is N times the configured one, the same
@@ -307,7 +332,7 @@ provider default.
   the failing type), incrementing `broker.circuit.open.count` (`OutboxProcessor.Retry.cs:62-64`) and
   writing the Warning "Message bus circuit is open for data source ..." (`OutboxProcessor.Log.cs:43`)
   although no broker exists. The source names this case (the field summary at
-  `OutboxProcessor.cs:111-115` and the comment at `OutboxProcessor.Dispatch.cs:191-195`), so
+  `OutboxProcessor.cs:111-115` and the comment at `OutboxProcessor.Dispatch.cs:195-199`), so
   the behavior is documented rather than incidental. A monolith on the default (outbox off) never
   reaches the breaker.
 - **Fifteen seconds of break can be worse than none for a slow broker.** With a 0.5 failure ratio over
@@ -655,6 +680,45 @@ per-batch loop, the failure path and the log declaration are cited in `OutboxPro
    `infra/main.bicep:577`, `:533-536` and both `infra/OPERATIONS.md` runbook headings (MMCA.ADC
    `:254`, MMCA.Store `:187`) are unchanged.
 
+## Revision (2026-12-18)
+Re-verified against current source. No decision changed: retry, redelivery and dead-lettering still
+run in that order in one receive pipeline on every transport, an exhausted message still gets one
+Error log and one `broker.fault.count` and is never replayed, and the outbox still holds a
+per-instance, breaker-only Polly pipeline around the `IMessageBus` publish. What moved is the meter
+drift Trade-off, which is now covered by a test, the stated scope of the dead-letter counter, and
+line layout.
+
+1. **The duplicated meter name is tested.** `FrameworkMeterExportTests`
+   (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkMeterExportTests.cs:18`,
+   `:29`) holds `FrameworkMeterNames`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:59`) equal to the meters the
+   Common packages publish, so the Trade-off no longer says drift has no test. There is still no
+   compiler error, and `BrokerMetrics` is still `internal`.
+2. **What the counter does not cover.** The Decision now says that `unknown-event`, `poison`,
+   `past-inbox-horizon` and `origin-unverified` messages are dead-lettered before any handler runs and
+   without incrementing `broker.fault.count`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:114-140`,
+   `:174-200`). The last of these is the consequence of
+   [ADR-150](150-authenticated-origin-on-background-hops.md), which is added to Related. The
+   PostgreSQL delivery limit is the one dead letter outside the pipeline that does increment it
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs:280-295`).
+3. **Alert overlap for a refused origin.** The one-failure-one-alert statement is limited to messages
+   whose handlers are exhausted, and a new Trade-off records that the signer's `origin-unverified`
+   Error line also matches both applications' outbox dead-letter queries
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs:234-237`,
+   MMCA.ADC `infra/main.bicep:711`, MMCA.Store `infra/main.bicep:536`).
+4. Anchors re-verified against current source: in `BrokerReceivePipeline.cs` the class summary
+   `:14-28`, `HandlerFailedReason` `:38`, intervals `:97`, consume-then-redeliver order `:142-150`,
+   `AfterRetriesExhausted` `:210-231` (redelivery `:216-221`, dead-letter `:223-230`, log `:224`,
+   counter `:225-228`), `ConsumeWithRetryAsync` `:238-278` (loop `:247`) and the Error template
+   `:376`; the `MMCA.Common.Broker` literal at `Extensions.Telemetry.cs:65`; in
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs`
+   the shutdown rethrow `:152-159`, `catch (Exception ex)` `:161`, `ApplyDeliveryFailure` call `:164`,
+   `RecordOutcomeAsync` `:174` and `DeliverAsync` `:189-211` (comment `:195-199`, failing handlers
+   `:197`, `ExecuteAsync` `:200-204`, publish `:202`, domain-event branch `:206-210`); and the MMCA.ADC
+   `brokerDeadLetterAlert` at `infra/main.bicep:825` with the outbox dead-letter exclusion at
+   `:708-711`.
+
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the outbox publish leg this breaker wraps, and the retry,
 jittered backoff and dead-lettering that real publish failures and failed half-open probes still use; an open circuit re-leases the row without spending a retry),
@@ -673,4 +737,6 @@ Service Bus dead-letter sub-queue, MMCA.ADC also on `broker.circuit.open.count`,
 `broker.fault.count` drives no alert), [ADR-070](070-fail-fast-configuration-contract.md) (the validation chain
 `RedeliveryIntervalsSeconds` sits outside of),
 [ADR-054](054-saga-compensation-and-reconciliation.md) (the reconciliation backstop for the work a
-poison message never completed, which is what a fault log line ultimately points an operator at).
+poison message never completed, which is what a fault log line ultimately points an operator at),
+[ADR-150](150-authenticated-origin-on-background-hops.md) (authenticated origin on background hops:
+a broker message whose origin is refused is dead-lettered before its handlers run).

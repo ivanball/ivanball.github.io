@@ -55,6 +55,9 @@ Revised 2026-12-08: the `apphost-testing` job is a required merge check on MMCA.
 only a blocking job, and every Aspire package entry reads 17.0.1 while the shared `aspire-cli`
 action still installs CLI 17.0.0; anchors are refreshed (see Revision (2026-12-08)).
 
+Revised 2026-12-18: ADC's outage workflow takes the `aspire-cli` action at the v1.343.0 release
+commit, and anchors are refreshed (see Revision (2026-12-18)).
+
 ## Context
 The AppHost is the only file that states how a whole stack fits together: which project resources
 exist, which database each one owns, which broker they share, where JWKS discovery points, and the
@@ -388,7 +391,7 @@ Six shapes were weighed. Five rejections are properties the package keeps; the s
   outage drain, so the base carries `AssertOutboxDrainedAsync` over a virtual SQL Server count, the
   engine both the sample and ADC hold that outbox on
   (`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests/SampleOutageAppHostFixture.cs:15-18`;
-  `MMCA.ADC/Tests/Integration/MMCA.ADC.AppHost.OutageTests/AdcOutageAppHostFixture.cs:21-31`), and
+  `MMCA.ADC/Tests/Integration/MMCA.ADC.AppHost.OutageTests/AdcOutageAppHostFixture.cs:22-32`), and
   leaves every other engine to an override (decision 11). The engine-agnostic HTTP signal still does
   not exist.
 
@@ -436,17 +439,17 @@ Six shapes were weighed. Five rejections are properties the package keeps; the s
   in each consumer's `Directory.Packages.props` moves together at the next release
   ([ADR-016](016-lockstep-versioning-masstransit-pin.md)).
 - **Aspire versions are now coupled in one more place.** `Aspire.Hosting.Testing` is pinned at the
-  same 17.0.1 as every other Aspire entry (`MMCA.Common/Directory.Packages.props:484`, against
-  `Aspire.Hosting` at `:475`, with the same-version comment at `:480-483`), because the
+  same 17.0.1 as every other Aspire entry (`MMCA.Common/Directory.Packages.props:490`, against
+  `Aspire.Hosting` at `:481`, with the same-version comment at `:486-489`), because the
   testing host builds the application model the AppHost package produces; a version split between
   them is a model mismatch rather than an upgrade. The C# AppHost packages
-  `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet` sit on the same version (`:489-490`, the
-  comment at `:485-488`), and the Aspire CLI the `apphost-testing` job installs to build the sample
+  `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet` sit on the same version (`:495-496`, the
+  comment at `:491-494`), and the Aspire CLI the `apphost-testing` job installs to build the sample
   AppHost is meant to be one more copy of that version: the shared `aspire-cli` action holds it
   with its SHA-512 and instructs bumping both together with the Aspire packages
   (`MMCA.Common/.github/actions/aspire-cli/action.yml:12-13`). Today that rule is not met: the
   action's default and pinned pair still read 17.0.0 (`:22`, `:28`, `:47-48`) against the 17.0.1
-  packages. ADC's outage workflow takes the same action pinned to the v1.340.0 commit
+  packages. ADC's outage workflow takes the same action pinned to the v1.343.0 commit
   (`MMCA.ADC/.github/workflows/apphost-tests.yml:75-76`).
 
 ## Revision (2026-10-01)
@@ -796,6 +799,25 @@ merge-check status, the Aspire version, the ADC action pin, and the anchors.
    `:1097-1124` and the outage project at `:1120-1123`; ADC's `MMCA.Common.Testing.Aspire` pin
    (`MMCA.ADC/Directory.Packages.props:192`), which moves with every `MMCA.Common.*` release and
    still ships the outage base.
+
+## Revision (2026-12-18)
+Re-verified against current source. No decision or rationale changed: every Aspire package entry
+still reads 17.0.1, the shared `aspire-cli` action still defaults to CLI 17.0.0
+(`MMCA.Common/.github/actions/aspire-cli/action.yml:22`), and the `apphost-testing` job is still a
+required merge check (`MMCA.Common/AGENTS.md:37`). What moved is ADC's action pin and the anchors.
+
+1. **ADC takes the `aspire-cli` action at the v1.343.0 commit**, in its outage workflow
+   (`MMCA.ADC/.github/workflows/apphost-tests.yml:75-76`), in `deploy.yml`'s `integration-tests` job
+   (`MMCA.ADC/.github/workflows/deploy.yml:1095`) and in `e2e.yml`'s `e2e` job
+   (`MMCA.ADC/.github/workflows/e2e.yml:227-228`). Trade-offs now gives that commit for the outage
+   workflow.
+2. Anchors re-verified against current source: `Aspire.Hosting` at
+   `MMCA.Common/Directory.Packages.props:481`, `Aspire.Hosting.Testing` at `:490` with the
+   same-version comment at `:486-489`, and `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet` at
+   `:495-496` with their comment at `:491-494` (Trade-offs); ADC's SQL Server container and Identity
+   database resource names at
+   `MMCA.ADC/Tests/Integration/MMCA.ADC.AppHost.OutageTests/AdcOutageAppHostFixture.cs:22-32`
+   (Rationale). The anchors inside earlier revisions stay as written.
 
 ## Related
 [ADR-098](098-aspire-orchestration-not-testing-or-dashboards.md) (the orchestration posture this tier

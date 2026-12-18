@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -269,7 +270,9 @@
           <code>Application:Namespace</code> explicitly and fails at startup without it, the endpoint-prefix keys are gone,
           ADC and Store share one namespace across their services, and the Redis counter store is recorded as
           a namespaced keyspace; anchors refreshed. Revised 2026-12-08: anchors refreshed after the
-          Common CHANGELOG and <code>DependencyInjection.cs</code> lines moved.</p>
+          Common CHANGELOG and <code>DependencyInjection.cs</code> lines moved. Revised 2026-12-18: anchors
+          refreshed after Common v1.343.0 moved the broker-messaging and rate-limiting lines and new
+          release entries moved the CHANGELOG lines.</p>
           <h2 id="context">Context</h2>
           <p>Several framework subsystems write into infrastructure that more than one deployed application can
           point at: Redis (distributed cache entries, distributed-lock keys, fixed-window counters,
@@ -287,7 +290,7 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:74-79</code>).
           On one broker the same shape puts two applications&#39; publishers and consumers on the same topics,
           which is why every topic carries the namespace
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:86-88</code>).</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:89-91</code>).</p>
           <p>Until now the decision lived only as revision lines spread across the ADRs that own each keyspace
           (see Related). This record states it once.</p>
           <h2 id="decision">Decision</h2>
@@ -363,9 +366,9 @@
           <code>AddRedisOutputCaching</code>; neither consumer calls it directly.</li>
           <li><strong>Distributed rate-limit counters.</strong> <code>RateLimitKeyNamespace</code> uses <code>Cache:KeyPrefix</code> without its
           trailing colon when set, otherwise the resolved namespace
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:221-227</code>,
-          the <code>Resolve</code> call at <code>:225</code>), and qualifies each Redis counter key as
-          <code>{namespace}:{scope}:{key}</code> (<code>:309</code>).</li>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:180-186</code>,
+          the <code>Resolve</code> call at <code>:184</code>), and qualifies each Redis counter key as
+          <code>{namespace}:{scope}:{key}</code> (<code>:268</code>).</li>
           <li><strong>SignalR Redis backplane.</strong> When a <code>redis</code> connection string is present, the backplane
           <code>ChannelPrefix</code> is the resolved namespace
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:80-82</code>).
@@ -373,21 +376,21 @@
           <li><strong>Broker topic names (the broker exception).</strong> Every topic is <code>{namespace}-{event name}</code> in kebab
           case (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerNaming.cs:36-42</code>),
           built from the namespace <code>AddBrokerMessaging</code> resolves and passes to <code>BrokerTopology</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:90</code>,
-          <code>:94-97</code>). For a broker transport the namespace must be explicit: <code>EnsureApplicationNamespaceConfigured</code>
-          throws at registration when <code>Application:Namespace</code> is blank (<code>DependencyInjection.Messaging.cs:89</code>,
-          <code>:285-296</code>), because the fallback, the host&#39;s own application name, differs per service and would
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:93</code>,
+          <code>:97-100</code>). For a broker transport the namespace must be explicit: <code>EnsureApplicationNamespaceConfigured</code>
+          throws at registration when <code>Application:Namespace</code> is blank (<code>DependencyInjection.Messaging.cs:92</code>,
+          <code>:304-315</code>), because the fallback, the host&#39;s own application name, differs per service and would
           put one application&#39;s publishers and consumers on different topics (<code>ApplicationNamespace.cs:28-33</code>).
           Queue names are not namespaced: a host&#39;s queue is <code>MessageBus:QueueName</code>, otherwise its kebab-case
           application name with a trailing <code>-service</code> removed (<code>BrokerNaming.cs:53</code>;
-          <code>DependencyInjection.Messaging.cs:96</code>). No broker-specific prefix key exists.</li>
+          <code>DependencyInjection.Messaging.cs:99</code>). No broker-specific prefix key exists.</li>
           <li><strong>When to set the override.</strong> Set <code>Application:Namespace</code> when hosts of the SAME application must
           share a keyspace (a web head and a worker draining one backplane, or every service of one
           application on a broker, which must carry the same value), and keep it different between
           applications (<code>ApplicationNamespace.cs:23-33</code>). The subsystem keys remain for pinning narrower
           scopes: <code>Cache:KeyPrefix</code> (<code>CacheKeyPrefix.cs:35-45</code>) pins five Redis keyspaces together, the cache,
           lock and counter-store keys (<code>CacheKeyPrefix.cs:120-124</code>), the rate-limit counters
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:223-226</code>) and the output-cache <code>InstanceName</code>
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:182-185</code>) and the output-cache <code>InstanceName</code>
           (<code>DependencyInjection.Caching.cs:80</code>), so services that share one namespace for the broker can still
           keep separate Redis keyspaces. With no <code>Jwt:Audience</code> configured it pins the cross-service
           cache keys as well, since they fall back to the same namespace (<code>CacheKeyPrefix.cs:157-160</code>). It
@@ -429,7 +432,7 @@
           setting; the collision that the default used to permit was silent. A broker host is the deliberate
           exception: that per-host default would split one application&#39;s topics and lose its cross-service
           events without an error, so a broker transport refuses to start without an explicit value
-          (<code>ApplicationNamespace.cs:28-33</code>, <code>DependencyInjection.Messaging.cs:89</code>), trading the
+          (<code>ApplicationNamespace.cs:28-33</code>, <code>DependencyInjection.Messaging.cs:92</code>), trading the
           zero-configuration default for a loud startup failure.</li>
           <li><strong>Sharing is the deliberate act.</strong> Two hosts of one application that must cooperate (a backplane
           they both drain, a lock both contend on, topics both publish and consume) are the case that needs
@@ -444,14 +447,14 @@
           <li><strong>Adopting the default renames resources.</strong> Cache and lock keys gain a prefix (a cold cache after
           deploy) and the backplane moves channel; the SEC-Common-53 CHANGELOG entry tells hosts to set
           <code>Application:Namespace</code> where two hosts of one application must share a keyspace
-          (<code>MMCA.Common/CHANGELOG.md:4028-4035</code>). Output-cache entries and tag keys gain the same prefix, so
-          the output cache also starts cold on the first deploy (<code>MMCA.Common/CHANGELOG.md:1665</code>). Broker
+          (<code>MMCA.Common/CHANGELOG.md:4136-4143</code>). Output-cache entries and tag keys gain the same prefix, so
+          the output cache also starts cold on the first deploy (<code>MMCA.Common/CHANGELOG.md:1773</code>). Broker
           entity names come from <code>BrokerNaming</code> (topics carry the namespace, queues take
           <code>MessageBus:QueueName</code>), and existing entities under other names are not reused, so a deployment
-          drains or republishes across a rename (<code>MMCA.Common/CHANGELOG.md:650</code>).</li>
+          drains or republishes across a rename (<code>MMCA.Common/CHANGELOG.md:758</code>).</li>
           <li><strong>A broker host fails at startup without the namespace.</strong> Any provider other than <code>InProcess</code>
-          throws at registration when <code>Application:Namespace</code> is unset (<code>DependencyInjection.Messaging.cs:285-296</code>;
-          <code>MMCA.Common/CHANGELOG.md:656</code>), so a service that relied on the per-service fallback to keep its
+          throws at registration when <code>Application:Namespace</code> is unset (<code>DependencyInjection.Messaging.cs:304-315</code>;
+          <code>MMCA.Common/CHANGELOG.md:764</code>), so a service that relied on the per-service fallback to keep its
           cache and lock keys apart from its siblings sets <code>Cache:KeyPrefix</code> per service instead.</li>
           <li><strong>Two hosts of one application need the override.</strong> If they run under different application
           names, the default separates keyspaces that are meant to be shared, so a backplane message or a
@@ -462,8 +465,8 @@
           (<code>DependencyInjection.Notifications.cs:80</code>), so it reads the name from the <code>applicationName</code>
           configuration key (<code>ApplicationNamespace.cs:47</code>, <code>:68-72</code>) and depends on the host having
           populated it; a host that leaves the key unset and sets no <code>Application:Namespace</code> resolves to
-          <code>app</code> there. The broker call site also passes no environment (<code>DependencyInjection.Messaging.cs:90</code>),
-          but it cannot reach the fallback, because it refuses a blank <code>Application:Namespace</code> first (<code>:89</code>).</li>
+          <code>app</code> there. The broker call site also passes no environment (<code>DependencyInjection.Messaging.cs:93</code>),
+          but it cannot reach the fallback, because it refuses a blank <code>Application:Namespace</code> first (<code>:92</code>).</li>
           <li><strong>The cross-service keyspace is only as distinct as the audience.</strong> With an audience configured
           and no <code>Cache:CrossServiceKeyPrefix</code>, the namespace is the sanitized audience plus <code>:</code>
           (<code>CacheKeyPrefix.cs:157-160</code>), so two applications configured with the same <code>Jwt:Audience</code> on one
@@ -641,6 +644,23 @@
           <code>Application:Namespace</code> throws at registration). The earlier Revisions&#39; anchors record those passes
           as written.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The resolver, its precedence and sanitization, and every
+          covered keyspace behave as recorded in the Revision (2026-12-06). Only line anchors moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source:
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs</code> context
+          <code>:86-88</code> -&gt; <code>:89-91</code>, the <code>EnsureApplicationNamespaceConfigured</code> call <code>:89</code> -&gt; <code>:92</code> and its
+          definition <code>:285-296</code> -&gt; <code>:304-315</code>, the <code>Resolve</code> call <code>:90</code> -&gt; <code>:93</code>, <code>BrokerTopology</code>
+          <code>:94-97</code> -&gt; <code>:97-100</code>, the queue name <code>:96</code> -&gt; <code>:99</code>;
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs</code>
+          <code>RateLimitKeyNamespace</code> <code>:221-227</code> -&gt; <code>:180-186</code> (<code>Resolve</code> <code>:225</code> -&gt; <code>:184</code>, override
+          <code>:223-226</code> -&gt; <code>:182-185</code>), counter key <code>:309</code> -&gt; <code>:268</code>; <code>MMCA.Common/CHANGELOG.md:4028-4035</code> -&gt;
+          <code>:4136-4143</code> (SEC-Common-53), <code>:1665</code> -&gt; <code>:1773</code> (output cache starts cold), <code>:650</code> -&gt; <code>:758</code>
+          (broker entity names from <code>BrokerNaming</code>, drain or republish on cutover), <code>:656</code> -&gt; <code>:764</code> (a
+          broker host without <code>Application:Namespace</code> throws at registration). The earlier Revisions&#39;
+          anchors record those passes as written.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <ul>
           <li><a href="019-rate-limiting.html">ADR-019</a> (Layered Rate Limiting): owns the distributed rate-limit counter
@@ -679,6 +699,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

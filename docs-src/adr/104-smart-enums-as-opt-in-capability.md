@@ -32,6 +32,8 @@ baseline, so the shipped surface is eighteen declarations now rather than once t
 lands (Decision points 12 and 13, Trade-offs), and anchors are refreshed.
 Revised 2026-12-08: anchors refreshed after the Shared public-API baseline grew; the eighteen
 shipped declarations are unchanged.
+Revised 2026-12-18: anchors refreshed after the Shared and Infrastructure public-API baselines and
+`AddAPI` moved; the eighteen shipped declarations are unchanged.
 
 ## Context
 A bounded set of named values shows up everywhere in this workspace: the state that triggered a
@@ -121,8 +123,8 @@ whose members need behavior or data, and nothing in the framework pushes a consu
    `[JsonConverter]` off the type being converted without walking base types, so the attribute on
    the base (`:72`) covers only a member typed as the base. `AddAPI` adds the factory to
    `JsonSerializerOptions.Converters`
-   (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:62`, rationale at
-   `:59-61`), beside the `StronglyTypedIdJsonConverterFactory` registration (`:68`), so a concrete
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:63`, rationale at
+   `:60-62`), beside the `StronglyTypedIdJsonConverterFactory` registration (`:69`), so a concrete
    enumeration serializes by name across every host that calls `AddAPI` with no per-type attribute.
    `Currency` takes the other route: it carries its converter as a type attribute
    (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Financial/Currency.cs:15`), so `AddAPI`
@@ -131,7 +133,7 @@ whose members need behavior or data, and nothing in the framework pushes a consu
 8. **XML rides the DataContract attributes already on the type.** The base is `[DataContract]`
    (`Enumeration.cs:71`) with `[DataMember(Order = 1)] Name` (`:100`) and
    `[DataMember(Order = 2)] Value` (`:104`), and `AddAPI` registers
-   `AddXmlDataContractSerializerFormatters()` (`DependencyInjection.cs:70`).
+   `AddXmlDataContractSerializerFormatters()` (`DependencyInjection.cs:71`).
 
 9. **Persistence is a plain `int` column by default, or the member name where the column already
    holds names.**
@@ -188,10 +190,10 @@ whose members need behavior or data, and nothing in the framework pushes a consu
 
 12. **The surface is frozen public API.** Every member of the base and the factory is in
     `MMCA.Common.Shared`'s shipped baseline
-    (`MMCA.Common/Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:980-985`, `:1339-1343`,
-    `:1656-1658`), and the two converters are in Infrastructure's
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:477-480`): the name
-    converter shipped with v1.289.0 (`:477-478`). The removed `NullableEnumerationValueConverter`
+    (`MMCA.Common/Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:980-985`, `:1340-1344`,
+    `:1657-1659`), and the two converters are in Infrastructure's
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:499-502`): the name
+    converter shipped with v1.289.0 (`:499-500`). The removed `NullableEnumerationValueConverter`
     is gone from that baseline, and Infrastructure's `PublicAPI.Unshipped.txt` carries no
     `*REMOVED*` entry, so the removal is promoted. Under
     ADR-015's RS0016/RS0017 gate, removing or reshaping any of it is a reviewable text diff and a
@@ -224,7 +226,7 @@ whose members need behavior or data, and nothing in the framework pushes a consu
     (each target-model snapshot carries it unchanged, for example
     `20261130191802_InboxConsumerAndOutboxDeadLetters.Designer.cs:499`). Within MMCA.Common,
     the only code that references it is the base file itself, the EF converters, the `AddAPI`
-    registration of its JSON converter factory (`DependencyInjection.cs:19`, `:62`) and the three
+    registration of its JSON converter factory (`DependencyInjection.cs:20`, `:63`) and the three
     test files.
     Everywhere else it appears only as text, in comments and in one `SuppressMessage`
     justification string, as the precedent the strongly typed identifiers and the entity base cite
@@ -247,7 +249,7 @@ whose members need behavior or data, and nothing in the framework pushes a consu
   (`EnumerationValueConverter.cs:9-11`).
 - **A converter factory beats per-type attributes.** Registering the factory once in `AddAPI` means
   a consumer's concrete enumeration is correct by default across every endpoint, instead of being
-  correct only where someone remembered the attribute (`DependencyInjection.cs:59-62`).
+  correct only where someone remembered the attribute (`DependencyInjection.cs:60-63`).
 - **`Result` lookups match the rest of the framework.** `FromValue`/`FromName` returning
   `Result<TEnumeration>` (`Enumeration.cs:121`, `:142`) keeps parsing a value rather than an
   exception, which is ADR-013's posture and what every `Create` factory on a value object already
@@ -269,8 +271,8 @@ whose members need behavior or data, and nothing in the framework pushes a consu
   fails a build when a set that would benefit from behavior stays a `switch`, and nothing fails when
   a trivial set is declared as a smart enumeration.
 - **Public API surface with one consumer.** Eighteen declarations across two packages, fourteen in
-  Shared (`Shared/PublicAPI.Shipped.txt:980-985`, `:1339-1343`, `:1656-1658`) and four in
-  Infrastructure (`Infrastructure/PublicAPI.Shipped.txt:477-480`), are frozen under ADR-015 and can only be removed
+  Shared (`Shared/PublicAPI.Shipped.txt:980-985`, `:1340-1344`, `:1657-1659`) and four in
+  Infrastructure (`Infrastructure/PublicAPI.Shipped.txt:499-502`), are frozen under ADR-015 and can only be removed
   as a breaking change, the way the nullable converter was.
 - **The JSON attribute does not inherit.** A concrete enumeration serialized outside `AddAPI`'s
   options (a hand-built `JsonSerializerOptions`, a `System.Text.Json` call in a test or a tool)
@@ -499,6 +501,21 @@ are re-pointed in Decision point 12 and the Trade-offs.
    `MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ErrorType.cs:24` and
    `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSigningAlgorithm.cs:23`; that
    revision's anchors stay as written.
+
+## Revision (2026-12-18)
+Re-verified against current source. No decision, rationale, count or adoption changed: the shipped
+surface is still eighteen declarations (fourteen in Shared, four in Infrastructure) and `AddAPI`
+registers the same two converter factories. Only anchors moved, and they are re-pointed in Decision
+points 7, 8, 12 and 13, the Rationale and the Trade-offs.
+
+1. Anchors re-verified against current source: Infrastructure
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:499-502` (name
+   converter `:499-500`, integer converter `:501-502`); Shared
+   `MMCA.Common/Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:980-985` (unchanged),
+   `:1340-1344` (the five overrides), `:1657-1659` (the static `All`, `FromName`, `FromValue`);
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:20` (alias), `:60-62`
+   (rationale comment), `:63` (enumeration factory registration), `:69`
+   (`StronglyTypedIdJsonConverterFactory`), `:71` (`AddXmlDataContractSerializerFormatters()`).
 
 ## Related
 [ADR-037](037-field-level-encryption-at-rest.md) (the precedent for recording a shipped, tested and

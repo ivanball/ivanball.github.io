@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -279,11 +280,12 @@
           accept-list sentence is corrected in place.
           Revised 2026-12-02: two more first-party composite actions, <code>aspire-cli</code> and <code>gitleaks-install</code>, each install one exact tool release verified against a pinned digest; the <code>freshness-gate</code> input <code>failure-key-job-prefix</code> is recorded in ADR-064 (see the Revision below).
           Revised 2026-12-06: the SBOM is now attested together with the packages and attached to the GitHub release by a <code>github-release</code> job, the accept-list is described as empty throughout (Rationale and Trade-offs still named the retired Pkcs pair), the comment-proofing of the audit accept-list is stated at its actual line-based scope, and <code>lint-workflows</code> is recorded as the eighth first-party action (see the Revision below).
-          Revised 2026-12-08: <code>license-scan</code> (added in 1.339.0) is recorded as the ninth first-party action, a fail-closed licence allow-list gate that CI runs beside the audit, the local-path <code>uses:</code> lines number ten, and the CHANGELOG anchors are refreshed after the v1.339.0 to v1.341.0 releases (see the Revision below).</p>
+          Revised 2026-12-08: <code>license-scan</code> (added in 1.339.0) is recorded as the ninth first-party action, a fail-closed licence allow-list gate that CI runs beside the audit, the local-path <code>uses:</code> lines number ten, and the CHANGELOG anchors are refreshed after the v1.339.0 to v1.341.0 releases (see the Revision below).
+          Revised 2026-12-18: anchors refreshed after the v1.342.0 to v1.346.0 releases.</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common is a published framework: on every <code>v*</code> tag (release.yml:3-5) it packs its NuGet packages
-          and pushes them to both GitHub Packages (release.yml:232-235) and nuget.org through OIDC trusted
-          publishing (release.yml:237-257), where the two production apps and the reference seed consume
+          and pushes them to both GitHub Packages (release.yml:234-237) and nuget.org through OIDC trusted
+          publishing (release.yml:239-259), where the two production apps and the reference seed consume
           them. A published framework is a supply-chain amplifier: a vulnerable, substituted, or unreproducible
           dependency does not stay in one repo, it ships downstream to every consumer. Rubric §32 (Dependency &amp;
           Supply-Chain Management) is weighted higher for exactly this reason: its default weight rises to 3 for
@@ -308,9 +310,9 @@
           software bill of materials for the whole solution (action.yml:70). It then fails the release
           (<code>exit 1</code>) when the BOM file is missing or empty (<code>test -s &quot;$bom&quot;</code>, action.yml:72) or lists zero
           components (action.yml:73-75), and the upload step sets <code>if-no-files-found: error</code>
-          (release.yml:169-174). <code>pack-maui</code> runs the same action over <code>./sbom-maui</code> (release.yml:421-429)
-          with its own upload (release.yml:431-436). The step runs as a blocking gate (release.yml:157-160),
-          and both publish jobs need both pack jobs (release.yml:186, :449), so no packages are pushed
+          (release.yml:169-174). <code>pack-maui</code> runs the same action over <code>./sbom-maui</code> (release.yml:423-431)
+          with its own upload (release.yml:433-438). The step runs as a blocking gate (release.yml:157-160),
+          and both publish jobs need both pack jobs (release.yml:186, :451), so no packages are pushed
           unless both SBOM gates passed. Each publish job attests its SBOM together with its packages, and
           a <code>github-release</code> job attaches both SBOMs to the GitHub release (see Trade-offs).</p>
           </li>
@@ -318,15 +320,15 @@
           repo-wide (Directory.Build.props:20), so each project records its full resolved transitive graph in
           a committed <code>packages.lock.json</code> (for example Source/Core/MMCA.Common.Domain/packages.lock.json).
           Restore in CI and in the release pack jobs runs against that committed graph in locked mode
-          (ci.yml:149, :244, release.yml:117, :399), so the versions CI vets and the release packs are the
+          (ci.yml:149, :244, release.yml:117, :401), so the versions CI vets and the release packs are the
           ones on record.</p>
           </li>
           <li><p><strong>CI fails on any non-suppressed vulnerable package.</strong> The audit step calls the shared
           <code>nuget-vulnerability-audit</code> composite action in CI&#39;s <code>build-and-test-checks</code> job (ci.yml:246-257;
           skipped with the rest of the code steps on a docs-only change, ci.yml:247), and the release <code>pack</code>
           job runs the same action (release.yml:131-136) before Test (release.yml:146) and Pack
-          (release.yml:152), as does <code>pack-maui</code> over its own project graph (release.yml:403-408) before
-          its Build (release.yml:411-414) and Pack (release.yml:416-419), so an
+          (release.yml:152), as does <code>pack-maui</code> over its own project graph (release.yml:405-410) before
+          its Build (release.yml:413-416) and Pack (release.yml:418-421), so an
           advisory published between the PR run and the tag also stops the push. The action runs <code>dotnet list &lt;solution&gt; package --vulnerable --include-transitive</code>
           (.github/actions/nuget-vulnerability-audit/action.yml:54) and fails the build (<code>exit 1</code>) on any
           vulnerable-package row (action.yml:86-92). Accepted advisories are the sole
@@ -347,16 +349,16 @@
           GHSA-2fmv-rv2c-59x7), added in 1.286.0, left in 1.318.0 together with the direct Pkcs pin, because
           Microsoft.Data.SqlClient 7.1.2, Aspire.Hosting.SqlServer 17.0.0 and Microsoft.AspNetCore.OpenApi now
           require patched versions themselves and the restore audit is clean on both framework lines
-          (CHANGELOG.md:625 under header :611). An empty list stays a handled case, not an error: the action reports <code>&lt;none&gt;</code>
+          (CHANGELOG.md:733 under header :719). An empty list stays a handled case, not an error: the action reports <code>&lt;none&gt;</code>
           as the accepted set (action.yml:85), skips the filter (action.yml:87-89), and so fails on every
           vulnerable row (action.yml:90-91). The five <code>SixLabors.ImageSharp</code> 3.1.12 entries that preceded
           the Pkcs pair were removed in 1.258.0 when image normalization stopped depending on ImageSharp
-          (CHANGELOG.md:1716 under header :1712); see the 2026-10-25 Revision. The earlier SQLite advisory GHSA-2m69-gcr7-jv3q
+          (CHANGELOG.md:1824 under header :1820); see the 2026-10-25 Revision. The earlier SQLite advisory GHSA-2m69-gcr7-jv3q
           (CVE-2025-6965) was suppressed from 2026-06-19 while SQLitePCLRaw shipped no patched build, then
           replaced on 2026-07-20 by a direct <code>SQLitePCLRaw.bundle_e_sqlite3</code> pin. That pin is retired too:
           1.307.0 removed it, together with the MessagePack, SSH.NET and System.Formats.Cbor security pins,
           because upstream now floors a patched build (EF Core Sqlite floors SQLitePCLRaw 2.1.13, past the
-          vulnerable range; CHANGELOG.md:900 under header :869), and no <code>.props</code>, <code>.csproj</code> or <code>.targets</code>
+          vulnerable range; CHANGELOG.md:1008 under header :977), and no <code>.props</code>, <code>.csproj</code> or <code>.targets</code>
           file in MMCA.Common references SQLitePCLRaw today. This complements the build-time audit:
           <code>NuGetAudit</code> with <code>NuGetAuditMode=all</code> (Directory.Build.props:21-22)
           under repo-wide <code>TreatWarningsAsErrors</code> (Directory.Build.props:19) already promotes an advisory to a
@@ -396,25 +398,25 @@
           <ul>
           <li><strong>The packages and the SBOM are attested; the release asset comes last.</strong> Both publish jobs
           download the packages and the SBOM their pack job handed on (release.yml:200-212 in <code>publish</code>,
-          :462-472 in <code>publish-maui</code>) and attach a signed SLSA build-provenance attestation to every
+          :464-474 in <code>publish-maui</code>) and attach a signed SLSA build-provenance attestation to every
           <code>.nupkg</code> and to the BOM through <code>actions/attest-build-provenance</code>, whose <code>subject-path</code> names
-          both (release.yml:217-222, :477-482). The SBOM gate proves a bill of materials exists for each
+          both (release.yml:217-222, :479-484). The SBOM gate proves a bill of materials exists for each
           release (.github/actions/cyclonedx-sbom/action.yml:72-75) and hands its path to the job
           (action.yml:76); a separate Upload SBOM step in each pack job stores it as a workflow artifact
-          (release.yml:169-174 in <code>pack</code>, :431-436 in <code>pack-maui</code>), and neither upload sets
-          <code>retention-days</code>. A <code>github-release</code> job that needs both publish jobs (release.yml:266-267)
-          downloads both BOMs (:279-284), refuses to create the release unless exactly two are present
-          (:315-320), and attaches them as release assets (:321), so the SBOM outlives the artifact
+          (release.yml:169-174 in <code>pack</code>, :433-438 in <code>pack-maui</code>), and neither upload sets
+          <code>retention-days</code>. A <code>github-release</code> job that needs both publish jobs (release.yml:268-269)
+          downloads both BOMs (:281-286), refuses to create the release unless exactly two are present
+          (:317-322), and attaches them as release assets (:323), so the SBOM outlives the artifact
           retention. Two limits remain: the attachment runs only after the irreversible registry pushes, and
-          a re-run on a tag whose release already exists skips the job&#39;s work (:299-302), so a release
+          a re-run on a tag whose release already exists skips the job&#39;s work (:301-304), so a release
           created by other means carries no BOM. Nothing in the pipeline forces a consumer to run
           <code>gh attestation verify</code> before restoring a package.</li>
           <li><strong>Accept-list drift is possible.</strong> A <code>NuGetAuditSuppress</code> entry silences the audit for that id until
           someone removes it, and its accompanying rationale comment is a review reminder, not an automated
           expiry. The list is empty today (Directory.Build.props:68-69), but the last two entries (the
-          <code>net11.0</code> Pkcs pair) left in 1.318.0 together with the direct pin (CHANGELOG.md:625), and the five
+          <code>net11.0</code> Pkcs pair) left in 1.318.0 together with the direct pin (CHANGELOG.md:733), and the five
           ImageSharp entries before them left only because the package itself left the graph
-          (CHANGELOG.md:1716), not because anything checked a removal condition.</li>
+          (CHANGELOG.md:1824), not because anything checked a removal condition.</li>
           <li><strong>Audit granularity is text-matched.</strong> The audit action matches vulnerable rows and <code>GHSA-*</code> ids by
           parsing tool output (.github/actions/nuget-vulnerability-audit/action.yml:82-91). It is deliberately simple and depends on the <code>dotnet list</code>
           output shape rather than a structured feed.</li>
@@ -873,6 +875,36 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The four controls are unchanged: the CycloneDX SBOM hard gate in
+          both pack jobs, committed lock files restored in locked mode, the fail-closed audit that re-applies
+          the single <code>NuGetAuditSuppress</code> accept-list (still empty, <code>MMCA.Common/Directory.Build.props:65-69</code>),
+          and nuget.org-only source mapping. The roster of nine first-party actions and the ten local-path
+          <code>uses:</code> lines hold too. Only anchors moved: in <code>release.yml</code> from the GitHub Packages push in
+          <code>publish</code> onward, and in <code>CHANGELOG.md</code>.</p>
+          <ol>
+          <li>Anchors re-verified against current source:<ul>
+          <li><code>MMCA.Common/.github/workflows/release.yml</code>: <code>publish</code> GitHub Packages push <code>:234-237</code>;
+          nuget.org block <code>:239-259</code> (OIDC comment <code>:239-247</code>, <code>NuGet/login</code> <code>:248-253</code>, push
+          <code>:255-259</code>); <code>github-release</code> <code>:268</code> (<code>needs</code> <code>:269</code>), Download SBOMs <code>:281-286</code>, existing-release
+          skip <code>:301-304</code>, exactly-two check <code>:317-322</code>, <code>gh release create</code> <code>:323</code>; <code>pack-maui</code>
+          merged-main assertion <code>:365-374</code>, locked restore <code>:401</code>, audit <code>:405-410</code> (<code>uses</code> <code>:406</code>), Build
+          <code>:413-416</code>, Pack <code>:418-421</code>, Generate SBOM <code>:423-431</code> (<code>uses</code> <code>:427</code>), Upload SBOM <code>:433-438</code>;
+          <code>publish-maui</code> <code>needs</code> <code>:451</code>, <code>environment: release</code> <code>:457</code>, downloads <code>:464-474</code>, attestation
+          <code>:479-484</code>, pushes <code>:495-498</code> and <code>:504-515</code>. The <code>pack</code> job anchors and the <code>publish</code> ones up to
+          its attestation (<code>:217-222</code>) hold.</li>
+          <li><code>MMCA.Common/CHANGELOG.md</code>: 1.318.0 Pkcs removal <code>:733</code> (header <code>:719</code>); 1.307.0 security-pin
+          retirement including the SQLitePCLRaw floor <code>:1008</code> (header <code>:977</code>); 1.258.0 ImageSharp removal
+          <code>:1824</code> (header <code>:1820</code>); 1.339.0 <code>license-scan</code> <code>:158</code> (header <code>:133</code>).</li>
+          <li>Local-path <code>uses:</code> lines: <code>ci.yml:222</code>, <code>:253</code>, <code>:264</code>, <code>:696</code>, <code>:821</code> and <code>:1540</code>, and
+          <code>release.yml:132</code>, <code>:162</code>, <code>:406</code> and <code>:427</code>.</li>
+          <li>Consumers pin the first-party actions at
+          <code>@ae9340d3faca629d08b068f0e3099f6f497299ec # v1.343.0</code>, for example the audit and SBOM gates at
+          <code>MMCA.ADC/.github/workflows/deploy.yml:908</code>, <code>:938</code> and
+          <code>MMCA.Store/.github/workflows/deploy.yml:738</code>, <code>:752</code>.</li>
+          </ul>
+          </li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-016 (lockstep versioning + the MassTransit-v8 license pin; this record extends dependency
           governance from versioning and licensing into supply-chain provenance and integrity), ADR-015
@@ -909,6 +941,7 @@
             <li><a href="#revision-2026-12-02">Revision (2026-12-02)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

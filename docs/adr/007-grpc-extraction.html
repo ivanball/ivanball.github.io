@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -278,7 +279,10 @@
           (<code>IVerifiedParticipantService</code>), and the forwarded-JWT pin is the asymmetric list (RS256, PS256,
           ES384), not RS256 alone.
           Revised 2026-12-08: anchors refreshed after the ADC bicep moved the JWKS authority and
-          service-token signing-key lines.</p>
+          service-token signing-key lines.
+          Revised 2026-12-18: <code>[ServiceContract]</code> is a plain marker with no version argument, Common proves
+          both contract fitness rules on test fixtures, and the typed-client bullet records the default
+          deadline and the message-size limits.</p>
           <h2 id="context">Context</h2>
           <p>Once modules became separate service processes, the in-process interface calls between them (e.g.
           Conference → Engagement&#39;s <code>IBookmarkCountService</code>, Engagement → Conference&#39;s
@@ -303,15 +307,18 @@
           transport fitness rule below, which forbids gRPC and protobuf types outside the adapter&#39;s layer.</li>
           <li><strong>Typed clients</strong> via <code>AddTypedGrpcClient&lt;T&gt;(serviceName)</code> resolve <code>http://&lt;service&gt;</code> through
           Aspire service discovery, wrapped in the standard Polly resilience pipeline and a
-          <code>JwtForwardingClientInterceptor</code> (the inbound bearer token is forwarded downstream). A client can
-          also opt in, one registration at a time, to a service token with <code>.WithServiceToken()</code>, which needs
-          the host to call <code>AddServiceTokenClient(configuration)</code> as well
+          <code>JwtForwardingClientInterceptor</code> (the inbound bearer token is forwarded downstream). The same
+          registration adds <code>GrpcDefaultDeadlineInterceptor</code>, which gives a unary call a default deadline when
+          its caller sets none, and one message-size limit on both send and receive
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:131-132</code>, <code>:137-141</code>).
+          A client can also opt in, one registration at a time, to a service token with
+          <code>.WithServiceToken()</code>, which needs the host to call <code>AddServiceTokenClient(configuration)</code> as well
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenHttpClientBuilderExtensions.cs:23-25</code>);
           registering the provider sends nothing by itself
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenServiceCollectionExtensions.cs:17-22</code>).
           Five clients opt in. In Store, the Customers client
           (<code>MMCA.Store/Source/Services/MMCA.Store.Identity.Contracts/DependencyInjection.cs:45</code>, with
-          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:148</code>). In ADC, the
+          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:162</code>). In ADC, the
           VerifiedUserLookup client
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:72</code>) and the
           LiveChannelPush client
@@ -343,8 +350,8 @@
           is wired by <code>WithJwksDiscovery(identity, gateway)</code>, whose gateway argument is optional
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:370-372</code>);
           in production the bicep points the authority straight at Identity&#39;s internal cleartext URL with
-          <code>RequireHttpsMetadata=false</code>, not through the gateway (<code>MMCA.ADC/infra/main.bicep:2992</code>, <code>:2996</code>;
-          <code>MMCA.Store/infra/main.bicep:2637</code>, <code>:2642</code>). This holds for every user token. The shared-secret
+          <code>RequireHttpsMetadata=false</code>, not through the gateway (<code>MMCA.ADC/infra/main.bicep:3061</code>, <code>:3065</code>;
+          <code>MMCA.Store/infra/main.bicep:2682</code>, <code>:2687</code>). This holds for every user token. The shared-secret
           exception is five gRPC edges that a call with no user token must still cross. A host that serves
           one registers <code>AddServiceTokenAuthentication</code>, a second JwtBearer scheme that validates HS256
           against the shared <code>Grpc:ServiceToken:SigningKey</code>
@@ -366,11 +373,11 @@
           a service token (Store Sales, ADC Engagement, ADC Identity, ADC Notification), each attaching it
           only on the opted-in clients and only when there is no user token to forward. ADC&#39;s AppHost hands
           the three ADC services that take part (Identity, Engagement, Notification) one generated key
-          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:245-248</code>), and production supplies it as the
-          <code>Grpc__ServiceToken__SigningKey</code> environment variable (<code>MMCA.ADC/infra/main.bicep:2796</code>, <code>:3168</code>,
-          <code>:3348</code>), bound to the container-app secret <code>grpc-service-token-signing-key</code> (<code>:2639</code>, <code>:3099</code>,
-          <code>:3272</code>), which references the Key Vault secret <code>Grpc--ServiceToken--SigningKey</code>
-          (<code>MMCA.ADC/infra/main.bicep:2560</code>).</li>
+          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:244-247</code>), and production supplies it as the
+          <code>Grpc__ServiceToken__SigningKey</code> environment variable (<code>MMCA.ADC/infra/main.bicep:2861</code>, <code>:3241</code>,
+          <code>:3425</code>), bound to the container-app secret <code>grpc-service-token-signing-key</code> (<code>:2696</code>, <code>:3169</code>,
+          <code>:3346</code>), which references the Key Vault secret <code>Grpc--ServiceToken--SigningKey</code>
+          (<code>MMCA.ADC/infra/main.bicep:2584</code>).</li>
           <li><strong>Disabled-module contracts are the host&#39;s to register</strong> (amended 2026-12-05): a module switched
           off in a multi-module host registers nothing
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:116-121</code>; <code>IModule.RegisterDisabledStubs</code>
@@ -385,8 +392,10 @@
           <li><strong>Transport stays at the edge</strong>: <code>MicroserviceExtractionTests</code> forbid <code>MassTransit</code>/gRPC types in
           Application/Domain/Shared, so the choice is reversible and the core stays clean.</li>
           <li><strong>Strong contracts</strong>: the <code>.proto</code> definitions plus the in-process interface the adapter
-          implements are the wire surface. A <code>[ServiceContract(version)]</code> attribute (MMCA.Common.Shared) is
-          provided to mark and version contract types explicitly, and a fitness rule stands behind it:
+          implements are the wire surface. A <code>[ServiceContract]</code> attribute (MMCA.Common.Shared) is
+          provided to mark contract types explicitly; it takes no argument and carries no version
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ServiceContractAttribute.cs:22-31</code>). A
+          fitness rule stands behind it:
           <code>ServiceContractPurityTestsBase.ServiceContracts_ShouldNotDependOn_ServiceInternals</code>
           (MMCA.Common.Testing.Architecture, rule body
           <code>ArchitectureRules.ServiceContractsDoNotDependOnServiceInternals</code>) scans every assembly the repo&#39;s
@@ -406,10 +415,13 @@
           <code>IUserNotificationExportService.cs:13</code>, <code>IUserConferenceExportService.cs:13</code>,
           <code>IPendingTicketInvitationService.cs:13</code>, <code>IVerifiedUserLookupService.cs:15</code>,
           <code>IVerifiedParticipantService.cs:11</code>) and Store four (<code>IProductVariantService.cs:33</code>,
-          <code>IUserCatalogExportService.cs:19</code>, <code>IUserSalesExportService.cs:20</code>, <code>ICustomerService.cs:25</code>), all
-          with the parameterless form, so none passes a version. MMCA.Common and Helpdesk mark nothing
+          <code>IUserCatalogExportService.cs:19</code>, <code>IUserSalesExportService.cs:20</code>, <code>ICustomerService.cs:25</code>).
+          MMCA.Common and Helpdesk ship no marked type
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ServiceContractAttribute.cs:12-13</code>), so
-          there the rules stay a ratchet that passes without asserting anything.</li>
+          there the inherited runs stay a ratchet that passes without asserting anything. MMCA.Common proves
+          that both rules bite by running them against marked test fixtures
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/ServiceContractFixtures/ServiceContractFixtures.cs:7</code>,
+          <code>:14</code>).</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
@@ -423,7 +435,7 @@
           <code>:17</code>). Store&#39;s Sales service runs the same mixed profile: its default endpoints stay <code>Http1AndHttp2</code>
           because REST and the Stripe webhook arrive over HTTP/1.1, and a dedicated <code>Http2</code>-only <code>grpc</code>
           endpoint serves <code>IUserSalesExportService</code>
-          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:66-71</code>; <code>appsettings.json:13</code>, <code>:17</code>).</li>
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:68-73</code>; <code>appsettings.json:13</code>, <code>:17</code>).</li>
           <li><strong>Operational surface.</strong> gRPC adds proto tooling, service discovery, and resilience tuning to the
           deployment.</li>
           </ul>
@@ -653,6 +665,40 @@
           container-app secret refs at <code>:2639</code>, <code>:3099</code>, <code>:3272</code> and the environment variables at
           <code>:2796</code>, <code>:3168</code>, <code>:3348</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision, the ACL convention, the production JWKS wiring
+          (both bicep files still set the authority to <code>http://${identityApp.name}</code> with
+          <code>RequireHttpsMetadata=false</code>), the five service-token edges, the production signing-key chain, the
+          h2c profiles and the <code>[ServiceContract]</code> adoption (ADC ten, Store four) are unchanged. The
+          description of the attribute, of Common&#39;s own use of the two contract rules and of the typed-client
+          registration moved.</p>
+          <ol>
+          <li><code>[ServiceContract]</code> marks a contract type and does not version it: the attribute has only a
+          parameterless constructor and no version property
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/ServiceContractAttribute.cs:22-31</code>), so
+          the Rationale no longer shows a version argument.</li>
+          <li>MMCA.Common and Helpdesk still ship no marked type, but Common&#39;s architecture tests mark two
+          fixture interfaces
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/ServiceContractFixtures/ServiceContractFixtures.cs:7</code>,
+          <code>:14</code>) and assert that each rule flags a violation
+          (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Layering/ServiceContractPurityTests.cs:22</code>,
+          <code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Contracts/ContractImplementationTests.cs:20</code>).</li>
+          <li><code>AddTypedGrpcClient</code> adds two things the Decision omitted: <code>GrpcDefaultDeadlineInterceptor</code>
+          beside <code>JwtForwardingClientInterceptor</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:131-132</code>) and
+          send and receive message-size limits (<code>:137-141</code>). A service token still goes out only through
+          <code>WithServiceToken()</code>.</li>
+          <li>Anchors re-verified against current source: ADC JWKS authority and <code>RequireHttpsMetadata</code>
+          re-pointed to <code>MMCA.ADC/infra/main.bicep:3061</code>, <code>:3065</code> (Conference; repeating at <code>:3218</code>,
+          <code>:3222</code> for Engagement and <code>:3397</code>, <code>:3401</code> for Notification); Store&#39;s to
+          <code>MMCA.Store/infra/main.bicep:2682</code>, <code>:2687</code> (Catalog; repeating at <code>:2831</code>, <code>:2836</code> for Sales);
+          the ADC production signing key to the Key Vault secret at <code>MMCA.ADC/infra/main.bicep:2584</code>
+          (resource declared at <code>:2582</code>), the container-app secret refs at <code>:2696</code>, <code>:3169</code>, <code>:3346</code> and
+          the environment variables at <code>:2861</code>, <code>:3241</code>, <code>:3425</code>; the ADC AppHost key to
+          <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:244-247</code>; <code>AddServiceTokenClient</code> in Sales to
+          <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:162</code> and the Store Sales mixed
+          profile to <code>:68-73</code> (<code>appsettings.json:13</code>, <code>:17</code> still hold).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -677,6 +723,7 @@
             <li><a href="#revision-2026-12-05">Revision (2026-12-05)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

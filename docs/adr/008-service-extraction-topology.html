@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -290,7 +291,9 @@
           Revised 2026-12-08: asynchronous flows are recorded as running over the outbox through MMCA.Common&#39;s
           native broker transports chosen by <code>MessageBus:Provider</code> (MassTransit is banned, ADR-118), the
           transport fitness rule&#39;s forbidden list is restated from source, the cross-service tier is recorded
-          as a required pull-request check as well as a weeknight run, and anchors are refreshed.</p>
+          as a required pull-request check as well as a weeknight run, and anchors are refreshed.
+          Revised 2026-12-18: the JWT-authority wiring is scoped to the non-Identity services (Identity is the
+          issuer), the Trade-offs name all three mutual gRPC pairs, and anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>ADC began as a modular monolith: one <code>MMCA.ADC.WebAPI</code> host loaded every module (Identity, Conference,
           Engagement, Notification) in-process via the <code>ModuleLoader</code>, sharing one database and dispatching
@@ -317,9 +320,9 @@
           in the <code>ModuleAssemblies</code> option it passes to <code>AddMmcaServiceHost</code>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88</code>, list at <code>:95</code>), so
           peer modules are never discovered there; the cross-module interfaces a service consumes are
-          satisfied by gRPC clients the host registers in its <code>ConfigurePipeline</code> option (<code>:360-364</code>;
-          Conference registers two Engagement clients, <code>AddEngagementBookmarkCountClient</code> at <code>:362</code> and
-          <code>AddEngagementVerifiedParticipantClient</code> at <code>:363</code>). The Domain/Application/Shared code is identical whether it runs in-process or extracted.</li>
+          satisfied by gRPC clients the host registers in its <code>ConfigurePipeline</code> option (<code>:364-368</code>;
+          Conference registers two Engagement clients, <code>AddEngagementBookmarkCountClient</code> at <code>:366</code> and
+          <code>AddEngagementVerifiedParticipantClient</code> at <code>:367</code>). The Domain/Application/Shared code is identical whether it runs in-process or extracted.</li>
           <li><strong>Extraction follows the Strangler Fig route; a rewrite is never the plan.</strong> Nothing in the topology
           needs a big-bang switch. A module is extracted by (1) starting its single-module service host beside
           the combined host, which keeps running with that module turned off (<code>Modules:{Module}:Enabled=false</code>)
@@ -366,13 +369,14 @@
           <li><strong>Cross-service communication uses edge transports:</strong> synchronous calls over gRPC contracts (ADR-007);
           asynchronous flows over the outbox through MMCA.Common&#39;s native broker transports, the transport
           chosen by <code>MessageBus:Provider</code> (RabbitMQ locally, Azure Service Bus in production, where every
-          service sets <code>MessageBus__Provider</code> to <code>AzureServiceBus</code>, <code>MMCA.ADC/infra/main.bicep:2743</code>, <code>:3009</code>,
-          <code>:3175</code>, <code>:3340</code>; transport policy in
+          service sets <code>MessageBus__Provider</code> to <code>AzureServiceBus</code>, <code>MMCA.ADC/infra/main.bicep:2808</code>, <code>:3078</code>,
+          <code>:3248</code>, <code>:3417</code>; transport policy in
           <a href="118-message-transport-library-policy.html">ADR-118</a>; ADR-003, ADR-006). Token validation is
-          federated via JWKS (ADR-004): locally the AppHost points each service at Identity through the Gateway
-          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378</code>), while in production each service
-          sets its JWT authority to Identity&#39;s internal URL directly (<code>MMCA.ADC/infra/main.bicep:2992</code>, <code>:3145</code>,
-          <code>:3320</code>). Each service owns its own database (ADR-006).</li>
+          federated via JWKS (ADR-004): locally the AppHost points each non-Identity service at Identity through the
+          Gateway (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378</code>), while in production each
+          non-Identity service sets its JWT authority to Identity&#39;s internal URL directly
+          (<code>MMCA.ADC/infra/main.bicep:3061</code>, <code>:3218</code>, <code>:3397</code>). Identity is the issuer and validates with its
+          own public key (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:114</code>). Each service owns its own database (ADR-006).</li>
           <li><strong>Transport stays at the edge, enforced.</strong> <code>MicroserviceExtractionTests</code> in the architecture suite
           (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/MicroserviceExtractionTests.cs:3</code>)
           forbid the broker clients (RabbitMQ, Azure Service Bus, Amazon SQS and SNS), MassTransit (banned
@@ -404,7 +408,10 @@
           Bicep / Azure Container Apps.</li>
           <li><strong>Distributed-systems semantics.</strong> Cross-service consistency is eventual (outbox + integration events);
           there are no cross-service transactions or cross-database FKs (ADR-006). Bidirectional gRPC pairs
-          (Conference and Engagement) need deliberate startup handling (ADR-007).</li>
+          (Conference and Engagement, Identity and Engagement, Identity and Notification) need deliberate
+          startup handling (ADR-007): the AppHost references both directions of each pair but gives
+          <code>WaitFor</code> to one direction only, because a reciprocal wait would deadlock startup
+          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:268-279</code>, <code>:297-298</code>).</li>
           <li><strong>Transport constraints leak into hosting.</strong> The REST services run <code>Http2</code>-only on cleartext for h2c
           gRPC, while Notification runs <code>Http1AndHttp2</code> for its SignalR WebSocket upgrade: a per-host Kestrel
           nuance that didn&#39;t exist in the monolith.</li>
@@ -435,8 +442,8 @@
           nothing runs is a claim. They are not the output of a scale, team or deploy-cadence trigger. The
           conference peaked at roughly 67 concurrent users (Context above), one team owns every module, and all
           six deployables still ship in a single pipeline run from one template
-          (<code>MMCA.ADC/infra/main.bicep:2609</code>, <code>:2909</code>, <code>:3072</code>, <code>:3234</code>, <code>:3434</code>, <code>:3597</code>, deployed together by a
-          single <code>azure/arm-deploy</code> step for <code>main.bicep</code> at <code>MMCA.ADC/.github/workflows/deploy.yml:2226-2229</code>), so the
+          (<code>MMCA.ADC/infra/main.bicep:2665</code>, <code>:2974</code>, <code>:3141</code>, <code>:3307</code>, <code>:3511</code>, <code>:3681</code>, deployed together by a
+          single <code>azure/arm-deploy</code> step for <code>main.bicep</code> at <code>MMCA.ADC/.github/workflows/deploy.yml:2271-2274</code>), so the
           independent-deploy benefit this record lists is available rather than taken. What ADC does buy with the split is proof under load that the path
           works: transport stays out of Domain, Application and Shared under a build gate
           (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/MicroserviceExtractionTests.cs:3</code>), and the
@@ -713,6 +720,41 @@
           <code>MMCA.ADC/.github/workflows/cross-service-tests.yml:85-95</code> (head SHA <code>:85</code>, last-success lookup
           <code>:86</code>, equality skip <code>:90</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The topology and every decision above stand: each extracted host
+          still boots a single module assembly, peers are still reached over host-registered gRPC clients, JWKS
+          federation still runs through the Gateway only under the AppHost, every service still selects Azure
+          Service Bus in production, and exactly six container apps (and no container app jobs) still deploy
+          from one <code>main.bicep</code> arm-deploy step beside the separate <code>foundation.bicep</code> step. Two live
+          statements are made precise and the anchors moved; the dated revisions above keep their anchors as
+          written.</p>
+          <ol>
+          <li>The JWT authority wiring applies to the three non-Identity services, not to every service. Under
+          the AppHost, <code>WithJwksDiscovery</code> is called for Notification, Engagement and Conference
+          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378</code>), and in production only those three
+          container apps set <code>Authentication__JwtBearer__Authority</code>. Identity is the token issuer and runs
+          <code>ServiceHostAuthentication.TokenIssuer</code>, validating with its own RSA public key
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:106-114</code>). The Decision bullet now
+          says so.</li>
+          <li>ADC has three mutual gRPC pairs, not one. The AppHost references both directions of Conference and
+          Engagement (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:270</code>, <code>:279</code>), Identity and
+          Engagement (<code>:274</code>, <code>:297</code>), and Identity and Notification (<code>:268</code>, <code>:298</code>), and omits the
+          reciprocal <code>WaitFor</code> in each (<code>:278</code>, <code>:292-295</code>). Identity registers its clients for these pairs at
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:288-289</code> and <code>:291</code>, with their
+          counterparts at <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:230</code> and
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:119</code>; the Conference export
+          client at <code>:290</code> of the Identity host is one-way and belongs to no pair. The Trade-offs bullet now
+          names all three.</li>
+          <li>Anchors re-verified against current source: Conference host <code>ConfigurePipeline</code> option at
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:364-368</code>
+          (<code>AddEngagementBookmarkCountClient</code> <code>:366</code>, <code>AddEngagementVerifiedParticipantClient</code> <code>:367</code>);
+          <code>MessageBus__Provider</code> at <code>MMCA.ADC/infra/main.bicep:2808</code> (Identity), <code>:3078</code> (Conference),
+          <code>:3248</code> (Engagement) and <code>:3417</code> (Notification); production JWT authority at <code>:3061</code>, <code>:3218</code> and
+          <code>:3397</code>; the six container apps at <code>:2665</code> (Identity), <code>:2974</code> (Conference), <code>:3141</code> (Engagement),
+          <code>:3307</code> (Notification), <code>:3511</code> (Gateway) and <code>:3681</code> (UI); the <code>main.bicep</code> arm-deploy step at
+          <code>MMCA.ADC/.github/workflows/deploy.yml:2271</code> (template at <code>:2274</code>), with the <code>foundation.bicep</code>
+          step unchanged at <code>:1496</code> (template at <code>:1499</code>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-003 (outbox dual dispatch), ADR-004 (cross-service token validation via JWKS), ADR-006 (database
           per service), and ADR-007 (gRPC cross-service calls) are the facet decisions that sit under this extraction.</p>
@@ -743,6 +785,7 @@
             <li><a href="#revision-2026-12-05">Revision (2026-12-05)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

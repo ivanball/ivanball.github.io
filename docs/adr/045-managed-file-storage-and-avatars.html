@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -282,7 +283,8 @@
           Pkcs pin and its two net11.0 entries); the Consequences bullet is corrected in place.
           Revised 2026-12-05 (MMCA.Common v1.335.0): a storage credential that cannot produce a token answers a failed Result in the Blob and S3 adapters, and the GCS client is built and validated at host start; the Decision is corrected in place.
           Revised 2026-12-06: Store&#39;s product-image check reaches <code>ImageContentSniffer</code> through <code>ProductImageContent</code>, which also accepts GIF, and the anchors are refreshed after MMCA.Common v1.338.0; see Revision (2026-12-06).
-          Revised 2026-12-08: the native photo pick on Android uploads the original bytes and re-encodes on the device only above the 2 MB avatar cap or for an EXIF rotation (MMCA.Common v1.339.0), and the anchors are refreshed after the CHANGELOG sections through v1.341.0; see Revision (2026-12-08).</p>
+          Revised 2026-12-08: the native photo pick on Android uploads the original bytes and re-encodes on the device only above the 2 MB avatar cap or for an EXIF rotation (MMCA.Common v1.339.0), and the anchors are refreshed after the CHANGELOG sections through v1.341.0; see Revision (2026-12-08).
+          Revised 2026-12-18: the avatar processor decodes at the smallest size the codec supports natively that still covers the output square, instead of always expanding the full frame, and the anchors are refreshed after the CHANGELOG sections through MMCA.Common v1.346.0; see Revision (2026-12-18).</p>
           <h2 id="context">Context</h2>
           <p>The MAUI capability program (ADR-042) brought MediaPicker/camera within reach, and ADC amended
           BR-116 to include user avatar photos. That needs binary blob storage (the databases store
@@ -332,7 +334,7 @@
           (<code>AzureBlobFileStorageService.cs:95-98</code>;
           <code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsCallFailure.cs:23-25</code>), while GCS fails at start-up
           instead, so a misconfigured host is not hidden behind per-call failures (MMCA.Common v1.335.0,
-          <code>MMCA.Common/CHANGELOG.md:155</code>).</p>
+          <code>MMCA.Common/CHANGELOG.md:263</code>).</p>
           <p>The container or bucket is provisioned by infrastructure, never created by the app (the GCS
           identity needs only object create and delete, <code>GcpServiceCollectionExtensions.cs:44-46</code>).</p>
           </li>
@@ -344,16 +346,21 @@
           registered as a singleton by <code>AddModuleIdentityInfrastructure</code>
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/DependencyInjection.cs:25</code>).
           It reads the header and refuses an oversize image before any frame is allocated
-          (<code>SkiaSharpImageProcessor.cs:81-90</code>); accepts JPEG, PNG and WebP only, checked first by magic
-          bytes before any decoder parses the upload and then on the codec Skia picked (<code>:146-148</code>,
-          <code>OpenAllowedCodec</code> at <code>:156</code> with the checks at <code>:158</code> and <code>:169</code>, <code>HasAllowedSignature</code> at
-          <code>:301</code>, <code>IsAllowedFormat</code> at <code>:307-308</code>); decodes the first frame only (<code>:185-202</code>); applies the EXIF orientation
-          before a centered cover crop to an exact square (<code>:224-229</code>); and encodes a quality-85 JPEG
-          (<code>:46</code>, <code>:105</code>) from the fresh pixel buffer alone, which carries no color space and no metadata
-          (<code>:103-104</code>), so EXIF GPS, XMP, IPTC, the ICC profile and any polyglot payload in the original
+          (<code>SkiaSharpImageProcessor.cs:81-91</code>); accepts JPEG, PNG and WebP only, checked first by magic
+          bytes before any decoder parses the upload and then on the codec Skia picked (<code>:146-150</code>,
+          <code>OpenAllowedCodec</code> at <code>:157</code> with the checks at <code>:159</code> and <code>:170</code>, <code>HasAllowedSignature</code> at
+          <code>:273-274</code>, <code>IsAllowedFormat</code> at <code>:279-280</code>); decodes the first frame only
+          (<code>SkiaSharpImageProcessor.Decoding.cs:94-112</code>, <code>SKCodecOptions(0)</code> at <code>:99</code>), at the smallest size
+          the codec can produce natively whose shorter edge still covers the output square, never larger
+          than the checked header (<code>ChooseDecodeSize</code>, <code>SkiaSharpImageProcessor.Decoding.cs:32-58</code>: JPEG
+          scales by eighths, WebP to the exact cover scale, and PNG always decodes at full size); applies
+          the EXIF orientation before a centered cover crop to an exact square
+          (<code>SkiaSharpImageProcessor.cs:196-201</code>, transform at <code>:217-221</code>); and encodes a quality-85 JPEG
+          (<code>:46</code>, <code>:106</code>) from the fresh pixel buffer alone, which carries no color space and no metadata
+          (<code>:104-105</code>), so EXIF GPS, XMP, IPTC, the ICC profile and any polyglot payload in the original
           file are discarded (<code>:11-14</code>). Full re-encode is the security boundary. Undecodable content,
           including any format outside the allowlist (Skia also decodes BMP, ICO, WBMP, HEIF, AVIF and RAW,
-          <code>:146-148</code>), is the <code>Image.Undecodable</code> validation failure (<code>:330-332</code>), not an exception. SkiaSharp
+          <code>:147-148</code>), is the <code>Image.Undecodable</code> validation failure (<code>:302-306</code>), not an exception. SkiaSharp
           is MIT-licensed and an ADC dependency (<code>MMCA.ADC/Directory.Packages.props:85-87</code>), not a framework
           one.</p>
           </li>
@@ -400,7 +407,7 @@
           (Storage Blob Data Contributor) for the app identity - a bicep-level grant, not a secret.</li>
           <li>Image decoding is an application dependency, not a framework one: <code>AddInfrastructure</code> registers
           no image processor and MMCA.Common.Infrastructure takes no image library
-          (<code>MMCA.Common/CHANGELOG.md:1710</code>), and the framework accepts no advisory risk: it carries no
+          (<code>MMCA.Common/CHANGELOG.md:1818</code>), and the framework accepts no advisory risk: it carries no
           <code>NuGetAuditSuppress</code> entry (<code>MMCA.Common/Directory.Build.props:65-69</code>). ADC confines SkiaSharp&#39;s native libraries to the
           projects that run it: <code>MMCA.ADC.Identity.Infrastructure</code> takes the managed assembly only
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/MMCA.ADC.Identity.Infrastructure.csproj:10</code>),
@@ -877,6 +884,51 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The storage abstraction, the three adapters and the keys they
+          read, the credential-failure Results, the image processor&#39;s ownership, allowlist and header
+          ceilings, the avatar contract and the durable blob deletion are unchanged; the processor&#39;s decode
+          size is corrected in the Decision, and the CHANGELOG sections through MMCA.Common v1.346.0 moved the
+          release cites. The dated sections above keep their anchors.</p>
+          <ol>
+          <li><strong>The avatar decode is scaled.</strong> <code>SkiaSharpImageProcessor</code> is a partial class whose decoding
+          lives in
+          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Services/Users/SkiaSharpImageProcessor.Decoding.cs</code>.
+          <code>ChooseDecodeSize</code> (<code>:32-58</code>) asks the codec for its native sizes and takes the smallest whose
+          shorter edge still covers the output square: JPEG decodes at eighths of the frame, WebP at the
+          exact cover scale, and PNG reports its full size for every scale. A 4000x3000 JPEG therefore
+          decodes at 500x375 for a 256-pixel avatar (<code>:17</code>). An image whose shorter edge is already no
+          larger than the square decodes at its header size (<code>:35-38</code>). <code>Decode</code> (<code>:74-86</code>) falls back to
+          the header size when the codec refuses the scale (<code>InvalidScale</code>, <code>:80</code>), and anything short of a
+          complete decode is still <code>Image.Undecodable</code>. The ceilings apply to the header dimensions, before
+          the scaled size is chosen (<code>SkiaSharpImageProcessor.cs:86-94</code>), and the scaled size never exceeds
+          them, so the decoded-size guard is as strict as before.</li>
+          <li>Anchors re-verified against current source:<ul>
+          <li>In <code>SkiaSharpImageProcessor.cs</code> (re-pointed in the Decision): the header refusal is at
+          <code>:81-91</code> (call at <code>:88</code>, <code>TooLargeToDecode</code> at <code>:289-294</code>), the allowlist comment at
+          <code>:146-150</code>, <code>OpenAllowedCodec</code> at <code>:157</code> with the checks at <code>:159</code> and <code>:170</code>,
+          <code>HasAllowedSignature</code> at <code>:273-274</code>, <code>IsAllowedFormat</code> at <code>:279-280</code>, the orientation transform
+          at <code>:217-221</code> (<code>OrientationMatrix</code> at <code>:237</code>), the JPEG encode at <code>:106</code> and <code>Undecodable()</code> at
+          <code>:302-306</code>. The class (<code>:16</code>), <code>MaxDecodedPixels</code> (<code>:27</code>), <code>MaxDecodedDimension</code> (<code>:35</code>) and
+          <code>JpegQuality</code> (<code>:46</code>) hold.</li>
+          <li>Release cites in <code>MMCA.Common/CHANGELOG.md</code>: the v1.335.0 cloud-adapter entry is at <code>:263</code>
+          (heading <code>:240</code>) and the v1.259.0 Breaking entry at <code>:1818</code> (heading <code>:1814</code>), both re-pointed
+          in place; the v1.339.0 Android photo-pick entry is at <code>:173</code> (heading <code>:133</code>).
+          <code>MauiMediaPickerService.cs:19</code> and <code>:29</code> hold.</li>
+          <li>The <code>attempts_exhausted</code> dead-letter is at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:503</code>
+          (the <code>MaxAttempts</code> check at <code>:501</code>); the default of 5 at <code>InternalCommandsSettings.cs:41</code> holds.</li>
+          <li>Replace and remove schedule after <code>SaveChangesAsync</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:330</code>)
+          from the <code>OnMutatedAsync</code> hook (<code>:333</code>).</li>
+          <li><code>DocumentContentSniffer</code> is at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/DocumentContentSniffer.cs:51</code>,
+          <code>Detect</code> at <code>:93</code> (span) and <code>:121</code> (memory), and the Office Open XML package check at
+          <code>:155-190</code> (the 4096-entry constant at <code>:63</code>, the bail-out at <code>:172</code>). <code>BlobNames.cs:33</code> and
+          <code>FileUploadOptions.cs:13</code>, <code>:48</code> and <code>:59</code> hold.</li>
+          </ul>
+          </li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -904,6 +956,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

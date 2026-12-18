@@ -23,7 +23,10 @@ Revised 2026-12-06: the asymmetric path is no longer RS256-only (RS256 stays the
 ES384 arrived with ADR-149), so the pinned-algorithm bullet now names the shared asymmetric list,
 published and additional keys can be RSA or EC with a per-key algorithm, and the anchors are
 refreshed. Revised 2026-12-08: anchors refreshed after the ADC Bicep and Common
-`AddServiceDefaults()` edits moved them; no decision or behavior changed.
+`AddServiceDefaults()` edits moved them; no decision or behavior changed. Revised 2026-12-18: the
+Azure validators fetch only the discovery document from Identity's internal URL, while its
+`jwks_uri` points at the public gateway, so the signing-key fetch still goes through the gateway;
+the SignalR query-string token is also accepted on the configured hub path; anchors are refreshed.
 
 ## Context
 When the modular monolith is extracted into per-module service hosts behind a gateway (ADR-008),
@@ -82,7 +85,7 @@ requires (`.../Auth/JwtSigningAlgorithm.cs:16-21`).
   service host: each calls `builder.AddMmcaServiceHost(new() ...)`
   (`.../MMCA.ADC.Conference.Service/Program.cs:88`, `.../MMCA.ADC.Engagement.Service/Program.cs:59`,
   `.../MMCA.ADC.Notification.Service/Program.cs:58`; `.../MMCA.Store.Catalog.Service/Program.cs:33`,
-  `.../MMCA.Store.Sales.Service/Program.cs:52`), whose default `ForwardedJwtBearer` authentication
+  `.../MMCA.Store.Sales.Service/Program.cs:54`), whose default `ForwardedJwtBearer` authentication
   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/MmcaServiceHostOptions.cs:52`) calls
   `AddForwardedJwtBearer` with the host's `IConfiguration` and `IHostEnvironment`, leaving
   `requireHttpsMetadata` at its default
@@ -116,8 +119,8 @@ requires (`.../Auth/JwtSigningAlgorithm.cs:16-21`).
   document, because the `authority` need not be the token's `iss` origin. Locally the authority is
   the gateway's HTTPS endpoint (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/Extensions.cs:393-396`);
   in ADC's production deployment it is Identity's internal-ingress URL `http://${identityApp.name}`
-  (`MMCA.ADC/infra/main.bicep:2992`) while Identity issues tokens with `iss` set to the public
-  gateway origin (`MMCA.ADC/infra/main.bicep:2714`; Store: `MMCA.Store/infra/main.bicep:2428`).
+  (`MMCA.ADC/infra/main.bicep:3061`) while Identity issues tokens with `iss` set to the public
+  gateway origin (`MMCA.ADC/infra/main.bicep:2779`; Store: `MMCA.Store/infra/main.bicep:2468`).
 - Both validators pin `TokenValidationParameters.ValidAlgorithms` so an attacker cannot force an
   algorithm swap (for example, signing an HS256 token using an RSA public key as the HMAC secret).
   The lists live once in `JwtAlgorithms`: `Asymmetric` is RS256, PS256 and ES384, `Symmetric` is
@@ -149,14 +152,22 @@ requires (`.../Auth/JwtSigningAlgorithm.cs:16-21`).
   HTTPS endpoint directly (HTTP/2-only, so the gateway form is preferred). ADC's AppHost uses the
   two-argument gateway form for all three validating services
   (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378`).
-- That gateway routing is the local Aspire wiring only; Store's AppHost uses the same gateway form
-  for Catalog and Sales (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:337-338`). In
+- Pointing the authority at the gateway is the local Aspire wiring only; Store's AppHost uses the same
+  gateway form for Catalog and Sales (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:338-339`). In
   the Azure Container Apps deployments the validators set `Authentication__JwtBearer__Authority`
   to Identity's internal-ingress URL `http://${identityApp.name}` directly (ADC:
-  `MMCA.ADC/infra/main.bicep:2992`, `:3145`, `:3320`; Store: `MMCA.Store/infra/main.bicep:2637`,
-  `:2783`), where TLS terminates at the platform edge, and pair it with
-  `Authentication__JwtBearer__RequireHttpsMetadata=false` (ADC: `:2996`, `:3149`, `:3324`; Store:
-  `:2642`, `:2788`), which is the shape the startup warning above exists for.
+  `MMCA.ADC/infra/main.bicep:3061`, `:3218`, `:3397`; Store: `MMCA.Store/infra/main.bicep:2682`,
+  `:2831`), where TLS terminates at the platform edge, and pair it with
+  `Authentication__JwtBearer__RequireHttpsMetadata=false` (ADC: `:3065`, `:3222`, `:3401`; Store:
+  `:2687`, `:2836`), which is the shape the startup warning above exists for.
+- The direct authority covers the discovery document, not the keys. Identity builds the document's
+  `jwks_uri` from `Jwt:Issuer`
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OidcDiscoveryEndpointExtensions.cs:124`),
+  which in both deployments is the public gateway origin, so a production validator reads the
+  discovery document from Identity and then fetches the key set from
+  `https://<gateway>/.well-known/jwks.json`, which the gateway forwards to Identity
+  (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:174-179`;
+  `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:138-143`).
 - `OpenIdConnectMetadataWarmupTask` (MMCA.Common.Aspire) pre-fetches the discovery document at
   startup through an `IHttpClientFactory` client
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Warmup/OpenIdConnectMetadataWarmupTask.cs:49`),
@@ -166,7 +177,10 @@ requires (`.../Auth/JwtSigningAlgorithm.cs:16-21`).
   separately and still performs its own fetch on the first authenticated request
   (`.../Warmup/OpenIdConnectMetadataWarmupTask.cs:18-23`).
 - SignalR cannot send an `Authorization` header on the WebSocket upgrade, so both registration paths
-  read the token from the `access_token` query string for `/hubs` requests.
+  read the token from the `access_token` query string
+  (`.../WebApplicationBuilderExtensions.Authentication.cs:115`, `:169`) for requests under the
+  configured `PushNotifications:HubPath` (default `/hubs/notifications`, resolved at `:182-184`) or
+  under the literal `/hubs` (`:198-200`).
 
 ## Rationale
 - **No shared signing key.** Only Identity can mint tokens; every other service holds only the public
@@ -209,8 +223,10 @@ requires (`.../Auth/JwtSigningAlgorithm.cs:16-21`).
   the framework's default backchannel. ADR-009 itself does not address discovery.
 - **Transport coupling.** Locally, the HTTP/2-only cleartext endpoints (ADR-012) force discovery
   through the gateway; the direct-Identity fallback exists but is HTTP/2-only, so the AppHost prefers
-  the gateway form. In production the internal-ingress authority removes that coupling at the cost
-  of a cleartext metadata fetch inside the environment.
+  the gateway form. In production the internal-ingress authority takes only the discovery document
+  off that path, at the cost of a cleartext metadata fetch inside the environment. The key set is
+  still fetched from the gateway origin that `jwks_uri` names, so a production validator that has no
+  cached keys, or is refreshing them, depends on the gateway as well as on Identity.
 - **Endpoint hygiene is on the issuer.** JWKS and discovery are anonymous by definition; the discovery
   doc returns `404` on non-issuer hosts and the JWKS provider returns an empty set when unconfigured,
   so only the real issuer advertises a key.
@@ -540,6 +556,43 @@ its date.
    - `AddServiceDefaults()` (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:45`)
      calls `ConfigureHttpClientDefaults` at `:72` and attaches `AddStandardResilienceHandler` at
      `:83`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The signing model, the pinned algorithms, the validator wiring,
+the fail-closed authority and audience guards, the `RequireHttpsMetadata` resolution, the production
+internal-ingress authority and the staged rotation are unchanged. Two statements are corrected: what
+the production authority removes from the gateway path, and which request paths accept a query-string
+token. The earlier revisions above keep the anchors that were true on their dates.
+1. The internal-ingress authority does not take key retrieval off the gateway. The validators read the
+   discovery document from `http://${identityApp.name}`, but its `jwks_uri` is `Jwt:Issuer` plus
+   `/.well-known/jwks.json`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OidcDiscoveryEndpointExtensions.cs:124`),
+   and `Jwt__Issuer` is the public gateway origin (`MMCA.ADC/infra/main.bicep:2779`,
+   `MMCA.Store/infra/main.bicep:2468`). Both gateways route that path to Identity
+   (`MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:174-179`,
+   `MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:138-143`). The Decision section has a
+   bullet for this, and the Transport coupling trade-off no longer says the coupling is removed. This
+   is read from source and Bicep, not observed on live traffic.
+2. The SignalR bullet now says the `access_token` query parameter is accepted under the configured
+   `PushNotifications:HubPath` (default `/hubs/notifications`,
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/PushNotificationSettings.cs:25`)
+   or under the literal `/hubs`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.Authentication.cs:182-184`,
+   `:198-200`), on both registration paths (`:115`, `:169`).
+3. Anchors re-verified against current source:
+   - Store Sales calls `AddMmcaServiceHost(new() ...)` at
+     `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:54`; the other four validating
+     services and the two `TokenIssuer` lines are unchanged.
+   - Store's AppHost calls the two-argument gateway form at
+     `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:338-339`; ADC's stays at
+     `MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:376-378`.
+   - ADC Bicep: Identity's `Jwt__Issuer` at `MMCA.ADC/infra/main.bicep:2779`; the validators'
+     `Authentication__JwtBearer__Authority` at `:3061`, `:3218`, `:3397` and
+     `RequireHttpsMetadata=false` at `:3065`, `:3222`, `:3401`. Store Bicep: `Jwt__Issuer` at
+     `MMCA.Store/infra/main.bicep:2468`, Authority at `:2682`, `:2831` and
+     `RequireHttpsMetadata=false` at `:2687`, `:2836`.
+   - ADC's rotation runbook is the `## JWKS signing-key rotation` section at
+     `MMCA.ADC/infra/OPERATIONS.md:1056`.
 
 ## Related
 ADR-007 (gRPC calls forward the validated JWT downstream via `JwtForwardingClientInterceptor`),

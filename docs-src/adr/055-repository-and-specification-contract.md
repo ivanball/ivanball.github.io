@@ -82,6 +82,8 @@ ADC's narrowing is seventy-three sites across forty-one files; anchors refreshed
 (2026-12-06) at the end.
 Revised 2026-12-08: anchors refreshed after the persistence detector registrations moved the
 `IRepository<,>` registration in `DependencyInjection.cs`; see the Revision (2026-12-08) at the end.
+Revised 2026-12-18: MMCA.Store narrows a sixth holder, the last-active-admin check in
+`DeleteUserHandler`; see the Revision (2026-12-18) at the end.
 
 ## Context
 Every read an application handler performs has to come from somewhere, and the shape of that contract
@@ -279,19 +281,23 @@ or to `IEntityQuerier` where it projects or counts (for example
 `:194`),
 and locals typed to the querier where a visibility helper reads through the unit of work
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Common/PublicConferenceVisibility.cs:42`,
-`:76`, `:127`, `:152`). MMCA.Store ships the same narrowing at five read-only holders: two
+`:76`, `:127`, `:152`). MMCA.Store ships the same narrowing at six read-only holders: two
 by-id/existence service fields
 (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Customers/CustomerService.cs:14`,
 and `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:50`,
 assigned from `GetReadRepository` at `:51`),
 a handler parameter narrowed to `IEntityReader`
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Categories/UseCases/AssignParentCategory/CategoryAssignParentUpdateHandler.cs:120`),
-and a querier parameter on the customer-provisioning handler's `LogCollisionAsync` helper
+a querier parameter on the customer-provisioning handler's `LogCollisionAsync` helper
 (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/DomainEventHandlers/UserRegisteredHandler.cs:131`),
-and a querier local in the storefront product read, which counts and lists through the same
+a querier local in the storefront product read, which counts and lists through the same
 `QuerySpecification`
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/UseCases/Storefront/GetStorefrontProductsHandler.cs:46`,
-assigned from `GetReadRepository` at `:47`);
+assigned from `GetReadRepository` at `:47`),
+and a querier local in the account-deletion handler's last-active-admin check, which counts the other
+active admins by predicate
+(`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:123`,
+`CountAsync` at `:124-126`);
 `ProductVariantService`
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/ProductVariantService.cs:21`)
 deliberately stays on `IReadRepository` because it calls members of both halves. MMCA.Helpdesk
@@ -995,3 +1001,19 @@ registration's line moved, because the `IUniqueConstraintViolationDetector` and
 1. Anchors re-verified against current source: `MMCA.Common.Infrastructure/DependencyInjection.cs:136`
    (the `IRepository<,>` registration, re-pointed in the Decision's wiring paragraph);
    `IUnitOfWork.cs:21`, `:31`. The dated Revisions keep their wording.
+
+## Revision (2026-12-18)
+Re-verified against current source. The ISP split, the raw-queryable rule, the specification types,
+`QueryFor` and the single registration surface are unchanged. One consumer count moved: MMCA.Store's
+narrowed holders.
+
+1. **MMCA.Store narrows a sixth holder.** `IsLastActiveAdminAsync` types its local to
+   `IEntityQuerier<User, UserIdentifierType>`, assigned from `GetReadRepository` on the same line
+   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:123`),
+   and counts the other active admins with the predicate-taking `CountAsync` (`:124-126`). The Decision
+   paragraph is restated to six; the five holders counted in the Revision (2026-10-28) all remain.
+2. Anchors re-verified against current source: MMCA.Store `CustomerService.cs:14`,
+   `AuthenticationService.cs:50` (assigned at `:51`), `CategoryAssignParentUpdateHandler.cs:120`,
+   `UserRegisteredHandler.cs:131`, `GetStorefrontProductsHandler.cs:46` (assigned at `:47`) and
+   `ProductVariantService.cs:21`, which stays on `IReadRepository`. The dated Revisions keep their
+   wording.

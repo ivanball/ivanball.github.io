@@ -17,6 +17,7 @@ Revised 2026-12-06: anchors refreshed after the `ApplicationDbContext`, Cosmos e
 configuration lines moved and ADR-057's live-marker citation moved.
 Revised 2026-12-08: anchors refreshed after `ApplicationDbContext` was split into partial files by
 concern (the convention registration and the soft-delete query filter moved files).
+Revised 2026-12-18: anchors refreshed after the v1.343.0 release.
 
 ## Context
 ADR-005 makes deletion **soft**: an `IAuditableEntity` sets `IsDeleted = true`
@@ -44,7 +45,7 @@ rows, automatically, in every context of every consumer.
 - **A model-finalizing convention, registered once in the base context.**
   `SoftDeleteUniqueIndexConvention` (`.../Conventions/SoftDeleteUniqueIndexConvention.cs:34`) is added
   by `ApplicationDbContext.ConfigureConventions`
-  (`.../DbContexts/ApplicationDbContext.Model.cs:127`, rationale at `:123-126`). Because ADR-006 keeps one
+  (`.../DbContexts/ApplicationDbContext.Model.cs:134`, rationale at `:130-133`). Because ADR-006 keeps one
   context class per engine over that base, a single registration reaches every module, every database
   and every consumer repo. Nothing opts in per entity.
 - **Scope: unique, non-owned, soft-deletable.** The convention walks entity types assignable to
@@ -310,10 +311,20 @@ sibling files; the 2026-12-06 revision's anchors stay as recorded.
    and not-owned predicate `:21`, the named `HasQueryFilter` call `:30`; the filter name constant
    `SoftDeleteFilterName` at `ApplicationDbContext.cs:188`.
 
+## Revision (2026-12-18)
+Re-verified against current source. No decision, behavior or predicate changed: the convention is
+still registered once, in the base context. Line numbers moved in `ApplicationDbContext.Model.cs`
+(the v1.343.0 release added lines above `ConfigureConventions`), and ADR-057's live-marker citation
+moved. The 2026-12-06 and 2026-12-08 revisions' anchors stay as recorded.
+1. Anchors re-verified against current source: `ApplicationDbContext.Model.cs` convention
+   registration `:134` (inside `ConfigureConventions` at `:119`), its rationale comment `:130-133`;
+   ADR-057's live-marker citation of the ADC Identity migration
+   `057-expand-contract-schema-evolution-gate.md:137` (the Related section is re-pointed).
+
 ## Related
 ADR-005 (decides soft-delete over erasure and owns the query filter that hides the row, but says
 nothing about uniqueness: this ADR closes that gap), ADR-057 (the expand/contract CI gate, which
 classifies the drop-and-recreate this convention produces as a legitimate override and cites the ADC
-Identity migration as its live marker at `057-expand-contract-schema-evolution-gate.md:135`),
+Identity migration as its live marker at `057-expand-contract-schema-evolution-gate.md:137`),
 ADR-006 (one context class per engine over the shared `ApplicationDbContext`, which is why a single
 convention registration reaches every module and every database).

@@ -26,7 +26,9 @@ after authentication and authorization in the composed pipeline, and that the se
 `AddGatewayRateLimiting` in `MMCA.Common.Aspire`; anchors refreshed against Common v1.338.0. Revised
 2026-12-08: a refused top-level browser GET navigation to an external sign-in route (`/auth/oauth`, also
 under the same-origin proxy prefix) is redirected to `/login?error=oauth_throttled` (prefixed by
-`OAuth:UIBaseUrl` when configured) instead of answering 429, and anchors refreshed against Common v1.341.0.
+`OAuth:UIBaseUrl` when configured) instead of answering 429, and anchors refreshed against Common v1.341.0. Revised
+2026-12-18: outside Development the composed pipeline runs response compression between the security headers
+and the limiter, and anchors refreshed against Common v1.346.0.
 
 ## Context
 [ADR-019](019-rate-limiting.md) layers rate limiting, and [ADR-088](088-gateway-edge-responsibilities.md)
@@ -46,7 +48,7 @@ each open circuit holds live render state for as long as the connection lives
 An unauthenticated loop over the page and negotiate endpoints therefore accumulates server memory, not
 just request volume, and the container it accumulates in is typically 0.25 vCPU / 0.5 GiB
 (`MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs:27-28`; ADC's UI container doubles to 0.5 vCPU /
-1 GiB only under its `conferenceMode` deployment parameter, `MMCA.ADC/infra/main.bicep:199,230`).
+1 GiB only under its `conferenceMode` deployment parameter, `MMCA.ADC/infra/main.bicep:199,234`).
 
 **The framework knob that looks like the answer is not one.** `CircuitOptions` exposes
 `DisconnectedCircuitMaxRetained` and `DisconnectedCircuitRetentionPeriod`, and both bound only circuits
@@ -106,11 +108,11 @@ host owns, in both ADC and Store, using one framework kit.
   the framework's shared client-address key, so an IPv6 client is one client across its /64 and an
   IPv4-mapped address is unmapped (`:134-135`,
   `MMCA.Common/Source/Build/RateLimiting/ClientAddressKey.cs:13-18,49-52,59-64`; v1.331.0,
-  `MMCA.Common/CHANGELOG.md:255`). The rejection status is 429 (`:214`), and a fixed-window rejection also
-  carries a `Retry-After` header in whole seconds (v1.252.0, `MMCA.Common/CHANGELOG.md:1841`), rounded up,
+  `MMCA.Common/CHANGELOG.md:363`). The rejection status is 429 (`:214`), and a fixed-window rejection also
+  carries a `Retry-After` header in whole seconds (v1.252.0, `MMCA.Common/CHANGELOG.md:1949`), rounded up,
   stating the time left in the current window rather than the whole window, because each partition is a
   `RemainingWindowFixedWindowRateLimiter` rather than the framework's fixed-window partition (`:143-154`;
-  v1.267.0, `MMCA.Common/CHANGELOG.md:1605`). A concurrency rejection has no hint and sends none. The header
+  v1.267.0, `MMCA.Common/CHANGELOG.md:1713`). A concurrency rejection has no hint and sends none. The header
   is written by the shared `RetryAfterRejection` wrapper
   (`MMCA.Common/Source/Build/RateLimiting/RetryAfterRejection.cs:39-49,51-78`, header write at `:64-67`), wired at `:215`. The same
   wrapper carries one exception to the 429: a refused top-level browser GET navigation to an external
@@ -118,7 +120,7 @@ host owns, in both ADC and Store, using one framework kit.
   the Fetch Metadata headers and else by an HTML `Accept`) is redirected to `/login?error=oauth_throttled`
   (prefixed by `OAuth:UIBaseUrl` when that key is configured, else relative to the refusing host; `:36`)
   with `Cache-Control: no-store`, so a browser never shows a bare 429 page; fetches and every other path keep
-  the 429 (`RetryAfterRejection.cs:69-75,89-126,128-132`; v1.339.0, `MMCA.Common/CHANGELOG.md:62`). The
+  the 429 (`RetryAfterRejection.cs:69-75,89-126,128-132`; v1.339.0, `MMCA.Common/CHANGELOG.md:170`). The
   concurrency half queues nothing (`QueueLimit = 0`), so a saturated host sheds load instead of growing
   latency (`:179-184`, rationale at `MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:65-75`).
   The Blazor circuit transport (`/_blazor`: negotiate, the circuit WebSocket and its long-polling fallback) is
@@ -140,7 +142,7 @@ host owns, in both ADC and Store, using one framework kit.
   SignalR hub on this origin is covered by declaration rather than by accident (`:50-53,58`), and the same hub
   traffic arriving through the proxy is exempt at `{SameOriginApiProxy:PathPrefix}/hubs` (`:53-56,82`), with
   the prefix read through the proxy's own options so the limiter and the proxy cannot disagree (`:223-229`;
-  v1.232.0, `MMCA.Common/CHANGELOG.md:2257`). Because these are the kit's defaults, both hosts exempt
+  v1.232.0, `MMCA.Common/CHANGELOG.md:2365`). Because these are the kit's defaults, both hosts exempt
   them. `/_blazor` deliberately has no exemption from the per-IP window, because the negotiate endpoint is
   exactly what opens a circuit; it is kept out of the concurrency ceiling only, as above
   (`MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:71-74`). An unresolvable client IP **fails open**
@@ -149,11 +151,11 @@ host owns, in both ADC and Store, using one framework kit.
 
 - **Forwarded headers come first, with one framework posture shared by every host.** The composed UI pipeline
   opens with `UseCommonUiForwardedHeaders()`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:185`), and both UI
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:189`), and both UI
   hosts run that pipeline (`MMCA.ADC.UI.Web/Program.cs:120,122`, `MMCA.Store.UI.Web/Program.cs:86`). The method
   is defined in `MMCA.Common.API`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeadersExtensions.cs:24-25`, shipped in
-  v1.211.0, `MMCA.Common/CHANGELOG.md:2797-2798`). It applies `CommonForwardedHeaders.Create()`: `X-Forwarded-For`,
+  v1.211.0, `MMCA.Common/CHANGELOG.md:2905-2906`). It applies `CommonForwardedHeaders.Create()`: `X-Forwarded-For`,
   `X-Forwarded-Proto` and `X-Forwarded-Host` by default, with the known-proxy and known-network allow-lists
   cleared because cloud ingress reaches the container from addresses in neither default list
   (`.../MMCA.Common.API/Startup/CommonForwardedHeaders.cs:14-20,33-34,42-53`). The service pipeline's
@@ -169,24 +171,25 @@ host owns, in both ADC and Store, using one framework kit.
   register through the composed `builder.AddMmcaBlazorWebHost(...)` (`MMCA.ADC.UI.Web/Program.cs:27`,
   `MMCA.Store.UI.Web/Program.cs:30`) and build their pipeline through `app.UseMmcaBlazorWebPipeline(...)`
   (`MMCA.ADC.UI.Web/Program.cs:120,122`, `MMCA.Store.UI.Web/Program.cs:86`), shipped in v1.289.0
-  (`MMCA.Common/CHANGELOG.md:1231`). The registration half calls `AddUiRateLimiting`
+  (`MMCA.Common/CHANGELOG.md:1339`). The registration half calls `AddUiRateLimiting`
   (`MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:96`), and the pipeline runs, in a fixed order,
-  forwarded headers, security headers and `UseUiRateLimiting()` (`:185-187`), then outside Development
-  `UseExceptionHandler` (`:193-196`; in Development the head's optional `DevelopmentPipeline` callback runs
-  in its place, `:189-192`, and ADC's net11.0 head passes none, `MMCA.ADC.UI.Web/Program.cs:117-120`),
-  `UseStatusCodePagesWithReExecute("/not-found")` (`:198`), `MapDefaultEndpoints` (`:199`),
-  `UseHttpsRedirection` (`:200`), request localization (`:201`), the authenticated no-store header, the
-  cookie session refresh, authentication and authorization (`:202-205`), and antiforgery after them
-  (`:209`), because an antiforgery token is bound to the signed-in user (`:207-208`). The limiter
+  forwarded headers and security headers (`:189-190`), response compression outside Development
+  (`:197-200`), `UseUiRateLimiting()` (`:202`), then outside Development
+  `UseExceptionHandler` (`:208-211`; in Development the head's optional `DevelopmentPipeline` callback runs
+  in its place, `:204-207`, and ADC's net11.0 head passes none, `MMCA.ADC.UI.Web/Program.cs:117-120`),
+  `UseStatusCodePagesWithReExecute("/not-found")` (`:213`), `MapDefaultEndpoints` (`:214`),
+  `UseHttpsRedirection` (`:215`), request localization (`:216`), the authenticated no-store header, the
+  cookie session refresh, authentication and authorization (`:217-220`), and antiforgery after them
+  (`:224`), because an antiforgery token is bound to the signed-in user (`:222-223`). The limiter
   therefore sits ahead of the exception handler and the status-code re-execute in both hosts, so a throttled
-  request answers 429 without re-rendering a page (rationale at `:166-168`); a throttled sign-in page
+  request answers 429 without re-rendering a page (rationale at `:170-172`); a throttled sign-in page
   navigation answers the redirect described above instead. The circuit ceiling is registered
   beside it, with the retention half applied to `AddInteractiveServerComponents` from the same section so the
   two numbers cannot drift apart (`RetentionFrom` at `:92`, `AddBoundedBlazorCircuits()` at `:95`, both through
   `MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitExtensions.cs:28-41,51-61`).
 
 - **One framework kit, consumed by both hosts, with the same section names and the same shape.** The kit
-  ships in `MMCA.Common.UI.Web` from v1.206.0 (`MMCA.Common/CHANGELOG.md:3035-3047`) and binds
+  ships in `MMCA.Common.UI.Web` from v1.206.0 (`MMCA.Common/CHANGELOG.md:3143-3155`) and binds
   `UiRateLimiting` (`MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:37`) and `BlazorCircuitLimits`
   (`MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs:20`). It ships the limiter **enabled** by
   default with one escape hatch for a load or capacity proof driven from a single runner IP
@@ -207,7 +210,7 @@ host owns, in both ADC and Store, using one framework kit.
   and present to this limiter as a SINGLE client IP (`MMCA.ADC.UI.Web/appsettings.json:15-21`, restated at
   `MMCA.ADC.UI.Web/Program.cs:69-71`). A conference-day deployment widens it again: the `conferenceMode`
   parameter overrides the window to **12000 per minute per replica** through the environment
-  (`MMCA.ADC/infra/main.bicep:3688`). Every value is also written out explicitly in each host's
+  (`MMCA.ADC/infra/main.bicep:3772`). Every value is also written out explicitly in each host's
   `appsettings.json`, so the deployed posture is stated rather than inherited
   (`MMCA.ADC.UI.Web/appsettings.json:19-24,28-32`, `MMCA.Store.UI.Web/appsettings.json:36-41,51-55`).
 
@@ -234,8 +237,8 @@ host owns, in both ADC and Store, using one framework kit.
   conference day peaked near 67 concurrent users, and its UI container scales between one and two replicas
   by default and runs a fixed four under `conferenceMode` (the floor is raised to the ceiling), which also
   doubles the container to 0.5 vCPU / 1 GiB (`MMCA.ADC.UI.Web/appsettings.json:25-27`,
-  `MMCA.ADC/infra/main.bicep:3725-3726` defined at `:240-241`, resources at `:3633` defined at `:230`, the
-  `uiApp` container app at `:3597`).
+  `MMCA.ADC/infra/main.bicep:3809-3810` defined at `:244-245`, resources at `:3717` defined at `:234`, the
+  `uiApp` container app at `:3681`).
 - **Binding is validated at startup, and the hot path does not pay for it.** Both sections go through
   `ValidateDataAnnotations().ValidateOnStart()`, and the limiter then closes over the already-bound instance
   rather than resolving `IOptions` on every request, precisely because an out-of-range value has already failed
@@ -245,7 +248,7 @@ host owns, in both ADC and Store, using one framework kit.
 ## Trade-offs
 - **Both ceilings are per replica, in memory.** The effective allowance is the configured number multiplied by
   the replica count (two at most for ADC's UI by default, a fixed four under `conferenceMode`,
-  `MMCA.ADC/infra/main.bicep:241,3725-3726`), so two replicas carry an abuse ceiling of 400 circuits and four carry 800,
+  `MMCA.ADC/infra/main.bicep:245,3809-3810`), so two replicas carry an abuse ceiling of 400 circuits and four carry 800,
   against a real peak of well under 100. That is the same trade the Gateway edge limiter's settings document
   and is accepted for the same reason: an edge limiter has to answer in microseconds on every request, and a
   shared counter would put a network round trip in front of the whole site
@@ -255,7 +258,7 @@ host owns, in both ADC and Store, using one framework kit.
 - **One kit moves both hosts at once.** Because the limiter, the circuit ceiling and the forwarded-header
   posture are framework code, a behaviour change reaches both UI hosts together at the lockstep version bump
   (ADR-016). Both hosts also run the same composed pipeline, so the limiter's placement is framework code too
-  (`MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:181-219`), and the per-host differences are
+  (`MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:185-234`), and the per-host differences are
   configuration values plus the head-specific callbacks the pipeline accepts. The cost is the other side of
   the same coin: a host that needs a different shape, not just a different number, has no local copy to bend
   and must change the framework.
@@ -277,7 +280,7 @@ host owns, in both ADC and Store, using one framework kit.
   default widening buys a margin over one NAT'd venue at the cost of letting a single scripted client burn four
   times as many requests before it is shed, and the conference-day override to 12000 per minute makes that forty
   times the storefront's window for the day (`MMCA.ADC.UI.Web/appsettings.json:15-21`,
-  `MMCA.ADC/infra/main.bicep:3688`, `MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:53-56`).
+  `MMCA.ADC/infra/main.bicep:3772`, `MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:53-56`).
 
 ## Revision (2026-09-25): one framework kit, one forwarded-header posture
 The hardening kit this record decides now lives once, in `MMCA.Common.UI.Web/Hardening/`, first shipped in
@@ -540,6 +543,31 @@ consumers now pin `MMCA.Common.UI.Web` 1.341.0 (`MMCA.ADC/Directory.Packages.pro
    composed head), `:2257` (v1.232.0 proxy-prefix and hub exemption), `:2797-2798` (v1.211.0 forwarded
    headers), `:3035-3047` (v1.206.0 kit).
 
+## Revision (2026-12-18)
+Re-verified against current source. The three layers, their defaults, the `/_blazor` carve-out, the prefix
+and static-asset exemptions, fail-open, the sign-in redirect, both hosts' configuration values and ADC's
+`conferenceMode` posture are unchanged, and both consumers now pin `MMCA.Common.UI.Web` 1.346.0
+(`MMCA.ADC/Directory.Packages.props:197`, `MMCA.Store/Directory.Packages.props:51`). One statement moved
+(item 1), and anchors were re-pointed (item 2).
+
+1. Outside Development the composed pipeline runs `UseResponseCompression` between the security headers and
+   `UseUiRateLimiting()` (`MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:197-200`, registered at
+   `:156`; v1.346.0, `MMCA.Common/CHANGELOG.md:17`), so rendered pages, the `/Error` page and the
+   `/not-found` re-execute are compressed (`:192-196`). The limiter (`:202`) still runs ahead of the
+   exception handler and the status-code re-execute. The Decision's placement bullet now says so, and
+   Related names the compression registration shared with the service hosts.
+2. Anchors re-verified against current source:
+   `MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:185-234` (pipeline), `:170-172` (rationale),
+   `:189-190` (forwarded headers, security headers), `:204-207` (Development callback), `:208-211`
+   (exception handler), `:213-216` (status-code re-execute, `MapDefaultEndpoints`, HTTPS redirection,
+   request localization), `:217-220` (no-store, session refresh, authentication, authorization), `:222-224`
+   (antiforgery); `MMCA.ADC/infra/main.bicep:234` (resources variable), `:244-245` (replica variables),
+   `:3681` (`uiApp`), `:3717` (resources), `:3772` (conference-day window), `:3809-3810` (UI scale);
+   `MMCA.Common/CHANGELOG.md:170` (v1.339.0 sign-in redirect), `:363` (v1.331.0 IPv6 /64), `:1339`
+   (v1.289.0 composed head), `:1713` (v1.267.0 remaining-window limiter), `:1949` (v1.252.0
+   `Retry-After`), `:2365` (v1.232.0 proxy-prefix and hub exemption), `:2905-2906` (v1.211.0 forwarded
+   headers), `:3143-3155` (v1.206.0 kit).
+
 ## Related
 [ADR-019](019-rate-limiting.md) (the layered rate-limiting posture this adds a layer to),
 [ADR-088](088-gateway-edge-responsibilities.md) (the Gateway edge whose limiter this host is outside of, and
@@ -549,6 +577,8 @@ strategy that makes a first render a Server circuit and a returning session a We
 makes the ceiling both necessary and generous), [ADR-079](079-shared-http-middleware-pipeline.md) (the shared
 service pipeline the UI hosts deliberately do not call: the composed UI pipeline reuses two pieces of it
 through public methods, its forwarded-headers posture and its request-localization half
-(`MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:185,201`), and this middleware sits in that composed
+(`MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:189,216`), and shares the service hosts' response
+compression registration, `AddCommonResponseCompression()` (`:156`), while placing the stock
+`UseResponseCompression` itself (`:197-200`); this middleware sits in that composed
 pipeline after forwarded headers and before the component endpoints),
 [ADR-016](016-lockstep-versioning-masstransit-pin.md) (the lockstep bump that moves both hosts onto a kit change together).

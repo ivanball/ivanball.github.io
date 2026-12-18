@@ -19,6 +19,8 @@ gained the `ScanContinuouslyAsync` session (one modal page per session, outcome 
 adopted by ADC's check-in page), the never-throws contract now rethrows the caller's own callback
 exception, and the scanner, package and check-in anchors are refreshed. Revised 2026-12-08: the MAUI
 continuous session is recorded as applying the same `RepeatScanFilter` as the default body, and the
+package anchors are refreshed. Revised 2026-12-18: `MMCA.Common.UI` is recorded as multi-targeting
+`net10.0` and `net11.0`, the licensing rationale no longer cites a live MassTransit pin, and the
 package anchors are refreshed.
 
 ## Context
@@ -38,9 +40,10 @@ still has to be completable. And a camera is the first capability whose mere ava
 something outside the code, since Android `CAMERA` and iOS `NSCameraUsageDescription` are declarations
 an app store reviewer reads.
 
-Two constraints bound the implementation. `MMCA.Common.UI` is a single-target net10.0 Razor class
-library that must stay WebAssembly-compatible, so a QR generator that reaches for `System.Drawing` or a
-native imaging asset is not available to it. And the pair is not conference-specific: a loyalty or
+Two constraints bound the implementation. `MMCA.Common.UI` is a Razor class library that
+builds for `net10.0` and `net11.0` ([ADR-141](141-two-framework-lines-from-one-tree.md)) and must stay
+WebAssembly-compatible on both, so a QR generator that reaches for `System.Drawing` or a native imaging
+asset is not available to it. And the pair is not conference-specific: a loyalty or
 ticket-redemption flow in MMCA.Store would want the identical two halves, so building them inside ADC
 would be the app-local duplication ADR-042 exists to prevent.
 
@@ -137,7 +140,7 @@ scanning ships as an ADR-042 capability whose native half is opt-in per head.**
 
 Packaging follows ADR-042 exactly: `QRCoder` 1.9.0 is a `MMCA.Common.UI` dependency and
 `ZXing.Net.Maui.Controls` 0.10.4 (MIT) a `MMCA.Common.UI.Maui` one, both pinned in
-`MMCA.Common/Directory.Packages.props` (`:280`, `:317`), and the MAUI package keeps its
+`MMCA.Common/Directory.Packages.props` (`:286`, `:323`), and the MAUI package keeps its
 windows-job build and pack.
 
 ## Rationale
@@ -161,9 +164,12 @@ windows-job build and pack.
   infrastructure belongs to the framework and app-specific behavior stays in the app. A QR display
   component and a barcode reader are the former by construction: ADC's check-in feature supplies only the
   payload format and the verification, both of which stay in ADC (ADR-072).
-- **ZXing.Net.MAUI is MIT and is the maintained option.** Licensing is a decided axis in this workspace
-  (ADR-016 pins MassTransit to v8 precisely because v9 is commercial), and a permissive license on a
-  package that ships inside a published framework package is not negotiable. The alternative,
+- **ZXing.Net.MAUI is MIT and is the maintained option.** Licensing is a decided axis in this workspace:
+  ADR-016 keeps the pattern of holding a dependency below the major where its license turns commercial
+  (MassTransit v8 was the last instance, and none applies today), and
+  [ADR-118](118-message-transport-library-policy.md) records the removal of MassTransit and the ban on
+  it. A permissive license on a package that ships inside a published framework package is not
+  negotiable. The alternative,
   hand-writing a camera preview and decoder per platform, is a large amount of code to own for a feature
   measured in one screen.
 
@@ -325,6 +331,22 @@ the repeat filter it already applies, and the package anchors moved.
    too (`:228-230`). `MMCA.Common.UI.csproj:23-25` shares the internal type with the MAUI package.
 2. Anchors re-verified against current source: `MMCA.Common/Directory.Packages.props:280` (QRCoder
    1.9.0) and `:317` (ZXing.Net.Maui.Controls 0.10.4).
+
+## Revision (2026-12-18)
+Re-verified against current source. No decision changed, and both package versions are unchanged
+(QRCoder 1.9.0, ZXing.Net.Maui.Controls 0.10.4); the Context's target-framework statement and the
+licensing example in the Rationale are corrected, and the package anchors moved.
+1. The Context now states that `MMCA.Common.UI` builds for `net10.0` and `net11.0`. The project sets
+   no target framework of its own (`MMCA.Common.UI.csproj:2-7`) and is on neither exception list
+   (`MMCA.Common/build/Frameworks.props:27`, `:33`), so it takes `MmcaNetVersions` (`:23`) through
+   `MMCA.Common/Directory.Build.props:6-8` (ADR-141). The WebAssembly constraint is unchanged
+   (`MMCA.Common.UI.csproj:10`, `:52-53`).
+2. The ZXing rationale no longer says that ADR-016 pins MassTransit to v8. MassTransit is banned by
+   `MassTransit_MustNotBeReferenced` (`DependencyVersionTestsBase.cs:13`, ADR-118), and ADR-016 keeps
+   the license-boundary pattern with no current instance. The licensing argument for ZXing is
+   unaffected.
+3. Anchors re-verified against current source: `MMCA.Common/Directory.Packages.props:286` (QRCoder
+   1.9.0) and `:323` (ZXing.Net.Maui.Controls 0.10.4).
 
 ## Related
 [ADR-042](042-device-capability-abstraction.md) (the capability pattern this extends: contract in

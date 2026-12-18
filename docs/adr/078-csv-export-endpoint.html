@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -273,7 +274,8 @@
           Revised 2026-10-28: anchors refreshed after the v1.265.1 release.
           Revised 2026-11-23: the read hook is honored by seven read actions, the cache bypass covers bypass permissions as well as roles, ADC&#39;s <code>Forbid</code> gates sit on twelve export overrides, and the file-import contract (dry run 200, commit 202, file-level 400 Problem Details, row-level <code>ImportRowErrorDTO</code>; ADC the only adopter) is recorded as the import-side twin; anchors refreshed.
           Revised 2026-12-06: the <code>AuthorizeExport()</code> caller gate (v1.327.0) is recorded as the export&#39;s first step and as the gate ADC&#39;s twelve controllers and Store&#39;s two owner checks now use in place of <code>Forbid</code> gates in <code>ExportAsync</code> overrides (five overrides remain only as attribute carriers that delegate to the base), the <code>ExportIncludeFKs</code>/<code>ExportIncludeChildren</code> switches (v1.313.0) are recorded, the output-cache key is corrected to vary by resolved API version as well as tenant, and anchors are refreshed.
-          Revised 2026-12-08: anchors refreshed after the v1.329.0 release (the v1.327.0 <code>AuthorizeExport()</code> CHANGELOG anchor).</p>
+          Revised 2026-12-08: anchors refreshed after the v1.329.0 release (the v1.327.0 <code>AuthorizeExport()</code> CHANGELOG anchor).
+          Revised 2026-12-18: the default <code>GetReadSpecificationAsync</code> resolves a registered <code>IEntityScopeProvider</code> before falling back to <code>GetExportSpecification()</code> (v1.343.0), so a row scope can be declared outside the controller, Store&#39;s order and cart controllers now scope their reads and export through <code>OrderScopeProvider</code> and <code>ShoppingCartScopeProvider</code> instead of hook overrides, and anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>The request is &quot;export what you filtered&quot;. The generic entity surface of
           <a href="034-generic-entity-query-layer.html">ADR-034</a> already accepts a full query vocabulary on the paged route
@@ -307,7 +309,7 @@
           same cache entry, so a CSV request can be served a stored JSON body with a <code>Content-Type</code> that no
           longer matches what the formatter would have produced.</li>
           <li><strong>A negotiation failure is silent.</strong> <code>AddAPI</code> sets <code>options.ReturnHttpNotAcceptable = false</code>
-          (<code>Source/Presentation/MMCA.Common.API/DependencyInjection.cs:51</code>), so a request for a media type no
+          (<code>Source/Presentation/MMCA.Common.API/DependencyInjection.cs:52</code>), so a request for a media type no
           formatter can produce does not get 406: it falls back to the default formatter. A caller asking for CSV
           against a controller where the formatter did not apply receives JSON with a 200 and no signal that it
           asked for something else.</li>
@@ -403,8 +405,14 @@
           rows really are visible to every caller allowed to reach it opts in with <code>=&gt; true</code> (Helpdesk&#39;s
           <code>TicketsController</code>, Store&#39;s <code>InventoryItemsController</code>), and one that scopes everyone except an
           administrator opts in for that role only (Store&#39;s <code>OrdersController</code> and <code>ShoppingCartsController</code>).</p>
+          <p>The specification can come from the controller or from DI: since v1.343.0 the default
+          <code>GetReadSpecificationAsync</code> (<code>EntityControllerBase.cs:681-683</code>) returns the scope of a registered
+          <code>IEntityScopeProvider&lt;TEntity, TIdentifierType&gt;</code>
+          (<code>Source/Core/MMCA.Common.Application/UseCases/Crud/Scoping/IEntityScopeProvider.cs:29</code>), the same scope
+          the built-in write handlers apply, and falls back to <code>GetExportSpecification()</code> only when no provider is
+          registered (<code>Source/Presentation/MMCA.Common.API/Scoping/EntityReadScope.cs:46-48</code>).</p>
           <h3 id="a-caller-gate-runs-before-anything-else">A caller gate runs before anything else</h3>
-          <p>Since v1.327.0 (<code>MMCA.Common/CHANGELOG.md:408</code>) a controller whose download audience is narrower than
+          <p>Since v1.327.0 (<code>MMCA.Common/CHANGELOG.md:516</code>) a controller whose download audience is narrower than
           its list audience declares it by overriding <code>protected virtual Result AuthorizeExport()</code>
           (<code>EntityControllerBase.cs:570</code>, <code>Result.Success()</code> by default) instead of overriding <code>ExportAsync</code>
           (the action&#39;s own remarks at <code>:214-218</code>). <code>ExportAsync</code> runs it first (<code>:276-278</code>), before field
@@ -460,7 +468,8 @@
           <h3 id="the-route-is-inherited-the-rows-need-a-declared-scope-or-an-opt-in">The route is inherited; the rows need a declared scope or an opt-in</h3>
           <p>ADC, Store, and Helpdesk inherit the <code>/export</code> route on every <code>EntityControllerBase</code> derivative the
           moment they take the pin, and no registration call exists to make. Since v1.218.0 the route alone
-          returns rows only where the controller declares a row scope or opts in through <code>AllowUnscopedExport</code>.
+          returns rows only where a row scope is declared (a controller hook or a registered
+          <code>IEntityScopeProvider</code>) or the controller opts in through <code>AllowUnscopedExport</code>.
           Helpdesk&#39;s <code>TicketsController</code> derives from the base at
           <code>Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/TicketsController.cs:65</code> and carries one
           line of export code: <code>AllowUnscopedExport =&gt; true</code> (<code>:68</code>), because tickets are a shared queue every
@@ -516,7 +525,8 @@
           (<code>EntityControllerBase.cs:603</code>). The cost moved from exposure to work: the v1.218.0 sweep had every
           consumer either declare a scope or opt in controller by controller, and a scoped resource that was safe
           to page 20 rows at a time is still exportable 100,000 rows at a time by the same caller.</li>
-          <li><strong>Ownership scoping does not carry over by default.</strong> Both read hooks return null unless overridden.
+          <li><strong>Ownership scoping does not carry over by default.</strong> The read specification is null unless a
+          controller overrides a read hook or an <code>IEntityScopeProvider</code> is registered for the entity.
           Before v1.218.0 that meant a controller whose list endpoints row-scope by owner (the
           ADR-033 ownership axis) still answered <code>/export</code> unscoped: during the v1.150.0 sweep this would have let a
           Store customer token export every customer&#39;s orders. The v1 mitigation is gating: consumers with
@@ -528,21 +538,26 @@
           <code>GetReadSpecificationAsync(CancellationToken)</code> (<code>EntityControllerBase.cs:681-683</code>), honored by all
           <strong>seven</strong> read actions (<code>:116</code>, <code>:171</code>, <code>:285</code>, <code>:339</code>, <code>:383</code>, the cursor read at <code>:436</code> and the
           changes read at <code>:483</code>; listed at <code>:646-648</code>), with <code>GetExportSpecification()</code>
-          (<code>:711</code>) demoted to its synchronous default. Asynchrony is the point: row scoping is usually resolved
+          (<code>:711</code>) demoted to its synchronous fallback. Asynchrony is the point: row scoping is usually resolved
           through a query handler or a claim lookup that hits a store, and the synchronous hook forced such a
-          controller to hand-override every read action just to get an <code>await</code> in first. Both hooks default to
-          null, which leaves the JSON reads unscoped and, since v1.218.0, makes the export refuse unless
-          <code>AllowUnscopedExport</code> opts in; the specification is resolved once per
-          request so one instance filters every page of the loop (<code>:285</code>). Store scopes through both shapes:
-          <code>OrdersController</code> overrides the synchronous hook (<code>Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrdersController.cs:221-222</code>,
-          its admin gate relaxed back to ownership scoping, with the fail-closed owner check declared as
-          <code>AuthorizeExport() =&gt; ResolvableOwnerGate()</code> at <code>:212</code>, the gate itself at <code>:92-94</code>, and no
-          <code>ExportAsync</code> override), <code>ShoppingCartsController</code> the async one (<code>ShoppingCartsController.cs:211-213</code>,
-          with the same owner check as <code>AuthorizeExport()</code> at <code>:196</code>; its <code>ExportAsync</code> override at <code>:180-189</code>
-          only carries <code>[AllowMissingOwner]</code> and delegates to the base). Both return null for an administrator, so both also
-          opt that role in with <code>AllowUnscopedExport =&gt; OwnershipHelper.IsAdmin(...)</code> (<code>OrdersController.cs:229</code>,
-          <code>ShoppingCartsController.cs:220</code>); without it an admin export would be refused. ADC&#39;s Conference controllers express
-          their read predicates as specifications through the same hooks (<code>EventsController.GetExportSpecification()</code>
+          controller to hand-override every read action just to get an <code>await</code> in first. With neither hook
+          overridden and no provider registered the specification is null, which leaves the JSON reads unscoped
+          and, since v1.218.0, makes the export refuse unless <code>AllowUnscopedExport</code> opts in; the specification is resolved once per
+          request so one instance filters every page of the loop (<code>:285</code>). v1.343.0 adds the third way to declare
+          the scope, an <code>IEntityScopeProvider</code> in DI, which the default async hook consults first. Store scopes
+          that way: <code>OrderScopeProvider</code>
+          (<code>Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Scoping/OrderScopeProvider.cs:36-45</code>) and
+          <code>ShoppingCartScopeProvider</code> (<code>ShoppingCarts/Scoping/ShoppingCartScopeProvider.cs:22-31</code>), registered at
+          <code>Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:80-81</code>, narrow a customer to
+          their own rows, and neither controller overrides a read hook. Both controllers declare the fail-closed
+          owner check as <code>AuthorizeExport() =&gt; ResolvableOwnerGate()</code>
+          (<code>Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrdersController.cs:207</code>, the gate itself at
+          <code>:87-89</code>; <code>ShoppingCartsController.cs:190</code>). <code>OrdersController</code> has no <code>ExportAsync</code> override, and the
+          one on <code>ShoppingCartsController</code> (<code>:174-183</code>) only carries <code>[AllowMissingOwner]</code> and delegates to the
+          base. Both providers return null for an administrator, so both controllers also
+          opt that role in with <code>AllowUnscopedExport =&gt; OwnershipHelper.IsAdmin(...)</code> (<code>OrdersController.cs:214</code>,
+          <code>ShoppingCartsController.cs:197</code>); without it an admin export would be refused. ADC&#39;s Conference controllers express
+          their read predicates as specifications by overriding the two hooks (<code>EventsController.GetExportSpecification()</code>
           at <code>Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventsController.cs:72</code>,
           <code>Controllers/Sessions/SessionQuestionAnswersController.cs:96</code>, and async overrides on
           <code>Controllers/Sessions/SessionsController.cs:78</code>, <code>Controllers/Speakers/SpeakersController.cs:117</code>,
@@ -884,6 +899,39 @@
           anchors cited inside the earlier revisions stay as written there (the v1.313.0
           <code>ExportIncludeChildren</code>/<code>ExportIncludeFKs</code> entry is now at <code>MMCA.Common/CHANGELOG.md:763</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The dedicated route, the caller gate, the page loop and the
+          fail-closed unscoped export (<code>AllowUnscopedExport</code> still defaults to <code>false</code>) all hold as written. The
+          default body of <code>GetReadSpecificationAsync</code> did change, and behaves as before only where no scope
+          provider is registered. Where a row scope can be declared, and how Store declares its own, are
+          corrected, and line anchors moved.</p>
+          <ol>
+          <li>Added: since v1.343.0 (<code>MMCA.Common/CHANGELOG.md:70</code>) the default <code>GetReadSpecificationAsync</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:681-683</code>)
+          resolves a registered <code>IEntityScopeProvider&lt;TEntity, TIdentifierType&gt;</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/Scoping/IEntityScopeProvider.cs:29</code>)
+          and falls back to <code>GetExportSpecification()</code> (<code>:711</code>, null by default) only when none is registered
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Scoping/EntityReadScope.cs:46-48</code>). A null scope
+          from a provider is final and does not consult the fallback; the export then refuses unless
+          <code>AllowUnscopedExport</code> opts in. The fail-closed and inherited-route Decision subsections and the
+          ownership trade-off say so.</li>
+          <li>Corrected: Store&#39;s <code>OrdersController</code> and <code>ShoppingCartsController</code> no longer override either read
+          hook. Their reads and exports are scoped by <code>OrderScopeProvider</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Scoping/OrderScopeProvider.cs:36-45</code>)
+          and <code>ShoppingCartScopeProvider</code> (<code>ShoppingCarts/Scoping/ShoppingCartScopeProvider.cs:22-31</code>),
+          registered at <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:80-81</code>.
+          ADC and Helpdesk register no provider: ADC&#39;s Conference controllers keep their hook overrides, and
+          Helpdesk&#39;s <code>TicketsController</code> keeps its <code>AllowUnscopedExport =&gt; true</code>.</li>
+          <li>Anchors re-verified against current source: <code>ReturnHttpNotAcceptable</code> at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:52</code>; the v1.327.0
+          <code>AuthorizeExport()</code> entry at <code>MMCA.Common/CHANGELOG.md:516</code> (heading at <code>:500</code>); in
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrdersController.cs</code>,
+          <code>ResolvableOwnerGate</code> at <code>:87-89</code>, <code>AuthorizeExport()</code> at <code>:207</code> and <code>AllowUnscopedExport</code> at
+          <code>:214</code>; in <code>ShoppingCartsController.cs</code> (same folder), the <code>ExportAsync</code> override at <code>:174-183</code>,
+          <code>AuthorizeExport()</code> at <code>:190</code> and <code>AllowUnscopedExport</code> at <code>:197</code>. Helpdesk&#39;s
+          <code>TicketsController.cs:65</code> (base type) and <code>:68</code>, and ADC&#39;s <code>SponsorsController.cs:140-149</code>, are
+          unchanged. The anchors cited inside the earlier revisions stay as written there.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="034-generic-entity-query-layer.html">ADR-034</a> (the generic entity surface and query contract this extends,
           and the <code>MaxUnboundedResultLimit</code> ceiling that forced the page loop),
@@ -924,6 +972,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

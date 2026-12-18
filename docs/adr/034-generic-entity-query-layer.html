@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -294,7 +295,10 @@
           (six strategy classes implement <code>CanParseValue</code>; this supersedes the <code>LongFilterStrategy</code> of the
           2026-07-23 amendment and the eight-strategy count of the 2026-10-28 revision), and anchors are refreshed.
           Revised 2026-12-08: anchors refreshed after the System.Linq.Dynamic.Core package pin moved; the
-          v1.324.0 changelog entries are now cited by section heading rather than by line.</p>
+          v1.324.0 changelog entries are now cited by section heading rather than by line.
+          Revised 2026-12-18: the generic delete honors the caller&#39;s read scope (404 for an entity the caller
+          cannot read), and a registered <code>IEntityScopeProvider</code> supplies one row scope to the reads, the CSV
+          export and the write handlers; the System.Linq.Dynamic.Core pin is 1.8.1.</p>
           <h2 id="context">Context</h2>
           <p>Every module exposes many entities, and most of them need the same read and write
           surface: list, page, look up for a dropdown, fetch by id, create, delete. Hand
@@ -342,7 +346,15 @@
           <code>:57</code>), otherwise the new id appended to the collection path the POST was made to (<code>:95</code>).
           The create action is decorated with <code>[Idempotent]</code>
           (<code>AggregateRootEntityControllerBase.cs:76</code>) so a retried POST does not create a
-          duplicate (ADR-017).</p>
+          duplicate (ADR-017). The delete honors the caller&#39;s read scope: unless
+          <code>ScopeWritesToReadSpecification</code> (<code>:136</code>, default <code>true</code>) is overridden to <code>false</code>,
+          <code>RefuseOutOfScopeWriteAsync</code> (<code>:170</code>, called at <code>:115-119</code>) looks the entity up through
+          <code>GetReadSpecificationAsync</code> and answers the same 404 as <code>GET {id}</code> when the scope excludes it.
+          When an <code>IEntityScopeProvider&lt;TEntity, TIdentifierType&gt;</code>
+          (<code>Source/Core/MMCA.Common.Application/UseCases/Crud/Scoping/IEntityScopeProvider.cs:29</code>) is
+          registered for the entity, the controller skips that pre-check (<code>HandlersApplyScope</code>,
+          <code>:144-145</code>) because <code>DeleteEntityHandler</code> applies the scope in the query that loads the target
+          (<code>Source/Core/MMCA.Common.Application/UseCases/Crud/DeleteEntityHandler.cs:112-113</code>).</p>
           </li>
           <li><p><strong>Sparse fieldsets via <code>fields</code>.</strong> A comma-separated <code>fields</code> query parameter
           (<code>EntityControllerBase.cs:111</code>, <code>:163</code>, <code>:380</code>) drives a server-side projection on the
@@ -486,7 +498,9 @@
           <code>MaxExportRows</code> (default <code>DefaultMaxExportRows</code> 100_000, <code>EntityControllerBase.cs:527</code>;
           settings default at <code>Source/Core/MMCA.Common.Application/Settings/ApplicationSettings.cs:33</code>),
           announcing that ceiling in the <code>X-Export-Row-Limit</code> header (<code>ExportRowLimitHeaderName</code>
-          <code>:536</code>, appended at <code>:735</code>). When the controller declares no row scope it refuses with a
+          <code>:536</code>, appended at <code>:735</code>). When neither the controller nor a registered
+          <code>IEntityScopeProvider</code> supplies a row scope (<code>GetReadSpecificationAsync</code>, <code>:681-683</code>, resolves
+          the provider first and falls back to <code>GetExportSpecification</code>, <code>:711</code>) it refuses with a
           403 carrying <code>Export.RowScopeRequired</code> (<code>:288-289</code>, code at <code>:542</code>) unless
           <code>AllowUnscopedExport</code> (<code>:603</code>, default <code>false</code>) opts in, so a controller that forgot to
           scope its export serves no rows rather than every row.</li>
@@ -866,6 +880,40 @@
           <code>DateTimeFilterStrategy.cs:25</code>, <code>GuidFilterStrategy.cs:21</code> and
           <code>StronglyTypedIdFilterStrategy.cs:34</code>, with the default member at <code>IFilterStrategy.cs:49</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The route surface, the dynamic query contract, the filter
+          strategy set, the pipeline bounds and the System.Linq.Dynamic.Core decision are unchanged. What moved:
+          the generic delete is row-scoped, and a row scope can be declared once in DI for reads and writes.</p>
+          <ol>
+          <li><strong>The generic delete honors the read scope</strong> (v1.342.0). <code>DeleteAsync</code>
+          (<code>Source/Presentation/MMCA.Common.API/Controllers/AggregateRootEntityControllerBase.cs:111</code>) calls
+          <code>RefuseOutOfScopeWriteAsync</code> (<code>:115-119</code>, declared <code>:170</code>), which looks the entity up through
+          <code>GetReadSpecificationAsync</code> and answers the failure <code>GET {id}</code> answers (404) without sending the
+          command. A <code>null</code> specification costs no extra read (<code>:178-181</code>), and a controller whose writes are
+          deliberately broader than its reads overrides <code>ScopeWritesToReadSpecification</code> (<code>:136</code>, default
+          <code>true</code>). Decision item 2 records it.</li>
+          <li><strong>One registered scope serves reads and writes</strong> (v1.343.0). <code>IEntityScopeProvider&lt;TEntity, TIdentifierType&gt;</code>
+          (<code>Source/Core/MMCA.Common.Application/UseCases/Crud/Scoping/IEntityScopeProvider.cs:29</code>) declares
+          the caller&#39;s row scope in DI. The default <code>GetReadSpecificationAsync</code>
+          (<code>Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:681-683</code>) returns the
+          registered provider&#39;s scope, else <code>GetExportSpecification</code>
+          (<code>Source/Presentation/MMCA.Common.API/Scoping/EntityReadScope.cs:40-48</code>). With a provider
+          registered the controller pre-check is skipped (<code>AggregateRootEntityControllerBase.cs:144-145</code>) and
+          <code>DeleteEntityHandler</code> loads the target through <code>EntityScope.LoadAsync</code>
+          (<code>Source/Core/MMCA.Common.Application/UseCases/Crud/DeleteEntityHandler.cs:112-113</code>), so the scope
+          applies whatever <code>ScopeWritesToReadSpecification</code> returns, and to a delete command sent from
+          outside the controller too. Decision item 2 records it.</li>
+          <li><strong>The export refuses when no scope is supplied from either place.</strong> The fail-closed check is on the
+          resolved specification (<code>EntityControllerBase.cs:285-289</code>), so a registered provider satisfies it
+          as a controller override does. Trade-offs is corrected.</li>
+          <li>Anchors re-verified against current source: the System.Linq.Dynamic.Core <code>PackageVersion</code> is 1.8.1
+          at <code>MMCA.Common/Directory.Packages.props:97</code> (revision 2026-12-08 item 1 records 1.8.0), with its
+          <code>PackageReference</code> still at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/MMCA.Common.Application.csproj:26</code>;
+          <code>EntityControllerBase.cs</code> <code>ExportAsync</code> <code>:267</code>, unscoped refusal <code>:288-289</code>,
+          <code>ExportRowScopeRequiredErrorCode</code> <code>:542</code>, <code>AllowUnscopedExport</code> <code>:603</code>, <code>GetExportSpecification</code>
+          <code>:711</code>; <code>AggregateRootEntityControllerBase.cs</code> <code>[HttpPost]</code> <code>:75</code>, <code>[HttpDelete(&quot;{id}&quot;)]</code> <code>:106</code>.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -894,6 +942,7 @@
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

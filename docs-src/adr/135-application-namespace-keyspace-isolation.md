@@ -12,7 +12,9 @@ broker keyspace is now the topic prefix (queues are not namespaced), a broker ho
 `Application:Namespace` explicitly and fails at startup without it, the endpoint-prefix keys are gone,
 ADC and Store share one namespace across their services, and the Redis counter store is recorded as
 a namespaced keyspace; anchors refreshed. Revised 2026-12-08: anchors refreshed after the
-Common CHANGELOG and `DependencyInjection.cs` lines moved.
+Common CHANGELOG and `DependencyInjection.cs` lines moved. Revised 2026-12-18: anchors
+refreshed after Common v1.343.0 moved the broker-messaging and rate-limiting lines and new
+release entries moved the CHANGELOG lines.
 
 ## Context
 Several framework subsystems write into infrastructure that more than one deployed application can
@@ -32,7 +34,7 @@ application reached the other application's clients holding the same numeric use
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:74-79`).
 On one broker the same shape puts two applications' publishers and consumers on the same topics,
 which is why every topic carries the namespace
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:86-88`).
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:89-91`).
 
 Until now the decision lived only as revision lines spread across the ADRs that own each keyspace
 (see Related). This record states it once.
@@ -110,9 +112,9 @@ bullets below).
   `AddRedisOutputCaching`; neither consumer calls it directly.
 - **Distributed rate-limit counters.** `RateLimitKeyNamespace` uses `Cache:KeyPrefix` without its
   trailing colon when set, otherwise the resolved namespace
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:221-227`,
-  the `Resolve` call at `:225`), and qualifies each Redis counter key as
-  `{namespace}:{scope}:{key}` (`:309`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:180-186`,
+  the `Resolve` call at `:184`), and qualifies each Redis counter key as
+  `{namespace}:{scope}:{key}` (`:268`).
 - **SignalR Redis backplane.** When a `redis` connection string is present, the backplane
   `ChannelPrefix` is the resolved namespace
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:80-82`).
@@ -120,21 +122,21 @@ bullets below).
 - **Broker topic names (the broker exception).** Every topic is `{namespace}-{event name}` in kebab
   case (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerNaming.cs:36-42`),
   built from the namespace `AddBrokerMessaging` resolves and passes to `BrokerTopology`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:90`,
-  `:94-97`). For a broker transport the namespace must be explicit: `EnsureApplicationNamespaceConfigured`
-  throws at registration when `Application:Namespace` is blank (`DependencyInjection.Messaging.cs:89`,
-  `:285-296`), because the fallback, the host's own application name, differs per service and would
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:93`,
+  `:97-100`). For a broker transport the namespace must be explicit: `EnsureApplicationNamespaceConfigured`
+  throws at registration when `Application:Namespace` is blank (`DependencyInjection.Messaging.cs:92`,
+  `:304-315`), because the fallback, the host's own application name, differs per service and would
   put one application's publishers and consumers on different topics (`ApplicationNamespace.cs:28-33`).
   Queue names are not namespaced: a host's queue is `MessageBus:QueueName`, otherwise its kebab-case
   application name with a trailing `-service` removed (`BrokerNaming.cs:53`;
-  `DependencyInjection.Messaging.cs:96`). No broker-specific prefix key exists.
+  `DependencyInjection.Messaging.cs:99`). No broker-specific prefix key exists.
 - **When to set the override.** Set `Application:Namespace` when hosts of the SAME application must
   share a keyspace (a web head and a worker draining one backplane, or every service of one
   application on a broker, which must carry the same value), and keep it different between
   applications (`ApplicationNamespace.cs:23-33`). The subsystem keys remain for pinning narrower
   scopes: `Cache:KeyPrefix` (`CacheKeyPrefix.cs:35-45`) pins five Redis keyspaces together, the cache,
   lock and counter-store keys (`CacheKeyPrefix.cs:120-124`), the rate-limit counters
-  (`WebApplicationBuilderExtensions.RateLimiting.cs:223-226`) and the output-cache `InstanceName`
+  (`WebApplicationBuilderExtensions.RateLimiting.cs:182-185`) and the output-cache `InstanceName`
   (`DependencyInjection.Caching.cs:80`), so services that share one namespace for the broker can still
   keep separate Redis keyspaces. With no `Jwt:Audience` configured it pins the cross-service
   cache keys as well, since they fall back to the same namespace (`CacheKeyPrefix.cs:157-160`). It
@@ -176,7 +178,7 @@ of these keys, so it takes the default resolution.
   setting; the collision that the default used to permit was silent. A broker host is the deliberate
   exception: that per-host default would split one application's topics and lose its cross-service
   events without an error, so a broker transport refuses to start without an explicit value
-  (`ApplicationNamespace.cs:28-33`, `DependencyInjection.Messaging.cs:89`), trading the
+  (`ApplicationNamespace.cs:28-33`, `DependencyInjection.Messaging.cs:92`), trading the
   zero-configuration default for a loud startup failure.
 - **Sharing is the deliberate act.** Two hosts of one application that must cooperate (a backplane
   they both drain, a lock both contend on, topics both publish and consume) are the case that needs
@@ -190,14 +192,14 @@ of these keys, so it takes the default resolution.
 - **Adopting the default renames resources.** Cache and lock keys gain a prefix (a cold cache after
   deploy) and the backplane moves channel; the SEC-Common-53 CHANGELOG entry tells hosts to set
   `Application:Namespace` where two hosts of one application must share a keyspace
-  (`MMCA.Common/CHANGELOG.md:4028-4035`). Output-cache entries and tag keys gain the same prefix, so
-  the output cache also starts cold on the first deploy (`MMCA.Common/CHANGELOG.md:1665`). Broker
+  (`MMCA.Common/CHANGELOG.md:4136-4143`). Output-cache entries and tag keys gain the same prefix, so
+  the output cache also starts cold on the first deploy (`MMCA.Common/CHANGELOG.md:1773`). Broker
   entity names come from `BrokerNaming` (topics carry the namespace, queues take
   `MessageBus:QueueName`), and existing entities under other names are not reused, so a deployment
-  drains or republishes across a rename (`MMCA.Common/CHANGELOG.md:650`).
+  drains or republishes across a rename (`MMCA.Common/CHANGELOG.md:758`).
 - **A broker host fails at startup without the namespace.** Any provider other than `InProcess`
-  throws at registration when `Application:Namespace` is unset (`DependencyInjection.Messaging.cs:285-296`;
-  `MMCA.Common/CHANGELOG.md:656`), so a service that relied on the per-service fallback to keep its
+  throws at registration when `Application:Namespace` is unset (`DependencyInjection.Messaging.cs:304-315`;
+  `MMCA.Common/CHANGELOG.md:764`), so a service that relied on the per-service fallback to keep its
   cache and lock keys apart from its siblings sets `Cache:KeyPrefix` per service instead.
 - **Two hosts of one application need the override.** If they run under different application
   names, the default separates keyspaces that are meant to be shared, so a backplane message or a
@@ -208,8 +210,8 @@ of these keys, so it takes the default resolution.
   (`DependencyInjection.Notifications.cs:80`), so it reads the name from the `applicationName`
   configuration key (`ApplicationNamespace.cs:47`, `:68-72`) and depends on the host having
   populated it; a host that leaves the key unset and sets no `Application:Namespace` resolves to
-  `app` there. The broker call site also passes no environment (`DependencyInjection.Messaging.cs:90`),
-  but it cannot reach the fallback, because it refuses a blank `Application:Namespace` first (`:89`).
+  `app` there. The broker call site also passes no environment (`DependencyInjection.Messaging.cs:93`),
+  but it cannot reach the fallback, because it refuses a blank `Application:Namespace` first (`:92`).
 - **The cross-service keyspace is only as distinct as the audience.** With an audience configured
   and no `Cache:CrossServiceKeyPrefix`, the namespace is the sanitized audience plus `:`
   (`CacheKeyPrefix.cs:157-160`), so two applications configured with the same `Jwt:Audience` on one
@@ -386,6 +388,23 @@ covered keyspace behave as recorded in the Revision (2026-12-06). Only line anch
    names from `BrokerNaming`, drain or republish on cutover), `:587` -> `:656` (a broker host without
    `Application:Namespace` throws at registration). The earlier Revisions' anchors record those passes
    as written.
+
+## Revision (2026-12-18)
+Re-verified against current source. The resolver, its precedence and sanitization, and every
+covered keyspace behave as recorded in the Revision (2026-12-06). Only line anchors moved.
+
+1. Anchors re-verified against current source:
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs` context
+   `:86-88` -> `:89-91`, the `EnsureApplicationNamespaceConfigured` call `:89` -> `:92` and its
+   definition `:285-296` -> `:304-315`, the `Resolve` call `:90` -> `:93`, `BrokerTopology`
+   `:94-97` -> `:97-100`, the queue name `:96` -> `:99`;
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs`
+   `RateLimitKeyNamespace` `:221-227` -> `:180-186` (`Resolve` `:225` -> `:184`, override
+   `:223-226` -> `:182-185`), counter key `:309` -> `:268`; `MMCA.Common/CHANGELOG.md:4028-4035` ->
+   `:4136-4143` (SEC-Common-53), `:1665` -> `:1773` (output cache starts cold), `:650` -> `:758`
+   (broker entity names from `BrokerNaming`, drain or republish on cutover), `:656` -> `:764` (a
+   broker host without `Application:Namespace` throws at registration). The earlier Revisions'
+   anchors record those passes as written.
 
 ## Related
 - [ADR-019](019-rate-limiting.md) (Layered Rate Limiting): owns the distributed rate-limit counter

@@ -33,6 +33,10 @@ Revised 2026-12-08: `EmailRules<T>` caps its length rule at `EmailInvariants.Max
 the validation wire-code synthesis is recorded in full (rule-word table, the `.Invalid` fallback,
 and the validation gate's `Request.` strip, v1.330.0), and Store's `Order` adoption is re-pointed into its partial-class
 files; anchors refreshed.
+Revised 2026-12-18: the Decision and Rationale limit the validation guarantee to the factories, since the
+JSON round-trip constructors of `Email` and `Address` do not re-validate, and the Helpdesk trade-off is narrowed to the four value
+objects (Helpdesk does use a smart enumeration and a wrapper identifier); anchors refreshed after the
+v1.342.0 through v1.346.0 releases.
 
 ## Context
 A domain model has two kinds of small type: the **identity** of a thing, and a **value** the thing
@@ -41,7 +45,7 @@ alias, and the strongly-typed wrapper struct was considered and rejected because
 EF keys, JSON payloads, OpenAPI schemas, proto messages and URLs constantly, where a wrapper buys
 converters at every hop and no invariant in return. ADR-115 later added the wrapper struct as an
 opt-in framework capability (its JSON converter factory is registered in `AddAPI` at
-`Source/Presentation/MMCA.Common.API/DependencyInjection.cs:68`) while keeping the aliases the
+`Source/Presentation/MMCA.Common.API/DependencyInjection.cs:69`) while keeping the aliases the
 default, so ADR-048's verdict still governs identifiers unless a team opts in.
 
 The value half was never recorded, even though the framework ships a full set of them in
@@ -49,7 +53,7 @@ The value half was never recorded, even though the framework ships a full set of
 primitives, an email is a `string` that every caller re-validates, a price is a `decimal` whose
 currency lives in a second column that nothing keeps in step, and a range is two dates with the
 ordering rule restated per aggregate. These are exactly the cases a wrapper earns its cost: the type
-exists to make the invariant unforgeable, not to rename a primitive.
+exists to check the invariant in one place, not to rename a primitive.
 
 So the workspace makes the **opposite** call for values that it makes for identifiers, and the
 asymmetry is the decision worth recording.
@@ -68,8 +72,11 @@ Model a domain value that carries an invariant as an **immutable record value ob
   `Address.Create` (`Address.cs:69`) and `Money.Create` (`Money.cs:104`) are the **validating
   entrance**, and for `Email` and `Address` they are also the only public entrance at all; `Currency` is a closed
   set resolved by `Currency.FromCode` (`Currency.cs:53`). This is ADR-013 applied below the aggregate: an
-  invalid value is a failed `Result`, never an exception and never a constructed-but-wrong instance.
-  `Money` is the exception, deliberately: it also exposes construction sugar that composes
+  invalid value handed to a factory is a failed `Result`, never an exception and never a
+  constructed-but-wrong instance. That guarantee covers the factories, not every construction path.
+  The private `[JsonConstructor]` of `Email` (`Email.cs:22-23`) and of `Address` (`Address.cs:42-57`)
+  assigns its arguments unchecked, so a deserialized instance is only as valid as its payload.
+  `Money` goes further, deliberately: it also exposes public construction sugar that composes
   already-valid parts and so skips `Create` entirely, `Money.Zero()` (`Money.cs:210`), `Money.Zero(Currency)`
   (`:215`), `operator *` (`:164-165`) and `Multiply` (`:192`). The fitness rule below governs the `Create` name
   only and says so in its own contract (`ArchitectureRules.Entities.cs:49-51`), so nothing stops a value
@@ -77,7 +84,7 @@ Model a domain value that carries an invariant as an **immutable record value ob
   `internal` (`Currency.cs:25`), but that does not make `Currency` sealed against unchecked values:
   `Currency.Code` (`Currency.cs:40`) and `Money.Amount`/`Money.Currency` (`Money.cs:38,42`) are public
   `init` accessors, shipped in the public API with the two record clone methods
-  (`Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:988,995,997,1344,1350`), so an external
+  (`Source/Core/MMCA.Common.Shared/PublicAPI.Shipped.txt:988,995,997,1345,1351`), so an external
   `with` expression (`Currency.Usd with { Code = "XYZ" }`, `Money.Zero() with { Amount = 5m }`)
   produces a currency `FromCode` never checked or a non-zero `None`-currency `Money` without going
   through `Create`. The JSON guard described under serialization below does not close this path,
@@ -88,10 +95,10 @@ Model a domain value that carries an invariant as an **immutable record value ob
   amount whose value needs more decimal places than that with `Money.ExcessScale` (declared at
   `Money.cs:34`, enforced at `:111-116`; trailing zeros do not count, so 10.500 USD is accepted and
   10.005 USD is refused), which keeps the in-memory value equal to what the `decimal(18,2)` column
-  stores. The rule shipped as a breaking change in v1.330.0 (`MMCA.Common/CHANGELOG.md:274`), whose
+  stores. The rule shipped as a breaking change in v1.330.0 (`MMCA.Common/CHANGELOG.md:382`), whose
   entry also states that request DTOs carrying `Money` need the same rule in their validators; the
   check is public as `Money.FitsScale(decimal, int)` (`Money.cs:132`) and
-  `Money.FitsCurrencyScale()` (`:143`), added in v1.336.0 (`MMCA.Common/CHANGELOG.md:116`). Store
+  `Money.FitsCurrencyScale()` (`:143`), added in v1.336.0 (`MMCA.Common/CHANGELOG.md:224`). Store
   already runs it: its request-DTO price rules
   (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/Validation/ProductVariantValidationRules.cs:57,104`),
   `ProductInvariants` (`.../Catalog.Domain/Products/ProductInvariants.cs:139`), the discount's special
@@ -121,11 +128,11 @@ Model a domain value that carries an invariant as an **immutable record value ob
   flattens `Money` into a `decimal(18,2)` amount column (precision pinned at `:81`) plus a
   three-character non-unicode ISO 4217 code column (`:84-93`) and sets the navigation's requiredness
   from one parameter (`:96`). Its sibling
-  `OwnsAddress` (`:138`, shipped in v1.192.0, `MMCA.Common/CHANGELOG.md:3659`) flattens `Address` into
+  `OwnsAddress` (`:138`, shipped in v1.192.0, `MMCA.Common/CHANGELOG.md:3767`) flattens `Address` into
   six columns whose lengths come from `AddressInvariants` and of which only `AddressLine1` is required
   (`:149-172`); they keep the provider's Unicode default (`nvarchar` on SQL Server), because `Address`
   accepts free text in any script (contract at `:118-126`; the forced non-unicode facet was removed
-  as a breaking change in v1.247.0, `MMCA.Common/CHANGELOG.md:1946`). It names the columns from an
+  as a breaking change in v1.247.0, `MMCA.Common/CHANGELOG.md:2054`). It names the columns from an
   optional prefix (`AddressLine1`, `AddressCity`, and so on by default, `:140`, joined at `:192-195`)
   and defaults the navigation to optional (`:141`, applied at `:175`). A single-string value
   maps through `HasConversion` instead, so the backing column stays a plain string column and adopting
@@ -145,24 +152,24 @@ Model a domain value that carries an invariant as an **immutable record value ob
   at `:39-48`). The contract calls such a code one the write leg cannot produce, but the write leg
   persists `currency.Code` as-is (`:86`), so a `Currency.Usd with { Code = "XYZ" }` value saved
   through EF is written and then refused on the next read (shipped as a breaking change in v1.330.0,
-  `MMCA.Common/CHANGELOG.md:282`). Both legs are regression-covered
+  `MMCA.Common/CHANGELOG.md:390`). Both legs are regression-covered
   (`Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Configuration/OwnsMoneyTests.cs:120`, `:141`).
 - **Every serialization boundary is declared explicitly.** `Money`, `Email` and `Address` are
   `[DataContract]` with ordered `[DataMember]` members (`Money.cs:21,37,41`, `Email.cs:15,19`,
   `Address.cs:15,19-40`) and each carries a private `[JsonConstructor]` round-trip constructor
   (`Money.cs:61`, `Email.cs:22`, `Address.cs:42`) so a materializer rebuilds the value without reopening the factory; `AddAPI`
   registers the XML `DataContractSerializer` formatters
-  (`Source/Presentation/MMCA.Common.API/DependencyInjection.cs:70`) and no JSON converter for these
-  value objects: its `AddJsonOptions` block (`:57-69`) adds only the enumeration and strongly-typed
-  identifier factories (`:62`, `:68`). `Currency` instead serializes as its bare code through the one
+  (`Source/Presentation/MMCA.Common.API/DependencyInjection.cs:71`) and no JSON converter for these
+  value objects: its `AddJsonOptions` block (`:58-70`) adds only the enumeration and strongly-typed
+  identifier factories (`:63`, `:69`). `Currency` instead serializes as its bare code through the one
   converter attached to the type itself (`Currency.cs:15,85`), which serves MVC model binding and the
   non-MVC paths (cache, outbox, integration events, typed clients) alike, so they all fail the same
   way (`Currency.cs:77-78`). That converter reads an empty code back as the `None` sentinel
   (`Currency.cs:98-99`), so a serialized `Money.Zero()` round-trips. Because the
   `[JsonConstructor]` bypasses `Create`, `Money` implements `IJsonOnDeserialized` (`Money.cs:22,82-88`)
   and throws `JsonException` when a non-zero amount arrives with the sentinel (shipped in v1.232.0,
-  `MMCA.Common/CHANGELOG.md:2250`), and the `[JsonConstructor]` itself throws `JsonException` when the
-  currency is missing or `null` (`Money.cs:62-71`, shipped in v1.261.0, `MMCA.Common/CHANGELOG.md:1678`),
+  `MMCA.Common/CHANGELOG.md:2358`), and the `[JsonConstructor]` itself throws `JsonException` when the
+  currency is missing or `null` (`Money.cs:62-71`, shipped in v1.261.0, `MMCA.Common/CHANGELOG.md:1786`),
   so a malformed payload is a 400 rather than a 500 from an `ArgumentNullException`. Neither JSON
   guard checks the minor-unit scale, so a deserialized `Money` may carry an amount `Create` would
   refuse; `FitsCurrencyScale()` is the check a caller runs (`Money.cs:138-143`).
@@ -179,7 +186,7 @@ Model a domain value that carries an invariant as an **immutable record value ob
   (`:121-125`); a null list price keeps the entry and falls back to the effective price (`:132`,
   `:136`).
 - **Adoption is real but partial.** Store maps `ProductVariant.Price`
-  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs:30`) with
+  (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs:38`) with
   `OwnsMoney` (`.../Catalog.Infrastructure/Persistence/EntityConfiguration/ProductVariantConfiguration.cs:57`),
   and `Order.Total` (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.cs:138`)
   with its `Subtotal`, `ShippingCost` and `TaxAmount` siblings (`:141,144,147`) are all seeded with
@@ -261,7 +268,7 @@ Model a domain value that carries an invariant as an **immutable record value ob
   `Activities/ActivityInvariants.cs:96`) and for Session by the strict-after
   `SessionInvariants.EnsureEndsAtIsAfterStartsAt` (`Sessions/SessionInvariants.cs:150`, called at
   `Sessions/Session.cs:215` and `:284`), which delegates to the framework's
-  `CommonInvariants.EnsureEndIsAfterStart` (`:151`, added in v1.336.0, `MMCA.Common/CHANGELOG.md:117`),
+  `CommonInvariants.EnsureEndIsAfterStart` (`:151`, added in v1.336.0, `MMCA.Common/CHANGELOG.md:225`),
   and the framework ships no range value object to map them with. The
   same holds in Store, so the Start/End half of this exception is not ADC-only: Store's
   `VariantDiscount` keeps its activation window as two primitive `DateTimeOffset?` properties
@@ -271,9 +278,12 @@ Model a domain value that carries an invariant as an **immutable record value ob
 
 ## Rationale
 - **The invariant belongs to the type, not to every caller.** A `string` email can be validated in one
-  handler and not the next; an `Email` cannot exist unvalidated, because the only entrance is a factory
-  that returns a failure instead (`Email.cs:33-44`). That is the same invariant-over-discipline posture
-  the framework takes elsewhere (ADR-015), applied one level below the aggregate.
+  handler and not the next; for an `Email` the only public entrance is a factory that returns a failure
+  instead (`Email.cs:33-44`), so code that builds one cannot skip the check. That factory-only
+  public entrance is the same invariant-over-discipline posture the framework takes elsewhere
+  (ADR-015), applied one level below the aggregate. The private `[JsonConstructor]`
+  (`Email.cs:22-23`) is the gap in it: the JSON round-trip path assigns the string without
+  re-validating, so a deserialized `Email` is only as valid as its payload.
 - **Amount and currency are one value, so they are one type.** Two loose columns can drift; `Money`
   makes a currency mismatch a `Result` failure at the point of arithmetic (`Money.cs:175-186`) rather
   than a silently wrong total, and the currency also fixes how many decimal places the amount may
@@ -311,11 +321,16 @@ Model a domain value that carries an invariant as an **immutable record value ob
   (`Money`, `Email`, `Address`) while `Currency` carries
   `[JsonConverter(typeof(CurrencyJsonConverter))]` (`Currency.cs:15`).
 - **Nothing gates that a domain value uses a value object.** The `Create`-returns-`Result` rule is
-  fitness-enforced, but no rule says a new email field must be `Email` rather than `string`. MMCA.Helpdesk
-  is the visible consequence: the reference app models everything on primitives. Store's
-  `Order.ContactEmail` (`Order.cs:82`) and ADC's `Ticket.OrderEmail` (`Ticket.cs:73`) are smaller
-  instances: each is validated through `Email.Create` (`OrderInvariants.cs:180`,
+  fitness-enforced, but no rule says a new email field must be `Email` rather than `string`. Store's
+  `Order.ContactEmail` (`Order.cs:82`) and ADC's `Ticket.OrderEmail` (`Ticket.cs:73`) are the visible
+  consequence: each is validated through `Email.Create` (`OrderInvariants.cs:180`,
   `TicketInvariants.cs:130`) yet stored and carried as a `string`.
+  MMCA.Helpdesk is not evidence either way. It uses none of the four value objects, but its Tickets
+  module holds no email or money field that would call for one, and it is not all primitives:
+  `Ticket.Status` is the smart enumeration `TicketLifecycle`
+  (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/Ticket.cs:37`,
+  `TicketLifecycle.cs:21`) and its comments are keyed by the ADR-115 wrapper `TicketCommentId`
+  (`.../MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs:19`).
 - **Read legs trust the column.** The non-nullable converters materialize through `.Value!`
   (`EmailValueConverter.cs:41`), which is sound for anything EF wrote and unsound for a value inserted
   by a manual script or data fix; the contract is documented rather than defended
@@ -672,6 +687,39 @@ v1.336.0) were missing from the record, and Store's `Order` moved into partial-c
    `:94`, `:98`, `:138`, `:141`, `:144`, `:147`, `:298` with seeds `:301-304`;
    `Order.Lifecycle.cs:124`, `:128`, `:135-137`; `Order.Checkout.cs:75`, `:79`, `:87`;
    `OrderInvariants.cs:175`, `:180`.
+
+## Revision (2026-12-18)
+Re-verified against current source. No decision changed: the value-object set, the factories, the
+`Money` scale rule, the mapping helpers and every Store and ADC adoption site hold. The latest
+release is MMCA.Common v1.346.0 (`MMCA.Common/CHANGELOG.md:7`), and no release since v1.341.0 touched
+the value objects. Two statements were broader than the code and are narrowed.
+
+1. **The JSON constructors of `Email` and `Address` do not re-validate.** The Rationale said an `Email`
+   cannot exist unvalidated, the Decision said an invalid value is never a constructed-but-wrong
+   instance with `Money` as the only exception, and the Context called the invariant unforgeable.
+   The factory is the only public entrance
+   (`MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/Email.cs:33-44`,
+   `.../Contact/Address.cs:69-89`), but the private `[JsonConstructor]` of each (`Email.cs:22-23`,
+   `Address.cs:42-57`) assigns with no check, and neither type (`Email.cs:16`, `Address.cs:16`) has an
+   `IJsonOnDeserialized` guard like the one on `Money`. All three sections are narrowed to match.
+2. **Helpdesk is not all primitives.** The "Nothing gates" trade-off said the reference app models
+   everything on primitives. It uses none of the four value objects, but `Ticket.Status` is a smart
+   enumeration
+   (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/Ticket.cs:37`,
+   `TicketLifecycle.cs:21`) and `TicketCommentId` is a wrapper identifier
+   (`.../MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs:19`, registered at
+   `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:97`). Its Tickets module has no email or
+   money field, so the trade-off now rests on Store's `Order.ContactEmail` and ADC's
+   `Ticket.OrderEmail`.
+3. Anchors re-verified against current source:
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:58-70` (`AddJsonOptions`),
+   `:63`, `:69`, `:71`; `PublicAPI.Shipped.txt:988`, `:990`, `:995`, `:997`, `:999`, `:1345`, `:1351`,
+   `:1665` (`FitsScale`), `:1699` (`ExcessScale`); `MMCA.Common/CHANGELOG.md:382` and `:390` (inside
+   `[1.330.0]`), `:224` and `:225` (`[1.336.0]`), `:3767` (`[1.192.0]`), `:2054` (`[1.247.0]`),
+   `:2358` (`[1.232.0]`), `:1786` (`[1.261.0]`); the entries the 2026-12-08 revision cites now sit at
+   `CHANGELOG.md:238` (`EmailRules` cap), `:392` (`.Invalid` fallback and `Request.` strip), `:604`
+   (v1.324.0) and `:115` (v1.341.0); Store `ProductVariant.cs:38` (`Price`), mapped at
+   `ProductVariantConfiguration.cs:57`.
 
 ## Related
 ADR-048 (the deliberate opposite call for identifiers: primitives behind aliases, wrapper structs

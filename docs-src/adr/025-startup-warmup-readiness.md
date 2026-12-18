@@ -41,7 +41,7 @@ HTTP cache, so the OIDC task warms the route and the process and fills that copy
 authority's first discovery request; anchors refreshed. Revised 2026-12-08: the caller-hop retry is
 recorded as also skipping a 429 whose `Retry-After` exceeds the 8-second `MaxRetryAfterWait` and a
 response carrying the commit-outcome-unknown header (set by the framework only on a 500); anchors
-refreshed.
+refreshed. Revised 2026-12-18: anchors refreshed after the 2026-12-17 ADC and Store performance changes.
 
 ## Context
 On the Azure Container Apps Consumption plan a replica that has been idle is CPU-throttled, and a
@@ -190,13 +190,13 @@ gets it.
   the rest of the subsystem: caught, logged at warning level, never fatal (`:141-146`, `:205-207`). Both
   production apps subclass and register it: ADC in Conference
   (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/SelfHttpOutputCacheWarmupTask.cs:22`, registered
-  at `Program.cs:266`), Engagement (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/SelfHttpWarmupTask.cs:23`,
+  at `Program.cs:270`), Engagement (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/SelfHttpWarmupTask.cs:23`,
   `Program.cs:121`) and Identity (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/SelfHttpWarmupTask.cs:25`,
   `Program.cs:132`); Store in Catalog
   (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/SelfHttpOutputCacheWarmupTask.cs:23`,
-  `Program.cs:90`), Identity (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/SelfHttpOutputCacheWarmupTask.cs:25`,
+  `Program.cs:91`), Identity (`MMCA.Store/Source/Services/MMCA.Store.Identity.Service/SelfHttpOutputCacheWarmupTask.cs:25`,
   `Program.cs:81`) and Sales (`MMCA.Store/Source/Services/MMCA.Store.Sales.Service/SelfHttpOutputCacheWarmupTask.cs:26`,
-  `Program.cs:101`).
+  `Program.cs:115`).
 - **Extensible per host.** `AddWarmupReadiness()` registers the gate, the runner, the readiness health
   check, and the built-in OIDC task; a host adds its own pre-fetches (output cache, reference data) with
   `AddWarmupTask<T>()`, which is also how a `SelfHttpWarmupTaskBase` subclass enters the run.
@@ -479,6 +479,19 @@ caller-hop failures the standard handler retries, plus anchors.
    assignment, was `:73`), `:99` (POST and PATCH retry exclusion, was `:85`); UI
    `DependencyInjection.cs:170` (`APIClient`, was `:159`); unchanged and re-checked:
    `HttpResilienceDefaults.cs:21`.
+
+## Revision (2026-12-18)
+Re-verified against current source. No decision or rationale changed: the readiness gate, the
+120-second per-task ceiling and the six production `SelfHttpWarmupTaskBase` subclasses (one
+`AddWarmupTask` per host) are as recorded. Only three per-host registration anchors moved.
+
+1. Anchors re-verified against current source: ADC Conference
+   `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:270` (was `:266`), Store Catalog
+   `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:91` (was `:90`), Store Sales
+   `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:115` (was `:101`); unchanged and
+   re-checked: ADC Engagement `Program.cs:121`, ADC Identity `:132`, Store Identity `Program.cs:81`,
+   the six subclass declarations (ADC `:22`, `:23`, `:25`; Store `:23`, `:25`, `:26`),
+   `WarmupHostedService.cs:42`, `:53`, `:69`, and Aspire `Extensions.cs:54`, `:87`, `:99`.
 
 ## Related
 ADR-004 (the OIDC discovery document the built-in task pre-fetches, and the auth-side view of the same

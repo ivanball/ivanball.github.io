@@ -25,6 +25,8 @@ Revised 2026-12-06: `ISensitiveFileSaver` joins the default set (27 contracts, 2
 applies app-switcher snapshot protection, so a head with no lifecycle notifier is no longer a no-op.
 Revised 2026-12-08: `AddMauiDeviceCapabilities` also registers the MAUI-only `IStagedFileViewer`
 (a further non-capability service, outside the 27 contracts), and anchors are refreshed.
+Revised 2026-12-18: the package-reference bullet names every MAUI package reference, not only two, and the
+`Directory.Packages.props` and `release.yml` anchors are refreshed.
 
 ## Context
 The consumer apps ship the same Blazor component set through three heads: MAUI Blazor Hybrid
@@ -124,18 +126,21 @@ Add a per-capability contract layer to `MMCA.Common.UI` and a dedicated package,
   maccatalyst and windows10.0.19041.0 once per .NET line, net10.0 and net11.0, for eight TFMs
   (`Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj:18`), references
   `MMCA.Common.UI` plus `Microsoft.Maui.Controls` (on the per-line `MmcaMauiVersion`,
-  `Directory.Packages.props:49`, `:60`; `PackageVersion` at `:284`) and `Plugin.LocalNotification`
-  (one fixed pin serving both lines, `Directory.Packages.props:287`, pin comment `:285-286`), and
+  `Directory.Packages.props:49`, `:60`; `PackageVersion` at `:290`), `Plugin.LocalNotification`
+  (one fixed pin serving both lines, `Directory.Packages.props:293`, pin comment `:291-292`),
+  `Microsoft.AspNetCore.Components.WebView.Maui`, `CommunityToolkit.Maui` and
+  `ZXing.Net.Maui.Controls` (`MMCA.Common.UI.Maui.csproj:59`, `:61`, `:65`), and on android only
+  `Xamarin.AndroidX.Biometric` and `Xamarin.Firebase.Messaging` (`:69`, `:73`), and
   stays OUT of `MMCA.Common.slnx`, the same mechanism that keeps
   the UI gallery and E2E projects out of the ubuntu unit run. A dedicated windows job builds it
   (`ci.yml` `build-maui`, `.github/workflows/ci.yml:298`, a required gate per the comment at
   `:295`) and another packs it with its own SBOM gate (`release.yml` `pack-maui`,
-  `.github/workflows/release.yml:327`, SBOM gate `:421-436`, same tag); the ubuntu `publish-maui`
-  job (`release.yml:448`) only attests and pushes, with no restore, build or test
-  (`release.yml:451`, attestation step `:477`), after both pack jobs and behind the `release`
-  environment approval (`release.yml:449`, `:455`), so the lockstep release stays whole. The
-  `github-release` job (`release.yml:266`) runs after both publish jobs and refuses to create the
-  release without both CycloneDX SBOMs (`:318`). Layer rule: UI + Shared only
+  `.github/workflows/release.yml:329`, SBOM gate `:423-438`, same tag); the ubuntu `publish-maui`
+  job (`release.yml:450`) only attests and pushes, with no restore, build or test
+  (`release.yml:453`, attestation step `:479`), after both pack jobs and behind the `release`
+  environment approval (`release.yml:451`, `:457`), so the lockstep release stays whole. The
+  `github-release` job (`release.yml:268`) runs after both publish jobs and refuses to create the
+  release without both CycloneDX SBOMs (`:319-320`). Layer rule: UI + Shared only
   (`Source/Build/MMCA.Common.LayerEnforcement.targets`, `EnforceUIMauiLayerBoundary`); it is
   deliberately absent from the ubuntu runtime architecture map because its assemblies cannot load
   there, and the compile-time target is the enforcement.
@@ -354,3 +359,23 @@ windows. What moved is one omitted MAUI registration and the line anchors around
    and `:60`, `Microsoft.Maui.Controls` `:284`, `Plugin.LocalNotification` `14.2.0` `:287` (pin
    comment `:285-286`), and `ci.yml` `build-maui` `:298` (windows-latest `:301`, required-gate
    comment `:295`). The 2026-12-06 section keeps the values verified that day.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision is unchanged: 27 default contracts, 22 overridden
+by `AddMauiDeviceCapabilities`, five outside it, and one MAUI-TFM package built and packed on
+windows. What moved is the completeness of the package-reference list and the line anchors into
+`Directory.Packages.props` and `release.yml`.
+1. The Decision bullet on `MMCA.Common.UI.Maui` named only `Microsoft.Maui.Controls` and
+   `Plugin.LocalNotification` beside `MMCA.Common.UI`, which read as the full list. The project also
+   references `Microsoft.AspNetCore.Components.WebView.Maui`
+   (`Source/Presentation/MMCA.Common.UI.Maui/MMCA.Common.UI.Maui.csproj:59`),
+   `CommunityToolkit.Maui` (`:61`) and `ZXing.Net.Maui.Controls` (`:65`), and on the android target
+   frameworks `Xamarin.AndroidX.Biometric` (`:69`) and `Xamarin.Firebase.Messaging` (`:73`). The
+   bullet now names them.
+2. Anchors re-verified against current source: `MMCA.Common/Directory.Packages.props`
+   `Microsoft.Maui.Controls` `:290`, `Plugin.LocalNotification` `14.2.0` `:293` (pin comment
+   `:291-292`), `MmcaMauiVersion` unchanged at `:49` and `:60`; and `.github/workflows/release.yml`
+   `github-release` `:268` (needs `:269`, two-SBOM check and refusal `:319-320`), `pack-maui` `:329`
+   (windows-latest `:330`, SBOM gate `:423-438`), `publish-maui` `:450` (needs `:451`, no-restore
+   comment `:453`, environment `:457`, `attestations: write` `:462`, attestation step `:479`). The
+   2026-12-06 and 2026-12-08 sections keep the values verified on their dates.

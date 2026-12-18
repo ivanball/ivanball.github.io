@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -272,7 +273,9 @@
           and ADR-005 moved in later revisions.
           Revised 2026-12-08: Decision item 10 now lists the in-repo references to the converter that construct
           nothing (the audit-trail interceptor&#39;s type check, XML-doc mentions, and the cryptography-usage fitness
-          test&#39;s allowlist entry), and the ADR-005 citations point at its Decision item 2 again.</p>
+          test&#39;s allowlist entry), and the ADR-005 citations point at its Decision item 2 again.
+          Revised 2026-12-18: anchors refreshed after the v1.343.0 release moved the converter&#39;s entry in the
+          cryptography-usage fitness test.</p>
           <h2 id="context">Context</h2>
           <p>Transparent database encryption (TDE) protects the data files as a whole, but it decrypts
           transparently for anyone who can query the database, so a leaked backup restored on a compromised
@@ -422,7 +425,7 @@
           (<code>Source/Core/MMCA.Common.Domain/Interfaces/IAnonymizable.cs:18</code>,
           <code>Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailEntry.cs:65</code>, <code>:76</code>), and the
           cryptography-usage fitness test, which lists the converter by full name, as a string, in its reviewed
-          set of key-holding types (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs:32</code>).
+          set of key-holding types (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs:35</code>).
           No <code>*Configuration.cs</code> in any
           repo calls <code>.HasConversion(new EncryptedStringConverter(...))</code>, and Store, ADC, and Helpdesk contain no
           reference to the type at all. The encrypt/decrypt path is exercised by tests, not by any live column.</p>
@@ -749,6 +752,21 @@
           the re-encryption suite&#39;s converters still sit at <code>EncryptedStringConverterReEncryptionTests.cs:90</code>
           and <code>:96</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. Anchor-only refresh; no decision, rationale, trade-off or adoption
+          fact changed. The cryptography-usage fitness test still lists the converter by full name in its reviewed
+          set of key-holding types, and production adoption is still zero: Store, ADC and Helpdesk contain no
+          reference to the type. Every anchor inside a dated revision above (including the
+          <code>CryptographyUsageTests.cs:32</code> in the 2026-12-08 revision) is a point-in-time record and is left as
+          recorded.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the converter&#39;s entry in the reviewed set now sits at
+          <code>Tests/Architecture/MMCA.Common.Architecture.Tests/Governance/Cryptography/CryptographyUsageTests.cs:35</code>
+          (<code>:32</code> is now the <code>OriginSigner</code> entry), and Decision item 10 now cites that line;
+          <code>EncryptedStringConverter.cs:76</code>, <code>:129</code> and <code>:143</code>, <code>AuditTrailSaveChangesInterceptor.cs:779</code>,
+          <code>AuditTrailTestHarness.cs:291</code>, <code>EncryptedStringConverterReEncryptionTests.cs:90</code> and <code>:96</code>,
+          <code>SECURITY.md:40</code> and <code>Website/docs-src/adr/005-soft-delete-vs-erasure.md:33</code> still hold.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -777,6 +795,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

@@ -1,7 +1,7 @@
 # ADR-129: The Tactical Aggregate Contract
 
 ## Status
-Accepted (2026-10-01). Revised 2026-10-21: anchors refreshed after the ADC `Speaker` aggregate moved its child-access call sites. Revised 2026-10-26: anchors refreshed after the framework aggregate base and the Helpdesk `Ticket`, ADC `Speaker` and Store `Product` aggregates moved their child-access and `Result.Combine` lines. Revised 2026-11-23: MMCA.Common now runs the full entity suite over its own aggregates through a framework-as-module map, and the existence of a soft-delete cascade to an aggregate's children is recorded as fitness-gated, with a test subclassed in all four repos; anchors refreshed. Revised 2026-12-06: the Store `internal` `SetXxx` wrappers are now attributed to the command handlers that call them (no navigation populator calls them), the ADC `Speaker` example no longer cites a `SetItems` call it does not make, the cascade trade-off gains the grandchild limit, and anchors refreshed. Revised 2026-12-08: anchors refreshed for the `AggregateConventionTestsBase` no-public-constructor fact and its rule body.
+Accepted (2026-10-01). Revised 2026-10-21: anchors refreshed after the ADC `Speaker` aggregate moved its child-access call sites. Revised 2026-10-26: anchors refreshed after the framework aggregate base and the Helpdesk `Ticket`, ADC `Speaker` and Store `Product` aggregates moved their child-access and `Result.Combine` lines. Revised 2026-11-23: MMCA.Common now runs the full entity suite over its own aggregates through a framework-as-module map, and the existence of a soft-delete cascade to an aggregate's children is recorded as fitness-gated, with a test subclassed in all four repos; anchors refreshed. Revised 2026-12-06: the Store `internal` `SetXxx` wrappers are now attributed to the command handlers that call them (no navigation populator calls them), the ADC `Speaker` example no longer cites a `SetItems` call it does not make, the cascade trade-off gains the grandchild limit, and anchors refreshed. Revised 2026-12-08: anchors refreshed for the `AggregateConventionTestsBase` no-public-constructor fact and its rule body. Revised 2026-12-18: anchors refreshed after the Helpdesk v1.343.0 adoption moved the `TicketInvariants` lines.
 
 ## Context
 Every entity in the four repos is written the same way: a sealed class over a framework base, a
@@ -111,8 +111,8 @@ of `Result.Combine` are framework members and a convention every repo follows, n
   private constructor (`:52`) and `Create` returning `Result<Ticket>` (`:66`), composes
   `TicketInvariants` through `Result.Combine` in `Create` and `UpdateDetails` (`:68`, `:117`), and
   finds a comment through `GetChildOrNotFound` (`:143`). `TicketInvariants` is the static class
-  (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketInvariants.cs:13`,
-  `Result.Combine` at `:24`, `:30`, `:37`). The ADC and Store aggregates use the same members, for
+  (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketInvariants.cs:14`,
+  `Result.Combine` at `:25`, `:31`, `:38`). The ADC and Store aggregates use the same members, for
   example `Speaker` (`RestoreChild`, `RemoveChildOrNotFound` and `GetChildOrNotFound` at
   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:427`, `:447`,
   `:526`) and `Product` (`SetItems`, `RemoveChildOrNotFound` and `GetChildOrNotFound` at
@@ -309,6 +309,16 @@ start of the last fact rather than landing on the rule.
    (was `:14-24`), calling `DomainAggregateRootsHaveNoPublicConstructors` at
    `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Domain/ArchitectureRules.Entities.cs:91-101`
    (was `:90-100`).
+
+## Revision (2026-12-18)
+Re-verified against current source. The contract is unchanged: Helpdesk `TicketInvariants` is still a
+static class whose three checks each return a `Result.Combine`. Only its line anchors moved, by one
+line, because the file gained a `using` for the Shared contract its length constants now come from.
+
+1. Anchors re-verified against current source:
+   `MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketInvariants.cs:14`
+   (class, was `:13`) with `Result.Combine` at `:25`, `:31` and `:38` (was `:24`, `:30`, `:37`);
+   `Ticket.cs:26`, `:52`, `:66`, `:68`, `:117` and `:143` still hold.
 
 ## Related
 [ADR-013](013-result-pattern.md) (the `Result<T>` factories this contract requires),

@@ -34,13 +34,14 @@ the framework's second `ITransactional` command, its `PermissionRoleEditUnit` di
 `TicketCreateRequest` are added, and anchors are refreshed after the v1.338.0 release.
 Revised 2026-12-08: anchors refreshed after the v1.340.0 release (the `ApplicationDbContext` key-fix-up save now
 lives in its `SaveChanges` partial file).
+Revised 2026-12-18: anchors refreshed after the v1.346.0 release.
 
 ## Context
 Explicit transactional writes in this workspace funnel through one method, with the two framework exceptions
 described below. `IUnitOfWork.ExecuteInTransactionAsync`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs:70`) is the
 Application-layer name for it, `UnitOfWork` forwards straight through
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:91-94`), and the implementation is
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:108-111`), and the implementation is
 `DbContextFactory.ExecuteInTransactionAsync`
 (`.../Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:579`, contract at
 `.../Factory/IDbContextFactory.cs:70`). Two kinds of caller reach it: the ADR-014 pipeline, whose
@@ -72,9 +73,9 @@ and a failure of the commit itself must not be retried at all because its outcom
 
 The neighbouring records decide around this without deciding it. ADR-014 decides that the Transactional decorator
 wraps a command and rolls back on failure, including on a returned failed `Result`. ADR-006 lists "no cross-database
-FKs or transactions" as a trade-off of database-per-service (`006-database-per-service.md:92`). ADR-054 cites
+FKs or transactions" as a trade-off of database-per-service (`006-database-per-service.md:94`). ADR-054 cites
 "transactions are per data source and best-effort sequential" as a given it builds compensation on top of
-(`054-saga-compensation-and-reconciliation.md:292-293`). Nothing in ADR-001 through ADR-106 records the execution,
+(`054-saga-compensation-and-reconciliation.md:302-303`). Nothing in ADR-001 through ADR-106 records the execution,
 retry and ambiguity contract itself, which is the layer all three depend on.
 
 ## Decision
@@ -188,7 +189,7 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
     handler, and against a commit that did land that duplicates the write. The caller verifies first (reads the
     resource back) or surfaces the error; only a handler idempotent by its own construction may simply run again
     (`DbContextFactory.cs:562-565`, `TransactionCommitAmbiguousException.cs:17-23`). The exception is part of the
-    frozen public surface (`.../MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:662-670`, nine entries), which is
+    frozen public surface (`.../MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:684-692`, nine entries), which is
     what makes it a contract a caller can bind to rather than an internal detail. The API answers it with a coded
     500: `GlobalExceptionHandler` catches it
     (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/GlobalExceptionHandler.cs:112-114`) and
@@ -208,8 +209,8 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
     `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Middleware/CommitOutcomeUnknownHandlingTests.cs` for the
     HTTP answer. No ADC, Store or Helpdesk code references the type. The one consumer mention is prose: Store's
     `CheckOutHandler` remarks name it
-    (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:135-140`),
-    and their last sentence still says the `[Idempotent]` filter replays a client retry safely (`:139-140`), which
+    (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:134-139`),
+    and their recovery sentence still says the `[Idempotent]` filter replays a client retry safely (`:138-139`), which
     the framework contradicts.
 
 12. **Adoption is deliberately narrow.** The framework ships two `ITransactional` commands of its own,
@@ -254,7 +255,7 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
     `DeleteEventHandler` (`DeleteSessionHandler.cs:47`, `DeleteEventHandler.cs:43`, which open the transaction
     themselves because the shared CRUD delete command is not `ITransactional`), ADC's `SessionScoringRunner`
     (`SessionScoringRunner.cs:166`, in a scope of its own), and Store's `CheckOutHandler`
-    (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:106`),
+    (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:105`),
     `GuestCheckOutHandler` (`.../Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs:65`) and
     `UserRegisteredHandler` (`UserRegisteredHandler.cs:66`). Store's `OrderCancelledSagaHandler` reaches the method
     through the framework base it derives (`OrderCancelledSagaHandler.cs:52`) rather than calling it itself, and
@@ -293,17 +294,17 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
   Store's `CheckOutHandler` documents exactly this: its class doc says only the pre-flight stays outside the
   delegate, naming the non-tracking cart snapshot, the two cross-service gRPC reads (Catalog prices and the
   customer's display name, run through `CheckOutPreflight`) and the shipping and tax quote computed from them, so
-  their latency never holds database locks (`CheckOutHandler.cs:19-21`, `:29-33`). The code matches it: before
-  opening the transaction it takes the snapshot, maps the delivery addresses (`:70-80`), runs the two gRPC reads
-  (`:87-93`, `CheckOutPreflight.ResolveAsync` at `:89-91`) and quotes shipping and tax through `QuoteChargesAsync`
-  (`:95-104`, the call at `:100-102`), all once per checkout (`:57-104`). The tax quote reaches Stripe only when
+  their latency never holds database locks (`CheckOutHandler.cs:19-21`, `:30-34`). The code matches it: before
+  opening the transaction it takes the snapshot, maps the delivery addresses (`:69-79`), runs the two gRPC reads
+  (`:86-92`, `CheckOutPreflight.ResolveAsync` at `:88-90`) and quotes shipping and tax through `QuoteChargesAsync`
+  (`:94-103`, the call at `:99-101`), all once per checkout (`:58-103`). The tax quote reaches Stripe only when
   `Tax:Enabled` is on: while it is off, the default (`TaxSettings.cs:18`), and set in no Store appsettings, bicep
   or workflow file, `StripeTaxCalculator` returns zero tax with no Stripe call
   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeTaxCalculator.cs:18-19`,
   `:42-43`; section name `TaxSettings.cs:15`), so the network round trip the handler's comment names is opt-in. The write-phase remarks explain why the whole
-  read-execute-write unit runs inside (`:126-133`) and why a commit failure is not retried (`:135-140`, citing this
-  record for the behavior MMCA.Common shipped in v1.135.0, `MMCA.Common/CHANGELOG.md:6186`, and that Store consumes at
-  v1.340.0, `MMCA.Store/Directory.Packages.props:28`). That is discipline, not enforcement: nothing checks that a
+  read-execute-write unit runs inside (`:125-132`) and why a commit failure is not retried (`:134-139`, citing this
+  record for the behavior MMCA.Common shipped in v1.135.0, `MMCA.Common/CHANGELOG.md:6294`, and that Store consumes at
+  v1.346.0, `MMCA.Store/Directory.Packages.props:28`). That is discipline, not enforcement: nothing checks that a
   new handler keeps its commit dependencies inside the delegate.
 - **Cosmos participation is silent.** A Cosmos context in a transactional scope is skipped without a warning
   (`DbContextFactory.cs:899-900`), so a future host mixing engines gets partial atomicity with no signal at the call
@@ -572,6 +573,27 @@ few other anchors and the Store package pin moved.
    entry at the same version); the ADR-006 trade-off is at `006-database-per-service.md:92` and the ADR-054
    premise at `054-saga-compensation-and-reconciliation.md:292-293`. The anchors restated in the dated
    revisions above stay as written.
+
+## Revision (2026-12-18)
+Re-verified against current source. The re-entrant, retriable, commit-once, ambiguity and deferred-dispatch
+rules, the second commit-once path, the `CommitOutcomeUnknown` handling, every adoption count and the
+direct-caller list are unchanged; only anchors and the Store package pin moved.
+
+1. Anchors re-verified against current source: `UnitOfWork` forwards at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:108-111`; the nine
+   `TransactionCommitAmbiguousException` entries are at
+   `.../MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:684-692`; in
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs`
+   the `ExecuteInTransactionAsync` call is at `:105`, the class doc's pre-flight sentence at `:30-34`, the
+   pre-flight code at `:58-103`, the delivery mapping `:69-79`, the gRPC reads `:86-92` (`ResolveAsync`
+   `:88-90`), the quote `:94-103` (the call `:99-101`), the write-phase remarks `:125-132` and the
+   commit-failure remark `:134-139` (its `[Idempotent]` sentence `:138-139`); the v1.135.0 CHANGELOG heading is
+   at `MMCA.Common/CHANGELOG.md:6294` (its `TransactionCommitAmbiguousException` entry at `:6336`) and the
+   v1.330.0 heading and entry cited in the 2026-12-06 revision are at `:378` and `:390`; Store consumes
+   MMCA.Common v1.346.0 (`MMCA.Store/Directory.Packages.props:28`, every `MMCA.Common.*` entry at the same
+   version); the ADR-006 trade-off is at `006-database-per-service.md:94` and the ADR-054 premise at
+   `054-saga-compensation-and-reconciliation.md:302-303`. The anchors restated in the dated revisions above stay
+   as written.
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the Transactional decorator that is the main caller, and whose

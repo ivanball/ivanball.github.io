@@ -53,6 +53,11 @@ Revised 2026-12-08: a generated app now also inherits the seed's standalone `Sou
 (a 400-line cap on hand-written `Source/` files), and the seed measurements were re-taken at
 MMCA.Helpdesk `f1102ca` (13 projects, 207 files, 17,794 lines, 57 pins) with the build-by-hand
 anchors re-pointed.
+Revised 2026-12-18: a generated app now also inherits the seed AppHost's origin signing (ADR-150)
+and trusted-caller secret (ADR-019), the text on the printed `mmca-module` host edit is corrected
+to `builder.AddModuleHost` from `ModuleLoader.DiscoverAndRegister`, and the seed measurements were
+re-taken at MMCA.Helpdesk `140cd08` (13 projects, 217 files, 18,860 lines, 57 pins) with the web
+host and template anchors re-pointed.
 
 ## Context
 
@@ -66,10 +71,10 @@ is now the six-step `dotnet new install MMCA.Templates` path
 (`common-GETTING-STARTED.md:10-22`) and the by-hand transcription moved to its own guide.
 
 Measured against MMCA.Helpdesk, the deliberately minimal seed, a brand-new app on the framework
-starts by hand-creating **13 projects, 207 files, and 17,794 lines** before a line of its own
-business logic. The method, re-run on 2026-12-08 at MMCA.Helpdesk `f1102ca` and stated here so the
-figures can be reproduced rather than trusted: every tracked file under `Source/` and `Tests/` (200
-files: 196 text files carrying 16,744 lines, plus four PNG icons under the web host's
+starts by hand-creating **13 projects, 217 files, and 18,860 lines** before a line of its own
+business logic. The method, re-run on 2026-12-18 at MMCA.Helpdesk `140cd08` and stated here so the
+figures can be reproduced rather than trusted: every tracked file under `Source/` and `Tests/` (210
+files: 206 text files carrying 17,810 lines, plus four PNG icons under the web host's
 `wwwroot/icons/` that count as files but not as lines), plus the seven root build files below (1,050 lines). Those
 seven are an 804-line `.editorconfig`, a 100-line `Directory.Packages.props` carrying 57 pins,
 a 70-line `Directory.Build.props`, a 7-line `Directory.Build.targets` that imports the local-source
@@ -155,36 +160,46 @@ variable with a paste-ready command (`README.md:140-146`).
 **What the seed carries is what a generated app starts with.** Beyond the module, the hosts and
 the fitness map, the seed adopts the opt-in capabilities listed here, so a generated app arrives
 with each already wired. The web host's opt-in block calls `AddAuditTrail`, `AddScheduledJobs` and
-`AddMultiTenancy` (`Source/Hosts/MMCA.Helpdesk.Web/Program.cs:112-114`), beside the following.
+`AddMultiTenancy` (`Source/Hosts/MMCA.Helpdesk.Web/Program.cs:115-117`), beside the following.
 One strongly typed identifier, the ticket comment id
 (`Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Shared/Tickets/TicketCommentId.cs:19`), registered
-through `AddStronglyTypedIds` (`Source/Hosts/MMCA.Helpdesk.Web/Program.cs:90-94`) and named to the
+through `AddStronglyTypedIds` (`Source/Hosts/MMCA.Helpdesk.Web/Program.cs:93-97`) and named to the
 design-time factory
 (`Source/Hosting/MMCA.Helpdesk.Migrations.SqlServer.Tickets/DesignTimeSQLServerDbContextFactory.cs:52`),
 while the ticket id stays a primitive alias (ADR-115). One domain enumeration, `TicketLifecycle`,
 behind the `TicketStatus` wire enum
 (`Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Domain/Tickets/TicketLifecycle.cs:21`, ADR-104).
-Outbound webhooks through `AddWebhooks` (`Program.cs:96-115`,
+Outbound webhooks through `AddWebhooks` (`Program.cs:99-118`,
 [ADR-142](142-outbound-webhooks-and-delivery-lane.md)). And an audit-history endpoint for tickets,
 `GET Admin/AuditHistory/{entity}/{key}`
 (`Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/AuditHistoryController.cs:12`,
 `:22`, `:29-30`), over the audit trail ([ADR-075](075-audit-trail.md)). The two new types follow
 the shape flags: the wrapper and its tests are listed with the child files `--flat` drops
-(`MMCA.Helpdesk/.template.config/template.json:376`, its tests at `:377` and `:379`), the enumeration and its tests with
-the status files `--no-status` drops (`:389`, `:390`). The wrapper has no alias line for a flag to
+(`MMCA.Helpdesk/.template.config/template.json:376`, its tests at `:377` and `:380`), the enumeration and its tests with
+the status files `--no-status` drops (`:390`, `:391`). The wrapper has no alias line for a flag to
 drop: a strongly typed identifier takes no alias (ADR-115, Decision point 13), so the alias file
 declares the primitive ticket alias alone (`MMCA.Helpdesk.Tickets.GlobalUsings.IdentifierType.cs:8`)
 and a second module's alias file never names a type of the first. `mmca-module`
 excludes the audit-history and webhook-subscription controllers
-(`templates/mmca-module/.template.config/template.json:263-264`), so a second module does not
+(`templates/mmca-module/.template.config/template.json:265-266`), so a second module does not
 declare a second copy of either.
 
+The seed's AppHost adds two more that a generated app inherits, since no template file rewrites them.
+It signs the origin of every background row the web host drains
+(`Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs:56-66`), so a generated app runs with signing on
+locally, and signing stays off in a deployment until it supplies its own key
+([ADR-150](150-authenticated-origin-on-background-hops.md)). And it hands one generated
+trusted-caller secret to both hosts (`:75-81`, `:90`), so the API meters the UI host's anonymous
+calls per visitor ([ADR-019](019-rate-limiting.md)). `--no-aspire` drops the AppHost, and with it
+both settings and the three test files that assume them
+(`MMCA.Helpdesk/.template.config/template.json:440-443`).
+
 `mmca-module` additionally prints seven numbered wire-ups `dotnet new` cannot perform
-(`templates/mmca-module/.template.config/template.json:272`, entries at `:276` and `:279`): the
+(`templates/mmca-module/.template.config/template.json:274`, entries at `:278` and `:281`): the
 solution entries for the eight
 new projects, the host and architecture-test project references, the identifier-alias
 `<Compile Include ... Link>` block, the five `IArchitectureMap` lines, three host edits (the module
-assembly joins the list handed to `ModuleLoader.DiscoverAndRegister`, then the
+assembly joins the list handed to `builder.AddModuleHost`, then the
 `AddErrorResources<>` call, then the module's Shared assembly joins the list handed to
 `AddStronglyTypedIds`, because the generated child identifier is a wrapper and EF has no converter
 for its key without it; step 5 in both entries), the module's own database (the AppHost `AddDatabase` /
@@ -213,7 +228,7 @@ The printed instructions come in **two** `manualInstructions` entries, split on 
 database engine. The `sqlite` entry is conditioned on `useSqlite` and sits first, since `dotnet new`
 takes the first entry whose condition holds, and the unconditioned entry is the fallback that serves
 both server engines, naming the `<server>` value each takes
-(`templates/mmca-module/.template.config/template.json:272`, the condition at `:275`). The two differ by more than spelling: SQLite declares no container
+(`templates/mmca-module/.template.config/template.json:274`, the condition at `:277`). The two differ by more than spelling: SQLite declares no container
 resource in the AppHost, the settings keys are the framework's other engine spelling
 (`SqliteConnectionString` / `SqliteMigrationsAssembly`), and the first migration stops being optional,
 because a SQLite source that names a migrations assembly is migrated at startup rather than created
@@ -550,3 +565,44 @@ seed measurements and the build-by-hand anchors moved with the tree.
    `Directory.Build.props` copy instruction at `:173-174` (its heading at `:170`), the
    `Directory.Packages.props` copy instruction at `:161`, and the `.editorconfig` instruction at
    `:116` (unchanged).
+
+## Revision (2026-12-18)
+
+Re-verified against current source. No decision changed: the template pack is still staged from the
+seed, the staged analyzer delta and the wire-contract guard are unchanged, `mmca-module` still prints
+seven wire-ups, the fitness map still declares 28 sealed subclasses, the seven root build files keep
+their line counts, and the seed's CI floor is still 235 (`.github/workflows/ci.yml:166`). What a
+generated app inherits from the AppHost, the seed measurements and several anchors moved, and this
+record's description of one printed host edit, already out of date, is corrected.
+
+1. The seed's AppHost now wires origin signing
+   (`Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs:56-66`,
+   [ADR-150](150-authenticated-origin-on-background-hops.md)) and a trusted-caller secret shared by
+   the API and UI hosts (`:75-81`, `:90`, [ADR-019](019-rate-limiting.md)). Nothing under
+   `build/templates/` names either, so staging passes both through to a generated app, and
+   `--no-aspire` drops them with the AppHost and their three test files
+   (`.template.config/template.json:440-443`). The Decision text now says so.
+2. The printed host edit tells the adopter to add the module assembly to the list handed to
+   `builder.AddModuleHost` (`templates/mmca-module/.template.config/template.json:278`, `:281`), the
+   call the seed makes at `Source/Hosts/MMCA.Helpdesk.Web/Program.cs:27` and `build/add-module.ps1`
+   edits (`build/templates/overlay/mmca-app/build/add-module.ps1:790`). No file in MMCA.Helpdesk
+   names `ModuleLoader.DiscoverAndRegister`. The printed text has read this way since 2026-12-01
+   (MMCA.Helpdesk `4054bc5`); the Decision text had not followed, and now does.
+3. The seed measurements were re-taken at MMCA.Helpdesk `140cd08` with the same method: 210 files
+   under `Source/` and `Tests/` (206 text files with 17,810 lines, plus the four PNG icons), plus
+   1,050 lines across the seven root build files (`.editorconfig` 804, `Directory.Packages.props`
+   100 with 57 `PackageVersion` entries, `Directory.Build.props` 70, `Directory.Build.targets` 7,
+   `global.json` 9, `nuget.config` 26, `MMCA.Helpdesk.slnx` 34), for 217 files and 18,860 lines.
+   The 13 projects are unchanged. The Context text now says so.
+4. Anchors re-verified against current source: in `Source/Hosts/MMCA.Helpdesk.Web/Program.cs`, the
+   identifier-assembly list and `AddStronglyTypedIds` call at `:93-97`, the opt-in block at
+   `:99-118` and its `AddAuditTrail`, `AddScheduledJobs` and `AddMultiTenancy` calls at
+   `:115-117`; in `.template.config/template.json`, the `--flat` mapping test at `:380` and the
+   `--no-status` enumeration and its test at `:390` and `:391`; in
+   `templates/mmca-module/.template.config/template.json`, the two excluded controllers at
+   `:265-266` and `manualInstructions` at `:274` with the `useSqlite` condition at `:277`.
+
+## Related
+[ADR-019](019-rate-limiting.md) (the anonymous limit the trusted-caller secret makes per visitor),
+[ADR-150](150-authenticated-origin-on-background-hops.md) (the origin signing a generated app
+inherits from the seed's AppHost).

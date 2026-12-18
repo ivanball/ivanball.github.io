@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html" aria-current="page">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -296,7 +297,11 @@
           an entity with a generated key to Cosmos also means dropping the attribute and assigning its id in
           its factory), and the work list for adding an engine is stated.
           Revised 2026-12-08: anchors refreshed after the Common v1.340.0 release (the v1.324.0
-          <code>CosmosIntIdValueGenerator</code> removal now sits at <code>MMCA.Common/CHANGELOG.md:512</code>).</p>
+          <code>CosmosIntIdValueGenerator</code> removal now sits at <code>MMCA.Common/CHANGELOG.md:512</code>).
+          Revised 2026-12-18: a multi-database host names its shared database through the top-level
+          <code>ConnectionStrings</code> section (a <code>DataSources:Default</code> entry is reserved and fails startup), and
+          cross-source consistency through the outbox is stated as conditional on the outbox being enabled
+          (<a href="100-outbox-opt-in-resolved-from-messaging-mode.html">ADR-100</a>).</p>
           <h2 id="context">Context</h2>
           <p>ADR-006 (database-per-service) splits storage along the <strong>Name</strong> axis: several physically separate
           databases, all on the same engine (SQL Server), one per service. A second, orthogonal axis is the
@@ -383,9 +388,12 @@
           (outbox, inbox, scheduled jobs, audit trail) that resolve to the <code>Default</code> name
           (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceResolver.cs:262-297</code>).
           Several distinct databases with no top-level value leave <code>Default</code> empty, since there is no single
-          answer: a genuinely multi-database host names the one it wants shared by adding a
-          <code>DataSources:Default</code> entry. Logical names with no entry for an engine collapse onto that engine&#39;s
-          <code>Default</code>; engines never collapse into each other. <code>EntityDataSourceRegistry</code> (and the
+          answer: a genuinely multi-database host names the one it wants shared through the top-level
+          <code>ConnectionStrings</code> section. A <code>DataSources:Default</code> entry is not an alternative: the name is
+          reserved in any casing, and the settings constructor throws an <code>InvalidOperationException</code> for it
+          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourcesSettings.cs:34-39</code>).
+          Logical names with no entry for an engine collapse onto that engine&#39;s <code>Default</code>; engines never
+          collapse into each other. <code>EntityDataSourceRegistry</code> (and the
           <code>DataSourceService</code> facade) map every entity to its physical source in one reflection pass, built
           lazily on first access and rescanned once on a lookup miss
           (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/EntityDataSourceRegistry.cs:16-18</code>,
@@ -393,7 +401,14 @@
           <li><strong>Cross-engine relationships auto-degrade.</strong> <code>CrossDataSourceDegradeConvention</code> removes FK constraints
           and navigations whose ends live in different physical sources (which now includes different engines);
           scalar FK columns plus a compensating index survive. Runtime joins flow through <code>INavigationPopulator</code>
-          (ADR-002); cross-source consistency flows through the outbox (ADR-003) for every relational engine.
+          (ADR-002); cross-source consistency flows through the outbox (ADR-003) for every relational engine
+          when the outbox is enabled: by default it is on for a broker transport and off for the in-process
+          one (ADR-100,
+          <code>Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:187</code>). With it off, no
+          engine writes outbox rows and an asynchronous save dispatches every event it captured in-process
+          with no retry (<code>DomainEventSaveChangesInterceptor.cs:319-325</code>, <code>:125-134</code>,
+          <code>MessageBusSettings.cs:174-176</code>); a synchronous save dispatches nothing and leaves its events on
+          the aggregate for a later asynchronous save (<code>DomainEventSaveChangesInterceptor.cs:137-160</code>).
           A Cosmos-backed aggregate has no outbox (see item 6).</li>
           <li><strong>Cosmos specifics.</strong> All of a module&#39;s entities share one container (so intra-module relationships
           and the navigation populators work), the entity Id is the partition key and is never generated
@@ -442,7 +457,8 @@
           <li><strong>No cross-engine JOINs, FKs, or transactions.</strong> This is the ADR-006 cost made sharper: across engines
           it is a hard limit, not a deployment choice. A query spanning engines (for example a public-session
           read that needs published-event Ids from a relational source) must be split into per-engine steps
-          rather than one LINQ query, and consistency across relational engines is eventual via the outbox. The
+          rather than one LINQ query, and consistency across relational engines is eventual via the outbox,
+          which an in-process host has to opt into (ADR-100). The
           <code>CrossSourceSpecification</code> helper makes that split engine-portable (resolve principal keys, then filter
           by <code>FK IN (keys)</code> with no navigation), and the <code>SpecificationsDoNotNavigateToOtherEntities</code> fitness
           rule (the <code>specifications</code> category in ADR-015) fails the build if a parameterless specification&#39;s
@@ -472,7 +488,7 @@
           <p>ADR-006 (database-per-service: the <strong>Name</strong> axis this ADR&#39;s <strong>Engine</strong> axis is orthogonal to; they share
           <code>DataSourceKey</code>), ADR-002 (navigation populators bridge the relationships the degrade convention strips
           across sources), ADR-003 (the outbox is the cross-source, and cross-relational-engine, consistency
-          mechanism; Cosmos has none),
+          mechanism; Cosmos has none), ADR-100 (the outbox is on by default only for a broker transport),
           ADR-113 (PostgreSQL as the fourth engine: provider, naming conventions, and migrations).</p>
           <h2 id="revision-2026-08-29-engine-substitution-for-a-single-engine-host">Revision (2026-08-29): engine substitution for a single-engine host</h2>
           <p>Decision item 4 says engines never collapse into each other, and that held while every host in this
@@ -715,6 +731,36 @@
           <code>:123-127</code>, <code>:237-285</code>, <code>:55</code>, <code>:43</code> and <code>:97</code>/<code>:128-129</code>, as the live sections already cite.
           Cosmos <code>SubstitutionPriority</code> is at <code>CosmosDataSourceEngine.cs:27</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The engine registry, the engine-delegated mapping, the
+          default-seed rule, the Cosmos key rule and the relational-only outbox gate all behave as described.
+          Two statements in the live sections were wrong or too broad and are corrected: how a multi-database
+          host names its shared database, and when the outbox carries cross-source consistency.</p>
+          <ol>
+          <li>Decision item 4 no longer tells a multi-database host to add a <code>DataSources:Default</code> entry. That
+          name is reserved, compared case-insensitively, and the <code>DataSourcesSettings</code> constructor throws an
+          <code>InvalidOperationException</code> for it
+          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourcesSettings.cs:34-39</code>),
+          so a host that followed the old text failed at startup. The shared database is named through the
+          top-level <code>ConnectionStrings</code> section (<code>DataSourceResolver.cs:252-255</code>). The rejection is pinned by
+          <code>Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/DataSourceResolverTests.cs:133-144</code>.</li>
+          <li>Decision item 5, the Trade-offs and Related now say that cross-source consistency flows through the
+          outbox only when the outbox is enabled. An unset <code>MessageBus:EnableOutbox</code> resolves to on for a
+          broker transport and off for the in-process one
+          (<code>Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:187</code>, ADR-100). With it
+          off, a save writes no outbox rows on any engine. An asynchronous save dispatches every event it
+          captured in-process (<code>DomainEventSaveChangesInterceptor.cs:283</code>, <code>:319-325</code>, <code>:125-134</code>), and a
+          failed handler is logged and not retried (<code>MessageBusSettings.cs:174-176</code>). A synchronous save
+          cannot await the dispatcher, so it leaves its events on the aggregate for a later asynchronous
+          save (<code>DomainEventSaveChangesInterceptor.cs:137-160</code>), pinned by
+          <code>Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Interceptors/DomainEventSaveChangesInterceptorOutboxDisabledTests.cs:118-133</code>.</li>
+          <li>Anchors re-verified against current source: the <code>CosmosIntIdValueGenerator</code> removal is in the
+          <code>[1.324.0]</code> section of <code>MMCA.Common/CHANGELOG.md</code>, cited here by section because each release adds
+          entries above it and moves the line the 2026-12-08 notes give; <code>DataSourceResolver.cs:262-297</code>
+          (<code>ResolveDefaultSeed</code>); <code>EntityTypeConfiguration.cs:78</code> (the engine mapping call);
+          <code>DomainEventSaveChangesInterceptor.cs:283</code> (outbox-write gate) and <code>:148-149</code> (synchronous save
+          path); <code>BrokerEventBus.cs:70-77</code> (the non-relational refusal).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -740,6 +786,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

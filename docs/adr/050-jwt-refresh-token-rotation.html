@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -276,7 +277,7 @@
           only <code>#nullable enable</code>, <code>Source/Core/MMCA.Common.Domain/PublicAPI.Unshipped.txt:1</code>, and the shipped
           <code>IAuthUser</code> entries list only the type, <code>IsServiceAccount</code>, <code>PasswordHash</code> and <code>PasswordSalt</code>,
           <code>PublicAPI.Shipped.txt:20-23</code>), so the
-          removal record survives only in Common&#39;s changelog (<code>MMCA.Common/CHANGELOG.md:5240</code>). The only callable copies left are on a
+          removal record survives only in Common&#39;s changelog (<code>MMCA.Common/CHANGELOG.md:5349</code>). The only callable copies left are on a
           Common test double
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/UserUseCaseTestDoubles.cs:88,94</code>), which is
           not dead code: <code>DeleteUserHandlerBaseTests.cs:85</code> still calls <code>UpdateRefreshToken</code> on it. Beyond that,
@@ -315,7 +316,9 @@
           successor was itself just rotated answers 409 with nothing revoked, and that ADC&#39;s <code>User</code> no longer
           overrides <code>Delete()</code> (it inherits the base soft delete); anchors refreshed. Revised 2026-12-08:
           anchors refreshed after <code>AuthenticationServiceBase</code> was split into partial files, and the rotation
-          bullet&#39;s false pointer to <code>RevokeTokenAsync</code> at a historical line is removed.</p>
+          bullet&#39;s false pointer to <code>RevokeTokenAsync</code> at a historical line is removed. Revised 2026-12-18:
+          anchors refreshed after later Common releases moved the changelog removal record and the
+          <code>AddTwoFactorAuthentication</code> declaration.</p>
           <p>Note (2026-09-03): the body bullet on account deactivation and erasure described shipped code when this
           record was written (ADC revoked in <code>Delete()</code> and <code>Anonymize()</code>, Store in <code>Deactivate()</code> and
           <code>Anonymize()</code>), and stopped describing it on 2026-08-26, when the refresh-sessions sweep removed the
@@ -481,7 +484,7 @@
           the virtual <code>ChallengeSecondFactorAsync</code> then falls back to <code>validators.TwoFactor</code>
           (<code>AuthenticationServiceBase.SignInGates.cs:50-56</code>, fallback at <code>:54-56</code>), which is set only when a host calls
           <code>AddTwoFactorAuthentication</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:48</code>), and ADC
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49</code>), and ADC
           neither calls it nor overrides the challenge. The core then issues for any account that is not a
           service account (it refuses one, <code>AuthenticationServiceBase.Sessions.cs:229-233</code>).</li>
           </ul>
@@ -829,6 +832,18 @@
           <code>MMCA.Common/CHANGELOG.md:5240</code> (<code>:5171</code> is now unrelated). The 2026-12-06 and earlier revisions
           keep the anchors they recorded.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision, the superseded status, the lifetime defaults, the
+          rotation grace window, the issuance entry points and the refresh path&#39;s delegation to
+          <code>AuthSessionIssuer</code> are unchanged; only two line anchors moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the removal record in Status is
+          <code>MMCA.Common/CHANGELOG.md:5349</code> (the BREAKING multi-device refresh sessions entry, which opens at
+          <code>:5348</code>; <code>:5240</code> is now unrelated), and <code>AddTwoFactorAuthentication</code> in the Decision&#39;s subclass
+          bullet is declared at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49</code> (was <code>:48</code>);
+          ADC still does not call it. The 2026-12-08 and earlier revisions keep the anchors they recorded.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-004 (the stateless RS256/JWKS access token this refresh flow reissues, and the algorithm pinning
           <code>GetPrincipalFromExpiredToken</code> relies on), ADR-032 (the password hashing that gates the login which opens
@@ -863,6 +878,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -282,17 +283,19 @@
           1.11.0 and is recorded as a compatibility hold, the consumer and call-site counts and the navigation
           and palette fitness bases are recorded, and anchors are refreshed. See Revision (2026-12-06) at the
           end. Revised 2026-12-08: the <code>AngleSharp</code> hold moved to 1.11.1, and anchors refreshed after
-          the v1.341.0 release. See Revision (2026-12-08) at the end.</p>
+          the v1.341.0 release. See Revision (2026-12-08) at the end. Revised 2026-12-18: the helper&#39;s call-site
+          count refreshed, MMCA.Common&#39;s raised bUnit wait timeout recorded, the direct <code>bunit</code> reference scoped
+          to the component-test projects, and anchors refreshed. See Revision (2026-12-18) at the end.</p>
           <h2 id="context">Context</h2>
           <p>Three test tiers in this workspace are decided in writing and one is not. ADR-015 gates <strong>structure</strong>
           with NetArchTest. ADR-058 ships the <strong>runtime conformance</strong> suites as abstract bases in
           <code>MMCA.Common.Testing</code> and scopes itself explicitly to contracts that only a booted host can prove
-          (<code>058-runtime-conformance-suites-as-a-package.md:19-27,35-37</code>). ADR-063 and ADR-092 ship the <strong>browser</strong>
+          (<code>058-runtime-conformance-suites-as-a-package.md:20-29,36-39</code>). ADR-063 and ADR-092 ship the <strong>browser</strong>
           tier as Playwright contracts and deploy gates (WCAG 2.1 AA scans, Core Web Vitals budgets). Between a
           plain unit test over a handler and a Playwright run against a live stack sits the <strong>component</strong> tier:
           render one Blazor page or component in process, drive it, assert on its markup. That tier exists in
           all four code repos with a Blazor UI and was recorded nowhere. ADR-101 names the <code>Testing.*</code> packages only
-          to keep them out of the metapackage (<code>101-common-metapackage.md:68-71</code>), which decides their packaging
+          to keep them out of the metapackage (<code>101-common-metapackage.md:69-73</code>), which decides their packaging
           and nothing about the tier itself.</p>
           <p>A component test is cheap to write and expensive to set up, and the expensive part is not per test.
           It is a fixed set of choices that is the same answer in every repo: which bUnit line, which component
@@ -316,12 +319,12 @@
           and derived test classes call <code>RenderUnderTest</code> / <code>RenderAs</code> and never touch the version-specific
           symbols, so a move off that line changes this file and no other
           (<code>BunitComponentTestBase.cs:32-37</code>). The line is pinned at <code>bunit</code> 2.15.2 in each repo&#39;s central
-          package file (<code>MMCA.Common/Directory.Packages.props:330-331</code>,
+          package file (<code>MMCA.Common/Directory.Packages.props:336-337</code>,
           <code>MMCA.ADC/Directory.Packages.props:77</code>, <code>MMCA.Store/Directory.Packages.props:77</code>,
           <code>MMCA.Helpdesk/Directory.Packages.props:29</code>), and the
           package carries a direct <code>AngleSharp</code> reference that holds it at the central version, because the
           test helpers use AngleSharp DOM types (<code>MMCA.Common.Testing.UI.csproj:15-17</code>,
-          <code>MMCA.Common/Directory.Packages.props:332-339</code>).</li>
+          <code>MMCA.Common/Directory.Packages.props:338-345</code>).</li>
           <li><strong>MudBlazor services plus the ADR-067 facades, registered once.</strong> The constructor calls
           <code>Services.AddMudServices()</code> (<code>BunitComponentTestBase.cs:49</code>) and then
           <code>Services.AddCommonUiFacades()</code> (<code>:56</code>), which is the same call the production shell makes from
@@ -378,8 +381,8 @@
           for the prerender boundary (<code>:136</code>), and calls <code>SetRendererInfo</code> <strong>last</strong> (<code>:139</code>). The rule is
           written where the helper is: <code>SetRendererInfo</code> builds and freezes the bUnit service provider, so any
           registration made after it is silently ignored and the page resolves the framework default instead
-          of the test&#39;s double (<code>:100-103</code>). Fifty-one test files across MMCA.Common, MMCA.ADC and MMCA.Store
-          call the helper today (twelve in MMCA.Common, twenty-nine in MMCA.ADC, ten in MMCA.Store, none in
+          of the test&#39;s double (<code>:100-103</code>). Fifty-four test files across MMCA.Common, MMCA.ADC and MMCA.Store
+          call the helper today (twelve in MMCA.Common, thirty-two in MMCA.ADC, ten in MMCA.Store, none in
           MMCA.Helpdesk), and the package&#39;s own <code>DataGridListPageTestsBase</code> calls it on its first render
           (<code>Pages/DataGridListPageTestsBase.cs:143</code>).</li>
           <li><strong>The rest of the harness ships with it.</strong> <code>RenderMudProviders</code> renders the popover, dialog and
@@ -433,11 +436,13 @@
           (<code>MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/BunitTestBase.cs:24,32-71</code>), and
           MMCA.Common&#39;s adds the layout-chrome services only its own tests render (<code>ThemeService</code>,
           <code>ICultureApplier</code>), the not-found page&#39;s always-false <code>IForbiddenReExecutionDetector</code> and a TryAdd
-          of <code>SignOutNavigator</code>, which the layout chrome and the gates sign out through
-          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs:18-45</code>). ADC Engagement and
+          of <code>SignOutNavigator</code>, which the layout chrome and the gates sign out through, and its static
+          constructor raises bUnit&#39;s static <code>DefaultWaitTimeout</code> from 1 s to 5 s, so a test that holds a
+          JSInterop call open does not lose it to the bound on a loaded machine
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs:19-53</code>). ADC Engagement and
           MMCA.Helpdesk have no subclass: their test classes derive from <code>BunitComponentTestBase</code> directly
           (<code>MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Pages/SessionLive/SessionLiveQuestionPanelTests.cs:22</code>,
-          <code>MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Pages/TicketsPageTests.cs:27</code>).</li>
+          <code>MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Pages/TicketsPageTests.cs:28</code>).</li>
           </ul>
           <p>Every consumer project sits in a gating CI set, so the tier runs on every pull request rather than
           on a schedule: ADC&#39;s and Store&#39;s six UI test projects and two architecture projects through their CI
@@ -488,15 +493,15 @@
           (<code>MMCA.Common.Testing.UI.csproj:18,23</code>), so a repo that wanted a different mocking library in its UI
           tests still takes Moq transitively, and a non-MudBlazor UI could not use this base at all.</li>
           <li><strong>The bUnit version is pinned per repo, not by the package.</strong> The package references <code>bunit</code> without
-          a version (<code>MMCA.Common.Testing.UI.csproj:15</code>), and every consuming test project references <code>bunit</code>
-          directly as well
+          a version (<code>MMCA.Common.Testing.UI.csproj:15</code>), and every consuming component-test project references
+          <code>bunit</code> directly as well
           (<code>MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/MMCA.ADC.Conference.UI.Tests.csproj:10</code>),
           so each repo&#39;s central package file names the number
-          (<code>MMCA.Common/Directory.Packages.props:331</code>, <code>MMCA.ADC/Directory.Packages.props:77</code>,
+          (<code>MMCA.Common/Directory.Packages.props:337</code>, <code>MMCA.ADC/Directory.Packages.props:77</code>,
           <code>MMCA.Store/Directory.Packages.props:77</code>, <code>MMCA.Helpdesk/Directory.Packages.props:29</code>; MMCA.Helpdesk&#39;s
           file also names <code>MMCA.Common.Testing.UI</code> at <code>:95</code>, which its UI test project references), so four
           files have to agree. The <code>AngleSharp</code> pin does not spread that way: it is named once, in
-          <code>MMCA.Common/Directory.Packages.props:340</code>, and reaches consumers transitively through the
+          <code>MMCA.Common/Directory.Packages.props:346</code>, and reaches consumers transitively through the
           package&#39;s own direct reference (<code>MMCA.Common.Testing.UI.csproj:17</code>); MMCA.Common&#39;s own UI tests
           take a direct reference as well
           (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/MMCA.Common.UI.Tests.csproj:14</code>). It is a
@@ -506,7 +511,7 @@
           It is still constrained by the <code>bunit</code> number: an <code>AngleSharp</code> that adds an interface member an
           older <code>bunit</code> build does not implement fails every <code>Find</code> with a <code>TypeLoadException</code>, which is why
           the central file&#39;s comment ties the two together and asks that the current <code>bunit</code> be confirmed
-          to load against a new version before it is raised (<code>MMCA.Common/Directory.Packages.props:332-339</code>).</li>
+          to load against a new version before it is raised (<code>MMCA.Common/Directory.Packages.props:338-345</code>).</li>
           </ul>
           <h2 id="related">Related</h2>
           <p><a href="058-runtime-conformance-suites-as-a-package.html">ADR-058</a> (the runtime conformance tier this sits
@@ -806,6 +811,36 @@
           <code>MMCA.Store/Directory.Packages.props:77</code> and <code>MMCA.Helpdesk/Directory.Packages.props:29,95</code>
           (unchanged).</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p><strong>The decision and the mechanism are unchanged.</strong> Re-verified against current source: <code>bunit</code> is
+          still pinned at 2.15.2 in all four central package files, <code>AngleSharp</code> is still held at 1.11.1 and
+          named only in MMCA.Common&#39;s central package file, and the base&#39;s constructor, freeze rule and helper
+          body behave as recorded. The helper&#39;s call-site count, one subclass inventory, the scope of one
+          trade-off sentence and several anchors moved.</p>
+          <ol>
+          <li><code>ConfigureDataGridListPageHost</code> has fifty-four calling test files, not fifty-one (twelve in
+          MMCA.Common, thirty-two in MMCA.ADC, ten in MMCA.Store, none in MMCA.Helpdesk). Three ADC files
+          call it more than once: <code>PublicSessionListMyScheduleTests.cs</code> three times, <code>QuestionListTests.cs</code>
+          and <code>AttendeeSearchPanelRoleTests.cs</code> twice each. Files that name the helper only in a comment are
+          not counted.</li>
+          <li>MMCA.Common&#39;s subclass has a static constructor that sets <code>BunitContext.DefaultWaitTimeout</code> to 5 s,
+          from bUnit&#39;s 1 s default
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs:19-24</code>); its inventory now
+          lists it. The shipped base does not set it, so consumer repos keep bUnit&#39;s default.</li>
+          <li>The per-repo pin trade-off said every consuming test project references <code>bunit</code> directly. Only the
+          seven component-test projects do: the ADC and Store architecture test projects reference
+          <code>MMCA.Common.Testing.UI</code> without it
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/MMCA.ADC.Architecture.Tests.csproj:63</code>,
+          <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/MMCA.Store.Architecture.Tests.csproj:50</code>).
+          Four central package files still have to agree.</li>
+          <li>Anchors re-verified against current source: <code>MMCA.Common/Directory.Packages.props:336-337,338-345,346</code>
+          (were <code>:330-331,332-339,340</code>), MMCA.Common&#39;s subclass at <code>BunitTestBase.cs:19-53</code> (was <code>:18-45</code>),
+          <code>MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Pages/TicketsPageTests.cs:28</code> (was <code>:27</code>),
+          <code>058-runtime-conformance-suites-as-a-package.md:20-29,36-39</code> (was <code>:19-27,35-37</code>),
+          <code>101-common-metapackage.md:69-73</code> (was <code>:68-71</code>), and <code>MMCA.ADC/Directory.Packages.props:77</code>,
+          <code>MMCA.Store/Directory.Packages.props:77</code> and <code>MMCA.Helpdesk/Directory.Packages.props:29,95</code>
+          (unchanged).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -832,6 +867,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             </ul>
           </nav>
         </aside>

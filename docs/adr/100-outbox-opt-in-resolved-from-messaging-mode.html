@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -281,7 +282,8 @@
           configuration moved.
           Revised 2026-12-08: anchors refreshed after the registration block moved and <code>ApplicationDbContext</code>
           was split into partial files by concern (the outbox model configuration now sits in the <code>Model</code> and
-          <code>FrameworkTables</code> partials).</p>
+          <code>FrameworkTables</code> partials).
+          Revised 2026-12-18: anchors refreshed after the v1.343.0 release.</p>
           <h2 id="context">Context</h2>
           <p>ADR-003 gives every host a transactional outbox: domain and integration events are written to
           <code>OutboxMessages</code> in the same transaction as the aggregate changes, <code>OutboxProcessor</code> publishes them,
@@ -341,9 +343,9 @@
           <li><p><strong>A broker with the outbox explicitly disabled fails at startup.</strong>
           <code>EnsureOutboxAvailableForProvider</code> throws when the provider is anything other than <code>InProcess</code> and
           <code>EnableOutbox</code> is explicitly <code>false</code>
-          (<code>Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:263</code>, guard at <code>:265</code>,
-          throw at <code>:267-268</code>; called from <code>DependencyInjection.cs:303</code> and from <code>AddBrokerMessaging</code> at
-          <code>DependencyInjection.Messaging.cs:80</code>, so a broker host that skips <code>AddInfrastructure</code> still fails
+          (<code>Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:282</code>, guard at <code>:284</code>,
+          throw at <code>:286-287</code>; called from <code>DependencyInjection.cs:303</code> and from <code>AddBrokerMessaging</code> at
+          <code>DependencyInjection.Messaging.cs:83</code>, so a broker host that skips <code>AddInfrastructure</code> still fails
           at startup). The message names the
           mechanism (<code>BrokerEventBus</code> writes the rows, <code>OutboxProcessor</code> publishes them), the consequence
           (every cross-service event dropped silently) and the fix. Leaving the setting unset under a broker
@@ -359,8 +361,8 @@
           </li>
           <li><p><strong>The EF model does not change.</strong> <code>OutboxMessage</code> is configured in <code>OnModelCreating</code> for every
           relational provider
-          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:151</code>,
-          <code>ConfigureOutbox</code> called at <code>:163</code>, configuration in the
+          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.Model.cs:158</code>,
+          <code>ConfigureOutbox</code> called at <code>:170</code>, configuration in the
           <code>ApplicationDbContext.FrameworkTables.cs</code> partial at <code>:63-131</code>),
           independent of the setting. Flipping the flag in either direction is a configuration change and a
           restart, with no migration in any consumer.</p>
@@ -558,6 +560,20 @@
           was <code>ApplicationDbContext.cs:905-973</code>; <code>IX_OutboxMessages_Ordering</code> at <code>:125-130</code>), Cosmos skip
           documented at <code>:55</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. No decision, default or rationale changed: the startup guard
+          still throws only for a non-<code>InProcess</code> provider with <code>EnableOutbox</code> explicitly <code>false</code>, it is still
+          called from <code>AddInfrastructure</code> and <code>AddBrokerMessaging</code> and nowhere else, and <code>OnModelCreating</code>
+          still calls <code>ConfigureOutbox</code> with no setting check. Only anchors in Decisions 4 and 6 moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: <code>DependencyInjection.Messaging.cs:282</code>
+          (<code>EnsureOutboxAvailableForProvider</code>, was <code>:263</code>), guard <code>:284</code> (was <code>:265</code>), throw <code>:286-287</code> (was
+          <code>:267-268</code>), <code>AddBrokerMessaging</code> call site <code>:83</code> (was <code>:80</code>, after the in-process early return at
+          <code>:75-78</code>); <code>Persistence/DbContexts/ApplicationDbContext.Model.cs:158</code> (<code>OnModelCreating</code>, was
+          <code>:151</code>), <code>ConfigureOutbox</code> call <code>:170</code> (was <code>:163</code>). Unchanged: <code>DependencyInjection.cs:303</code> (guard
+          call) and <code>:305-313</code> (enabled/disabled registration),
+          <code>Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:63-131</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the outbox itself: the dual-dispatch contract, the processor,
           the retry and dead-letter policy, all unchanged for a host that runs it),
@@ -593,6 +609,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

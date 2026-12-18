@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -296,7 +297,9 @@
           Store suite count (32 scans) is re-measured and unchanged; no decision changed.
           Revised 2026-12-08: the deploy-gate narrative now records ADC&#39;s second conditional deploy gate
           (<code>ai-eval-gate</code>) and the per-job 10-day recency check, and the helper, CI and deploy anchors are
-          refreshed after source and workflow edits moved them; no decision changed.</p>
+          refreshed after source and workflow edits moved them; no decision changed.
+          Revised 2026-12-18: the branch-protection payload anchor is refreshed after edits to Common&#39;s
+          <code>CONTRIBUTING.md</code> moved it; no decision changed.</p>
           <h2 id="context">Context</h2>
           <p>Accessibility was documented before it was enforced. The narrative guide
           (<a href="../guides/common-ACCESSIBILITY.html">common-ACCESSIBILITY.md</a>, rubric section 21) named WCAG 2.1 AA
@@ -356,7 +359,7 @@
           the axe scans across a <code>chromium, firefox, webkit</code> matrix (<code>:377</code>), one engine per leg via
           <code>E2E_BROWSER</code> (<code>:527</code>), with <code>fail-fast: false</code> so each engine reports independently (<code>:375</code>). All
           three contexts block merges (<code>MMCA.Common/CONTRIBUTING.md:63-64</code>, enumerated in the branch-protection
-          payload at <code>:210-212</code>).</li>
+          payload at <code>:213-215</code>).</li>
           <li><strong>Both deployed apps gate the deploy on it.</strong> The <code>e2e-gate</code> jobs
           (<code>MMCA.ADC/.github/workflows/deploy.yml:1306</code>, <code>MMCA.Store/.github/workflows/deploy.yml:1076</code>) call the
           reusable <code>e2e.yml</code> workflow (ADC <code>:1318</code>, Store <code>:1087</code>) chromium-only (ADC <code>:1320</code>, Store <code>:1089</code>)
@@ -669,6 +672,14 @@
           <code>:1102</code>), its <code>cross-browser-freshness</code> step (ADC <code>:1430</code>, Store <code>:1189</code>) and rationale comment (ADC
           <code>:1414-1429</code>, Store <code>:1181-1188</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. No decision or rationale changed: Common still requires the
+          chromium, firefox and webkit <code>ui-e2e</code> contexts to merge. Only one line anchor moved.</p>
+          <ol>
+          <li>Anchors re-verified against current source: the three engine contexts in the branch-protection
+          payload (<code>MMCA.Common/CONTRIBUTING.md:213-215</code>); the prose list of required gates that names them
+          (<code>:63-64</code>) is unchanged.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-015 (architecture fitness functions: the structural tier this parallels at the browser tier, and the
           same invariant-over-discipline posture), ADR-058 (runtime conformance suites shipped as subclassable
@@ -701,6 +712,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

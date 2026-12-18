@@ -8,7 +8,10 @@ locked-account refusals, the table gate names its `ViewAs:DataSourceName` condit
 refreshed after v1.315.0. Revised 2026-12-06: the erasure handler now requires the grant store
 rather than taking it optionally, the table gate is named as the `ViewAsGrantModelContributor`
 rather than `ApplicationDbContext`, and anchors are refreshed against v1.338.0. Revised 2026-12-08:
-anchors refreshed after v1.340.0 split `ApplicationDbContext` into partial files.
+anchors refreshed after v1.340.0 split `ApplicationDbContext` into partial files. Revised 2026-12-18:
+the overlay cookie's value is recorded as DataProtection-protected, the read-only marker as carried
+onto deferred work, the grant-ended marker as a cross-service key, and the short-lived mint as a
+member every `ITokenService` must implement.
 
 ## Context
 A support or operations user who is asked "why does my screen look like this" cannot see what one
@@ -77,14 +80,14 @@ their sign-in history; off by default.**
    lifetime) (`:55-58`; `ViewAsGrant.MaxLifetime`, `ViewAsGrant.cs:30`, and the clamp at `:126-129`),
    minted by `ITokenService.GenerateShortLivedAccessToken`, which the framework's `TokenService`
    honors exactly
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:118-128`).
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/TokenService.cs:121-133`).
 5. **Never renewed, never chained.** Nothing mints a refresh token for it, the proxy never refreshes or
    replays it (point 9), and a grant request made under a view-as token is a non-safe method the guard
    refuses (point 6), so a view cannot start another view.
 6. **The guard is always in the pipeline and fails closed.** `ViewAsGuardMiddleware` is the
    `ViewAsGuard` step, after `SoftDeletedUserFilter` and before `Authorization`, added whether or not
    view-as is enabled
-   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:118-125`;
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Pipeline/MiddlewarePipelineBuilder.cs:119-126`;
    `MiddlewarePipelineStepNames.cs:66`). A request without `act_sub` passes after one claim lookup
    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ViewAsGuardMiddleware.cs:57-62`). For a
    view-as request:
@@ -110,7 +113,12 @@ their sign-in history; off by default.**
    first, so it is decorated last and runs first
    (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:172-174`, `:407`). That covers a command
    sent from a GET handler or a hub method, and a refused command does no flag, permission, logging,
-   validation or transaction work. Queries carry no view-as decorator.
+   validation or transaction work. Work deferred from a view-as request (an internal command, an outbox
+   row, a broker message) stays read-only too: the captured origin carries `act_sub` and `vag` with
+   the permissions and restores them on the principal, so the decorator refuses a deferred command as
+   it refuses the inline one
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:164-166`;
+   `OriginClaims.cs:63-70`, `:185-202`). Queries carry no view-as decorator.
 8. **Ending a view.** `POST auth/view-as/end` on `AuthControllerBase`, `[ViewAsEndEndpoint]` and
    `[NonIdempotent]`
    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:405-407`), marks
@@ -122,24 +130,30 @@ their sign-in history; off by default.**
    - The cookie is `mmca_view_as`, HttpOnly, Secure by the session cookies' rule, the proxy's
      `SessionCookieSameSite`, `Path=/`, and a `Max-Age` equal to the token's remaining life
      (`MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/ViewAsOverlayCookie.cs:40`,
-     `:133-146`, `:165-178`).
+     `:133-146`, `:165-178`). Its value is protected with ASP.NET Core DataProtection under its own
+     purpose, `ViewAsOverlayCookie.ProtectionPurpose` (`:48`, `:145`, `:159-160`), because no reader
+     validates the token's signature (`:32-34`). A value that does not unprotect reads as no overlay
+     (`:89-97`), so a cookie planted by the browser is ignored.
    - **When it is written.** The proxy treats a POST whose last path segment is `view-as` as a grant
      (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpoint.cs:344-348`)
-     and writes the cookie only from a 2xx answer (`SameOriginProxyTransformer.cs:118-121`) whose token
-     parses as a JWT carrying both `act_sub` and `vag` (`:267-275`); the browser gets the same JSON with
-     the token replaced by its claims-only form (`:175-213`). Any other answer passes through and no
+     and writes the cookie only from a 2xx answer (`SameOriginProxyTransformer.cs:120-124`) whose token
+     parses as a JWT carrying both `act_sub` and `vag` (`:269-288`); the browser gets the same JSON with
+     the token replaced by its claims-only form (`:177-215`). Any other answer passes through and no
      cookie is written.
    - **While it is live** its token replaces the session bearer for every forwarded call except sign-in
      and sign-out (`SameOriginApiProxyEndpoint.cs:410-422`), and it also answers server rendering,
      `POST /auth/session/token` and the Blazor Server handoff (`ViewAsOverlayCookie.cs:26-29`;
-     `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:69`,
-     `:80`; `SessionHandoffEndpoints.cs:31-33`), and the proxy's local `POST {prefix}/auth/refresh`
+     `MMCA.Common/Source/Presentation/MMCA.Common.API/SessionCookies/SessionCookieEndpoints.cs:79`,
+     `:91-97`; `SessionHandoffEndpoints.cs:39-45`), and the proxy's local `POST {prefix}/auth/refresh`
      answers with the overlay's claims and expiry, rotating nothing
      (`SameOriginApiProxyEndpoint.cs:444-461`).
    - **When it is deleted.** On end (whatever the upstream answered), on sign-out, on a successful
-     sign-in, when it has already expired, and when the upstream answers 401 to its bearer
-     (`SameOriginProxyTransformer.cs:157-167`). The end path is `SameOriginApiProxy:ViewAsEndPath`
-     (default `auth/view-as/end`, `SameOriginApiProxySettings.cs:108`).
+     sign-in, when it has already expired or does not unprotect
+     (`SameOriginApiProxyEndpoint.cs:417-421`), and when the upstream answers 401 to its bearer
+     (`SameOriginProxyTransformer.cs:159-169`). Outside the proxy's forwarded calls the web host also
+     deletes it on `DELETE /auth/session-cookie` (`SessionCookieEndpoints.cs:63-66`) and when the cookie
+     handoff opens a new session (`SessionHandoffEndpoints.cs:82-89`). The end path is
+     `SameOriginApiProxy:ViewAsEndPath` (default `auth/view-as/end`, `SameOriginApiProxySettings.cs:108`).
 10. **Banner and button.** `ViewAsBanner` ("Viewing as {name}, read-only, ends in mm:ss" with End,
     `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/ViewAsBanner.razor.cs:13-21`;
     `SharedResource.resx:970-972`) renders nothing for an ordinary principal and sits in `MainLayout`
@@ -147,7 +161,7 @@ their sign-in history; off by default.**
     End posts through the proxy and reloads the app on the staff user's own session, as does the
     countdown reaching zero. `ViewAsButton` asks for the reason and posts the grant from the browser; it
     shows only to a principal holding `users:view-as` that is not itself viewing
-    (`ViewAsButton.razor.cs:12-21`, `:52`, `:58`). A consumer places it on its own admin user page.
+    (`ViewAsButton.razor.cs:13-23`, `:53`, `:59`). A consumer places it on its own admin user page.
 11. **The viewed user sees it.** The sign-in history merges each grant on the account as a
     `SignInHistoryEntryKind.ViewAs` row
     (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Responses/SignInHistoryEntryKind.cs:19`;
@@ -171,7 +185,7 @@ their sign-in history; off by default.**
     `:79-82`; `DependencyInjection.cs:229-230`); `ApplicationDbContext` only runs the registered
     contributors and names no view-as type
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.cs:68`;
-    `ApplicationDbContext.Model.cs:57-61`, `:182-187`).
+    `ApplicationDbContext.Model.cs:61-68`, `:183-196`).
 
 ## Rationale
 - **Two layers because the writes live in two places.** The HTTP method check covers every endpoint,
@@ -194,15 +208,21 @@ their sign-in history; off by default.**
   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsSubject.cs:6-20`); claims an app
   adds through its own sign-in path are not reproduced, so a page that depends on one can render
   differently for the viewer.
-- **A hand-written `ITokenService` ignores the 15-minute lifetime.** The interface default mints with
-  the configured lifetime
+- **A hand-written `ITokenService` must honor the 15-minute lifetime itself.**
+  `GenerateShortLivedAccessToken` has no default body, so every implementation supplies it, and its
+  contract requires the requested lifetime
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ITokenService.cs:29-34`,
-  `:42-49`); the guard still refuses the token once its grant expires.
+  `:42-48`). Nothing at compile time checks that it does. On the host with `ViewAs:HostsGrantStore`
+  true the guard still refuses an over-long token once its grant expires, because it reads the grant
+  row. A service without the store never reads the grant's expiry: it checks the token's own expiry
+  and the grant-ended marker, which only End writes (`ViewAsGuardMiddleware.cs:96-99`, `:161-201`;
+  `AuthControllerBase.cs:440`), so it accepts such a token for reads until the token itself expires
+  or the view is ended.
 
 ## Alternatives rejected
 - **Full impersonation with writes** (2026-11-07). It falsifies the audit trail (every row would name
-  the user, not the staff member) and would need the actor carried through the outbox and the broker
-  hop. Support needs to see, not to act.
+  the user, not the staff member). The outbox and the broker hop do carry the actor (point 7), but only
+  so that deferred work stays read-only. Support needs to see, not to act.
 - **Reusing the `Impersonating*` types** (2026-11-07). They mean background identity restore onto a
   non-request scope; overloading the name would make both harder to reason about.
 - **Logging grants only** (2026-11-07). Logs are not user-visible, so the account holder could not
@@ -213,21 +233,21 @@ their sign-in history; off by default.**
   `IX_ViewAsGrants_TargetUserId_GrantedAt` and `IX_ViewAsGrants_GrantedAt`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/ViewAsGrantModelBuilderExtensions.cs:20`,
   `:23`, `:26`, `:36-59`), scaffolded with `DesignTimeDbContextOptions.EnableViewAsGrants = true`
-  (`MMCA.Common/UPGRADING.md:1187-1192`). A consumer that leaves it off adds nothing.
+  (`MMCA.Common/UPGRADING.md:1367-1372`). A consumer that leaves it off adds nothing.
 - **A privacy disclosure for any consumer that enables it**, stating that staff can view an account
   read-only and that the account holder sees each view (`ViewAsSettings.cs:16-20`).
 - **Consumer wiring.** Register an `IViewAsSubjectResolver` over the app's users, grant `users:view-as`
   to the staff role that also holds `users:manage`, and place `ViewAsButton` on the admin user page
-  (`MMCA.Common/UPGRADING.md:1193-1200`).
+  (`MMCA.Common/UPGRADING.md:1373-1380`).
 - **Binary-breaking constructors.** `AuthSessionIssuer` and `UserSessionsAdministrationService` gain an
   optional trailing `IViewAsGrantStore` (`AuthSessionIssuer.cs:60`;
   `UserSessionsAdministrationService.cs:22`). Source that constructs them by hand still compiles, but
   the old constructors are removed from the public API, which lists only the new signatures
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/PublicAPI.Shipped.txt:29`, `:326`), so an assembly
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/PublicAPI.Shipped.txt:29`, `:329`), so an assembly
   compiled against them must be rebuilt.
 - **App-specific claims are not reproduced** in the view-as token (see Trade-offs).
 - **MAUI is excluded.** The overlay lives in the web proxy; MAUI heads do not offer view-as
-  (`MMCA.Common/UPGRADING.md:1201`).
+  (`MMCA.Common/UPGRADING.md:1381`).
 
 ## Revision (2026-11-07): multi-service hosts
 
@@ -477,6 +497,49 @@ written; their current locations are listed here.
    `MMCA.Common/UPGRADING.md:175` (the Breaking erasure note), `:1076-1082` (snapshot migration),
    `:1083-1093` (controller), `:1094-1097` (the older erasure step, which still shows the optional
    argument and is superseded by `:175`), `:1098-1099` (UI).
+
+## Revision (2026-12-18)
+
+Re-verified against current source. The decision is unchanged: the permission and reason gate, the
+refusals, the 15-minute unrenewed token, the fail-closed guard, the outermost command decorator, the
+overlay cookie, the user-visible grant row and the model-contributor table gate all hold. Four
+statements were incomplete or superseded, and anchors moved with the releases through v1.346.0.
+
+1. **The overlay cookie's value is protected.** Since v1.326.0 (`MMCA.Common/CHANGELOG.md:540`,
+   Breaking) `mmca_view_as` holds the token protected with ASP.NET Core DataProtection under
+   `ViewAsOverlayCookie.ProtectionPurpose`, a purpose distinct from the session access cookie's
+   (`ViewAsOverlayCookie.cs:42-48`, `:145`). A value that does not unprotect reads as no overlay
+   (`:89-97`) and the proxy deletes it (`SameOriginApiProxyEndpoint.cs:417-421`). Point 9 now says so,
+   and its deletion list also names the two web-host deletions outside the proxy's forwarded calls,
+   `DELETE /auth/session-cookie` (`SessionCookieEndpoints.cs:63-66`) and the cookie handoff of a new
+   session (`SessionHandoffEndpoints.cs:82-89`).
+2. **Deferred work stays read-only.** Since v1.343.0 (`MMCA.Common/CHANGELOG.md:80`) the origin captured
+   for an internal command, an outbox row or a broker message carries `act_sub` and `vag` with the
+   permissions and restores them (`AmbientOrigin.cs:164-166`; `OriginClaims.cs:63-70`, `:185-202`), so
+   `ViewAsCommandDecorator` refuses a deferred command as it refuses the inline one. Point 7 now says so,
+   and the rejected full-impersonation alternative no longer lists carrying the actor as a cost.
+3. **The grant-ended marker is a cross-service key.** The multi-service hosts revision names the key
+   `viewas:ended:{grantId}`. It is `xsvc:viewas:ended:{grantId}`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ViewAsEndedMarker.cs:34-41`;
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/CrossServiceCacheKeys.cs:27`) since
+   v1.312.0 (`MMCA.Common/CHANGELOG.md:907`), so a service with its own cache namespace or key prefix
+   reads the marker the grant-store host wrote.
+4. **The short-lived mint has no default body.** Since v1.330.0 (`MMCA.Common/CHANGELOG.md:386`)
+   `ITokenService.GenerateShortLivedAccessToken` is a member every implementation supplies, and its
+   contract requires the requested lifetime (`ITokenService.cs:29-34`, `:42-48`). The trade-off that
+   described an interface default minting with the configured lifetime is reworded, and says that only
+   the grant-store host checks the grant's own expiry.
+5. Anchors re-verified against current source: `TokenService.cs:121-133`;
+   `MiddlewarePipelineBuilder.cs:119-126`; `SameOriginProxyTransformer.cs:120-124`, `:159-169`,
+   `:177-215`, `:269-288`; `SessionCookieEndpoints.cs:79`, `:91-97`;
+   `SessionHandoffEndpoints.cs:39-45`; `ViewAsButton.razor.cs:13-23`, `:53`, `:59`;
+   `ApplicationDbContext.Model.cs:61-68`, `:183-196`; `PublicAPI.Shipped.txt:29`, `:329`;
+   `MMCA.Common/UPGRADING.md:1367-1372` (view-as migration), `:1373-1380` (wiring), `:1381` (MAUI).
+   For the dated revisions: `MMCA.Common/UPGRADING.md:1383-1385` (the optional `IViewAsGrantStore` on
+   the two constructors), `:355` (the Breaking erasure note), `:1256-1262` (snapshot migration),
+   `:1263-1273` (controller), `:1274-1277` (the older erasure step, superseded by `:355`),
+   `:1278-1279` (UI); `MMCA.Common/CHANGELOG.md:131` (the `ApplicationDbContext` split), `:1522` (the
+   display snapshot).
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the decorator pipeline the view-as decorator now heads),

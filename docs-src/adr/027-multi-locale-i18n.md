@@ -1,7 +1,7 @@
 # ADR-027: Multi-Locale Internationalization (Supersedes ADR-011)
 
 ## Status
-Accepted (2026-06-27, amended 2026-07-02, 2026-07-03, 2026-07-09, 2026-07-29, and 2026-09-15: the MudBlazor localization interceptor is replaced so no dependency assigns the current culture on a hybrid head; corrected 2026-08-01: the pseudo-locale CI gate is required on all three browser engines, and the hybrid applier sets only the thread defaults; revised 2026-10-01: four statements corrected to match the code; revised 2026-10-06: displayed times follow the viewer's clock except a conference schedule, which follows the event's own time zone (Decision 11), and client-synthesized HTTP failures localize by error code; revised 2026-10-07: when the caller supplies a localizer, a code-keyed client failure resolves from the framework's own `SharedResource` pair before the English fallback, and the stale "only coverage collection is chromium-only" note on the pseudo-locale gate is removed). Revised 2026-10-21: Decision 10 names the server-side account-email caller of `SupportedCultures.ResolveClosest`, the `Http.{status}` key count is corrected to eleven, and anchors are refreshed. Revised 2026-10-26: the pseudo-locale sentinel check is no longer retried (the test sets the culture cookie and waits for network idle), Decision 11 states that formatted times render empty rather than in UTC until the viewer's zone resolves, and anchors are refreshed. Revised 2026-10-28: anchors refreshed after the `ci.yml` and `Directory.Packages.props` line shifts. Revised 2026-11-23: Decision 8 states that the `ui-e2e` run step is skipped on a docs-only change, the MudBlazor key-mirror gap is recorded against the 9.14.0 pin, and anchors are refreshed. Revised 2026-11-28: Decision 5 states that the WASM bootstrap falls back to the browser languages when no culture cookie is set, matching the server render, and that the culture cookie is Secure on HTTPS. Revised 2026-12-06: Decision 9 names the malformed-response and file-too-large client failures among the code-keyed ones, Decision 8 states the `ui-e2e` floor of 145 expected tests per engine, and anchors are refreshed. Revised 2026-12-08: Decisions 1 and 8 state that a host widens the supported cultures through `Localization:SupportedCultures`, that Common's coverage gate covers the framework's own cultures, and that a culture a host adds is gated only once the host subclasses `AddedCultureTranslationTestsBase` (no consumer does yet), Decision 10 names the `sensitiveFileStagingFolderName` argument of `UseMauiDeviceCapabilities`, and anchors are refreshed. **Supersedes [ADR-011](011-single-locale-i18n.md)** (single-locale by design).
+Accepted (2026-06-27, amended 2026-07-02, 2026-07-03, 2026-07-09, 2026-07-29, and 2026-09-15: the MudBlazor localization interceptor is replaced so no dependency assigns the current culture on a hybrid head; corrected 2026-08-01: the pseudo-locale CI gate is required on all three browser engines, and the hybrid applier sets only the thread defaults; revised 2026-10-01: four statements corrected to match the code; revised 2026-10-06: displayed times follow the viewer's clock except a conference schedule, which follows the event's own time zone (Decision 11), and client-synthesized HTTP failures localize by error code; revised 2026-10-07: when the caller supplies a localizer, a code-keyed client failure resolves from the framework's own `SharedResource` pair before the English fallback, and the stale "only coverage collection is chromium-only" note on the pseudo-locale gate is removed). Revised 2026-10-21: Decision 10 names the server-side account-email caller of `SupportedCultures.ResolveClosest`, the `Http.{status}` key count is corrected to eleven, and anchors are refreshed. Revised 2026-10-26: the pseudo-locale sentinel check is no longer retried (the test sets the culture cookie and waits for network idle), Decision 11 states that formatted times render empty rather than in UTC until the viewer's zone resolves, and anchors are refreshed. Revised 2026-10-28: anchors refreshed after the `ci.yml` and `Directory.Packages.props` line shifts. Revised 2026-11-23: Decision 8 states that the `ui-e2e` run step is skipped on a docs-only change, the MudBlazor key-mirror gap is recorded against the 9.14.0 pin, and anchors are refreshed. Revised 2026-11-28: Decision 5 states that the WASM bootstrap falls back to the browser languages when no culture cookie is set, matching the server render, and that the culture cookie is Secure on HTTPS. Revised 2026-12-06: Decision 9 names the malformed-response and file-too-large client failures among the code-keyed ones, Decision 8 states the `ui-e2e` floor of 145 expected tests per engine, and anchors are refreshed. Revised 2026-12-08: Decisions 1 and 8 state that a host widens the supported cultures through `Localization:SupportedCultures`, that Common's coverage gate covers the framework's own cultures, and that a culture a host adds is gated only once the host subclasses `AddedCultureTranslationTestsBase` (no consumer does yet), Decision 10 names the `sensitiveFileStagingFolderName` argument of `UseMauiDeviceCapabilities`, and anchors are refreshed. Revised 2026-12-18: Decision 6 states that the stored culture is applied only by sign-ins that finish on the login page (external and emailed-link sign-in do not apply it), Decision 8 names Helpdesk among the consumers that run the completeness gate, Decision 9 records the 21 MudBlazor keys the translation pair does not mirror, and the Related notes on ADR-015 and ADR-028 are corrected. **Supersedes [ADR-011](011-single-locale-i18n.md)** (single-locale by design).
 
 ## Context
 ADR-011 recorded single-locale (en-US) as a deliberate, *revisitable* non-goal and sketched what
@@ -74,8 +74,16 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
    Blazor Hybrid head has no request pipeline for any of it to run in, which is Decision 10.
 
 6. **A user's chosen culture is persisted to the Identity profile (`User.PreferredCulture`).** The DB value
-   is the cross-device source of truth; the cookie is the runtime channel. On login the cookie is set from
-   the profile; an authenticated switch persists to both DB and cookie; anonymous users get the cookie only.
+   is the cross-device source of truth; the cookie is the runtime channel. A sign-in that
+   finishes on the login page (password or passkey) applies the stored culture through
+   `ApplyStoredPreferencesAndNavigateAsync`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor:387-407`), which on a web
+   head sets the cookie when the stored culture differs from the current one; an authenticated switch
+   persists to both DB and cookie; anonymous users get the cookie only. **Current limitation:** external sign-in and emailed-link sign-in finish on their own
+   pages (`.../MMCA.Common.UI/Pages/Auth/OAuthComplete.razor:113`,
+   `.../MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor.cs:256`) and navigate on without reading
+   the stored preference, so on a new device those users keep the culture that device resolved until they
+   use the switcher or sign in on the login page.
 
 7. **Display formatting is culture-aware; machine boundaries stay invariant.** UI rendering of dates /
    numbers uses `CurrentCulture`. `InvariantCulture` is retained where the string is a machine contract
@@ -93,7 +101,7 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
    `SupportedCultures.FrameworkCultures` minus the default, with a floor of three base resources so a
    wrong scan root cannot pass having checked nothing. Coverage is **verified, not assumed**, closing the
    prior "no missing-key/translation-coverage gate" follow-up. The rule is opt-in and repo-agnostic (it
-   takes the required-culture list), so the consumer apps can adopt the same gate for their module
+   takes the required-culture list), and ADC, Store and Helpdesk each run the same gate over their own
    `.resx`.
 
    **Locale-addition governance.** Adding a locale is a bounded, gated process, owned by the host:
@@ -106,8 +114,8 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
    fails the build until every listed framework resource and every host resource is translated for
    each culture whose language the framework does not ship. The framework check covers only the
    anchors the subclass lists: nothing discovers which framework resources a host renders. The base
-   is opt-in and no consumer subclasses it today; ADC's and Store's existing completeness gates
-   hard-code `RequiredCultures => ["es"]` and do not read `Localization:SupportedCultures`, so a host
+   is opt-in and no consumer subclasses it today; the existing completeness gates
+   of ADC, Store and Helpdesk hard-code `RequiredCultures => ["es"]` and do not read `Localization:SupportedCultures`, so a host
    that widens its list without writing the subclass gets no build gate for the added culture.
    English is the runtime fallback. No other infrastructure change is needed: `UseRequestLocalization`, the culture
    switcher, and the Identity `User.PreferredCulture` guard all read `SupportedCultures.All`, so they
@@ -207,6 +215,9 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
    than as a blank entry (`:13-18`). MudBlazor's own component chrome localizes through
    `ResxMudLocalizer` over the `MudTranslations` resource pair (MudBlazor's own `LanguageResource`
    keys as of v9.6.0, en + es, `.../MMCA.Common.UI/Resources/MudTranslations.cs:7-8`), registered in `AddUIShared` and covered by the same completeness gate.
+   The pinned MudBlazor 9.15.0 (`MMCA.Common/Directory.Packages.props:275`) declares 21 keys the pair
+   does not mirror, and those render MudBlazor's built-in English under `es`; the gate compares the
+   pair's own siblings, so it does not report them.
 
 10. **Applying a culture is host-specific, behind `ICultureApplier`; a hybrid head switches in process
     (amended 2026-07-29).** Decisions 5 and 6 are written around a request pipeline: a cookie, request
@@ -602,13 +613,49 @@ the anchors moved.
    and `:802` are stale); `ViewerTimeZone` registered by `AddUIShared` at
    `.../MMCA.Common.UI/DependencyInjection.cs:256` (the 2026-12-06 `:245` is stale).
 
+## Revision (2026-12-18)
+Re-verified against current source. The supported cultures, the gates and the culture-switch paths are
+unchanged; Decision 6 now states which sign-ins apply the stored culture, Decisions 8 and 9 complete
+two statements, and two Related notes are corrected.
+
+1. Decision 6: only a sign-in that finishes on the login page applies the stored culture. Password
+   sign-in (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor:368`) and passkey
+   sign-in (`.../MMCA.Common.UI/Pages/Auth/Login.razor.cs:208-209`) both call
+   `ApplyStoredPreferencesAndNavigateAsync` (`Login.razor:387-407`), which calls the culture applier
+   only when a stored culture exists and differs from the current one (`:396-404`). External sign-in completes at
+   `.../MMCA.Common.UI/Pages/Auth/OAuthComplete.razor:104-113` and emailed-link sign-in at
+   `.../MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor.cs:251-256`; neither reads the stored
+   preference. This is recorded as a current limitation.
+2. Decision 8: Helpdesk runs the completeness gate too, with the same hard-coded
+   `RequiredCultures => ["es"]`
+   (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:147-149`),
+   so all three consumers have it. No consumer subclasses `AddedCultureTranslationTestsBase`.
+3. Decision 9: the MudBlazor pin is 9.15.0 (`MMCA.Common/Directory.Packages.props:275`), whose embedded
+   `LanguageResource` declares 166 keys against the 145 in `MudTranslations.resx`, which still mirrors
+   v9.6.0 (`MudTranslations.cs:7-8`). The 21 unmirrored keys fall back to built-in English under
+   `es`. Three of them are new since 9.14.0: `MudBaseDatePicker_Year`, `MudSplitButton_ToggleMenu`
+   and `MudSplitButton_ToggleMenuFor`.
+4. Related: `MA0076` is an analyzer severity (`MMCA.Common/.editorconfig:573`, the same line in the
+   three consumers), not a fitness function of ADR-015. The theme toggle of ADR-028 does have a hybrid
+   counterpart: `MauiThemeStore` reads and writes device preferences
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Theme/MauiThemeStore.cs:28`, `:37`),
+   `MauiInitialThemeModeSource` is registered at `.../MMCA.Common.UI.Maui/DependencyInjection.cs:97`,
+   and a known native value is adopted and reseeded into the WebView storage
+   (`.../MMCA.Common.UI/Theme/ThemeService.cs:72-92`).
+5. Anchors re-verified against current source: `AddErrorResources<TResource>` at
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:147` (the 2026-12-08 `:146`
+   is stale); the MudBlazor pin at `MMCA.Common/Directory.Packages.props:275` (the 2026-12-08 `:269`
+   is stale).
+
 ## Related
 [ADR-011](011-single-locale-i18n.md) (superseded), [ADR-013](013-result-pattern.md) (the `Error.Code`
-this localizes on), [ADR-015](015-architecture-fitness-functions.md) (the i18n gates now live here: the `MA0076` culture-less
-formatting build gate and the `ResourceTranslationsAreComplete` translation-coverage fitness rule),
+this localizes on), [ADR-015](015-architecture-fitness-functions.md) (the fitness-function layer
+that holds the translation-coverage and no-hard-coded-literal rules of Decisions 8 and 9; the `MA0076`
+formatting gate of Decision 7 is an analyzer severity in each repo's `.editorconfig`, not a fitness function),
 [ADR-016](016-lockstep-versioning-masstransit-pin.md) (satellite assemblies ship in the lockstep release),
 [ADR-022](022-browser-session-cookie-auth.md) (the SSR cookie pattern this mirrors),
 [ADR-028](028-dark-theme-mode.md) (the theme toggle that shares this cookie/profile/bootstrap machinery,
-and which needs no hybrid equivalent: it persists through JS localStorage, which a `BlazorWebView` has),
+and which has a hybrid counterpart of its own: `MauiThemeStore` keeps the mode in device preferences, and a
+stored native value decides the startup mode ahead of the WebView's own storage),
 [ADR-042](042-device-capability-abstraction.md) (the head-supplies-the-implementation pattern Decision 10
 follows).

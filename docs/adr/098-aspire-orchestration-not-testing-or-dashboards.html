@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -280,7 +281,11 @@
           Store infrastructure templates moved.
           Revised 2026-12-08: the <code>apphost-testing</code> job is recorded as a required MMCA.Common merge check
           whose sample AppHost also runs a container outage scenario, the ADC cross-service tier is recorded
-          as a required pull-request check as well as a weeknight run, and live anchors are refreshed.</p>
+          as a required pull-request check as well as a weeknight run, and live anchors are refreshed.
+          Revised 2026-12-18: the alert windows behind the 300-second metric export interval are
+          recorded as fifteen minutes or longer rather than five, the note that the <code>apphost-testing</code> job&#39;s
+          comment is stale is removed because that comment now states the required check, and live anchors are
+          refreshed.</p>
           <h2 id="context">Context</h2>
           <p>Aspire is used on exactly two surfaces here.</p>
           <p><strong>Orchestration.</strong> Each app has an AppHost that composes the local stack from one file: ADC&#39;s
@@ -313,11 +318,11 @@
           Identity resource&#39;s OAuth UI base URL and its password-reset, email-confirmation and sign-in links
           from the UI&#39;s <code>https</code> endpoint, adding no reference and no wait (<code>:81-91</code>); both AppHosts adopt it
           (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:480</code>,
-          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:381</code>).</li>
+          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:382</code>).</li>
           <li><code>WithIssuer</code> (<code>IdentityLinkExtensions.cs:100</code>) sets the Identity resource&#39;s <code>Jwt__Issuer</code> to the
           gateway&#39;s <code>https</code> endpoint (<code>:105</code>); both AppHosts adopt it
           (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:388</code>,
-          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:380</code>).</li>
+          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:381</code>).</li>
           <li><code>WithE2eForceServer</code> and <code>WithE2eForceWebAssembly</code> (<code>Extensions.cs:490</code>, <code>:514</code>) forward the E2E
           render-mode switches to the UI resource; <a href="056-blazor-render-mode-strategy.html">ADR-056</a> describes them.</li>
           </ul>
@@ -340,7 +345,7 @@
           run by the blocking <code>apphost-testing</code> job at <code>MMCA.Common/.github/workflows/ci.yml:1494</code>, the
           blocking note at <code>:1499</code>, the <code>MMCA_APPHOST_TESTS</code> opt-in at <code>:1546</code>, set at <code>:1554</code>, and a
           required merge check per <code>MMCA.Common/AGENTS.md:37</code>, <code>:39</code>). The
-          package is pinned in MMCA.Common only (<code>MMCA.Common/Directory.Packages.props:484</code>) and referenced
+          package is pinned in MMCA.Common only (<code>MMCA.Common/Directory.Packages.props:490</code>) and referenced
           by <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/MMCA.Common.Testing.Aspire.csproj:23</code>,
           which owns the only <code>DistributedApplicationTestingBuilder.CreateAsync</code> call in the workspace
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Aspire/Fixtures/AppHostFixtureBase.Generic.cs:31-32</code>).
@@ -407,9 +412,8 @@
           per pull request in MMCA.Common over a sample AppHost, in the <code>apphost-testing</code> job, which is blocking
           (no <code>continue-on-error</code> in the file; <code>MMCA.Common/.github/workflows/ci.yml:1494</code>, the blocking note
           at <code>:1499</code>) and one of the required merge checks on MMCA.Common&#39;s <code>main</code> (<code>MMCA.Common/AGENTS.md:37</code>,
-          <code>:39</code>, where branch protection is named as the authority). The job&#39;s own comment still says it is
-          not a required merge check (<code>ci.yml:1500</code>); that comment is stale. It sets
-          the framework&#39;s <code>MMCA_APPHOST_TESTS</code> opt-in (<code>:1546</code>, <code>:1554</code>); without it the fixture never boots an
+          <code>:39</code>, where branch protection is named as the authority). The job sets the framework&#39;s
+          <code>MMCA_APPHOST_TESTS</code> opt-in (<code>ci.yml:1546</code>, <code>:1554</code>); without it the fixture never boots an
           orchestrator and every test skips with that reason, which is what a developer machine gets. The
           sample AppHost carries two scenarios: a default one that needs no container runtime, and an outage
           scenario (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests/SampleOutageTests.cs:23</code>,
@@ -447,30 +451,31 @@
           <ul>
           <li><strong>The sink is workspace-based Application Insights</strong>, backed by the existing Log Analytics
           workspace, with telemetry landing in the workspace tables under its PerGB2018 pricing and retention
-          (<code>MMCA.ADC/infra/main.bicep:312-322</code>, the workspace binding at <code>:319</code>); hosts export to it through
+          (<code>MMCA.ADC/infra/main.bicep:318-328</code>, the workspace binding at <code>:325</code>); hosts export to it through
           <code>MMCA.Common.Azure</code>&#39;s <code>AddAzureMonitorExporter</code> (it lives in the <code>MMCA.Common.Azure.Startup</code>
           project under the same namespace, which <code>MMCA.Common.Azure</code> references at
           <code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/MMCA.Common.Azure.csproj:39</code>), called after
           <code>AddServiceDefaults</code> and wrapping <code>UseAzureMonitor</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:55</code>, the
           ordering guard at <code>:57-65</code> with its throw at <code>:63-64</code>, <code>UseAzureMonitor</code> at <code>:86</code>), whenever the
-          injected connection string is present (<code>main.bicep:306-311</code>, the injected
-          <code>APPLICATIONINSIGHTS_CONNECTION_STRING</code> entry at <code>:327-330</code>).</li>
+          injected connection string is present (<code>main.bicep:312-317</code>, the injected
+          <code>APPLICATIONINSIGHTS_CONNECTION_STRING</code> entry at <code>:333-336</code>).</li>
           <li><strong>The stream is deliberately thinned, and each cut is priced in the template.</strong> Head-based trace
-          sampling keeps 25% (<code>Telemetry__TracesSampleRatio</code> = <code>0.25</code>, <code>:332-339</code>); the OpenTelemetry logging
+          sampling keeps 25% (<code>Telemetry__TracesSampleRatio</code> = <code>0.25</code>, <code>:338-345</code>); the OpenTelemetry logging
           provider ships <code>Warning</code> and above while Serilog still writes <code>Information</code> to container stdout
-          (<code>:341-351</code>); the Gateway&#39;s YARP per-request <code>Information</code> lines are floored to <code>Warning</code>
-          (<code>:352-361</code>); the two highest-volume instrument groups (<code>http.client.*</code> gauges and the <code>dotnet.*</code>
-          runtime instruments, measured at about 65% of AppMetrics ingestion, <code>:363-369</code>) are switched off
-          (<code>:370-377</code>); the whole ASP.NET Core meter family (measured at 73% of workspace ingestion over
-          2026-09-22..28, read by no alert) is dropped (<code>:379-386</code>); Live Metrics is disabled
-          (<code>AzureMonitor__EnableLiveMetrics</code> = <code>false</code>, <code>:388-396</code>); and the metric export interval is
+          (<code>:347-357</code>); the Gateway&#39;s YARP per-request <code>Information</code> lines are floored to <code>Warning</code>
+          (<code>:358-367</code>); the two highest-volume instrument groups (<code>http.client.*</code> gauges and the <code>dotnet.*</code>
+          runtime instruments, measured at about 65% of AppMetrics ingestion, <code>:369-375</code>) are switched off
+          (<code>:376-383</code>); the whole ASP.NET Core meter family (measured at 73% of workspace ingestion over
+          2026-09-22..28, read by no alert) is dropped (<code>:385-392</code>); Live Metrics is disabled
+          (<code>AzureMonitor__EnableLiveMetrics</code> = <code>false</code>, <code>:394-402</code>); and the metric export interval is
           stretched from the 60-second default to 300 seconds, cutting roughly 80% of the remaining
-          datapoints while five-minute alert windows keep the same signal (<code>:398-407</code>).</li>
+          datapoints while the alert windows, none shorter than fifteen minutes, keep the same signal
+          (<code>:404-413</code>, the windows at <code>:607</code> and <code>:781</code>).</li>
           <li><strong>What an operator actually reads is alerts and a workbook, not a live console.</strong> SLO rules ship as
-          code (<code>main.bicep:568</code>, <code>:751</code>, and the Gateway availability alert at <code>:1277</code> over the web test at
-          <code>:1244</code>, all wired to the unconditional action group at <code>:415</code>, its comment at <code>:412-414</code>), and a
-          saved Azure Monitor workbook visualizes the same SLOs per service (<code>:1319</code>), which is the
+          code (<code>main.bicep:574</code>, <code>:770</code>, and the Gateway availability alert at <code>:1296</code> over the web test at
+          <code>:1263</code>, all wired to the unconditional action group at <code>:421</code>, its comment at <code>:418-420</code>), and a
+          saved Azure Monitor workbook visualizes the same SLOs per service (<code>:1338</code>), which is the
           deployed-environment view (ADR-062, ADR-041).</li>
           <li><strong>The ACA Aspire dashboard is not provisioned</strong>, and that is the decision rather than a to-do. It is
           ephemeral (no retention behind it), full fidelity (it would be looking at the very stream this
@@ -480,15 +485,15 @@
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Test at the boundary that ships.</strong> A service is deployed as its own container app
-          (<code>MMCA.ADC/infra/main.bicep:2609</code>, <code>:2909</code>, <code>:3072</code>, <code>:3234</code>), configured entirely through
+          (<code>MMCA.ADC/infra/main.bicep:2665</code>, <code>:2974</code>, <code>:3141</code>, <code>:3307</code>), configured entirely through
           environment variables. <code>WebApplicationFactory</code> plus an environment-variable override channel is a
           closer model of that than an app model the deployment does not use: production topology comes from
-          Bicep (<code>MMCA.ADC/.github/workflows/deploy.yml:2224-2230</code>), not from the AppHost.</li>
+          Bicep (<code>MMCA.ADC/.github/workflows/deploy.yml:2269-2275</code>), not from the AppHost.</li>
           <li><strong>The cheapest tier that could have failed.</strong> The per-service tier needs no Docker at all, because
           <code>AddBrokerMessaging</code> returns early on the default <code>InProcess</code> provider, which is what an absent
           <code>MessageBus</code> section resolves to
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:63</code>, the missing-section
-          fallback at <code>:69-70</code> and the early return at <code>:72-75</code>, over the <code>InProcess</code> default on
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:66</code>, the missing-section
+          fallback at <code>:72-73</code> and the early return at <code>:75-78</code>, over the <code>InProcess</code> default on
           <code>Messaging/MessageBusSettings.cs:26</code>), and only the
           genuinely cross-process flows pay for containers, in a separate workflow outside the deploy chain
           that gates the merge: it runs on every pull request to <code>main</code>, where its <code>cross-service</code> and
@@ -524,12 +529,14 @@
           production code.</li>
           <li><strong>Sampling means a reported request may have no trace.</strong> At 0.25, three of four traces are dropped
           at the head, so an operator investigating a specific user report will often find the request counted
-          and not traced (<code>main.bicep:332-339</code>).</li>
+          and not traced (<code>main.bicep:338-345</code>).</li>
           <li><strong>The <code>Warning</code> floor moves <code>Information</code> logs off the queryable path.</strong> They exist in container
-          stdout only (<code>:341-351</code>), so the correlation-id story (ADR-041) is complete only for what the floor
+          stdout only (<code>:347-357</code>), so the correlation-id story (ADR-041) is complete only for what the floor
           admits.</li>
-          <li><strong>A 300-second export interval delays metric-driven signal.</strong> Alert rules use five-minute windows,
-          so the design holds, but a metric change is not visible in near real time (<code>:398-407</code>).</li>
+          <li><strong>A 300-second export interval delays metric-driven signal.</strong> No alert rule evaluates a
+          window shorter than fifteen minutes (the default at <code>main.bicep:605-607</code> and the fixed values at
+          <code>:780-781</code>), so each window holds several export intervals and the design holds, but a metric change
+          is not visible in near real time (<code>:404-413</code>).</li>
           <li><strong>Neither absence is enforced.</strong> Nothing fails a build if a project adds <code>Aspire.Hosting.Testing</code> or
           a dashboard resource: unlike the pins of ADR-016 or the fitness rules of ADR-015, this record is a
           convention, and its only guard is review.</li>
@@ -807,6 +814,40 @@
           (<code>MMCA.Store/infra/main.bicep:269</code>, <code>:280</code>, <code>:291</code>, <code>:302</code>, <code>:306</code>, <code>:315</code>, <code>:325</code>, <code>:336</code>). The
           helpers (<code>Extensions.cs:587</code>, <code>:490</code>, <code>:514</code>) hold as written.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The orchestration and observability decisions are unchanged:
+          <code>Aspire.Hosting.Testing</code> is still pinned in MMCA.Common only, the <code>apphost-testing</code> job is still
+          blocking and a required MMCA.Common merge check, and every ADC thinning value still reads as the
+          2026-12-06 revision lists. Two statements moved, and the live anchors moved with them. The anchors
+          inside the earlier revisions and Status sentences stay as written and are superseded by the live
+          sections.</p>
+          <ol>
+          <li>Decision 2 and the export-interval Trade-off said the alert rules use five-minute windows. No alert
+          rule in ADC&#39;s template uses a window shorter than fifteen minutes: the SLO rules default to
+          <code>PT15M</code> for frequency and window (<code>MMCA.ADC/infra/main.bicep:605-607</code>), the scheduled-query rules,
+          which include the outbox and internal-command metric rules (<code>:735</code>, <code>:741</code>, <code>:759</code>), set <code>PT15M</code>
+          (<code>:780-781</code>), and so does the Gateway availability alert (<code>:1310-1311</code>); the AI token ceiling
+          (<code>:567</code>) and the log ingestion cap (<code>:900</code>) use longer ones. The conclusion holds, because a
+          fifteen-minute window spans three 300-second export intervals. The template&#39;s own comment still
+          says five minutes (<code>:407-408</code>) and is stale.</li>
+          <li>Decision 1 no longer says the <code>apphost-testing</code> job&#39;s comment is stale. The comment now reads
+          &quot;BLOCKING and a required merge check&quot; (<code>MMCA.Common/.github/workflows/ci.yml:1499</code>), which agrees
+          with <code>MMCA.Common/AGENTS.md:37</code> and <code>:39</code>; this supersedes that remark in item 1 of the
+          2026-12-08 revision.</li>
+          <li>Anchors re-verified against current source: the package pin
+          (<code>MMCA.Common/Directory.Packages.props:490</code>); Store&#39;s <code>WithIssuer</code> and <code>WithUiLinks</code> call sites
+          (<code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:381</code>, <code>:382</code>); ADC App Insights, its
+          workspace binding, comment and connection string (<code>MMCA.ADC/infra/main.bicep:318-328</code>, <code>:325</code>,
+          <code>:312-317</code>, <code>:333-336</code>); the thinning cuts (<code>:338-345</code>, <code>:347-357</code>, <code>:358-367</code>, <code>:369-375</code>,
+          <code>:376-383</code>, <code>:385-392</code>, <code>:394-402</code>, <code>:404-413</code>); the SLO rules, availability alert, web test,
+          action group and its comment, and workbook (<code>:574</code>, <code>:770</code>, <code>:1296</code>, <code>:1263</code>, <code>:421</code>,
+          <code>:418-420</code>, <code>:1338</code>); the four container apps (<code>:2665</code>, <code>:2974</code>, <code>:3141</code>, <code>:3307</code>); the deploy
+          step that applies the Bicep template (<code>MMCA.ADC/.github/workflows/deploy.yml:2269-2275</code>); and
+          <code>AddBrokerMessaging</code>, its missing-section fallback and early return
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:66</code>,
+          <code>:72-73</code>, <code>:75-78</code>). The <code>apphost-testing</code> job and opt-in lines, the ADC AppHost call sites and
+          Store&#39;s eight thinning settings hold as written.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="041-observability-and-telemetry.html">ADR-041</a> (the shared Aspire OpenTelemetry baseline and the
           sampling / metric-toggle knobs this record&#39;s production half configures),
@@ -850,6 +891,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

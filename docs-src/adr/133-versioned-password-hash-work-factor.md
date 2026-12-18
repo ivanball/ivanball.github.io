@@ -3,7 +3,7 @@
 ## Status
 Accepted (2026-10-23). Supersedes [ADR-102](102-pbkdf2-only-password-hashing.md).
 The change is the MMCA.Common v1.252.0 entry of the framework changelog
-(`MMCA.Common/CHANGELOG.md:1832`, `:1842-1844`, `:1848`). ADR-102's single-path decision (one interface, one
+(`MMCA.Common/CHANGELOG.md:1940`, `:1950-1952`, `:1956`). ADR-102's single-path decision (one interface, one
 implementation, PBKDF2 only, constant-time compare, canonical-material guard) carries forward
 unchanged; what this record replaces is its fixed, unstored work factor and its header-less format.
 Revised 2026-10-26: anchors refreshed after the v1.252.0 changelog moved below later releases and
@@ -21,7 +21,10 @@ email-confirmation validators rather than per consumer; ADC's conference-mode au
 per minute; and anchors refreshed after later releases moved them. Revised 2026-12-08: Store's
 `ChangePassword` no longer raises a password-changed event, so neither consumer does and the
 rehash-is-not-a-change rationale now rests on the interface contract; anchors refreshed after
-`AuthenticationServiceBase` was split into partial files.
+`AuthenticationServiceBase` was split into partial files. Revised 2026-12-18: the CPU evidence in
+Context and Rationale is attributed to the 2026-10-03 rehearsal that recorded it instead of to the
+venue, the note that the burn method's remarks were out of date is removed because they now match
+the code, and anchors refreshed after later releases moved them.
 
 ## Context
 ADR-102 recorded PBKDF2-HMAC-SHA512 with a 32-byte salt, a 64-byte digest and a compile-time
@@ -38,16 +41,18 @@ is the OWASP Password Storage Cheat Sheet figure for PBKDF2-HMAC-**SHA256**, whi
 PBKDF2-HMAC-SHA512 is 210,000. The comment on the old constant presented 600,000 as the SHA-512
 recommendation, so every hash cost roughly 2.9 times what the guidance asks for this primitive.
 
-Second, the cost landed on availability. Password hashing was the measured CPU bottleneck at the
-ADC 2026 venue, at about 0.3 to 0.5 core-seconds per hash. Anonymous callers pay that cost too: an
+Second, the cost landed on availability. ADC's 2026-10-03 rehearsal, run when every hash took
+600,000 iterations, pinned all four Identity replicas at their 0.5 vCPU limit at about five sign-ins
+a second (`MMCA.ADC/infra/main.bicep:235-238`, `MMCA.ADC/infra/OPERATIONS.md:825-826`). Anonymous
+callers pay that cost too: an
 unknown address, or one with no stored credential, still burns one full derivation
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:70-79`,
 `:197-205`), and a known address with a wrong password runs the real verification (`:81`). Behind
 the venue NAT many attendees share one address, so ADC's per-IP auth limit is raised from its
 default of 30 per minute to 1200 per minute in conference mode, one distributed window per IP shared
 by every Identity replica (`RateLimiting__Distributed` is `true` in the Identity app's environment,
-`MMCA.ADC/infra/main.bicep:2711`, explained at `:2703-2710`; the conference-mode block is
-`:2844-2858`, with `RateLimiting__AuthIpPermitLimit` set to 1200 at `:2855`), which raises in step how much hashing one anonymous source can demand.
+`MMCA.ADC/infra/main.bicep:2769`, explained at `:2761-2768`; the conference-mode block is
+`:2909-2923`, with `RateLimiting__AuthIpPermitLimit` set to 1200 at `:2920`), which raises in step how much hashing one anonymous source can demand.
 
 Under ADR-102's format the constant could not move at all without breaking every stored password,
 so the fix needed the hash to carry its own work factor first.
@@ -122,9 +127,8 @@ sign-in.
   times slower than every current account (`:60-66`). An unknown address, an account with no stored
   credential and a service account all take that branch (`AuthenticationServiceBase.Login.cs:70-79`,
   `CanSignInWithPassword` at `:180-181`), so each costs the same as a wrong password against a
-  current-format record. The burn method's own remarks still describe the earlier burn at the
-  larger of the current and legacy work factors (`AuthenticationServiceBase.Login.cs:188-196`); the
-  hasher's constant and interface documentation above are what runs.
+  current-format record. The burn method's own remarks say the same
+  (`AuthenticationServiceBase.Login.cs:188-196`).
 - **Both consuming apps opt in, without a domain event.** ADC's `User` implements
   `IPasswordRehashableUser`
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:40`); its `RehashPassword`
@@ -200,7 +204,7 @@ sign-in.
   of locking every account out, which is the failure ADR-102's Trade-offs called out.
 - **The work factor should match the guidance for the primitive in use.** 210,000 is the published
   figure for PBKDF2-HMAC-SHA512; spending about 2.9 times that per sign-in bought no protection the
-  guidance asks for and cost CPU at exactly the moment a conference needed it.
+  guidance asks for and cost the CPU that the 2026-10-03 rehearsal ran out of.
 - **An explicit version marker, not another data convention.** ADR-102 rejected selecting an algorithm
   from a data property such as salt length and said a future format change was better served by an
   explicit version marker (`102-pbkdf2-only-password-hashing.md:138-141`). The `0x01` byte is that
@@ -449,6 +453,33 @@ partial files (`.Login.cs`, `.Registration.cs`, `.Sessions.cs`, `.SignInGates.cs
    current-factor burn `:286` (heading `:270`) and the v1.313.0 `BurnVerificationCost` entry `:759`
    (heading `:727`); `AuthenticationServicePasswordRehashTests.cs` methods `:42`, `:61`, `:76`, `:92`,
    `:115`, `:131`, `:159`; `PasswordHasherTests.cs:21-26`; and `PasswordHashingFitnessTests.cs:42`.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision, the format, the counts, the bounds, the sign-in
+upgrade, the current-factor burn and ADC's conference-mode limit are unchanged; the CPU
+evidence in Context and Rationale is restated from what the repository records, one note about an
+out-of-date source comment is removed, and anchors moved.
+
+1. Context: the sentence placing the hashing bottleneck at the ADC 2026 venue had no evidence in the
+   repository for that attribution, and its per-hash cost of 0.3 to 0.5 core-seconds was not a recorded
+   figure (the rehearsal numbers below imply about 0.4 per sign-in). It now states the recorded
+   measurement: the 2026-10-03 rehearsal, run when every hash took 600,000 iterations, pinned all
+   four Identity replicas at their 0.5 vCPU limit at about five sign-ins a second
+   (`MMCA.ADC/infra/main.bicep:235-238`, `MMCA.ADC/infra/OPERATIONS.md:825-826`). Rationale's
+   work-factor bullet names that rehearsal instead of a conference.
+2. Decision's burn bullet: the remarks on `BurnPasswordVerificationCost`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:188-196`)
+   describe a burn at the hasher's current parameters, matching `BurnIterations`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordHasher.cs:60-67`) and the
+   interface documentation
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/IPasswordHasher.cs:30-38`),
+   so the bullet no longer says they describe the larger factor. The comment fix is recorded at
+   `MMCA.Common/CHANGELOG.md:27`.
+3. Anchors re-verified against current source: `MMCA.ADC/infra/main.bicep:2769`
+   (`RateLimiting__Distributed`, explained `:2761-2768`) and the conference-mode block `:2909-2923`
+   (1200 at `:2920`); and the v1.252.0 entry `MMCA.Common/CHANGELOG.md:1940` (heading),
+   `:1950-1952` (`NeedsRehash`, `IPasswordRehashableUser`, the sign-in rehash) and `:1956` (the
+   versioned 69-byte format, "Supersedes ADR-102").
 
 ## Related
 [ADR-102](102-pbkdf2-only-password-hashing.md) (the superseded record: the single PBKDF2 path, the

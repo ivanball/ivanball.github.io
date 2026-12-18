@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -283,7 +284,8 @@
           case and a design-time method), and anchors refreshed after the v1.337.0 release. Revised
           2026-12-08: decision 9 lists the whole PostgreSQL tier (outbox partial indexes, batched delete,
           internal-command lane, broker transport and lease renewal), the namespace-cycle note describes the
-          scheduler&#39;s model contributor, and anchors refreshed after the v1.341.0 release.</p>
+          scheduler&#39;s model contributor, and anchors refreshed after the v1.341.0 release. Revised 2026-12-18:
+          anchors refreshed after the v1.346.0 release.</p>
           <h2 id="context">Context</h2>
           <p>The framework has shipped three database engines since its first release: SQL Server, Azure Cosmos DB
           and SQLite. Every one of them is reached the same way, because <a href="006-database-per-service.html">ADR-006</a>
@@ -345,7 +347,7 @@
           <code>PhysicalDbContextFactory</code> delegates to its <code>CreateDbContext</code>
           (<code>.../DbContexts/Factory/PhysicalDbContextFactory.cs:32</code>, <code>PostgreSQLDataSourceEngine.cs:85</code>) and
           <code>ApplyConfigurationsForEntitiesInContext</code> reads its <code>EntityConfigurationInterface</code>
-          (<code>.../DbContexts/ApplicationDbContext.Model.cs:200</code>, <code>PostgreSQLDataSourceEngine.cs:30</code>). When an
+          (<code>.../DbContexts/ApplicationDbContext.Model.cs:207</code>, <code>PostgreSQLDataSourceEngine.cs:30</code>). When an
           <code>INpgsqlDataSourceConfigurator</code> is registered, <code>UseNpgsql</code> receives the shared <code>NpgsqlDataSource</code>
           for the physical source&#39;s connection string instead of the string itself; with none registered the
           connection-string call is unchanged
@@ -505,12 +507,12 @@
           60, while Npgsql reuses whatever it was handed for the whole interval (<code>:16-21</code>). Both send the token
           as the password, so both reject a connection string below <code>SSL Mode=Require</code>
           (<code>RdsIamAuthenticationConfigurator.cs:110-117</code>, <code>CloudSqlIamAuthenticationConfigurator.cs:100-107</code>)
-          and expect no password in it (<code>MMCA.Common/CHANGELOG.md:1738</code>, <code>:1744</code>). Neither reaches SQL Server:
+          and expect no password in it (<code>MMCA.Common/CHANGELOG.md:1846</code>, <code>:1852</code>). Neither reaches SQL Server:
           RDS and Cloud SQL offer no IAM database authentication for it
           (<code>AwsServiceCollectionExtensions.cs:99-100</code>, <code>GcpServiceCollectionExtensions.cs:89-90</code>), so an RDS
-          SQL Server password connection string stays in Secrets Manager (<code>MMCA.Common/CHANGELOG.md:1738</code>).
+          SQL Server password connection string stays in Secrets Manager (<code>MMCA.Common/CHANGELOG.md:1846</code>).
           The PostgreSQL tier covers a periodic password provider and the PostgreSql broker transport
-          (<code>MMCA.Common/CHANGELOG.md:1751</code>).</p>
+          (<code>MMCA.Common/CHANGELOG.md:1859</code>).</p>
           </li>
           </ol>
           <h3 id="rollout-the-helpdesk-canary-and-the-template-axis">Rollout: the Helpdesk canary and the template axis</h3>
@@ -573,13 +575,13 @@
           <li><strong>Every consumer&#39;s package graph gains <code>Npgsql.EntityFrameworkCore.PostgreSQL</code>.</strong> It is referenced
           unconditionally from <code>MMCA.Common.Infrastructure</code>, exactly as the Cosmos, SQLite and SQL Server
           providers are: a host that configures no PostgreSQL connection string never builds the context, so
-          the cost is one entry in a lock file (<code>MMCA.Common.Infrastructure.csproj:67</code>). A direct <code>Npgsql</code>
+          the cost is one entry in a lock file (<code>MMCA.Common.Infrastructure.csproj:69</code>). A direct <code>Npgsql</code>
           reference lands on <code>MMCA.Common.Aspire</code> for its own readiness check
-          (<code>MMCA.Common.Aspire.csproj:32</code>, pinned at <code>MMCA.Common/Directory.Packages.props:429</code>; it takes
-          no third-party health-check package directly, <code>:422-428</code>), and <code>Aspire.Hosting.PostgreSQL</code> on
-          <code>MMCA.Common.Aspire.Hosting</code> for the resource type (<code>MMCA.Common.Aspire.Hosting.csproj:25</code>).
+          (<code>MMCA.Common.Aspire.csproj:34</code>, pinned at <code>MMCA.Common/Directory.Packages.props:435</code>; it takes
+          no third-party health-check package directly, <code>:428-434</code>), and <code>Aspire.Hosting.PostgreSQL</code> on
+          <code>MMCA.Common.Aspire.Hosting</code> for the resource type (<code>MMCA.Common.Aspire.Hosting.csproj:27</code>).
           That integration still brings <code>AspNetCore.HealthChecks.NpgSql</code> 9.0.0 in transitively
-          (<code>MMCA.Common.Aspire.Hosting/packages.lock.json:139</code>, <code>:1471</code>), so an AppHost&#39;s package graph
+          (<code>MMCA.Common.Aspire.Hosting/packages.lock.json:139</code>, <code>:1472</code>), so an AppHost&#39;s package graph
           carries it even though no framework code calls it.</li>
           <li><strong>Npgsql versions on its own cadence.</strong> One <code>MmcaNpgsqlVersion</code> property versions both <code>Npgsql</code>
           and the EF provider and follows the EF Core MAJOR per target framework: 10.0.4 on net10.0 and
@@ -604,7 +606,7 @@
           <code>ScheduledJobModelContributor.Configure(ModelBuilder, DataSource engine)</code> in the Scheduling
           namespace (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobModelContributor.cs:30-51</code>),
           which receives the engine as a value from the context&#39;s contributor loop
-          (<code>.../DbContexts/ApplicationDbContext.Model.cs:182-189</code>, the call at <code>:187</code>), so no lambda on the
+          (<code>.../DbContexts/ApplicationDbContext.Model.cs:189-196</code>, the call at <code>:194</code>), so no lambda on the
           context captures it. The note is kept so the next engine passes the engine as a value too.</li>
           <li><strong>No shipped application runs on PostgreSQL.</strong> The framework&#39;s own tier proves the provider and
           the advisory Helpdesk canary above proves a generated <code>--database postgresql</code> app builds and
@@ -824,6 +826,21 @@
           (PostgreSQL tier); <code>MMCA.Common/Directory.Packages.props:48</code>, <code>:59</code> (<code>MmcaNpgsqlVersion</code>), <code>:429</code>
           (<code>Npgsql</code>), <code>:422-428</code> (readiness-check drivers note), <code>:18-21</code> unchanged.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The engine decision, its mapping, its timestamp handling, its
+          readiness check and its rationale are unchanged; only line anchors moved after the v1.342.0 to
+          v1.346.0 releases.</p>
+          <ol>
+          <li>Anchors re-verified against current source: <code>ApplicationDbContext.Model.cs:207</code>
+          (<code>EntityConfigurationInterface</code>, read inside <code>ApplyConfigurationsForEntitiesInContext</code> at <code>:205</code>,
+          Decision 2) and <code>:189-196</code> (the contributor loop, its <code>Configure</code> call at <code>:194</code>, Trade-offs);
+          the v1.257.0 entries (section at <code>MMCA.Common/CHANGELOG.md:1838</code>) at <code>:1846</code>
+          (<code>AddAwsRdsIamAuthentication</code>), <code>:1852</code> (<code>AddCloudSqlIamAuthentication</code>) and <code>:1859</code> (PostgreSQL
+          tier), Decision 10; <code>MMCA.Common/Directory.Packages.props:435</code> (<code>Npgsql</code>) and <code>:428-434</code>
+          (readiness-check drivers note); <code>MMCA.Common.Infrastructure.csproj:69</code>,
+          <code>MMCA.Common.Aspire.csproj:34</code> and <code>MMCA.Common.Aspire.Hosting.csproj:27</code> (the three package
+          references); <code>MMCA.Common.Aspire.Hosting/packages.lock.json:1472</code> (<code>:139</code> unchanged), Trade-offs.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="006-database-per-service.html">ADR-006</a> (one sealed context per engine, one instance per database),
           <a href="018-polyglot-persistence.html">ADR-018</a> (the engine axis this record adds a member to),
@@ -862,6 +879,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

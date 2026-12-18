@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-088: Gateway Edge Responsibilities (and the Three It Declines) · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Accepted (2026-08-18). Extends ADR-019 with a fourth, edge-tier layer whose posture is the deliberate opposite of the service tier&#39;s authenticated-only…">
+  <meta name="description" content="Accepted (2026-08-18). Extends ADR-019 with a fourth, edge-tier layer whose partition is the client address for every caller, signed in or not.…">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/088-gateway-edge-responsibilities.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-088: Gateway Edge Responsibilities (and the Three It Declines)">
-  <meta property="og:description" content="Accepted (2026-08-18). Extends ADR-019 with a fourth, edge-tier layer whose posture is the deliberate opposite of the service tier&#39;s authenticated-only…">
+  <meta property="og:description" content="Accepted (2026-08-18). Extends ADR-019 with a fourth, edge-tier layer whose partition is the client address for every caller, signed in or not.…">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/088-gateway-edge-responsibilities.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-088: Gateway Edge Responsibilities (and the Three It Declines)">
-  <meta name="twitter:description" content="Accepted (2026-08-18). Extends ADR-019 with a fourth, edge-tier layer whose posture is the deliberate opposite of the service tier&#39;s authenticated-only…">
+  <meta name="twitter:description" content="Accepted (2026-08-18). Extends ADR-019 with a fourth, edge-tier layer whose partition is the client address for every caller, signed in or not.…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"088 · Gateway Edge Responsibilities (and the Three It Declines)","item":"https://ivanball.github.io/docs/adr/088-gateway-edge-responsibilities.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -259,8 +260,10 @@
           <h1 id="adr-088-gateway-edge-responsibilities-and-the-three-it-declines">ADR-088: Gateway Edge Responsibilities (and the Three It Declines)</h1>
           <h2 id="status">Status</h2>
           <p>Accepted (2026-08-18). <strong>Extends <a href="019-rate-limiting.html">ADR-019</a></strong> with a fourth, edge-tier layer whose
-          posture is the deliberate opposite of the service tier&#39;s authenticated-only global limiter; nothing in
-          ADR-019&#39;s three service-tier layers changes. It also extends
+          partition is the client address for every caller, signed in or not. ADR-019&#39;s service-tier global
+          limiter keys a signed-in caller on the user and, by framework default, an anonymous caller on the
+          client address; ADC and Store set that anonymous window to 0 on their services because this edge
+          meters each visitor, and nothing in the service-tier layers changes here. It also extends
           <a href="041-observability-and-telemetry.html">ADR-041</a>&#39;s correlation id one hop outward, to the process that
           sees a request first and its response last. <a href="004-authentication-dual-fetch.html">ADR-004</a>&#39;s validation
           authority is <strong>unchanged on purpose</strong>: the gateway does not validate tokens, recorded below as a
@@ -309,7 +312,8 @@
           Revised 2026-12-01: the downstream health checks are tagged <code>Optional</code> instead of <code>Ready</code>, so they still run on <code>/health</code> and still fail as Unhealthy (availability tests alert) but never gate <code>/health/ready</code>, because one unreachable service made the single gateway unready and took every healthy route down (MMCA.Common v1.326.0); see the Revision (2026-12-01) below.
           Revised 2026-12-03 (MMCA.Common v1.331.0): the edge limiter&#39;s <code>Retry-After</code> writer is the shared <code>RetryAfterRejection</code>, one source file linked into every package that registers a limiter, and the edge window keys an IPv6 /64 as one client (ADR-019); Decision item 2 is re-anchored. See the Revision (2026-12-03) below.
           Revised 2026-12-06: both consumers meter the <code>/.well-known</code> discovery reads with a <code>wellknown</code> route policy beside the unconditional global bypass, neither consumer declares <code>HealthCheckDefaults</code> (active probing stays off through the framework default), the health-report cache&#39;s single flight is a shared round rather than a semaphore, and anchors are refreshed after the v1.338.0 release; see the Revision (2026-12-06) below.
-          Revised 2026-12-08: a refused top-level browser navigation to an <code>/auth/oauth/*</code> route is answered with a redirect to <code>/login?error=oauth_throttled</code> instead of a bare 429 (MMCA.Common v1.339.0), and the pin and bicep anchors are refreshed; see the Revision (2026-12-08) below.</p>
+          Revised 2026-12-08: a refused top-level browser navigation to an <code>/auth/oauth/*</code> route is answered with a redirect to <code>/login?error=oauth_throttled</code> instead of a bare 429 (MMCA.Common v1.339.0), and the pin and bicep anchors are refreshed; see the Revision (2026-12-08) below.
+          Revised 2026-12-18: the gateway strips a client-supplied tenant header by default through a third request transform (MMCA.Common v1.342.0), the correlation middleware always rewrites the request header, the ADC gateway&#39;s throttled sign-in redirect is absolute to the UI, the relationship to ADR-019 is restated now that the service-tier global limiter also meters anonymous callers by default, the active-probing rationale rests on YARP&#39;s sole-destination routing, and anchors are refreshed; see the Revision (2026-12-18) below.</p>
           <h2 id="context">Context</h2>
           <p><a href="008-service-extraction-topology.html">ADR-008</a> made the Gateway the only client entry point and gave it
           three jobs: the route-to-service map, CORS, and forwarding the caller&#39;s <code>Authorization</code> header. Nothing
@@ -333,11 +337,22 @@
           independent ids, neither present in the Gateway&#39;s own logs, and an operator holding the id from one
           service could not find the request&#39;s first hop. The one process guaranteed to see every request
           exactly once was the only one not stamping it.</p>
-          <p><strong>ADR-019&#39;s anonymous exemption is correct one hop in and wrong at the edge.</strong> That record exempts
-          anonymous traffic from the global limiter for two stated reasons: Blazor Server fronts public browsing
-          behind a single IP, so an anonymous IP cap would throttle real visitors, and public reads are served
-          from the output cache anyway, so the backend they reach is already cheap. Both are properties of a
-          service sitting <em>behind</em> the Gateway. At the edge neither holds. The output cache that made an
+          <p><strong>A service behind the Gateway is the wrong place to meter anonymous visitors.</strong> When this record was
+          written, <a href="019-rate-limiting.html">ADR-019</a> exempted anonymous traffic from the service-tier global
+          limiter for two stated reasons: Blazor Server fronts public browsing behind a single IP, so an
+          anonymous IP cap would throttle real visitors, and public reads are served from the output cache
+          anyway, so the backend they reach is already cheap. That exemption is no longer the framework default:
+          the global limiter meters anonymous callers per client address (<code>AnonymousPermitLimit</code>, default 300 a
+          minute,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:127-128</code>). ADC
+          and Store set it to 0 on every service (<code>MMCA.ADC/infra/main.bicep:2776</code>, <code>:3059</code>, <code>:3217</code>, <code>:3396</code>;
+          <code>MMCA.Store/infra/main.bicep:2194</code>, applied at <code>:2540</code>, <code>:2697</code>, <code>:2869</code>). The
+          templates give the reason: those services have internal-only ingress, so a window keyed on the
+          gateway&#39;s or a peer service&#39;s address would count every visitor as one client
+          (<code>MMCA.ADC/infra/main.bicep:2770-2775</code>, <code>MMCA.Store/infra/main.bicep:2188-2193</code>). Whether the services&#39;
+          forwarded-headers step recovers the visitor&#39;s address there is a question ADR-019 records as not
+          settled by source. Both original
+          reasons are properties of a service sitting <em>behind</em> the Gateway. At the edge neither holds. The output cache that made an
           anonymous read cheap lives behind the proxy, so a flood is paid for in full by the Gateway (accept,
           route, forward, copy the response) before anything can be served from cache, and the fleet&#39;s only
           shared choke point had no cap at all on the traffic class that most needs one.</p>
@@ -378,18 +393,20 @@
           <h3 id="what-the-edge-owns">What the edge owns</h3>
           <p><strong>1. Correlation is ensured, not merely read.</strong> <code>GatewayCorrelationMiddleware</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayCorrelationMiddleware.cs</code>) declares
-          <code>X-Correlation-ID</code> as a constant (<code>:37</code>). A caller-supplied value is not trusted as sent: <code>Sanitize</code>
-          (<code>:88</code>) cuts it to <code>MaxLength</code> 64 characters (<code>:44</code>) and discards it when it cannot be echoed
-          safely, mirroring the service middleware&#39;s own rule. When the header is absent or discarded the
+          <code>X-Correlation-ID</code> as a constant (<code>:38</code>). A caller-supplied value is not trusted as sent: <code>Sanitize</code>
+          (<code>:97</code>, called at <code>:73</code>) cuts it to <code>MaxLength</code> 64 characters (<code>:45</code>) and keeps it only when every
+          character is printable ASCII (the anchored pattern at <code>:51</code>, matched at <code>:104</code>), mirroring the service
+          middleware&#39;s own rule. When the header is absent or discarded the
           middleware mints one from <code>Activity.Current?.TraceId</code>, falling back to <code>HttpContext.TraceIdentifier</code>
-          (<code>:63-65</code>), the same precedence ADR-041&#39;s service middleware uses. The mechanism that makes it <em>one</em>
-          id is that the value is written back onto the <strong>request</strong> headers before forwarding whenever it
-          differs from what arrived (<code>:67-70</code>): the downstream service&#39;s own middleware then finds a header
-          already present and adopts it instead of minting its own. The response echo is registered through
-          <code>Response.OnStarting</code> (<code>:73-77</code>), and the registration extension is <code>UseGatewayCorrelation()</code>
-          (<code>:109</code>).</p>
+          (<code>:73-75</code>), the same precedence ADR-041&#39;s service middleware uses. The mechanism that makes it <em>one</em>
+          id is that the value is always written back onto the <strong>request</strong> headers before forwarding (<code>:79</code>,
+          reasoning at <code>:77-78</code>), so a header sent several times collapses to the one value that is echoed: the
+          downstream service&#39;s own middleware then finds a single header already present and adopts it instead
+          of minting its own. The response echo is registered through
+          <code>Response.OnStarting</code> (<code>:82-86</code>), and the registration extension is <code>UseGatewayCorrelation()</code>
+          (<code>:122</code>).</p>
           <p>The middleware is <strong>context-free</strong>, and that is a constraint rather than an accident of scope. Its only
-          constructor dependency is the <code>RequestDelegate</code> (<code>:30</code>): no <code>HttpContext.Items</code>, no logger, no scoped
+          constructor dependency is the <code>RequestDelegate</code> (<code>:31</code>): no <code>HttpContext.Items</code>, no logger, no scoped
           service. The service-tier version sets a scoped <code>ICorrelationContext</code> that the CQRS logging decorators
           read, and the Aspire package cannot reference the Application layer that declares that abstraction. The
           edge version is therefore a deliberately smaller thing than its namesake, not a copy of it, and it
@@ -415,8 +432,10 @@
           matters at the ADC edge, whose gateway proxies the external sign-in routes
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/OAuthController.cs:19</code>) under its
           <code>/Auth/{**catch-all}</code> route (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:120</code>). The ADC
-          gateway container sets no <code>OAuth__UIBaseUrl</code> (the only one in <code>MMCA.ADC/infra/main.bicep</code> is at
-          <code>:2835</code>, outside the gateway block), so its redirect is the relative path. Store&#39;s gateway has the
+          gateway container sets <code>OAuth__UIBaseUrl</code> to the UI origin whenever any external provider is configured
+          (<code>MMCA.ADC/infra/main.bicep:3607-3609</code>, <code>hasAnyOAuth</code> at <code>:220</code>), the same value the Identity container
+          carries (<code>:2900</code>), so its redirect is absolute and lands on the UI&#39;s login page rather than on the
+          gateway&#39;s own <code>/login</code> (reasoning at <code>:3603-3606</code>). Store&#39;s gateway has the
           same <code>/Auth</code> route (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:111</code>) but Store offers
           no external sign-in
           (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:69</code>),
@@ -477,8 +496,8 @@
           <p><strong>A request with no attributable client IP is not limited.</strong> It gets
           <code>RateLimitPartition.GetNoLimiter</code> (<code>GatewayRateLimitingExtensions.cs:263</code>, the reasoning inline at
           <code>:261-262</code>) rather than sharing one
-          bucket with every other unattributable request, which is the same fail-open posture ADR-019 chose for
-          <code>auth-ip</code> and for the global limiter&#39;s fallback key, for the same reason: a shared &quot;unknown&quot; bucket is
+          bucket with every other unattributable request, which is the same fail-open posture <a href="019-rate-limiting.html">ADR-019</a>
+          records for <code>auth-ip</code> and for the global limiter&#39;s anonymous window, for the same reason: a shared &quot;unknown&quot; bucket is
           a single tripwire that one misbehaving caller pulls for everyone behind it.</p>
           <p><strong>Amendment (2026-09-01): a third, secret-gated bypass tier for synthetic traffic.</strong> The two tiers
           above assume every caller is a real client. A capacity proof is not: both consumers run a monthly
@@ -539,13 +558,13 @@
           consumer&#39;s checked-in configuration sets <code>TrustedCallerMode</code>, so both run the <code>PerVisitor</code> default
           unless an operator overrides it. ADC&#39;s runbook documents a
           <code>GatewayRateLimiting__TrustedCallerMode=Exempt</code> environment override
-          (<code>MMCA.ADC/infra/OPERATIONS.md:820</code>, command at <code>:865</code>), so the deployed mode is not determinable
+          (<code>MMCA.ADC/infra/OPERATIONS.md:848</code>, command at <code>:897</code>), so the deployed mode is not determinable
           from source.
           A configured secret shorter than 32 characters fails at registration
           (<code>GatewayRateLimitingSettings.cs:157</code>). The secret is deployment data on both sides of the boundary:
           each consumer injects <code>GatewayRateLimiting__TrustedCallerSecret</code> into gateway and UI container alike
-          from Key Vault (<code>MMCA.ADC/infra/main.bicep:3525</code> and <code>:3684</code>, <code>MMCA.Store/infra/main.bicep:2942-2943</code> and
-          <code>:3066</code>), and the client half is framework code, <code>AddTrustedCallerHeader</code>
+          from Key Vault (<code>MMCA.ADC/infra/main.bicep:3602</code> and <code>:3768</code>, <code>MMCA.Store/infra/main.bicep:2994-2995</code> and
+          <code>:3118</code>), and the client half is framework code, <code>AddTrustedCallerHeader</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:121</code>, attaching
           <code>TrustedCallerHandler</code>, <code>Security/TrustedCallerHandler.cs:35</code>, at <code>:156</code>). It identifies a component you
           deployed, never a browser, so it must never reach client-side code.
@@ -589,8 +608,9 @@
           <code>X-Correlation-ID</code> as Latin-1 so a non-ASCII value reaches the correlation middleware&#39;s sanitizer
           instead of failing the request with a 400 (<code>:114</code>, <code>GatewayHeaderEncoding.cs:6-13</code>), the cluster
           profile config filter that owns each cluster&#39;s <code>HttpRequest</code> version policy (<code>:117</code>), the
-          health-check defaults filter (<code>:118</code>), the trace-header transform (<code>:119</code>) and the bypass-header
-          transform (<code>:120</code>). Filter order carries no meaning and
+          health-check defaults filter (<code>:118</code>), the trace-header transform (<code>:119</code>), the bypass-header
+          transform (<code>:120</code>) and, unless <code>MmcaGateway:ForwardTenantHeader</code> is true (default false,
+          <code>GatewaySettings.cs:59</code>), the tenant-header transform (<code>:122-126</code>). Filter order carries no meaning and
           the type says so: the two filters own disjoint parts of a cluster and neither reads what the other
           wrote (<code>:47-50</code>). Settings bind from the <code>&quot;MmcaGateway&quot;</code> section (<code>GatewaySettings.cs:16</code>) through
           <code>ValidateDataAnnotations().ValidateOnStart()</code> (<code>GatewayReverseProxyExtensions.cs:63-66</code>), the same
@@ -634,21 +654,26 @@
           depends on knowing who the caller is or what the payload means stays behind the proxy, which is what
           keeps the Gateway a transport concern and keeps ADR-008&#39;s extraction reversible.</p>
           <p><strong>Narrowed 2026-08-27.</strong> This originally read &quot;no request rewriting&quot;, and the Gateway package now
-          adds two request transforms. <code>GatewayTraceHeaderTransformProvider</code> removes and re-adds
+          adds three request transforms. <code>GatewayTraceHeaderTransformProvider</code> removes and re-adds
           <code>X-MMCA-Route</code> and <code>X-MMCA-Cluster</code> on every proxied request
           (<code>.../MMCA.Common.Gateway/Transforms/GatewayTraceHeaderTransformProvider.cs:60-71</code>, header names
-          defaulted at <code>GatewaySettings.cs:211</code>, <code>:214</code>). <code>GatewayBypassHeaderTransformProvider</code>
+          defaulted at <code>GatewaySettings.cs:220</code>, <code>:223</code>). <code>GatewayBypassHeaderTransformProvider</code>
           (<code>Transforms/GatewayBypassHeaderTransformProvider.cs:20</code>) removes the edge limiter&#39;s trusted-caller
           and synthetic-traffic headers from every proxied request (<code>:55-60</code>), so a bypass secret proves
-          itself to the edge and never travels to a downstream. The trace exception is deliberate and narrow: it stamps
+          itself to the edge and never travels to a downstream. <code>GatewayTenantHeaderTransformProvider</code>
+          (<code>Transforms/GatewayTenantHeaderTransformProvider.cs:25</code>) removes the tenant header a client sent
+          (<code>Tenancy:HeaderName</code>, default <code>X-Tenant-Id</code>, <code>:31</code>, <code>:64-68</code>) from every proxied request (<code>:57-61</code>),
+          because a service that sets <code>Tenancy:TrustTenantHeader</code> would otherwise let a caller name its own
+          tenant (<code>:10-16</code>). A deployment whose own trusted edge sets the header in front of the gateway opts
+          out with <code>MmcaGateway:ForwardTenantHeader</code> (<code>GatewaySettings.cs:52-59</code>); neither consumer does. The trace exception is deliberate and narrow: it stamps
           <strong>which route and cluster YARP selected</strong>, a fact only the proxy knows and one a downstream cannot
           reconstruct, which is the same argument that made correlation an edge responsibility. It reads
           nothing from the request and changes nothing a downstream parses. The decline that stands is the one
           that matters: no path rewriting, no body rewriting, no response shaping, and nothing that depends on
           the payload&#39;s meaning. ADR-089 anticipated this exact tension and left it open
           (<code>089-gateway-topology-owned-by-configuration.md</code>, the &quot;nothing prevents one from appearing&quot; residual
-          in its Trade-offs); this is the answer, and the answer is one transform with a stated reason rather
-          than an open door.</p>
+          in its Trade-offs); this is the answer, and the answer is three header-only transforms, each with
+          a stated reason, rather than an open door.</p>
           <h3 id="what-the-edge-delegates-2026-08-27">What the edge delegates (2026-08-27)</h3>
           <p>Three behaviors a reader expects to find in a reverse proxy are absent on purpose, because a layer
           better placed to perform them already does. They are recorded here so an inventory of the gateway
@@ -668,9 +693,10 @@
           middleware, by design (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:52-56</code>). With no
           authentication scheme on either host, an evaluated <code>anonymous</code> policy admits every request, so both
           gateways still forward every bearer untouched to the service that validates it. The <code>Authorization</code> header travels on
-          YARP&#39;s default request-header copy rather than through a transform of its own: the two transforms the
-          package installs touch four headers and no others, and <code>Authorization</code> is not one of them
-          (<code>Transforms/GatewayTraceHeaderTransformProvider.cs:60-71</code>, <code>Transforms/GatewayBypassHeaderTransformProvider.cs:55-60</code>), and neither gateway&#39;s
+          YARP&#39;s default request-header copy rather than through a transform of its own: the three transforms the
+          package installs touch five headers by default and no others, and <code>Authorization</code> is not one of them
+          (<code>Transforms/GatewayTraceHeaderTransformProvider.cs:60-71</code>, <code>Transforms/GatewayBypassHeaderTransformProvider.cs:55-60</code>,
+          <code>Transforms/GatewayTenantHeaderTransformProvider.cs:57-61</code>), and neither gateway&#39;s
           <code>appsettings.json</code> declares a <code>Transforms</code> block. Store states the posture in the host itself
           (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:12-13</code>, &quot;services validate JWTs themselves;
           the gateway just forwards the Authorization header transparently&quot;) and again in its project file
@@ -690,7 +716,7 @@
           <code>:373</code>, <code>:382</code>, <code>:387</code>) and Store three (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:170</code>,
           destinations at <code>:177</code>, <code>:186</code>, <code>:191</code>), resolved through <code>AddServiceDiscoveryDestinationResolver</code>
           (ADC <code>Program.cs:174</code>, Store <code>Program.cs:161</code>) against the bicep address book
-          (<code>MMCA.ADC/infra/main.bicep:3502-3505</code>). The shape is not incidental: both repositories <strong>pin it as
+          (<code>MMCA.ADC/infra/main.bicep:3579-3582</code>). The shape is not incidental: both repositories <strong>pin it as
           an invariant</strong>, asserting that each cluster contains a single destination
           (<code>MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/RouteMapTests.cs:297</code>,
           <code>MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/RouteMapTests.cs:322</code>). A second destination in
@@ -698,8 +724,8 @@
           with two schedulers holding different opinions about which instance is healthy.</p>
           <p><strong>Proxy-hop retries are delegated to client-side resilience, with one opt-in exception for a request
           that never reached its destination.</strong> By default the gateway retries nothing: <code>MmcaGateway:Retry:Enabled</code>
-          is false (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:65</code>), YARP&#39;s own
-          forwarder client factory stays in use (<code>:61-64</code>), and no Polly pipeline appears in the package or in
+          is false (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:74</code>), YARP&#39;s own
+          forwarder client factory stays in use (<code>:70-73</code>), and no Polly pipeline appears in the package or in
           either host. Retries live in the client the user is waiting on, where the UI service base classes
           run a Polly exponential-backoff-with-jitter policy declared on <code>AuthenticatedServiceBase</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:41</code>,
@@ -715,8 +741,8 @@
           nothing attached to make it safe, on a write the proxy cannot inspect to know whether replaying it
           is harmless. Retrying where the key is is the only version that is correct.</p>
           <p><strong>The opt-in connect-failure retry.</strong> A host that sets <code>MmcaGateway:Retry:Enabled</code> to true (the
-          <code>Retry</code> block at <code>GatewaySettings.cs:50</code>, documented at <code>:53-58</code>) gets a retrying forwarder client
-          factory in place of YARP&#39;s (<code>GatewayReverseProxyExtensions.cs:108-111</code>, registered at <code>:154</code>), which
+          <code>Retry</code> block at <code>GatewaySettings.cs:50</code>, documented at <code>:62-67</code>) gets a retrying forwarder client
+          factory in place of YARP&#39;s (<code>GatewayReverseProxyExtensions.cs:108-111</code>, registered at <code>:162</code>), which
           installs <code>GatewayConnectRetryHandler</code> as the outermost handler of every cluster client, so a retried
           attempt runs the whole inner pipeline again
           (<code>Forwarding/GatewayRetryForwarderHttpClientFactory.cs:64-68</code>). It retries only a request that
@@ -729,8 +755,8 @@
           HEAD that carries a body; for a retryable request, a response of any status, any other exception and
           a cancelled request pass through untouched (the exception filter at <code>:55-58</code>). The budget is
           <code>MaxRetryAttempts</code> extra attempts after the first, default 1 and range 1 to 3
-          (<code>GatewaySettings.cs:68-69</code>), each after <code>Delay</code>, default 200 milliseconds and at most 5 seconds
-          (<code>:72-73</code>), waited on the injected clock (<code>GatewayConnectRetryHandler.cs:70-73</code>). Both ranges are
+          (<code>GatewaySettings.cs:77-78</code>), each after <code>Delay</code>, default 200 milliseconds and at most 5 seconds
+          (<code>:81-82</code>), waited on the injected clock (<code>GatewayConnectRetryHandler.cs:70-73</code>). Both ranges are
           validated with the other nested settings (<code>GatewaySettingsValidator.cs:55</code>). When the budget is spent
           the filter stops catching and the last exception propagates unchanged, so YARP still answers its usual
           502 and the passive health policy counts one failure (<code>GatewayConnectRetryHandler.cs:11-14</code>); each
@@ -739,25 +765,27 @@
           destination may already have acted on, and a connect failure on a body-less GET or HEAD is a request
           it never received. A host that composed its own <code>IForwarderHttpClientFactory</code> keeps it: enabling the
           retry beside one fails registration, naming the existing factory
-          (<code>GatewayReverseProxyExtensions.cs:140-146</code>).</p>
+          (<code>GatewayReverseProxyExtensions.cs:148-154</code>).</p>
           <p><strong>Active destination probing is available and off by default, and both consumers leave it off.</strong> The
           package can apply YARP health-check defaults to any cluster that declares none
           (<code>Configuration/GatewayHealthCheckDefaultsConfigFilter.cs</code>, additive-only: an existing block is kept
           verbatim, <code>:30-31</code>, class doc at <code>:9-14</code>). <strong>Passive</strong> checking is the default that is on
-          (<code>GatewaySettings.cs:165</code>, <code>TransportFailureRate</code> at <code>:169</code>, 60 second reactivation at <code>:172</code>),
+          (<code>GatewaySettings.cs:174</code>, <code>TransportFailureRate</code> at <code>:178</code>, 60 second reactivation at <code>:181</code>),
           because YARP watches the forwarded responses it is already making, so it costs no extra traffic
-          (<code>:158-161</code>). <strong>Active</strong> probing is opt-in (<code>Enabled</code> defaults to <code>false</code>, <code>:183</code>, reasoning at
-          <code>:176-178</code>: an extra probe per destination per interval is real traffic and real cost, and passive
+          (<code>:167-170</code>). <strong>Active</strong> probing is opt-in (<code>Enabled</code> defaults to <code>false</code>, <code>:192</code>, reasoning at
+          <code>:184-188</code>: an extra probe per destination per interval is real traffic and real cost, and passive
           checks already eject a destination failing the requests the gateway cares about); when enabled it
-          probes <code>/alive</code> (<code>:201</code>) on the <code>ConsecutiveFailures</code> policy (<code>:187</code>) every 10 seconds
-          (<code>:190</code>) under a 5 second budget (<code>:193</code>). <code>/alive</code> rather than <code>/health</code> is its own decision:
+          probes <code>/alive</code> (<code>:210</code>) on the <code>ConsecutiveFailures</code> policy (<code>:196</code>) every 10 seconds
+          (<code>:199</code>) under a 5 second budget (<code>:202</code>). <code>/alive</code> rather than <code>/health</code> is its own decision:
           readiness on a downstream flips during that downstream&#39;s rolling deployment, and ejecting a
           destination for that is the gateway reacting to a healthy deployment as if it were an outage
-          (<code>:195-199</code>). Neither consumer declares a <code>HealthCheckDefaults</code> block: both rely on the framework
+          (<code>:204-208</code>). Neither consumer declares a <code>HealthCheckDefaults</code> block: both rely on the framework
           default, which is off, and say so beside the <code>MmcaGateway</code> section. Every cluster fronts one
-          Container Apps address that the platform already routes only to ready replicas, so an active probe
-          could only eject the sole destination, and each probe bills an otherwise idle downstream replica at
-          the active rate (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:51-54</code>,
+          Container Apps address, so a probe has no healthy peer to steer traffic to: both configuration files
+          state that YARP&#39;s default <code>HealthyOrPanic</code> policy still sends traffic to a sole destination marked
+          unhealthy, and the framework filter sets no policy of its own
+          (<code>Configuration/GatewayHealthCheckDefaultsConfigFilter.cs:44</code>), so the marking changes no routing. Each
+          probe also bills an otherwise idle downstream replica at the active rate (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:51-54</code>,
           <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:26-31</code>). Both pin the effective result
           (<code>MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/GatewayHardeningTests.cs:85-90</code>,
           <code>MMCA.Store/Tests/Hosts/MMCA.Store.Gateway.Tests/MmcaGatewayTests.cs:88</code>, <code>:137</code>), so the default is
@@ -767,10 +795,24 @@
           <li><strong>The edge is the only place that sees a request exactly once.</strong> That is what makes ensure-at-the-edge
           correct and mint-per-service wrong: not that the service version is broken, but that it runs after
           the point where uniqueness is free.</li>
-          <li><strong>The two rate-limit postures differ because the traffic differs, not because one is a mistake.</strong>
-          ADR-019 measured its exemption against a backend fronted by an output cache and a Blazor Server
-          circuit. The Gateway pays for anonymous traffic before either can help. Stating both postures
-          together is what keeps the second from reading as a contradiction of the first.</li>
+          <li><strong>The edge is where anonymous callers are counted, except on the paths it bypasses.</strong> The Gateway
+          sees each visitor&#39;s own address and pays for anonymous traffic before an output cache can help, so it
+          counts callers per client address. The settings documentation says a service behind it sees only the
+          Gateway&#39;s address (<code>GatewayRateLimitingSettings.cs:55-60</code>); <a href="019-rate-limiting.html">ADR-019</a> records
+          why source does not settle that. ADC and Store turn the service tier&#39;s general anonymous window off
+          and leave that count to the edge. A configured bypass path is outside it, so there a 0 on the service
+          matters:<ul>
+          <li>ADC bypasses <code>/hubs</code> (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:25</code>), and the
+          service counts anonymous hub requests in a separate window that stays on when the general one is 0
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:55-65</code>).</li>
+          <li>Store bypasses <code>/Payments</code> (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:20</code>), its
+          route names no limiter policy (<code>:159-163</code>), and the anonymous Stripe webhook action carries no
+          rate-limit attribute
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/PaymentsController.cs:72-92</code>), so
+          no request limiter counts anonymous calls to it at either tier. Its bounds are the 1 MB request cap
+          (<code>:91</code>) and the Stripe signature check.</li>
+          </ul>
+          </li>
           <li><strong>A chained concurrency limiter answers the failure a window cannot.</strong> A per-IP window is blind to
           ten thousand distinct addresses each behaving politely; a concurrency cap is blind to one address
           being rude but never lets in-flight work exceed what the process can carry. Neither alone bounds the
@@ -816,18 +858,34 @@
           that service&#39;s routes fail there; the signal is the Unhealthy <code>/health</code> report and the
           availability tests that poll it (<code>GatewayHealthCheckExtensions.cs:129-132</code>), not a replica leaving
           rotation.</li>
-          <li><strong>Two correlation middlewares now exist with two literals written twice.</strong> The gateway type and
-          the API type are separate, in separate packages, each declaring the header name and the 64
-          character <code>MaxLength</code> its sanitizing rule cuts to (<code>GatewayCorrelationMiddleware.cs:37</code>, <code>:44</code>).
-          A change to either in one is a silent break, the same duplicated-literal cost ADR-041 already records for the meter names in this
-          same Aspire package.</li>
+          <li><strong>Two correlation middlewares exist, and their literals are repeated.</strong> The gateway type and
+          the API type are separate, in separate packages, each declaring the header name, the 64
+          character <code>MaxLength</code> its sanitizing rule cuts to and the printable-ASCII pattern it keeps
+          (<code>GatewayCorrelationMiddleware.cs:38</code>, <code>:45</code>, <code>:51</code>;
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/CorrelationIdMiddleware.cs:24</code>, <code>:27</code>,
+          <code>:33</code>). The header name is written a third time in the Gateway package, for the Kestrel encoding
+          rule (<code>GatewayHeaderEncoding.cs:20</code>). No compiler link ties the copies together, the same
+          duplicated-literal cost ADR-041 already records for the meter names in this same Aspire package.
+          Tests catch most one-sided changes, because they state the expected value themselves: the 64
+          characters and the printable-ASCII rule on both sides
+          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Tests/Gateway/GatewayCorrelationMiddlewareTests.cs:103</code>,
+          <code>:109-122</code>;
+          <code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Middleware/CorrelationIdMiddlewareTests.cs:174</code>,
+          <code>:50-70</code>), the encoding rule&#39;s header name
+          (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Gateway.Tests/GatewayHeaderEncodingTests.cs:33</code>, <code>:58</code>) and the
+          edge&#39;s header name
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/MmcaGatewayHardeningTestsBase.cs:127</code>).
+          The API type&#39;s own <code>HeaderName</code> is the exception: MMCA.Common&#39;s tests read it through the constant,
+          so changing that copy alone fails none of them.</li>
           <li><strong>Two different <code>/alive</code> probes now exist, and they answer different questions.</strong> The Aspire kit&#39;s
           <code>AddGatewayDownstreamHealthChecks</code> probes <code>/alive</code> under a 2 second budget and feeds the
           <strong>Gateway&#39;s <code>/health</code> report</strong> (tagged <code>Optional</code>, never its readiness), so a downstream outage
           raises an alert while the Gateway stays in ACA&#39;s rotation. The
           Gateway package&#39;s active health check, when a host enables it (neither consumer does), probes the
           same path under a 5 second default and feeds
-          <strong>YARP destination ejection</strong>, so a failing destination stops receiving forwards. Same path, same
+          <strong>YARP&#39;s destination health state</strong>, which steers forwards away from a failing destination only
+          when its cluster has a healthy peer. A single-destination cluster, which is every cluster both
+          consumers declare, keeps routing to it. Same path, same
           word &quot;health&quot;, different mechanism and different consequence, and a reader who conflates them will
           misdiagnose the next incident. They are also tuned differently: the <code>/health</code> probe keeps the
           tighter 2 second budget (<code>GatewayHealthCheckExtensions.cs:86</code>).</li>
@@ -1660,11 +1718,77 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source (MMCA.Common 1.346.0). The three edge responsibilities, the three
+          declines, the delegations, the four bypass tiers and every default value recorded earlier are
+          unchanged. One request transform joined the package, two behaviors are corrected, two rationales are
+          restated, and anchors moved.</p>
+          <ol>
+          <li><strong>The gateway removes a client-supplied tenant header.</strong> Since MMCA.Common v1.342.0
+          (<code>MMCA.Common/CHANGELOG.md:108</code>) <code>Wire</code> registers a third transform,
+          <code>GatewayTenantHeaderTransformProvider</code>, unless <code>MmcaGateway:ForwardTenantHeader</code> is true
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:122-126</code>, setting
+          at <code>GatewaySettings.cs:59</code>, default false). It strips <code>Tenancy:HeaderName</code> (default <code>X-Tenant-Id</code>)
+          from every proxied request (<code>Transforms/GatewayTenantHeaderTransformProvider.cs:57-61</code>), so a service
+          that trusts the header never reads a tenant the client named. Neither consumer sets the opt-out.
+          Decision item 4, the narrowed decline and the bearer delegation now count three transforms and five
+          headers, superseding &quot;two transforms&quot; and &quot;four headers&quot; in the Revision (2026-11-23).</li>
+          <li><strong>The correlation header is always rewritten.</strong> Since v1.342.0 (<code>MMCA.Common/CHANGELOG.md:111</code>)
+          <code>GatewayCorrelationMiddleware</code> writes the request header unconditionally
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayCorrelationMiddleware.cs:79</code>), so a
+          header sent several times reaches the service as the one echoed value, and a caller value is kept
+          only when an anchored match finds printable ASCII throughout (<code>:51</code>, <code>:104</code>). This supersedes the
+          &quot;rewritten only when the value changed&quot; wording of the Revision (2026-10-06).</li>
+          <li><strong>The ADC gateway&#39;s throttled sign-in redirect is absolute.</strong> Its container sets
+          <code>OAuth__UIBaseUrl</code> to the UI origin whenever an external provider is configured
+          (<code>MMCA.ADC/infra/main.bicep:3607-3609</code>), so a refused navigation lands on the UI&#39;s
+          <code>/login?error=oauth_throttled</code>. This supersedes the relative-path statement in the Revision
+          (2026-12-08) item 1.</li>
+          <li><strong>The relationship to ADR-019 is restated.</strong> The service-tier global limiter is no longer
+          authenticated-only: since v1.343.0 it also meters anonymous callers per client address by framework
+          default
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:127-128</code>,
+          applied at
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:67-82</code>).
+          ADC and Store set that window to 0 on every service (<code>MMCA.ADC/infra/main.bicep:2776</code>, <code>:3059</code>,
+          <code>:3217</code>, <code>:3396</code>; <code>MMCA.Store/infra/main.bicep:2194</code>) because this edge meters visitors. The Status,
+          Context, Decision item 2, Rationale and Related now say so; <a href="019-rate-limiting.html">ADR-019</a> owns the
+          service-side decision. The Rationale also names the bypassed paths the edge does not count: ADC&#39;s
+          <code>/hubs</code>, metered by the service&#39;s own hub window, and Store&#39;s <code>/Payments</code> webhook, which no request
+          limiter counts. The trade-off on the repeated correlation literals now names the tests that pin them
+          and the one copy they do not.</li>
+          <li><strong>The active-probing rationale changed.</strong> The reason both consumers state is that a probe has no
+          healthy peer to steer to, because YARP&#39;s default <code>HealthyOrPanic</code> policy still routes to a sole
+          destination marked unhealthy (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:51-54</code>,
+          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:26-31</code>), not that a probe would eject
+          it. The billing reason stands, and the trade-off on the two <code>/alive</code> probes is corrected to match.</li>
+          <li>Anchors re-verified against current source:<ul>
+          <li>The <code>MMCA.Common.Gateway</code> pin is 1.346.0 in both consumers (<code>MMCA.ADC/Directory.Packages.props:186</code>,
+          <code>MMCA.Store/Directory.Packages.props:45</code>), still in lockstep with <code>MMCA.Common.Aspire</code>,
+          <code>MMCA.Common.Azure</code> and <code>MMCA.Common.Azure.Startup</code> (ADC <code>:160</code>, <code>:176</code>, <code>:180</code>; Store <code>:33</code>,
+          <code>:37</code>, <code>:41</code>), superseding the pin figures in the Status and earlier revisions.</li>
+          <li><code>GatewayCorrelationMiddleware.cs</code>: constructor <code>:31</code>, <code>HeaderName</code> <code>:38</code>, <code>MaxLength</code> <code>:45</code>, mint
+          chain <code>:73-75</code>, <code>OnStarting</code> <code>:82-86</code>, <code>Sanitize</code> <code>:97</code>, <code>UseGatewayCorrelation</code> <code>:122</code>. The
+          literals repeat at <code>CorrelationIdMiddleware.cs:24</code>, <code>:27</code>, <code>:33</code> and <code>GatewayHeaderEncoding.cs:20</code>.</li>
+          <li><code>GatewaySettings.cs</code>: <code>Retry</code> <code>:50</code> (class doc <code>:62-67</code>), <code>Enabled</code> <code>:74</code> (doc <code>:70-73</code>),
+          <code>MaxRetryAttempts</code> <code>:77-78</code>, <code>Delay</code> <code>:81-82</code>, passive <code>:174</code>, <code>:178</code>, <code>:181</code> (doc <code>:167-170</code>),
+          active <code>:192</code> (reasoning <code>:184-188</code>), <code>:196</code>, <code>:199</code>, <code>:202</code>, <code>/alive</code> <code>:210</code> (reasoning
+          <code>:204-208</code>), header names <code>:220</code>, <code>:223</code>.</li>
+          <li><code>GatewayReverseProxyExtensions.cs</code>: retry factory registered <code>:162</code>, conflict failure <code>:148-154</code>.</li>
+          <li><code>GatewayRateLimiting__TrustedCallerSecret</code>: <code>MMCA.ADC/infra/main.bicep:3602</code> and <code>:3768</code>,
+          <code>MMCA.Store/infra/main.bicep:2994-2995</code> and <code>:3118</code>; ADC address book <code>:3579-3582</code>; ADC Identity
+          <code>OAuth__UIBaseUrl</code> <code>:2900</code>; <code>MMCA.ADC/infra/OPERATIONS.md</code> <code>Exempt</code> override <code>:848</code>, command <code>:897</code>.</li>
+          <li><code>MMCA.Common.Aspire/Extensions.cs</code>: the forwarder comment <code>:69-71</code>, <code>ConfigureHttpClientDefaults</code>
+          <code>:72</code>, <code>AddStandardResilienceHandler</code> <code>:83</code>, superseding the Revision (2026-12-06) item 5 anchors.</li>
+          </ul>
+          </li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="008-service-extraction-topology.html">ADR-008</a> (the record that made the Gateway the only entry point
           and gave it routing, CORS and auth forwarding; this is the first record to add cross-cutting behavior
-          to it), <a href="019-rate-limiting.html">ADR-019</a> (the three service-tier limiter layers this adds a fourth,
-          edge-tier layer beside, and whose anonymous exemption the edge deliberately inverts),
+          to it), <a href="019-rate-limiting.html">ADR-019</a> (the service-tier limiter layers this adds an edge-tier layer beside,
+          and whose anonymous per-address window ADC and Store set to 0 on their services because the edge meters
+          each visitor),
           <a href="079-shared-http-middleware-pipeline.html">ADR-079</a> (the shared service pipeline the gateways sit outside
           of, which is what left these three behaviors unowned),
           <a href="041-observability-and-telemetry.html">ADR-041</a> (the correlation id extended one hop outward, and the
@@ -1709,6 +1833,7 @@
             <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -2,8 +2,8 @@
 
 ## Status
 Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0
-(`MMCA.Common/CHANGELOG.md:1192,1229`); it is opt-in, with no table, no
-migration and no configuration key (`MMCA.Common/UPGRADING.md:912-913`). MMCA.Store is its first
+(`MMCA.Common/CHANGELOG.md:1300,1337`); it is opt-in, with no table, no
+migration and no configuration key (`MMCA.Common/UPGRADING.md:1092-1093`). MMCA.Store is its first
 adopter. Revised 2026-11-23: Store's payment deadline and its unpaid-order expiry sweep now measure
 from `Order.PaymentWindowStartedOn` (falling back to the last transition only for older rows and
 for an order whose checkout could not start the window), so a
@@ -15,7 +15,8 @@ outbox off (the in-process default) the failure is logged and not retried; ancho
 Common's #860 and Store's 2026-12-05 changes. Revised 2026-12-08: anchors refreshed after Store
 split `Order` into partial files (`DecideTimeout` now lives in `Order.Cancellation.cs`) and later
 MMCA.Common releases moved the CHANGELOG and UPGRADING entries; the primitive and Store's adoption are
-unchanged.
+unchanged. Revised 2026-12-18: anchors refreshed after later MMCA.Common releases moved the CHANGELOG
+and UPGRADING entries and Store's Sales Application files shifted.
 
 ## Context
 A long-running flow (a process that spans several events and has a deadline) had no framework shape.
@@ -28,7 +29,7 @@ aggregate, `Order.Status` and `Order.InventoryRestored`
 durable internal command, `Sales.ExpireUnpaidOrder`, armed inside the checkout transaction
 (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutDeadlineScheduler.cs:16-20`)
 and armed again when a payment fails, so the retry window starts over
-(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Saga/OrderPaymentFailedSagaHandler.cs:68-98`).
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Saga/OrderPaymentFailedSagaHandler.cs:69-99`).
 Re-arming leaves the older row in the queue, so the handler cannot trust the instant it was woken
 at: it must re-derive the due instant from what is stored
 (`.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:57-62`). A reconciliation sweep stays as the
@@ -175,7 +176,7 @@ its rows, two make the resolution ambiguous, and a plain `ICommandHandler` does 
 must find at least `MinimumTimeoutCommands` timeout commands, default 1, so a map that omits the
 declaring module fails instead of letting both rules pass without reading anything
 (`.../ProcessTimeoutConventionTestsBase.cs:13-15,28-34`). A repo subclasses the base only when it uses
-the primitive (`MMCA.Common/UPGRADING.md:931-934`).
+the primitive (`MMCA.Common/UPGRADING.md:1111-1114`).
 
 ## Rationale
 - **The aggregate already is the state.** ADR-054's rationale holds that `Order.Status` plus
@@ -203,13 +204,13 @@ the primitive (`MMCA.Common/UPGRADING.md:931-934`).
   (`.../ProcessDomainEventHandlerBase.cs:21-24`).
 - **Nothing new to deploy.** Timeouts ride the existing internal-command queue and steps ride
   existing domain-event dispatch, so the primitive adds no table, no package and no configuration
-  (`MMCA.Common/UPGRADING.md:912-913`).
+  (`MMCA.Common/UPGRADING.md:1092-1093`).
 
 ## Trade-offs
 - **A `NotYetDue` decision does not re-arm.** The handler completes the row without scheduling
   another (`.../ProcessTimeoutHandlerBase.cs:22-24`). Every step that moves the process and still
   wants its timeout must schedule it again, as Store's payment-failure handler does
-  (`.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:48,68-98`); a step that forgets leaves the
+  (`.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:48,69-99`); a step that forgets leaves the
   process with no live timeout.
 - **A host keeps a reconciliation sweep.** A timeout can go missing without any step noticing: a
   scheduling failure that is logged and swallowed, a dead-lettered row, a step that moves the process
@@ -284,7 +285,7 @@ line
 `OnStepFailed` to return normally, so a failed restoration rolls back and the event stays handled
 (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Saga/OrderCancelledSagaHandler.cs:49-55,83-87`).
 The Sales Application DI calls `AddProcessManagers()`
-(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:50`), and Store's
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:53`), and Store's
 architecture suite subclasses the convention base with a floor of 1
 (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/ProcessTimeoutConventionTests.cs:14,18`).
 
@@ -292,12 +293,12 @@ The stored name `Sales.ExpireUnpaidOrder` and the payload `{"OrderId":n}` are a 
 rows already queued. The command keeps its type name, namespace, name attribute and positional
 `OrderId`, and implements `ProcessId` explicitly, so the serialized payload stays exactly the
 `OrderId` property
-(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommand.cs:24-37`).
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommand.cs:25-40`).
 Both arming sites build a `ProcessTimeoutScheduler` over the internal-command scheduler and the
 clock (the checkout scheduler takes them through its constructor, the payment-failure handler resolves
 them from the scope it creates), which writes the same row a direct `ScheduleAsync` wrote
 (`.../CheckOut/CheckOutDeadlineScheduler.cs:22-24,37,63-66`;
-`.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:79-89`). The payment-failure handler stays a plain
+`.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:80-90`). The payment-failure handler stays a plain
 `IDomainEventHandler<OrderPaymentFailed>` (`.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:23-25`).
 
 **A new adopter** derives its aggregate from `ProcessManagerAggregateRoot<TId>` and overrides
@@ -306,7 +307,7 @@ and one sealed `ProcessTimeoutHandlerBase` subclass; drives event steps with
 `ProcessDomainEventHandlerBase` subclasses that save for themselves; calls `AddProcessManagers()` in
 the module's Application DI and re-arms the timeout from every step that moves the process; keeps a
 reconciliation sweep; and subclasses `ProcessTimeoutConventionTestsBase`, raising the floor to its
-known count (`MMCA.Common/UPGRADING.md:916-934`).
+known count (`MMCA.Common/UPGRADING.md:1096-1114`).
 
 ## Revision (2026-11-23)
 Re-verified against current source. The primitive itself (the base aggregate, the step and timeout
@@ -398,6 +399,21 @@ what moved is where Store's order code lives, plus the anchors.
    (`PaymentExpiryTimeout`) and `:64` (`PaymentWindowStartedOn`);
    `.../Orders/Order.Cancellation.cs:79-81` (stale or doubled timeout is harmless), `:84-88`
    (fallback) and `:94-114` (`DecideTimeout`, due instant at `:104`).
+
+## Revision (2026-12-18)
+Re-verified against current source. The primitive (the base aggregate, the step and timeout handler
+bases, the scheduler, the registration and the convention gate) and Store's adoption are unchanged;
+only anchors moved.
+
+1. Anchors re-verified against current source: `MMCA.Common/CHANGELOG.md:1300,1337` (the 1.289.0
+   section and its process-manager entry); `MMCA.Common/UPGRADING.md:1092-1093` (opt-in, no table, no
+   migration, no key), `:1096-1114` (adopter steps) and `:1111-1114` (convention base only when used);
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:53`
+   (`AddProcessManagers()`);
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommand.cs:25-40`
+   (the stored-payload contract: stored name at `:34`, record at `:36`, explicit `ProcessId` at `:39`);
+   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Saga/OrderPaymentFailedSagaHandler.cs:69-99`
+   (the re-arm, called at `:48`) and `:80-90` (the `ProcessTimeoutScheduler` it builds).
 
 ## Related
 - [ADR-003](003-outbox-dual-dispatch.md): the outbox that, when enabled, redelivers the events

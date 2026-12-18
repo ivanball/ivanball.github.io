@@ -10,12 +10,12 @@ resolved policy).
 Revised 2026-09-07 (HSTS and forwarded headers are applied on the UI hosts and not only at the
 gateway, and credential-carrying paths additionally answer `Referrer-Policy: no-referrer` and
 `Cache-Control: no-store`).
+Revised 2026-09-10 (both UI origins are pinned by a host-level conformance test in the no-database
+CI filter).
 Revised 2026-09-19 (the Blazor provider's emitted policy is recorded in full: it also carries
 `img-src` and `font-src`, an opt-in startup-validated `frame-src`, and a Development-only
 `script-src 'unsafe-inline'`; and the UI host's forwarded-headers options clear `KnownProxies` and
 `KnownIPNetworks` on purpose).
-Revised 2026-09-10 (both UI origins are pinned by a host-level conformance test in the no-database
-CI filter).
 Revised 2026-10-01 (a custom provider registered after `AddCommonSecurityHeaders` with plain
 `AddSingleton` still wins; only a late `TryAdd` registration loses to the static default).
 Revised 2026-10-06 (credential paths also answer `Pragma: no-cache`, re-apply their cache headers at
@@ -30,6 +30,9 @@ CSP, the security headers and the pipeline order from the framework's `AddMmcaBl
 Revised 2026-12-06: a host composed through `AddMmcaBlazorWebHost` registers a custom CSP provider
 after that call (the composed call's own plain `AddSingleton` would otherwise win), not before
 `AddCommonSecurityHeaders`; anchors refreshed.
+Revised 2026-12-18: the ADC and Store Blazor heads turn off the interactive server render mode's own
+second CSP header (the Helpdesk head does not), and the composed UI pipeline runs response compression
+right after the security headers outside Development; anchors refreshed.
 ## Context
 Every client-facing host (the YARP Gateway and the Blazor UI web host in each app) must stamp the same
 hardened HTTP response headers: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
@@ -134,7 +137,7 @@ with `AddCommonSecurityHeaders(configuration?, configure?)` and inserted early w
   through `AddMmcaBlazorWebHost` (as both are) would register it after that call with plain
   `AddSingleton`: the composed call always
   runs `AddCommonBlazorCsp`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:156`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:159`),
   whose own plain `AddSingleton` would otherwise be the last registration and win, and it offers no
   option to skip that step. Only a host that calls `AddCommonSecurityHeaders` itself can register its
   provider before it instead.
@@ -459,6 +462,42 @@ composed UI hosts, and the framework and host anchors moved.
    `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:288` (register-first
    guidance `:265`, interface summary `:83`, interface `:86`), and the ADC UI host test project
    still sits in the no-database CI filter at `MMCA.ADC/MMCA.ADC.CI.slnf:64`.
+
+## Revision (2026-12-18)
+
+Re-verified against current source. The headers, the emitted policies, the fail-closed behavior and who
+registers what are unchanged. The composed UI pipeline gained a response-compression step in Common
+v1.346.0, one per-head requirement this ADR did not mention is recorded, and the framework host anchors
+moved.
+
+1. **The ADC and Store heads turn off the render mode's own CSP header; Helpdesk does not.** The
+   interactive server render mode adds a second `Content-Security-Policy` header with
+   `frame-ancestors 'self'` to component responses by default, beside the `frame-ancestors 'none'` the
+   framework policy already sends. The ADC and Store heads set
+   `ContentSecurityFrameAncestorsPolicy = null` on `AddInteractiveServerRenderMode` so that
+   exactly one CSP header is left (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:155`, comment
+   `:148-151`; `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:116`, comment `:110-113`).
+   Nothing in `MMCA.Common/Source` sets it: render-mode registration stays per head, so any other
+   Blazor host that wants the single header has to set it too. Store pins the single header with a test
+   (`MMCA.Store/Tests/Hosts/MMCA.Store.UI.Web.Tests/ContentSecurityPolicyHeaderTests.cs:23`).
+   The exception is the Helpdesk head, which is also the source tree of the `dotnet new mmca-app`
+   template: it calls `AddInteractiveServerRenderMode()` with no options
+   (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:135`) while sending the framework's
+   static default CSP (`:36`, `:104`;
+   `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:67-69`), so by the render
+   mode's default its component responses carry both headers (inferred from source, not observed at run
+   time).
+2. **Response compression sits between the security headers and the rate limiter.**
+   `UseMmcaBlazorWebPipeline`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:185`) runs
+   `UseCommonUiForwardedHeaders()` (`:189`), `UseCommonSecurityHeaders()` (`:190`),
+   `UseResponseCompression()` outside Development only (`:197-200`), `UseUiRateLimiting()` (`:202`) and
+   later `UseHttpsRedirection()` (`:215`). The security headers still come right after the forwarded
+   headers, and the relative order of the earlier steps is unchanged.
+3. Anchors re-verified against current source: `AddMmcaBlazorWebHost` registers `AddCommonBlazorCsp`
+   and then `AddCommonSecurityHeaders` (`.../Hosting/BlazorWebHostExtensions.cs:159-160`, comment
+   `:158`), still the only CSP registration in that folder; the Trade-offs anchor is re-pointed to
+   `:159`.
 
 ## Related
 ADR-019 (rate limiting, the other always-on edge protection living in the same Aspire layer), ADR-022

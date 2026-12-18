@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -270,7 +271,8 @@
           Revised 2026-10-28: anchors refreshed after the Store Sales, Gateway and <code>main.bicep</code> edits and the Common caching registration changes since 2026-10-26.
           Revised 2026-11-23: the handler also records refunds and disputes and registration subscribes six event types, adding missing ones to an existing endpoint; a host holding a live key with no usable webhook secret and no <code>WebhookBaseUrl</code> refuses to start, and the earlier text that registration skips an empty <code>SecretKey</code> (and that the Stripe settings stand outside ADR-070) was corrected, since <code>[Required]</code> with <code>ValidateOnStart</code> already refused that at startup; only a <code>whsec_</code>-prefixed value counts as a signing secret; and the shared secret is stored protected when the Data Protection key ring is shared.
           Revised 2026-12-06: an accepted refund or dispute event that arrives within an hour of its creation for a payment intent no order carries yet is answered 503 so Stripe redelivers it (the one failed result past acceptance the endpoint deliberately answers non-200), the Sales service itself now meters <code>/Payments</code> per replica on its anonymous hub partition (so a burst can draw a 429), and the remaining anchors were refreshed.
-          Revised 2026-12-08: anchors refreshed after the Common gateway rate-limiting kit and the <code>StripeWebhookSecretProvider</code> lines moved.</p>
+          Revised 2026-12-08: anchors refreshed after the Common gateway rate-limiting kit and the <code>StripeWebhookSecretProvider</code> lines moved.
+          Revised 2026-12-18: a completed checkout pays its order only after the session is re-read from Stripe and confirms the payment, a failed re-read being a second post-acceptance case answered 503 (with no time window); a signed event that Stripe contradicts logs at <code>Error</code>; and the <code>Critical</code> rejection line is written at most once per code per minute on each replica, carrying the folded count.</p>
           <h2 id="context">Context</h2>
           <p>Four ADRs already cover how a message crosses a boundary in this workspace. ADR-003 decides how an
           event leaves a service (outbox, at-least-once). ADR-021 decides how a redelivered broker message is
@@ -282,16 +284,18 @@
           application user (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/PaymentsController.cs:16-17</code>),
           so the endpoint has to be anonymous. It does not send an <code>Idempotency-Key</code>, so ADR-017 does not apply,
           and the endpoint states that exemption in code with <code>[NonIdempotent(...)]</code> from
-          <code>MMCA.Common.API.Idempotency</code> (<code>PaymentsController.cs:64-71</code>, attribute at
+          <code>MMCA.Common.API.Idempotency</code> (<code>PaymentsController.cs:73-80</code>, attribute at
           <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/NonIdempotentAttribute.cs:23</code>): its
           justification names both the absent header and why caching a 200 would be wrong here, since the status
           code is the retry signal. It does not go through the broker, so ADR-021&#39;s inbox never sees it. And it
           treats the HTTP status code as a <strong>delivery protocol</strong>, not as an application result: a non-2xx response makes Stripe retry
           the event and, if failures persist, disable the endpoint entirely, which silently stops every payment
           status update for the whole store.</p>
-          <p>Two production incidents shaped this, and the source records what each one taught. Rejections were
-          logged at <code>Warning</code> for weeks while the configured signing secret did not match the live endpoint, so
-          100% of deliveries returned 400 and nothing surfaced it (<code>PaymentsController.cs:113-117</code>). Separately,
+          <p>Two production incidents shaped this, and the source records the mechanism behind each one. Rejections
+          were logged at <code>Warning</code> for weeks while the configured signing secret did not match the live endpoint.
+          The mechanism is recorded where the rejection is logged: when no candidate secret matches the live
+          endpoint&#39;s, 100% of deliveries answer 400, and at <code>Warning</code> nothing would surface it
+          (<code>PaymentsController.cs:122-126</code>). Separately,
           between 2026-06-12 and 2026-07-30 a disabled-but-still-present endpoint caused a second endpoint to be
           created at the same URL with a brand-new signing secret, invalidating the configured one; 507
           deliveries failed in the final week alone. The mechanism is recorded on <code>IsStaleAutoRegistered</code>
@@ -302,10 +306,10 @@
           and <strong>a self-registering, self-provisioning endpoint registration at startup</strong>.</p>
           <ul>
           <li><strong>One anonymous, raw-body endpoint.</strong> <code>POST /Payments/webhook</code> is <code>[AllowAnonymous]</code>
-          (<code>PaymentsController.cs:63,72</code>). The body is read straight off <code>HttpContext.Request.Body</code> with S6932
+          (<code>PaymentsController.cs:72,81</code>). The body is read straight off <code>HttpContext.Request.Body</code> with S6932
           suppressed, because signature verification needs the unmodified payload and model binding would
-          destroy it (<code>PaymentsController.cs:90-94</code>); the <code>Stripe-Signature</code> header is read alongside it
-          (<code>:93</code>). The Gateway forwards <code>/Payments/{**catch-all}</code> to Sales over plain HTTP/1.1: the route is
+          destroy it (<code>PaymentsController.cs:97-103</code>); the <code>Stripe-Signature</code> header is read alongside it
+          (<code>:102</code>). The Gateway forwards <code>/Payments/{**catch-all}</code> to Sales over plain HTTP/1.1: the route is
           declared in the Gateway&#39;s <code>ReverseProxy</code> configuration rather than in code
           (<a href="089-gateway-topology-owned-by-configuration.html">ADR-089</a>), as the <code>sales-payments</code> route
           (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:159-163</code>) on a <code>sales</code> cluster that
@@ -316,11 +320,11 @@
           cluster default deliberately carries no version pair so it can never reach the sales cluster and
           downgrade the webhook path. That is why Sales keeps the ADR-012 mixed-endpoint profile: its
           container app&#39;s ingress stays <code>transport: &#39;http&#39;</code> for REST plus this webhook
-          (<code>MMCA.Store/infra/main.bicep:2700</code>), with a TCP-passthrough <code>additionalPortMappings</code> entry carrying
-          the h2c gRPC port alongside it (<code>:2707-2713</code>).</li>
+          (<code>MMCA.Store/infra/main.bicep:2747</code>), with a TCP-passthrough <code>additionalPortMappings</code> entry carrying
+          the h2c gRPC port alongside it (<code>:2754-2760</code>).</li>
           <li><strong>The status code encodes ACCEPTED, not PROCESSED.</strong> Five error codes return 400, held in a
           <code>FrozenSet</code> named <code>RejectionCodes</code>: <code>SignatureVerificationFailed</code>, <code>ParseFailed</code>, <code>SecretMissing</code>,
-          <code>PayloadMissing</code> and <code>SignatureMissing</code> (<code>PaymentsController.cs:39-46</code>, defined in
+          <code>PayloadMissing</code> and <code>SignatureMissing</code> (<code>PaymentsController.cs:40-47</code>, defined in
           <code>PaymentWebhookErrorCodes</code> at
           <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Interfaces/IPaymentService.cs:68,71,74,80,86</code>).
           The last two are <strong>shape rejections raised one stage ahead of the handler</strong>:
@@ -333,18 +337,20 @@
           reason the parse failures do: nothing was verified, so answering 200 would report a delivery as
           accepted that never was and would suppress the retry a genuinely broken caller still needs. Outside
           the set, a body-less or signature-less delivery gets a silent 200 instead of the 400 the caller has
-          to see (<code>PaymentsController.cs:31-38</code>).
+          to see (<code>PaymentsController.cs:32-39</code>).
           Everything past acceptance returns 200, <strong>including an order that cannot be found</strong>, because
-          retrying those would fail identically forever (<code>PaymentsController.cs:48-53,107,131-134</code>), with
-          <strong>one exception</strong>: an accepted refund or dispute event that arrived ahead of its order fails with
-          <code>OrderNotYetKnown</code> (<code>IPaymentService.cs:88-96</code>), which the endpoint answers <strong>503</strong> so Stripe
-          redelivers it once the order has stored its payment intent (<code>PaymentsController.cs:53-56,124-129</code>,
-          declared with <code>[ProducesResponseType(503)]</code> at <code>:85</code>). That code sits outside <code>RejectionCodes</code>, so
-          it logs no <code>Critical</code> line. These are the coded outcomes: an exception thrown after acceptance
-          (a failed <code>SaveChangesAsync</code>, for example, <code>ProcessPaymentWebhookHandler.cs:138,201,232,251</code>) is
+          retrying those would fail identically forever (<code>PaymentsController.cs:56-61,116,146-152</code>), with
+          <strong>two exceptions</strong>, held in a second <code>FrozenSet</code> named <code>RedeliveryCodes</code> (<code>:49-54</code>). An accepted
+          refund or dispute event that arrived ahead of its order fails with <code>OrderNotYetKnown</code>
+          (<code>IPaymentService.cs:88-96</code>), and an accepted completed checkout whose session could not be re-read
+          from Stripe to confirm the payment fails with <code>SessionNotConfirmed</code> (<code>IPaymentService.cs:98-104</code>).
+          The endpoint answers either <strong>503</strong> so Stripe redelivers it (<code>PaymentsController.cs:61-65,139-144</code>,
+          declared with <code>[ProducesResponseType(503)]</code> at <code>:94</code>). Both codes sit outside <code>RejectionCodes</code>, so
+          neither logs a <code>Critical</code> line. These are the coded outcomes: an exception thrown after acceptance
+          (a failed <code>SaveChangesAsync</code>, for example, <code>ProcessPaymentWebhookHandler.cs:172,235,266,285</code>) is
           rethrown by the Logging decorator
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/LoggingCommandDecorator.cs:71-89</code>)
-          and not caught by the action (<code>PaymentsController.cs:98-100</code>), so it surfaces as a 5xx that Stripe
+          and not caught by the action (<code>PaymentsController.cs:107-109</code>), so it surfaces as a 5xx that Stripe
           also retries.</li>
           <li><strong>Verification and parsing are separate steps, so the three provider-side reasons stay distinguishable.</strong>
           <code>ParseWebhookEvent</code>
@@ -356,17 +362,31 @@
           deployment gap rather than reported as a bad signature (<code>:306-317</code>). The method&#39;s remarks record
           why one combined <code>ConstructEvent</code> call is not used: it reports an API-version mismatch or an
           unparseable body as a signature failure (<code>:275-281</code>), and the controller names the missing secret
-          as the third cause that read the same way (<code>PaymentsController.cs:102-106</code>).</li>
-          <li><strong>A rejection logs at <code>Critical</code>, everything else at <code>Warning</code>.</strong> <code>LogWebhookRejected</code> is a
-          source-generated <code>Critical</code> message that names the code, the message, and the operational
-          consequence (<code>PaymentsController.cs:120,138-142</code>). <code>Critical</code> is deliberate: it clears the production
+          as the third cause that read the same way (<code>PaymentsController.cs:111-115</code>).</li>
+          <li><strong>A rejection logs at <code>Critical</code>, at most once per code per minute; the endpoint&#39;s own line for
+          anything else is a <code>Warning</code>.</strong> <code>LogWebhookRejected</code> is a source-generated <code>Critical</code> message that
+          names the code, the message, and the operational consequence
+          (<code>PaymentsController.cs:131-134,156-160</code>). <code>Critical</code> is deliberate: it clears the production
           Azure Monitor log floor (<code>Logging__OpenTelemetry__LogLevel__Default=Warning</code>) with room to spare
-          (<code>:118-119</code>). A post-acceptance failure logs <code>Warning</code> and still returns 200 (<code>:131,134</code>); the
-          <code>OrderNotYetKnown</code> 503 returns before that line, but is not silent: the handler logs the event at
-          <code>Information</code>, and the Common Logging decorator, a standard step of the command pipeline Sales
-          boots through <code>AddMmcaServiceHost</code> (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:52</code>),
-          logs every failed <code>Result</code> at <code>Warning</code> with its error codes
-          (<code>LoggingCommandDecorator.cs:46-50,123-124</code>).</li>
+          (<code>:127-128</code>). The line is bounded by the singleton <code>WebhookRejectionLogGate</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/WebhookRejectionLogGate.cs:22-59</code>, registered
+          at <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/DependencyInjection.cs:52-53</code>): the first
+          rejection with a given code is written in full, later ones with that code inside the one-minute
+          <code>Window</code> (<code>WebhookRejectionLogGate.cs:25</code>) are only counted, and the next full line carries the
+          folded count. The gate is per replica and per code, so one cause never hides behind another, and it
+          changes only the log: every rejection still answers 400 (<code>PaymentsController.cs:136</code>). One line is
+          enough for the log alert, which fires on any matching line in an hour
+          (<code>MMCA.Store/infra/main.bicep:966-1011</code>). It matches only the three <code>Payment.*</code> codes (signature
+          verification failed, parse failed, secret missing), so a body-less or signature-less delivery
+          (<code>PaymentWebhook.*</code>) never fires it (<code>:973-977,996</code>), and the rule is provisioned only when
+          <code>enableSecuritySignalAlerts</code> is true (<code>:980</code>, default <code>false</code> at <code>:50</code>).
+          A post-acceptance failure logs <code>Warning</code> and still returns 200 (<code>PaymentsController.cs:146-152</code>).
+          The two 503s return before that line, but are not silent: the Common Logging decorator, a standard
+          step of the command pipeline Sales boots through <code>AddMmcaServiceHost</code>
+          (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:54</code>), logs every failed <code>Result</code>
+          at <code>Warning</code> with its error codes (<code>LoggingCommandDecorator.cs:46-50,123-124</code>). Ahead of that, the
+          handler logs <code>OrderNotYetKnown</code> at <code>Information</code>, and for <code>SessionNotConfirmed</code> the failed Stripe
+          read itself logs at <code>Error</code> (<code>StripePaymentService.cs:171-181,646-650</code>).</li>
           <li><strong>Processing idempotency lives in the handler, not in the transport.</strong> The handler routes six event
           types (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/ProcessPaymentWebhook/ProcessPaymentWebhookHandler.cs:11-29,36-41,65-74</code>).
           Exactly two move an order through payment: <code>checkout.session.completed</code> pays it and
@@ -374,29 +394,37 @@
           else (<code>:16-18,77-98</code>).
           An order that is <code>Paid</code> or later (<code>Paid</code>, <code>Shipped</code> or <code>Delivered</code>) short-circuits to success
           (<code>:112-116</code>), logging for a refund when the event carries a different payment intent than the one
-          stored (<code>:108-111,114,148-158</code>), as does an already-failed or cancelled one (<code>:185-188</code>), and
+          stored (<code>:108-111,114,182-192</code>), as does an already-failed or cancelled one (<code>:218-222</code>), and
           two contradictory transitions log an anomaly instead of erroring: a success for a cancelled or
-          failed order (<code>:119-123</code>) and an expiry for a <code>Paid</code> order (<code>:191-195</code>), messages at <code>:311-312</code> and
-          <code>:320-321</code>. The failure-side guard covers only <code>Paid</code>, so an expiry for a <code>Shipped</code> or <code>Delivered</code>
+          failed order (<code>:119-123</code>) and an expiry for a <code>Paid</code> order (<code>:224-229</code>), messages at <code>:345-346</code> and
+          <code>:359-360</code>. The failure-side guard covers only <code>Paid</code>, so an expiry for a <code>Shipped</code> or <code>Delivered</code>
           order reaches <code>MarkAsPaymentFailed</code> and its refusal is returned as a failure with no anomaly log
-          (<code>:197-199</code>).
-          A completed session is not by itself proof of payment:
-          unless <code>PaymentProof.IsPaymentForOrder</code> confirms a paid session for this order&#39;s total and currency,
-          the event is acknowledged with success and the order is left unchanged for an operator (<code>:128-132</code>).
+          (<code>:231-233</code>).
+          A completed session is not by itself proof of payment: <code>PayIfProvenAsync</code> (<code>:135-174</code>) applies two
+          checks before the order is paid. First, unless <code>PaymentProof.IsPaymentForOrder</code> confirms from the
+          event a paid session for this order&#39;s total and currency, the event is acknowledged with success
+          and the order is left unchanged for an operator (<code>:140-147</code>). Second, the session is <strong>re-read from
+          Stripe</strong> through <code>GetCheckoutSessionStatusAsync</code>, because the signing secret is all that stands
+          behind the event (<code>:149-153</code>). A read that fails returns <code>SessionNotConfirmed</code>, hence the 503 above
+          (<code>:154-160</code>). A session Stripe does not report as paid for this order&#39;s total and currency is
+          acknowledged with the order unchanged, and logged at <code>Error</code> because a correctly signed event that
+          Stripe contradicts may mean the signing secret leaked; the message tells the operator to rotate it
+          (<code>:162-166,354-357</code>). The payment intent stored on the order is the one on the re-read session,
+          falling back to the event&#39;s (<code>:168</code>).
           The other three record what happened to the money after payment, and find the order by its stored
-          payment intent rather than by session (<code>:283-290</code>): <code>charge.refunded</code> records the refunded total
-          through <code>order.RecordRefund</code>, a full refund holding the order from shipping (<code>:21-23,210-235</code>; a
-          refund in a currency other than the order&#39;s is acknowledged and logged, not recorded, <code>:216-222</code>),
+          payment intent rather than by session (<code>:317-324</code>): <code>charge.refunded</code> records the refunded total
+          through <code>order.RecordRefund</code>, a full refund holding the order from shipping (<code>:21-23,244-269</code>; a
+          refund in a currency other than the order&#39;s is acknowledged and logged, not recorded, <code>:250-256</code>),
           and <code>charge.dispute.created</code> and <code>charge.dispute.closed</code> record the dispute through
           <code>RecordDisputeOpened</code> and <code>RecordDisputeClosed</code>, a won dispute releasing the hold and a lost one
-          keeping it (<code>:23-24,241-254</code>). A refund or dispute event that matches no order goes through
-          <code>UnmatchedEvent</code> (<code>:213-214,244-245,265-281</code>). While the event carries a payment intent and was
+          keeping it (<code>:23-24,275-288</code>). A refund or dispute event that matches no order goes through
+          <code>UnmatchedEvent</code> (<code>:247-248,278-279,299-315</code>). While the event carries a payment intent and was
           created no more than <code>UnmatchedEventRetryWindow</code> ago (one hour, <code>:43-54</code>), it fails with
-          <code>OrderNotYetKnown</code> and logs at <code>Information</code> (<code>:268-277,331-332</code>; the pipeline&#39;s failed-command
+          <code>OrderNotYetKnown</code> and logs at <code>Information</code> (<code>:302-311,370-371</code>; the pipeline&#39;s failed-command
           line adds a <code>Warning</code>, see above), so the endpoint answers 503 and
           Stripe redelivers it after <code>checkout.session.completed</code> has stored the intent (a dispute can open
           seconds after the charge). Past the window, or with no creation time or no intent, it is
-          acknowledged with a <code>Warning</code> and never retried (<code>:279-280,326-327</code>).
+          acknowledged with a <code>Warning</code> and never retried (<code>:313-314,365-366</code>).
           Unhandled event types return success (<code>:73</code>). The command is deliberately <strong>not</strong> <code>ITransactional</code>
           (<code>ProcessPaymentWebhookCommand.cs:8-17</code>).</li>
           <li><strong>The provider-side endpoint registers itself at startup.</strong> <code>StripeWebhookRegistrationService</code> is a
@@ -414,7 +442,7 @@
           is empty, since no webhook could then ever be verified
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeSettingsValidator.cs:33-41</code>).
           The expected URL is <code>WebhookBaseUrl</code> plus the constant <code>/Payments/webhook</code> (<code>:56,134</code>); production
-          injects <code>Stripe__WebhookBaseUrl</code> as the Gateway FQDN (<code>main.bicep:2813</code>), so the registered endpoint
+          injects <code>Stripe__WebhookBaseUrl</code> as the Gateway FQDN (<code>main.bicep:2861</code>), so the registered endpoint
           is the Gateway route above. It subscribes six event types: the three that drive payment plus
           <code>charge.refunded</code>, <code>charge.dispute.created</code> and <code>charge.dispute.closed</code> (<code>:78-91</code>). An existing
           endpoint missing any of them is updated to the union of what it already has and what is missing,
@@ -434,7 +462,7 @@
           spans replicas only when Redis is present: Common registers <code>RedisDistributedLock</code> when an
           <code>IConnectionMultiplexer</code> is registered and a process-local <code>InProcessDistributedLock</code> otherwise
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:107-132</code>).
-          Production Sales is given <code>ConnectionStrings__redis</code> (<code>MMCA.Store/infra/main.bicep:2771</code>); without
+          Production Sales is given <code>ConnectionStrings__redis</code> (<code>MMCA.Store/infra/main.bicep:2819</code>); without
           it, two replicas booting together can still each mint.</li>
           <li><strong>It deletes only endpoints it created itself.</strong> Every auto-created endpoint carries the description
           prefix <code>Auto-registered by MMCA</code> (<code>:63,225-229</code>). <code>IsStaleAutoRegistered</code> returns <code>false</code> for any
@@ -476,13 +504,16 @@
           <p>Adoption is <strong>Store Sales only</strong>. It is the workspace&#39;s single inbound third-party webhook, and nothing
           in this decision has been generalized into MMCA.Common; recording a single-application pattern as an ADR
           follows the ADR-072 precedent (a decision that is ADC-only). The two halves are covered by unit tests
-          that pin the contract rather than the implementation: the controller&#39;s accept-versus-reject mapping in
-          two <code>[Theory]</code> methods covering five cases, one pinning the 200 after acceptance whether the handler
-          succeeds or fails and one pinning the 400 for <code>SignatureVerificationFailed</code> and both shape rejections
-          (<code>MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.API.Tests/Controllers/PaymentsControllerTests.cs:38-50,59-72</code>;
-          no case pins the 400 for <code>ParseFailed</code> or <code>SecretMissing</code>), a <code>[Fact]</code> that pins the 503 for
-          <code>OrderNotYetKnown</code> with no <code>Critical</code> log (<code>:78-92</code>), a fourth method that pins the action&#39;s
-          request size limit (<code>:100-114</code>), and the deletion predicate in two <code>[Theory]</code> methods with six rows,
+          that pin the contract rather than the implementation. The controller&#39;s outcome mapping is pinned in
+          three <code>[Theory]</code> methods covering seven cases: the 200 after acceptance whether the handler succeeds
+          or fails, the 400 for <code>SignatureVerificationFailed</code> and both shape rejections, and the 503 with no
+          <code>Critical</code> log for <code>OrderNotYetKnown</code> and <code>SessionNotConfirmed</code>
+          (<code>MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.API.Tests/Controllers/PaymentsControllerTests.cs:42-54,63-76,83-99</code>;
+          no case pins the 400 for <code>ParseFailed</code> or <code>SecretMissing</code>). Four <code>[Fact]</code> methods pin that a
+          post-acceptance failure is logged on one line with CR and LF replaced (<code>:106-123</code>), that a rejection
+          flood writes one <code>Critical</code> line per code per minute and then reports the folded count (<code>:130-153</code>),
+          that different codes are each logged (<code>:155-170</code>), and the action&#39;s request size limit (<code>:193-207</code>).
+          The deletion predicate is pinned in two <code>[Theory]</code> methods with six rows,
           including the operator-created endpoint that must never be stale
           (<code>MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.Infrastructure.Tests/Services/StripeWebhookRegistrationServiceTests.cs:358-371</code>).
           Three more methods in that class pin the shared-secret and lock contract: the shared secret is adopted
@@ -498,15 +529,22 @@
           retrying&quot; or &quot;stop&quot;, not as &quot;this succeeded&quot; or &quot;this failed&quot;. Mapping every application failure to
           400 would be locally honest and globally catastrophic: it costs the endpoint, and with it every
           payment status update. Encoding acceptance is the only mapping that keeps the caller&#39;s retry machine
-          pointed at the cases a retry can actually fix. The <code>OrderNotYetKnown</code> 503 is the one failed
-          result past acceptance coded that way (a thrown exception also surfaces as a 5xx): a refund or dispute that outran its order is recorded by a
-          later delivery, while acknowledging it would lose it for good, since Stripe never sends it again
-          (<code>ProcessPaymentWebhookHandler.cs:43-54</code>).</li>
+          pointed at the cases a retry can actually fix. The two 503s are the only failed results past
+          acceptance coded that way (a thrown exception also surfaces as a 5xx), and both are cases a later
+          delivery can fix: a refund or dispute that outran its order is recorded by a later delivery, while
+          acknowledging it would lose it for good, since Stripe never sends it again
+          (<code>ProcessPaymentWebhookHandler.cs:43-54</code>), and a completed checkout that could not be confirmed is
+          confirmed once Stripe answers the read (<code>:149-160</code>).</li>
+          <li><strong>An order is paid on Stripe&#39;s own record, not on the event alone.</strong> The signing secret is all that
+          stands behind an event, so anyone holding a leaked one could forge a paid session. Re-reading the
+          session through the authenticated API means a forged event pays nothing, and the <code>Error</code> it leaves
+          behind tells the operator the secret may be compromised
+          (<code>ProcessPaymentWebhookHandler.cs:149-166,354-357</code>).</li>
           <li><strong>Three named rejection reasons beat one.</strong> A tampered payload, an unparseable body and a missing
           signing secret need three different responses from a human, and the collapsed version sent on-call
-          after the wrong thing (<code>StripePaymentService.cs:275-281</code>, <code>PaymentsController.cs:102-106</code>).</li>
+          after the wrong thing (<code>StripePaymentService.cs:275-281</code>, <code>PaymentsController.cs:111-115</code>).</li>
           <li><strong><code>Critical</code> is the level this environment can see.</strong> The production log floor is <code>Warning</code>
-          (<code>PaymentsController.cs:118-119</code>), and a total payment-status outage that logs at <code>Warning</code> is
+          (<code>PaymentsController.cs:127-128</code>), and a total payment-status outage that logs at <code>Warning</code> is
           indistinguishable from noise: that is exactly how it went unnoticed for weeks.</li>
           <li><strong>Self-registration removes a manual step the platform keeps invalidating.</strong> The public URL is a
           Container Apps default domain, so it changes on a region move; a hand-registered endpoint drifts and
@@ -570,15 +608,15 @@
           accepted (<code>StripePaymentService.cs:283-289,319</code>). Nothing removes the stale entry automatically: the
           <code>Critical</code> rejection log tells the operator that both candidates were tried and to evict the shared
           entry and restart when the configured value is right
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/PaymentsController.cs:141</code>). The
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/PaymentsController.cs:159</code>). The
           registration service still adopts the stale shared value as its runtime secret at startup
           (<code>StripeWebhookRegistrationService.cs:254-263</code>).</li>
           <li><strong>200 hides processing failures from Stripe by design.</strong> A post-acceptance failure is invisible in
           the Stripe dashboard&#39;s delivery view, so it has to surface through our own telemetry: the <code>Warning</code>
-          log (<code>PaymentsController.cs:131</code>) and, for an order left stuck because no webhook ever completed the
+          log (<code>PaymentsController.cs:146-149</code>) and, for an order left stuck because no webhook ever completed the
           work, the ADR-054 reconciliation sweep (<code>PaymentReconciliationService</code>,
           <code>DependencyInjection.cs:53-55</code>). The 200 for a post-acceptance failure is itself pinned by test
-          (<code>PaymentsControllerTests.cs:38-50</code>).</li>
+          (<code>PaymentsControllerTests.cs:42-54</code>).</li>
           <li><strong>A configured secret is trusted, never validated.</strong> A stale <code>Stripe:WebhookSecret</code> cannot be
           detected at startup and is discovered only on the first rejected delivery
           (<code>StripeWebhookRegistrationService.cs:368-372</code>). This is a
@@ -593,19 +631,36 @@
           secret that supersedes the previous one until a human saves a value into configuration.</li>
           <li><strong>A refund or dispute ahead of its order is answered non-2xx for up to an hour.</strong> Inside the
           retry window every delivery of such an event is a 503
-          (<code>ProcessPaymentWebhookHandler.cs:54,265-277</code>, <code>PaymentsController.cs:124-129</code>), the kind of
+          (<code>ProcessPaymentWebhookHandler.cs:54,299-311</code>, <code>PaymentsController.cs:139-144</code>), the kind of
           response that, if failures persist, leads Stripe to disable the endpoint, so the window is kept
-          short. The handler&#39;s own line is only <code>Information</code> (<code>ProcessPaymentWebhookHandler.cs:331-332</code>),
+          short. The handler&#39;s own line is only <code>Information</code> (<code>ProcessPaymentWebhookHandler.cs:370-371</code>),
           below the production <code>Warning</code> floor; what clears that floor on each delivery is the pipeline&#39;s
           generic failed-command <code>Warning</code>, which names the command and the
           <code>Order.PaymentEvent.NotYetKnown</code> code
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/LoggingCommandDecorator.cs:46-50,123-124</code>),
-          and, past the window, the handler&#39;s unmatched-event <code>Warning</code> (<code>:326-327</code>).</li>
+          and, past the window, the handler&#39;s unmatched-event <code>Warning</code> (<code>:365-366</code>).</li>
+          <li><strong>Paying an order by webhook depends on a live Stripe read, and its 503 has no time window.</strong> The
+          session re-read is an outbound call inside the webhook request, so while it fails (a Stripe outage,
+          an open circuit breaker, a bad API key) every <code>checkout.session.completed</code> delivery that passes the
+          event check for an order still awaiting payment answers 503
+          (<code>ProcessPaymentWebhookHandler.cs:149-160</code>). Unlike the refund and dispute case, nothing bounds
+          this by the event&#39;s age, so a long read failure is the persistent non-2xx that can lead Stripe to
+          disable the endpoint. The price is accepted so that an order is never paid on an unconfirmed event;
+          the reconciliation sweep is the backstop (<code>IPaymentService.cs:98-104</code>), and each failed read is
+          visible in production as an <code>Error</code> (<code>StripePaymentService.cs:646-650</code>).</li>
           <li><strong>The endpoint is anonymous, internet-reachable and exempt from the edge rate limiter.</strong> Signature
           verification is the only authentication (<code>StripePaymentService.cs:292-329</code>); an unsigned or wrongly
-          signed request reaches the handler pipeline before it is rejected, and each rejection emits a
-          <code>Critical</code> log, so a hostile caller can generate <code>Critical</code> volume. Nothing meters that at the
-          Gateway: <code>GatewayRateLimiting.BypassPathPrefixes</code> lists <code>/Payments</code>
+          signed request reaches the handler pipeline before it is rejected. The long <code>Critical</code> line a
+          hostile caller can provoke is capped at one per rejection code per minute on each replica
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/WebhookRejectionLogGate.cs:39-58</code>), but the
+          gate covers only that line. Every rejected request still writes the pipeline&#39;s failed-command
+          <code>Warning</code> (<code>LoggingCommandDecorator.cs:46-50</code>), and a request that reaches verification adds an
+          ungated line from <code>StripePaymentService</code>: a <code>Warning</code> for a bad signature
+          (<code>StripePaymentService.cs:323,626-627</code>), or an <code>Error</code> when no usable signing secret exists
+          (<code>:311,632-633</code>), which any anonymous caller sending a body and a signature header provokes while
+          that gap lasts. The <code>Error</code> for an unparseable payload (<code>:405,413,629-630</code>) is ungated too, but only
+          a correctly signed request reaches it. Nothing meters the requests at the Gateway:
+          <code>GatewayRateLimiting.BypassPathPrefixes</code> lists <code>/Payments</code>
           (<code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:16-21</code>), which exempts the whole
           prefix from both edge limiters, the per-client-IP fixed window and the replica-wide concurrency
           ceiling
@@ -617,9 +672,9 @@
           (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:101</code>, reasoning at <code>:93-99</code>),
           so an anonymous request there takes the framework&#39;s anonymous hub partition, a fixed window keyed
           by <code>ClientAddressKey.For(httpContext.Connection.RemoteIpAddress)</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:88-98,108-118</code>,
-          key at <code>:92</code>) at <code>AnonymousHubPermitLimit</code>, default 60
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:96</code>), which
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:53-65,158-168</code>,
+          key at <code>:59</code>) at <code>AnonymousHubPermitLimit</code>, default 60
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:97</code>), which
           Sales does not override. The window is per replica: Sales leaves <code>Distributed</code> off
           (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:99</code>, matched by the AppHost
           at <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:389-396</code>). Whether that address is
@@ -627,7 +682,8 @@
           through the Gateway and the internal ingress, and the framework&#39;s forwarded-headers options clear
           the known proxies but leave <code>ForwardLimit</code> at its default of one
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeaders.cs:42-53</code>), so the
-          partition may in practice be one bucket shared by all webhook traffic. That bounds the rejection-log amplification path, at a price: a genuine
+          partition may in practice be one bucket shared by all webhook traffic. That meter bounds the
+          per-request log volume, as the gate above bounds the <code>Critical</code> lines, at a price: a genuine
           Stripe burst above the limit draws a 429, the same non-2xx the Gateway exemption avoids, accepted
           because Stripe retries it and <code>PaymentReconciliationService</code> backstops any status it never delivers
           (<code>appsettings.json:96-98</code>).</li>
@@ -1052,6 +1108,64 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The acceptance contract is otherwise unchanged: the same five
+          rejection codes answer 400, the endpoint stays anonymous and raw-body, verification still precedes
+          parsing with either candidate secret accepted, deletion stays marker-scoped, and the reconcile stays
+          under the ADR-108 lock. Two behaviors moved (items 1 and 2), the test description was updated
+          (item 3), and Context, Decision, Rationale and Trade-offs were corrected or re-anchored in place; the
+          anchors inside the earlier dated revisions stay as written.</p>
+          <ol>
+          <li><strong>A completed checkout is confirmed with Stripe before the order is paid</strong> (STRIDE T-002). After
+          the <code>PaymentProof</code> check over the event, <code>PayIfProvenAsync</code> re-reads the session from Stripe
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/ProcessPaymentWebhook/ProcessPaymentWebhookHandler.cs:135-174</code>).
+          A failed read fails with the new <code>SessionNotConfirmed</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Interfaces/IPaymentService.cs:98-104</code>),
+          which the controller answers 503 beside <code>OrderNotYetKnown</code> through <code>RedeliveryCodes</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/PaymentsController.cs:49-54,139-144</code>),
+          so the 2026-12-06 statement that <code>OrderNotYetKnown</code> is the one such result no longer holds. A
+          session that contradicts the event leaves the order unchanged and logs at <code>Error</code>
+          (<code>ProcessPaymentWebhookHandler.cs:162-166,354-357</code>). A Rationale bullet and a trade-off (the 503
+          has no time window, and paying by webhook needs an outbound Stripe call) were added.</li>
+          <li><strong>The <code>Critical</code> rejection line is bounded</strong> (STRIDE D-001). <code>WebhookRejectionLogGate</code> writes at
+          most one full line per code per minute on each replica and reports the folded count on the next
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/WebhookRejectionLogGate.cs:22-59</code>, called at
+          <code>PaymentsController.cs:131-134</code>). Every rejection still answers 400. The trade-off that a hostile
+          caller can generate <code>Critical</code> volume was rewritten: the other lines written for each rejected
+          request are not gated (the pipeline&#39;s <code>Warning</code>, plus a <code>Warning</code> for a bad signature or an <code>Error</code>
+          for a missing secret or an unparseable signed payload,
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripePaymentService.cs:311,323,405,413</code>),
+          and the hub-partition meter is what bounds them. The Decision also states which codes the log alert
+          matches and the flag that provisions it (<code>MMCA.Store/infra/main.bicep:973-980,996</code>).</li>
+          <li><strong>The controller tests cover both changes.</strong> Three <code>[Theory]</code> methods pin the 200, 400 and 503
+          outcomes over seven cases, and four <code>[Fact]</code> methods pin the one-line <code>Warning</code>, the rejection
+          flood, the per-code lines and the size limit
+          (<code>MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.API.Tests/Controllers/PaymentsControllerTests.cs:42-54,63-76,83-99,106-123,130-153,155-170,193-207</code>).</li>
+          <li>Anchors re-verified against current source:<ul>
+          <li><code>PaymentsController.cs</code>: <code>RejectionCodes</code> at <code>:40-47</code> (remarks <code>:32-39</code>), action doc at
+          <code>:56-66</code>, <code>[HttpPost]</code> at <code>:72</code>, <code>[NonIdempotent]</code> at <code>:73-80</code>, <code>[AllowAnonymous]</code> at <code>:81</code>,
+          <code>[RequestSizeLimit(1_000_000)]</code> at <code>:91</code> (reasoning <code>:82-90</code>), raw body read at <code>:97-103</code>
+          (signature <code>:102</code>), handler call at <code>:107-109</code>, rejection block at <code>:119-137</code> inside the failure
+          block <code>:117-150</code>, the post-acceptance <code>Warning</code> at <code>:146-149</code>, <code>Ok</code> at <code>:152</code>,
+          <code>LogWebhookRejected</code> declared at <code>:156-160</code>.</li>
+          <li><code>ProcessPaymentWebhookHandler.cs</code>: <code>PaymentProof</code> gate <code>:140-147</code>, <code>LogIfPaidByAnotherIntent</code>
+          <code>:182-192</code>, failed/cancelled skip <code>:218-222</code>, <code>Paid</code>-expiry anomaly <code>:224-229</code>,
+          <code>MarkAsPaymentFailed</code> refusal <code>:231-233</code>, <code>HandleRefundAsync</code> <code>:244-269</code>, <code>HandleDisputeAsync</code>
+          <code>:275-288</code>, <code>UnmatchedEvent</code> <code>:299-315</code>, find-by-intent <code>:317-324</code>, log declarations
+          <code>:345-385</code>.</li>
+          <li><code>MMCA.Store/infra/main.bicep</code> (inside <code>salesApp</code>, <code>:2723</code>): ingress <code>transport: &#39;http&#39;</code> at
+          <code>:2747</code>, <code>additionalPortMappings</code> at <code>:2754-2760</code>, <code>ConnectionStrings__redis</code> at <code>:2819</code>,
+          <code>Stripe__WebhookBaseUrl</code> at <code>:2861</code>.</li>
+          <li><code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs</code>: <code>AddMmcaServiceHost</code> at <code>:54</code>.</li>
+          <li>The anonymous hub partition is in its own partial file,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs</code>:
+          <code>AnonymousPartition</code> at <code>:53-83</code> (hub branch <code>:55-65</code>, key <code>:59</code>), <code>IsAnonymousHubRequest</code> at
+          <code>:158-168</code>, called from <code>WebApplicationBuilderExtensions.RateLimiting.cs:134-137</code>.</li>
+          <li><code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs</code>:
+          <code>AnonymousHubPermitLimit</code> at <code>:97</code>.</li>
+          </ul>
+          </li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-003 (outbound at-least-once delivery, the other end of the same family), ADR-021 (broker-side
           inbound dedup, which never sees a webhook), ADR-017 (client-supplied idempotency keys, which a third
@@ -1087,6 +1201,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

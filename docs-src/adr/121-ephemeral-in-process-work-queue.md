@@ -10,6 +10,7 @@ Revised 2026-10-26: anchors refreshed after the live poll open handler and quest
 Revised 2026-10-28: the moderation handler's queue writes (one unconditional event write plus a Pending-count write only for an approved or dismissed Pending question, not one write per branch), with the live poll close and moderation handler anchors refreshed.
 Revised 2026-11-23: the `ITransactional` premise narrowed to the four enqueuing commands (the ticket roster commands in Engagement do implement it), with the scoring trigger, scoring handler, queue registration, drain processor registration, upvote handler and live poll open handler anchors refreshed.
 Revised 2026-12-06: the live queue coalesces tallies latest-wins (one slot per key, resolved by the drain), `DropOldest` becomes the last resort for a stuck drain, and the Rationale no longer claims ordering (no delivery order is promised; clients drop a stale tally by `TalliedAtTicks`), with queue, drain, scoring and handler anchors refreshed.
+Revised 2026-12-18: anchors refreshed after ADC's MMCA.Common v1.343.0 bump moved the ticket roster commands.
 
 ## Context
 ADR-052 ran two different kinds of work through one mechanism: ephemeral broadcasts that must not
@@ -141,7 +142,7 @@ starts an untracked `Task` from a request, and nothing that must run lands here.
     (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TransactionalCommandDecorator.cs:30-31`,
     marker at `.../UseCases/Markers/ITransactional.cs:6`); none of the four enqueuing commands
     implements it (the Engagement commands that do are the ticket roster ones, for example
-    `.../Tickets/UseCases/DeleteRoster/DeleteTicketRosterCommand.cs:10`), so for these handlers
+    `.../Tickets/UseCases/DeleteRoster/DeleteTicketRosterCommand.cs:11`), so for these handlers
     `SaveChangesAsync` **is** the commit. Three of the four sites get the ordering
     structurally, because a `MutateEntityHandlerBase` subclass
     (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:347`,
@@ -454,6 +455,19 @@ enqueuing handlers.
    remarks (`:26-28`), `MutateEntityHandlerCore` (`:52`), both domain event handler declarations,
    scopes and `BestEffort` lines, and the live poll and moderation base declarations and queue
    writes (`CloseLivePollHandler.cs:24`, `:92-93`; `OpenLivePollHandler.cs:27`, `:109-110`).
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision, rationale and trade-offs are unchanged, and so is
+the `ITransactional` premise (the same three ticket roster commands are the only Engagement commands
+that implement it, and none of them enqueues a live broadcast); only line numbers moved.
+1. Anchors re-verified against current source: the `ITransactional` declarations at
+   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Tickets/UseCases/DeleteRoster/DeleteTicketRosterCommand.cs:11`
+   (also in the Decision), `.../Tickets/UseCases/LinkExistingAccounts/LinkExistingAccountsCommand.cs:12`
+   and `.../Tickets/UseCases/StartRosterImport/StartTicketRosterImportCommand.cs:19`; and the
+   framework hosted services the 2026-10-01 and 2026-10-06 revisions cite, now registered at
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:307`
+   (`OutboxProcessor`), `.../DependencyInjection.Jobs.cs:186` (`InternalCommandProcessor`) and
+   `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:156` (`WarmupHostedService`).
 
 ## Related
 [ADR-114](114-internal-commands-durable-job-queue.md) (the durable, leased, retrying queue that owns

@@ -18,7 +18,10 @@ sweeps run on one replica" and the Revision (2026-12-03). Revised 2026-12-06: th
 by `ScheduledJobModelContributor` (an ADR-148 model contributor, at run time and design time) rather than
 an `ApplicationDbContext.ConfigureScheduler` method, and anchors refreshed. Revised 2026-12-08:
 anchors refreshed after the outbox claim path and the `ApplicationDbContext` soft-delete filter and
-model-contributor selection moved into partial-class files. The implementation lands in the MMCA.Common "enterprise capability wave" release
+model-contributor selection moved into partial-class files. Revised 2026-12-18: the Decision and the
+lease trade-off now describe lease renewal while a job runs (v1.282.0) and the outcome-stamp retry and
+per-job failure guard (v1.331.0), and no longer claim that an occurrence can never run twice or that
+start lag is bounded by one polling interval. The implementation lands in the MMCA.Common "enterprise capability wave" release
 and is opt-in: a host calls `AddScheduledJobs(configuration)` and sets `Scheduler:Enabled`. Until it does,
 the framework creates no table and starts no runner.
 
@@ -51,8 +54,10 @@ outbox claims a batch with an `ExecuteUpdateAsync` that sets `LockedUntil` and `
 shared `FilterClaimable` predicate that admits only eligible, unprocessed, not dead-lettered rows whose
 `LockedUntil` is null or already in the past (`:111-118`; a batch carrying an ordering key claims through
 `FilterUnblocked`, which composes it, `:55-57`, `:127`, `:131`), then re-reads the claimed
-set by `LockToken` so a partial claim processes only its own rows (`:71-79`). A due job is claimed the same way, so two replicas can
-never run the same occurrence, and a replica that dies mid-run releases its job when the lease expires.
+set by `LockToken` so a partial claim processes only its own rows (`:71-79`). A due job is claimed the same
+way, so one replica holds an occurrence at a time, and a replica that dies mid-run releases its job when the
+lease expires. Delivery is at-least-once: an occurrence whose outcome was never stamped is claimed and run
+again after its lease (`.../Infrastructure/Scheduling/ScheduledJobRunner.cs:17-21`).
 
 Hangfire would have brought its own schema, its own storage abstraction, a dashboard surface to authorize
 and host, and a licensing posture that varies by storage provider. Quartz.NET would have brought a large
@@ -77,7 +82,7 @@ dependency.
 ### The job store is one row per job, in the Default source only
 `ScheduledJobEntry` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobEntry.cs`)
 carries `JobName` (the primary key), `CronExpression`, `NextRunOn`, `LastRunOn`, `LastOutcome`,
-`LastError`, `LastDurationMs`, `LockedUntil` and `LockToken` (`ScheduledJobEntry.cs:26-74`). It is deliberately **not** an `IAuditableEntity`: it
+`LastError`, `LastDurationMs`, `LockedUntil` and `LockToken` (`ScheduledJobEntry.cs:27-76`). It is deliberately **not** an `IAuditableEntity`: it
 self-stamps nothing, it is never soft-deleted, and no global query filter reaches it. That falls out of the
 mapping rather than being asserted: the soft-delete filter is applied only to entity types assignable to
 `IAuditableEntity` (`.../Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:21`, `:30`), and
@@ -93,7 +98,7 @@ registered it, not to a database, and a per-source job table would give a four-d
 one schedule and four claims for one occurrence. "Default" is per engine, though: the model contributor
 maps the table into a source named Default on every relational engine the host configures, without
 reading `DataSource` (`.../Infrastructure/Scheduling/ScheduledJobModelContributor.cs:25-27`,
-`.../Persistence/DbContexts/ApplicationDbContext.Model.cs:57-61`), while the runner claims only from the
+`.../Persistence/DbContexts/ApplicationDbContext.Model.cs:64-68`), while the runner claims only from the
 Default database of the `DataSource` engine (`.../Infrastructure/Scheduling/ScheduledJobRunner.cs:235`).
 A host with one relational engine gets one table; a host with two gets a second copy the runner never
 reads.
@@ -105,14 +110,35 @@ directly, because a fixed period is the wrong shape: after each cycle it waits u
 second (`ComputeWaitTime`, `.../Infrastructure/Scheduling/ScheduledJobRunner.cs:157-171`). That mirrors the
 outbox smart wait: it shortens the sleep when a job falls due before the next poll, so a job starts on time
 rather than up to one interval late. It does not reduce wakes: because the polling interval is the cap, a
-host whose only job is nightly still runs a cycle every interval (30 seconds at the default). The cycle is: claim the due jobs with the `ExecuteUpdateAsync` lease, execute each in a
-fresh scope, record the outcome and duration on the row, compute the next occurrence with Cronos in UTC,
-release the lease.
+host whose only job is nightly still runs a cycle every interval (30 seconds at the default).
+
+The cycle takes the due jobs one at a time, each name at most once per cycle (`RunDueJobsAsync`,
+`:384-410`): claim the row with the `ExecuteUpdateAsync` lease (`TryClaimNextDueAsync`, `:448-486`), execute
+the job in a fresh scope, compute the next occurrence with Cronos in UTC, then record the outcome and
+duration, advance `NextRunOn` and release the lease in one statement guarded by `LockToken` (`:568-582`). A
+failure around one job is logged and does not stop the other due jobs (`ExecuteClaimedJobGuardedAsync`,
+`:417-439`).
+
+**The lease is renewed while the job runs.** Every half `LeaseSeconds` the runner pushes `LockedUntil` out by a
+full lease, guarded by `LockToken` (`RenewLeaseWhileRunningAsync`, `:669-715`), so `LeaseSeconds` does not need
+to exceed the longest job (`SchedulerSettings.cs:39-43`). A renewal that throws is retried after a quarter of
+that interval (`:677`, `:712`). A renewal that matches no row means the row is no longer this replica's: the
+job's token is cancelled (`:692-697`), and a job that stops on it is neither stamped nor counted
+(`:530-544`).
+
+**The outcome stamp is bounded and retried once.** Each attempt has its own 5-second budget, independent of
+the host stopping token (`:83`, `:644`), and a failed attempt is repeated once after 2 seconds (`:89`,
+`:606-639`). The wait between the two does honor the stopping token, so a host that stops during it skips the
+second attempt (`:619-629`). If both attempts fail, or the second is skipped, the row keeps its lease and the
+occurrence runs again once that lease expires. A stamp that matches no row is dropped and logged as a lost
+lease (`:589-593`).
 
 ### A missed schedule runs once and then advances
 A host that was down for six hours does not fire six catch-up runs. When the runner finds a job whose
-`NextRunOn` is in the past it executes that job exactly once, then advances `NextRunOn` to the next
-occurrence **after now**, discarding the occurrences that elapsed while the host was gone. A retention purge
+`NextRunOn` is in the past it makes one run, not one per missed occurrence, then advances `NextRunOn` to the
+next occurrence **after now** (`ScheduledJobRunner.cs:552-556`), discarding the occurrences that elapsed while
+the host was gone. That run is at-least-once like any other: if its outcome is never stamped, `NextRunOn` does
+not advance and the job runs again after its lease. A retention purge
 that missed four nights wants one purge, not four identical passes over a table it already cleaned, and a
 reconciliation sweep wants current state rather than four replays of it. The cost is in the Trade-offs: a
 job that must run for every window is not served by this scheduler.
@@ -132,7 +158,7 @@ same name, and outcomes carried as tags rather than as separate instruments. It 
 instrument-for-instrument copy. The scheduler emits **one** counter, `RunCounter`, tagged by `job` and by
 `outcome` (`Succeeded`, `Failed`, `Skipped`), so a failure rate is that counter split by tag rather than a
 second instrument (`:28`), plus two histograms: `DurationHistogram` for execution time in seconds (`:39`)
-and `LagHistogram` for lag, actual start minus `NextRunOn` (`:50`). The outbox carries a different set for
+and `LagHistogram` for lag, actual start minus `NextRunOn` (`:51`). The outbox carries a different set for
 its own shape: two counters, `DeadLetterCounter` and `ProcessedCounter` (`OutboxMetrics.cs:41`, `:47`), one
 histogram, `DispatchLagHistogram` (`:57`), and two observable gauges, `PendingDepthGauge` for backlog depth
 (`:75`) and `OldestPendingAgeGauge` for the age of the oldest row still awaiting dispatch, per `data_source`
@@ -176,8 +202,8 @@ that base class instead: a subclass that returns a `CycleLock` runs a cycle only
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Hosting/Background/PeriodicBackgroundService.cs:55`, `:62-63`). The lock is taken with
 a time-to-live of one `Interval` and no wait, and kept until this replica's next cycle, so every other
 replica that wakes inside the interval finds it held and skips, and a replica that dies hands the turn
-over within one interval (class remarks `:20-27`, the turn at `:149-208`, acquired at `:164-166`, the
-skip at `:180-184`). A lock store that cannot be reached runs the cycle anyway (fail open, `:172-178`),
+over within one interval (class remarks `:20-27`, the turn at `:150-209`, acquired at `:165-167`, the
+skip at `:181-185`). A lock store that cannot be reached runs the cycle anyway (fail open, `:173-179`),
 so the lock is for idempotent work only, where a duplicate sweep costs time and never correctness. The
 default key names the service type and the host's entry assembly, so replicas of one service share a
 turn while two services sharing one lock store never take each other's (`:57-63`).
@@ -226,13 +252,18 @@ Helpdesk one.
   (ADR-016) that every consumer takes at once.
 
 ## Trade-offs
-- **A polling loop is not a real-time scheduler.** Worst-case start lag is one polling interval, 30 seconds
-  at the default, so sub-minute precision is not on offer. A job that must start within a second of its
-  scheduled instant is not what this is.
-- **The lease is a time lease, not a fence.** A runner that stalls past `LeaseSeconds` (300 by default) can
-  have its job claimed by another replica while it is still executing. Jobs must therefore be idempotent,
-  the same at-least-once posture [ADR-003](003-outbox-dual-dispatch.md) demands of event handlers, and a job
-  whose body can exceed the lease should raise `LeaseSeconds` rather than assume exclusivity.
+- **A polling loop is not a real-time scheduler.** Normal start lag is about a second, because the runner
+  wakes at the earliest due occurrence, and nothing bounds it: a long job ahead in the cycle, or cycles that
+  keep failing, hold a due job for as long as they last (`SchedulerMetrics.cs:47-49`). A job that must start
+  within a second of its scheduled instant is not what this is.
+- **The lease is a time lease, not a fence.** Renewal keeps a healthy long run claimed, but a runner
+  that stalls, or whose renewals keep failing, past `LeaseSeconds` (300 by default) can have its job claimed
+  by another replica while it is still executing. The runner then cancels the job at its next successful
+  renewal check, and that cancellation is cooperative: a job that ignores its token keeps running, and only
+  its stamp is discarded. Jobs must therefore be idempotent, the same at-least-once posture
+  [ADR-003](003-outbox-dual-dispatch.md) demands of event handlers, and must honor their cancellation token.
+  Lowering `LeaseSeconds` frees a dead replica's row sooner at the cost of more writes and less time to retry
+  a failed renewal (`SchedulerSettings.cs:41-43`).
 - **Scheduling depends on the Default database.** A service whose module database is perfectly healthy
   loses all scheduling if its Default source is unavailable, because that is where the claim is taken. That
   is the price of one schedule per host rather than one per source.
@@ -476,6 +507,38 @@ files, so the body anchors name those files.
    `ScheduledJobModelContributor.AppliesTo` (`ScheduledJobModelContributor.cs:25-27`), unchanged. The
    2026-12-06 entry above is left as written; its `OutboxProcessor.cs` claim anchors and its
    `ApplicationDbContext.cs` soft-delete and contributor anchors are stale.
+
+## Revision (2026-12-18)
+Re-verified against current source. The decision, the `IScheduledJob` members, the job-store columns and the
+settings with their defaults are unchanged. What moved is the description of how a claimed job is held and
+stamped: the body predated two releases that changed `ScheduledJobRunner`, v1.282.0 (2026-11-08) and v1.331.0
+(2026-12-03). The entries above that call the claim lease or the trade-offs unchanged missed them: the
+2026-11-23 entry missed v1.282.0, and the 2026-12-03, 2026-12-06 and 2026-12-08 entries missed both. Those
+entries are left as written.
+
+1. **The lease is renewed while a job runs** (MMCA.Common v1.282.0). `RenewLeaseWhileRunningAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobRunner.cs:669-715`) extends
+   `LockedUntil` every half `LeaseSeconds` and cancels the job when its row is no longer held. The trade-off
+   no longer advises raising `LeaseSeconds` for a long job; it now names the cases where another replica can
+   still take the row, and that cancellation is cooperative.
+2. **The outcome stamp is retried once, and one job's failure does not end the cycle** (MMCA.Common
+   v1.331.0): `StampWithRetryAsync` (`ScheduledJobRunner.cs:606-639`) and `ExecuteClaimedJobGuardedAsync`
+   (`:417-439`). The cycle description now also states the one-row-at-a-time claim, the 5-second stamp budget
+   (`:83`) and the `LockToken` guard on the stamp (`:571`), which are older than both releases. The retry is
+   not guaranteed at shutdown: a host stop during the 2-second wait skips it (`:619-629`).
+3. **One holder at a time, not exactly once.** The Decision said two replicas can never run the same
+   occurrence, which contradicted the lease trade-off. The runner is at-least-once
+   (`ScheduledJobRunner.cs:17-21`, `ScheduledJobEntry.cs:65-67`), and the Decision now says so. The
+   missed-schedule subsection said "exactly once" for the same reason and now says one run rather than one
+   per missed occurrence (`ScheduledJobRunner.cs:29-31`, `:552-556`).
+4. **Start lag is not bounded by the polling interval.** The trade-off gave one polling interval as the worst
+   case. Normal lag is about a second, and a long job or failing cycles can exceed any interval
+   (`SchedulerMetrics.cs:47-49`).
+5. Anchors re-verified against current source: the model-contributor selection
+   (`.../Persistence/DbContexts/ApplicationDbContext.Model.cs:64-68`), the `ScheduledJobEntry` fields
+   (`ScheduledJobEntry.cs:27-76`), `LagHistogram` (`SchedulerMetrics.cs:51`), and the
+   `PeriodicBackgroundService` turn (`PeriodicBackgroundService.cs:150-209`, acquired at `:165-167`, fail open
+   at `:173-179`, skip at `:181-185`).
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the outbox whose claim-lease idiom and smart wait this reuses

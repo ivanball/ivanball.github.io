@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -258,7 +259,7 @@
           <p class="eyebrow doc-kicker">Architecture Decision Record</p>
           <h1 id="adr-125-parameterized-sql-only-enforced-by-a-fitness-gate">ADR-125: Parameterized SQL Only, Enforced by a Fitness Gate</h1>
           <h2 id="status">Status</h2>
-          <p>Accepted (2026-09-19). Revised 2026-10-01: citations refreshed and MMCA.Helpdesk counted as the fourth subclassing repo. Revised 2026-10-06: the relational limit is now a conditional registration that fails at container validation, not a <code>NotSupportedException</code> on the first statement. Revised 2026-10-07: the Cosmos-default failure is an unresolved-service error raised at startup only where the container is validated on build (Development under the default builder) and otherwise on first resolution, and the CHANGELOG anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the source comments now state the same Development-build versus first-resolution timing the ADR does, the <code>SET IDENTITY_INSERT</code> exemption is described as the SQL Server explicit-key insert dialect with a best-effort toggle-off on the failure path, and anchors are refreshed after v1.250.0. Revised 2026-10-26: anchors refreshed after v1.261.0. Revised 2026-10-28: anchors refreshed after v1.265.1. Revised 2026-11-23: the <code>SET IDENTITY_INSERT</code> call site states its reasoning in a plain comment with no <code>S2077</code> suppression, MMCA.ADC takes the base scan unchanged (Notification is now a mapped module), and anchors are refreshed after v1.315.0. Revised 2026-12-06: the Common allow-list reason now names the <code>CA2100</code> suppression on <code>SaveChangesAsync</code>, so the ADR no longer calls it stale, and anchors are refreshed after v1.338.0. Revised 2026-12-08: anchors refreshed after v1.341.0.</p>
+          <p>Accepted (2026-09-19). Revised 2026-10-01: citations refreshed and MMCA.Helpdesk counted as the fourth subclassing repo. Revised 2026-10-06: the relational limit is now a conditional registration that fails at container validation, not a <code>NotSupportedException</code> on the first statement. Revised 2026-10-07: the Cosmos-default failure is an unresolved-service error raised at startup only where the container is validated on build (Development under the default builder) and otherwise on first resolution, and the CHANGELOG anchors are refreshed after the v1.233.0 release. Revised 2026-10-21: the source comments now state the same Development-build versus first-resolution timing the ADR does, the <code>SET IDENTITY_INSERT</code> exemption is described as the SQL Server explicit-key insert dialect with a best-effort toggle-off on the failure path, and anchors are refreshed after v1.250.0. Revised 2026-10-26: anchors refreshed after v1.261.0. Revised 2026-10-28: anchors refreshed after v1.265.1. Revised 2026-11-23: the <code>SET IDENTITY_INSERT</code> call site states its reasoning in a plain comment with no <code>S2077</code> suppression, MMCA.ADC takes the base scan unchanged (Notification is now a mapped module), and anchors are refreshed after v1.315.0. Revised 2026-12-06: the Common allow-list reason now names the <code>CA2100</code> suppression on <code>SaveChangesAsync</code>, so the ADR no longer calls it stale, and anchors are refreshed after v1.338.0. Revised 2026-12-08: anchors refreshed after v1.341.0. Revised 2026-12-18: the trade-off on the textual scan now says the testing package ships its own IL reader, which this rule does not use, and the CHANGELOG anchors are refreshed after v1.346.0.</p>
           <h2 id="context">Context</h2>
           <p>The supported way to read data is the repository plus specification contract
           (<a href="055-repository-and-specification-contract.html">ADR-055</a>), and LINQ answers almost everything. It does
@@ -279,9 +280,9 @@
           <p>The framework also runs on four engines (<a href="018-polyglot-persistence.html">ADR-018</a>), and one of them has
           no SQL command surface at all, so &quot;raw SQL&quot; cannot be offered as a capability every host has. Before
           v1.192.0 the landing shape for a raw scalar read was four keyless <code>ValReturn&lt;T&gt;</code> entities mapped to no
-          table and queried by nobody (<code>MMCA.Common/CHANGELOG.md:3714-3720</code>); the pair of additions this record
-          covers shipped in v1.192.0 (<code>MMCA.Common/CHANGELOG.md:3599</code>, the interface at <code>:3669-3678</code> and the
-          fitness base at <code>:3679-3682</code>).</p>
+          table and queried by nobody (<code>MMCA.Common/CHANGELOG.md:3822-3828</code>); the pair of additions this record
+          covers shipped in v1.192.0 (<code>MMCA.Common/CHANGELOG.md:3707</code>, the interface at <code>:3777-3786</code> and the
+          fitness base at <code>:3787-3790</code>).</p>
           <h2 id="decision">Decision</h2>
           <p>Give raw SQL exactly one door whose signature makes the unsafe call uncompilable, and ban the four raw
           EF members in module code with a fitness test rather than a guideline.</p>
@@ -406,9 +407,10 @@
           column name interpolated into the statement produces an error at execution time rather than working.
           That is the correct outcome and it is still a runtime failure, which is precisely why
           <code>SET IDENTITY_INSERT</code> needed an exemption instead of a rewrite.</li>
-          <li><strong>The fitness test is a textual scan with the limits of one.</strong> The package carries no IL or Roslyn
-          dependency, and reflection cannot see member usage inside method bodies, so the rule reads source
-          text (<code>RawSqlConventionTestsBase.cs:22-29</code>). A match inside a string literal or a trailing comment is
+          <li><strong>The fitness test is a textual scan with the limits of one.</strong> The package carries no Roslyn
+          dependency, this rule does not use the IL reader the package&#39;s call-graph rules use, and reflection
+          cannot see member usage inside method bodies, so the rule reads source text
+          (<code>RawSqlConventionTestsBase.cs:22-29</code>). A match inside a string literal or a trailing comment is
           a false positive that has to be parked in <code>AllowedFiles</code>, and the regex names exactly four EF members
           (<code>:116</code>), so concatenated SQL reaching the database some other way (raw ADO.NET, a micro-ORM, a
           stored procedure body) is not matched at all.</li>
@@ -647,6 +649,31 @@
           <code>:438</code>, <code>:442</code>, <code>:461</code>) still holds as cited. The earlier revisions and Status sentences keep
           their anchors as recorded on their dates.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The decision, the <code>FormattableString</code>-only contract, the
+          conditional relational registration and its timing, the fitness base&#39;s scan, the one-entry
+          <code>AllowedFiles</code> ratchet and every consumer subclass are unchanged. One trade-off statement was
+          inaccurate and is corrected in place, and every CHANGELOG anchor shifted by 108 lines as the
+          releases through v1.346.0 (<code>MMCA.Common/CHANGELOG.md:7</code>) landed above v1.247.0.</p>
+          <ol>
+          <li>The Trade-offs bullet said the testing package carries no IL dependency, which was already
+          inaccurate at v1.192.0: the package&#39;s call-graph rules read IL through the Mono.Cecil that
+          NetArchTest carried until v1.318.0, and through the package&#39;s own reader since
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Metadata/IlReader.cs:58</code>). This rule
+          does not use that reader (<code>RawSqlConventionTestsBase.cs:23-25</code>) and is still a textual scan with
+          the same limits; the bullet now says so.</li>
+          <li>Anchors re-verified against current source: <code>MMCA.Common/CHANGELOG.md</code> v1.192.0 header <code>:3707</code>,
+          <code>IRawSqlQueryExecutor</code> entry <code>:3777-3786</code> (still ending on the original <code>NotSupportedException</code>
+          sentence at <code>:3785-3786</code>), <code>RawSqlConventionTestsBase</code> entry <code>:3787-3790</code>, <code>ValReturn&lt;T&gt;</code> removal
+          <code>:3822-3828</code> (its <code>IRawSqlQueryExecutor</code> mention at <code>:3825</code>); the v1.218.0 header <code>:2607</code>, its
+          Breaking summary <code>:2611</code> and the conditional registration bullet <code>:2614</code>; the v1.247.0
+          failure-path toggle-off entry is <code>:2082</code> (header <code>:2029</code>, item M229), still without naming
+          <code>TryToggleOffAsync</code>. <code>DependencyInjection.cs</code> (<code>:119</code>, <code>:121-123</code>, <code>:124</code>, <code>:498-504</code>, <code>:508</code>,
+          <code>:517</code>, <code>:519</code>), <code>DbContextFactory.cs</code> (<code>:271-272</code>, <code>:295-296</code>, <code>:365</code>, <code>:388</code>, <code>:422</code>,
+          <code>:423-425</code>, <code>:427</code>, <code>:438</code>, <code>:442</code>, <code>:461</code>), <code>EFRawSqlQueryExecutor.cs</code> (<code>:29</code>, <code>:51</code>, <code>:52</code>) and
+          the four repo subclasses still hold as cited. The earlier revisions and Status sentences keep
+          their anchors as recorded on their dates.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="055-repository-and-specification-contract.html">ADR-055</a> (the repository plus specification path this
           escape hatch sits beside, and the reason the hatch stays narrow),
@@ -682,6 +709,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -97,7 +97,7 @@
       <div class="doc-layout doc-layout--toc">
       <aside class="doc-sidebar">
       <details class="doc-sidebar-details" open>
-        <summary>All 149 ADRs</summary>
+        <summary>All 150 ADRs</summary>
         <nav class="doc-nav" aria-label="Architecture Decision Records">
           <ol>
         <li><a href="index.html">Overview</a></li>
@@ -119,7 +119,7 @@
         <li><a href="016-lockstep-versioning-masstransit-pin.html">016 · Lockstep Package Versioning</a></li>
         <li><a href="017-request-idempotency.html">017 · HTTP Request Idempotency via Client-Supplied Keys</a></li>
         <li><a href="018-polyglot-persistence.html">018 · Polyglot Persistence (Multiple Storage Engines Behind One Model)</a></li>
-        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting with an Authenticated-Only Global Limiter</a></li>
+        <li><a href="019-rate-limiting.html">019 · Layered Rate Limiting</a></li>
         <li><a href="020-permission-based-authorization.html">020 · Permission-Based Authorization Layered over Roles</a></li>
         <li><a href="021-consumer-inbox-idempotency.html">021 · Consumer-Side Inbox for Integration-Event Idempotency</a></li>
         <li><a href="022-browser-session-cookie-auth.html">022 · Browser Session-Cookie Authentication for Blazor SSR</a></li>
@@ -250,6 +250,7 @@
         <li><a href="147-test-gaps-risk-ratchets-and-traceability.html">147 · Test Gaps Found by Risk Ratchets and Traceability Fitness Functions (Baselines Only Shrink)</a></li>
         <li><a href="148-model-contributors-for-optional-framework-tables.html">148 · Model Contributors for Optional Framework Tables (the Base Context Stays Closed)</a></li>
         <li><a href="149-crypto-agility-for-token-signing.html">149 · Crypto Agility for Token Signing (a Key-Size Floor, kid Rotation, Derived Discovery)</a></li>
+        <li><a href="150-authenticated-origin-on-background-hops.html">150 · Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)</a></li>
           </ol>
         </nav>
       </details>
@@ -280,7 +281,8 @@
           <p>Revised 2026-11-23: the client backoff is recorded as 0.5s / 1s / 2s plus up to 250 ms of jitter, a bare-factory <code>&quot;APIClient&quot;</code> call is recorded as anonymous on Blazor Server (so Store&#39;s <code>CustomerLookupService</code> now derives from the root), the root&#39;s 401 renewal hand-off, Store&#39;s quote keys and the list page&#39;s out-of-range clamp are recorded, the direct-root count is twenty-nine and Common exempts four static members, and anchors are refreshed.
           Revised 2026-11-30: the <code>Result</code> dispatch bullet no longer names a domain exception type that MMCA.Common v1.323.0 removed; see Revision below.
           Revised 2026-12-06: <code>ChildEntityServiceBase</code> join POSTs are keyed and every join call is retried (the &quot;outside <code>RetryPolicy</code>, no key&quot; bullet and two trade-offs were wrong), <code>SendRequestAsync</code> is recorded on the root with non-CRUD services dispatching through it, a <code>CommitOutcomeUnknown</code> 500 is recorded as never retried by either layer, <code>GetAllAsync</code>&#39;s paged re-read past the server page cap is recorded, the <code>ChildEntityServiceBase</code> count is three and the ADC list-page split is six direct and seven through <code>EventFilteredListPageBase</code>, and anchors are refreshed; see Revision below.
-          Revised 2026-12-08: the per-circuit UI state rule is recorded as running in all four repos (Helpdesk declares a subclass), Common&#39;s <code>ApiFileFetcher</code> is recorded as running its GET through <code>IdempotentReadRetry</code>, the list-page base is cited across its partial files, and anchors are refreshed; see Revision below.</p>
+          Revised 2026-12-08: the per-circuit UI state rule is recorded as running in all four repos (Helpdesk declares a subclass), Common&#39;s <code>ApiFileFetcher</code> is recorded as running its GET through <code>IdempotentReadRetry</code>, the list-page base is cited across its partial files, and anchors are refreshed; see Revision below.
+          Revised 2026-12-18: Store&#39;s guest-cart merge is recorded as single-flight and four ADC reads (the speaker, event and category-item lookups and <code>LiveEventService</code>) as memoized per scope, the quote path is cited in its new <code>CartStateService.Quote.cs</code> partial, and anchors are refreshed; see Revision below.</p>
           <h2 id="context">Context</h2>
           <p>ADR-034 decided the <strong>server</strong> half of entity data access: a generic controller base with a dynamic
           query contract, where filters arrive as <code>filters[Property].operator</code> / <code>filters[Property].value</code> query
@@ -392,7 +394,7 @@
           it, <code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:115</code>; the default resilience
           handler that call adds to every factory client, <code>:83</code>, is taken back off this one client by
           <code>AddMmcaBlazorWebHost</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:108</code>,
-          through <code>RemoveApiClientResilienceHandler</code>, <code>:263</code>,
+          through <code>RemoveApiClientResilienceHandler</code>, <code>:278</code>,
           so every render mode runs one 90 s <code>HttpClient.Timeout</code> under these retries), stamps each transport failure that passes through it with the request&#39;s replay safety
           (<code>.../MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:178</code>, in the catch at <code>:174</code>, through <code>MarkReplaySafety</code>,
           <code>AuthenticatedServiceBase.cs:347-348</code>, under <code>ReplaySafeDataKey</code>, <code>:336</code>). <code>IsRetryableException</code>
@@ -449,8 +451,8 @@
           (<a href="013-result-pattern.html">ADR-013</a>). This replaces the earlier arrangement, in which the client
           pulled the domain wording out of the ProblemDetails body and <strong>rethrew</strong> it as a domain exception
           before falling back to <code>EnsureSuccessStatusCode</code>: that helper is deleted, not deprecated, and the
-          framework no longer ships a domain exception type for a client to rethrow into
-          (<code>MMCA.Common/CHANGELOG.md:549</code>). <code>ChildEntityServiceBase</code> dispatches through the same
+          framework no longer ships a domain exception type for a client to rethrow into (removed in
+          v1.323.0, <code>MMCA.Common/CHANGELOG.md:657</code>). <code>ChildEntityServiceBase</code> dispatches through the same
           <code>SendRequestAsync</code> (<code>.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:45</code>, <code>:61</code>, <code>:83</code>).</li>
           <li><strong>Join entities use <code>ChildEntityServiceBase</code></strong>
           (<code>.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:20</code>), the many-to-many sibling: two
@@ -505,8 +507,14 @@
           <code>.../Services/Events/EventLookupService.cs:79</code>,
           <code>.../Services/Categories/CategoryItemLookupService.cs:93</code>, and
           <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/Lookups/SessionLookupService.cs:74,94</code>)
-          plus <code>.../Services/SessionLive/LiveEventService.cs:58</code> and
-          <code>.../Services/HappeningNow/NowNextService.cs:26</code>. In Store, five across three files: four in its
+          plus <code>.../Services/SessionLive/LiveEventService.cs:104</code> and
+          <code>.../Services/HappeningNow/NowNextService.cs:26</code>. Four of those six services hold the read in a
+          per-scope <code>ScopedMemo</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/ScopedMemo.cs:33</code>), so every caller in
+          the scope shares one retried read and a successful result is reused: for 5 minutes in
+          <code>SpeakerLookupService</code> (<code>:40</code>, <code>:42</code>), <code>EventLookupService</code> (<code>:41</code>, <code>:43</code>) and
+          <code>CategoryItemLookupService</code> (<code>:26</code>, <code>:28</code>), and for 60 seconds in <code>LiveEventService</code> (<code>:39</code>, <code>:50</code>).
+          In Store, five across three files: four in its
           two Sales lookup services
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/CustomerLookupService.cs:44,96</code>
           and <code>.../Services/Lookups/ProductVariantLookupService.cs:44,94</code>), which enrich the admin grids
@@ -591,16 +599,22 @@
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/CustomerLookupService.cs:33</code>,
           see the <code>IdempotentReadRetry</code> bullet), <code>CartStateService</code>
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/ShoppingCarts/CartStateService.cs:48</code>,
-          base at <code>:58</code>), which sends its writes mostly through the inherited <code>SendRequestAsync</code> (for example
-          <code>:155</code>, <code>:286</code>, <code>:564</code>; the inherited <code>RetryPolicy</code> is still run by hand at <code>:381</code>, <code>:436</code> and
-          <code>:740</code>) and uses <code>NewIdempotencyKey()</code> under the same rule: one key per add request, reused by
-          every attempt (<code>:561</code> in <code>SendAddItemAsync</code>, <code>:555</code>, which runs once per user add at <code>:116</code> and
-          once per line, <code>:625</code>, when <code>MergeGuestCartAsync</code>, <code>:587</code>, merges a guest cart; <code>:282</code> per
-          checkout, shared by the checkout PUT at <code>:286</code> and the payment POST at <code>:318</code>). It also mints one
-          per quote request in <code>FetchQuoteAsync</code> (<code>:722</code>, the key at <code>:739</code>, sent through
-          <code>CheckoutApiService.QuoteRequest</code>, <code>:742</code>), but that key is not a dedup key: the quote writes
-          nothing, its endpoint is <code>[NonIdempotent]</code> and the server ignores the key and re-prices on every
-          attempt, so the key only lets the client retry policy resend the POST (<code>:737-738</code>).
+          base at <code>:58</code>, a partial class whose quote path sits in <code>CartStateService.Quote.cs</code>), which sends its
+          writes mostly through the inherited <code>SendRequestAsync</code> (for example <code>:155</code>, <code>:286</code>, <code>:558</code>; the
+          inherited <code>RetryPolicy</code> is still run by hand at <code>:381</code>, <code>:430</code> and
+          <code>CartStateService.Quote.cs:86</code>) and uses <code>NewIdempotencyKey()</code> under the same rule: one key per add
+          request, reused by every attempt (<code>:555</code> in <code>SendAddItemAsync</code>, <code>:549</code>, which runs once per user add
+          at <code>:116</code> and once per line, <code>:619</code>, when <code>MergeGuestCartCoreAsync</code>, <code>:606</code>, merges a guest cart;
+          <code>:282</code> per checkout, shared by the checkout PUT at <code>:286</code> and the payment POST at <code>:318</code>). The key
+          does not dedup two merges of the same bag, since each would mint its own, so <code>MergeGuestCartAsync</code>
+          (<code>:581</code>) is single-flight: concurrent callers for one customer await the merge already running
+          (<code>:586-588</code>) instead of sending the lines again. The service also mints one key per quote request in
+          <code>FetchQuoteAsync</code> (<code>CartStateService.Quote.cs:68</code>, the key at <code>:85</code>, sent through
+          <code>CheckoutApiService.QuoteRequest</code>, <code>:88</code>), but that key is not a dedup key: the quote writes
+          nothing, its endpoint is <code>[NonIdempotent]</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrderQuotesController.cs:37</code>) and
+          the server ignores the key and re-prices on every attempt, so the key only lets the client retry
+          policy resend the POST (<code>CheckoutApiService.cs:59-62</code>).
           <code>CheckoutApiService</code>
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Checkout/CheckoutApiService.cs:23</code>,
           base at <code>:26</code>) mints one key per keyed guest action, three in all: order placement
@@ -1288,6 +1302,37 @@
           <code>OrganizerFeedbackService.cs</code> base clauses <code>:16</code> and <code>:58</code>; and the removal of the client
           rethrow exception types at <code>MMCA.Common/CHANGELOG.md:549</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-18">Revision (2026-12-18)</h2>
+          <p>Re-verified against current source. The hierarchy, the retry policy, the idempotency-key mint, the
+          <code>Result</code> dispatch, the <code>IdempotentReadRetry</code> call sites (twelve in nine files), the twenty list-page
+          inheritors and the list-page contract are unchanged. Sharing behavior in five app services, most of it
+          older than this revision, is now recorded; one service was split across partial files, and anchors
+          moved.</p>
+          <ol>
+          <li><strong>Store&#39;s guest-cart merge is single-flight</strong>, which earlier revisions did not record.
+          <code>MergeGuestCartAsync</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/ShoppingCarts/CartStateService.cs:581</code>)
+          starts <code>MergeGuestCartCoreAsync</code> (<code>:606</code>) only when no merge is in flight for that customer
+          (<code>:586-588</code>), so concurrent callers share one merge. The per-line add, and its one key per request,
+          is unchanged (<code>:619</code>).</li>
+          <li><strong><code>CartStateService</code> is a partial class.</strong> <code>FetchQuoteAsync</code> is in <code>CartStateService.Quote.cs:68</code>
+          (key <code>:85</code>, hand-run <code>RetryPolicy</code> <code>:86</code>, <code>QuoteRequest</code> <code>:88</code>). The reason its key is retry-only is
+          now cited where it is stated, at <code>CheckoutApiService.cs:59-62</code> and the <code>[NonIdempotent]</code> attribute
+          at <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.API/Controllers/OrderQuotesController.cs:37</code>.</li>
+          <li><strong>Four ADC reads are memoized per scope.</strong> Their <code>IdempotentReadRetry</code> GETs run behind a
+          <code>ScopedMemo</code> that reuses a successful read. Three hold it for 5 minutes, which earlier revisions did
+          not record, under <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Services/</code>:
+          <code>Speakers/SpeakerLookupService.cs:40-43</code>, <code>Events/EventLookupService.cs:41-44</code> and
+          <code>Categories/CategoryItemLookupService.cs:26-29</code>. The fourth is new:
+          <code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Services/SessionLive/LiveEventService.cs:50</code>
+          holds its published events read (<code>:104</code>) for 60 seconds (<code>:39</code>).</li>
+          <li>Anchors re-verified against current source: <code>RemoveApiClientResilienceHandler</code>
+          <code>BlazorWebHostExtensions.cs:278</code> (call <code>:108</code> holds); in <code>CartStateService.cs</code> the
+          <code>SendAddItemAsync</code> dispatch <code>:558</code> (method <code>:549</code>, key <code>:555</code>) and the variant-enrichment
+          <code>RetryPolicy</code> <code>:430</code> (cart read <code>:381</code> holds); the v1.323.0 removal of the domain exception types
+          <code>MMCA.Common/CHANGELOG.md:657</code>; and the <code>DataGridListPageBase</code> partial-file anchors in the
+          list-page section, which all hold.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="034-generic-entity-query-layer.html">ADR-034</a> (the server surface this contract calls, and the filter
           grammar the client constructs), <a href="017-request-idempotency.html">ADR-017</a> (the server-side filter whose
@@ -1328,6 +1373,7 @@
             <li><a href="#revision-2026-11-30">Revision (2026-11-30)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

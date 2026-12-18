@@ -34,7 +34,10 @@ id), that `AddUIModule` runs the framework's own assembly scan rather than Scrut
 fourth Store MAUI layout components, and anchors that moved. Revised 2026-12-08: names the omitted
 component contributions of ADC Identity and Engagement and the notification module, Store Catalog's
 `NotFoundContentType`, words the inline-dialog example by its explicit `Visible` binding, and
-refreshes anchors that moved.
+refreshes anchors that moved. Revised 2026-12-18: names the page-permission policy scan as a third
+framework reader of the registered modules' `Assembly` property, records that a page layout which
+replaces `MainLayout` must render the modules' layout components itself, and refreshes anchors that
+moved.
 
 Amended 2026-11-17 (MMCA.Common v1.301.0): the notification-page gate is unconditional (a host that
 registers no `NotificationUIModule` answers the notification routes with the not-found page, and the
@@ -175,7 +178,7 @@ Ship the application shell in the framework package and let each module plug int
   `PendingToastHost` (`MainLayout.razor:19`) shows it through `IToastService`
   (`MMCA.Common.UI/Components/Notifications/PendingToastHost.razor:3`). `AddUIShared` calls it
   (`DependencyInjection.cs:205`), the Helpdesk Web head calls it directly
-  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:42`), and so does the shipped bUnit base
+  (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:43`), and so does the shipped bUnit base
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/Infrastructure/BunitComponentTestBase.cs:56`),
   so a component test resolves the contracts without pulling in the rest of the shared-UI surface.
   The framework helpers that raise a toast take the toast facade
@@ -202,8 +205,8 @@ Ship the application shell in the framework package and let each module plug int
   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:115`, `:118`). The framework helper
   concatenates MMCA.Common.UI, MMCA.Common.UI.Web and the head's client assembly with the assembly of
   every registered `IUIModule` and removes duplicates, first occurrence kept
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:228-246`,
-  the module `.Concat` at `:243`, `.Distinct()` at `:244`), so the router's view and the endpoint's view of the routable assemblies
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:243-261`,
+  the module `.Concat` at `:258`, `.Distinct()` at `:259`), so the router's view and the endpoint's view of the routable assemblies
   come from one source.
 
 Adoption today is every module UI in both apps plus the framework's own and its test host: ADC
@@ -245,8 +248,8 @@ the `DeepLinkListener`, `BiometricGate`, `NativeThemeSync` and `CartDrawerStatus
 (`MMCA.Store/Source/Hosts/UI/MMCA.Store.UI/MauiUIModule.cs:22`, `:29-32`, `:40-41`, `:48`, registered
 at `MauiProgram.cs:102`). MMCA.Helpdesk deliberately does **not** adopt this: the seed's Blazor head
 owns its own `Routes.razor` and `MainLayout` and never calls `AddUIShared`, because it has no
-`ApiSettings`-backed client pipeline (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:51-53`);
-it registers the facades on their own with `AddCommonUiFacades()` instead (`:42`, reason at `:39-41`).
+`ApiSettings`-backed client pipeline (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:52-54`);
+it registers the facades on their own with `AddCommonUiFacades()` instead (`:43`, reason at `:40-42`).
 
 ## Rationale
 - **One composition model across both tiers.** A module already declares its server-side surface
@@ -303,12 +306,23 @@ it registers the facades on their own with `AddCommonUiFacades()` instead (`:42`
   render time.
 - **Hiding a nav item is not authorization.** The trimming in `NavMenu` is presentation only; route
   protection still comes from `AuthorizeRouteView` and the pages' own attributes (`Routes.razor:28-51`).
-- **Blazor Web heads read the assemblies in two places.** The router's `AdditionalAssemblies`
-  (`Routes.razor:12`) and the endpoint's `AddAdditionalAssemblies` (fed by
-  `GetMmcaRazorComponentAssemblies`, `MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:228-246`)
-  are separate consumers of the same `IUIModule` registrations. Both live in the framework, so no
-  host repeats the enumeration, but a change to how modules contribute assemblies has two places to
-  agree.
+- **The framework reads the registered modules' `Assembly` property in three places.** Two serve
+  routing on a Blazor Web head: the router's `AdditionalAssemblies` (`Routes.razor:12`) and the endpoint's
+  `AddAdditionalAssemblies` (fed by `GetMmcaRazorComponentAssemblies`,
+  `MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:243-261`). The third serves authorization:
+  `PagePermissionPolicyConfigurator` scans the module assemblies plus MMCA.Common.UI for
+  `[HasPagePermission]` and registers one policy per declared permission (ADR-020,
+  `MMCA.Common.UI/Authorization/PagePermissionPolicyConfigurator.cs:24-42`, registered at
+  `MMCA.Common.UI/DependencyInjection.cs:118-119`). All three are separate consumers of the same
+  `IUIModule` registrations. They live in the framework, so no host repeats the enumeration, but a
+  change to how that property is consumed has three places to agree. The entity-service scan in
+  `AddUIModule<TModule>()` is separate: it runs at registration time over `typeof(TModule).Assembly`,
+  not over the property (`MMCA.Common.UI/DependencyInjection.cs:528-532`).
+- **A page layout that replaces `MainLayout` must render the layout components itself.** Only
+  `MainLayout` renders `LayoutComponentTypes` in the shell, so a page with its own `@layout` loses
+  every module's listeners unless that layout repeats the loop. ADC's chrome-less `PresenterLayout`
+  does (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Layouts/PresenterLayout.razor:21-24`,
+  `:44`); nothing in the framework checks it.
 - **The reference seed does not demonstrate the pattern.** Helpdesk's hand-rolled shell means an
   adopter following it gets the framework's components but not this composition model.
 - **One vendor is also one upstream ceiling, and the facades cover two surfaces only.** A MudBlazor
@@ -631,6 +645,32 @@ dialog example named syntax the file does not use, and anchors moved.
    `:308`, `:309`, `:310`, `AddUIModule` `:525-535` with the scan at `:528-532` and the descriptor at
    `:534`); `MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:201` (`GridRef`). The earlier
    revisions' anchors are left as written there.
+
+## Revision (2026-12-18)
+Re-verified against current source. The contract, the shell, the router and nav composition, the
+vendor choice, the facades and the Helpdesk non-adoption are unchanged; the assembly trade-off
+counted two readers of the registered modules' `Assembly` property where there are three, the
+cost of replacing `MainLayout` was not recorded, and anchors moved.
+
+1. **The registered modules' `Assembly` property has a third reader.**
+   `PagePermissionPolicyConfigurator` takes the `IUIModule` registrations and scans their assemblies,
+   plus MMCA.Common.UI, for `[HasPagePermission]`, registering one authorization policy per declared
+   permission
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Authorization/PagePermissionPolicyConfigurator.cs:24-42`,
+   registered at `MMCA.Common.UI/DependencyInjection.cs:118-119`). The trade-off now names it beside
+   the router and the endpoint helper; only the other two concern route discovery. It also sets the
+   registration-time scan in `AddUIModule<TModule>()` apart, which reads `typeof(TModule).Assembly`
+   rather than the property (`MMCA.Common.UI/DependencyInjection.cs:528-532`).
+2. **Replacing the layout drops the module listeners.** The Trade-offs now state that a page layout
+   used in place of `MainLayout` has to render `LayoutComponentTypes` itself, as ADC's
+   `PresenterLayout` does
+   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Layouts/PresenterLayout.razor:21-24`,
+   `:44`).
+3. Anchors re-verified against current source: `BlazorWebHostExtensions.cs:243-261` (`.Concat`
+   `:258`, `.Distinct()` `:259`); the Helpdesk Web head
+   (`MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs`: `AddCommonUiFacades()` `:43`,
+   reason `:40-42`, no-`AddUIShared` note `:52-54`). The earlier revisions' anchors are left as
+   written there.
 
 ## Related
 ADR-059 (the server-side `IModule` contract this mirrors in the presentation layer), ADR-056 (the
