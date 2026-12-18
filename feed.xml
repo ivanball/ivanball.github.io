@@ -75,7 +75,7 @@
     <item>
       <title>The governed LLM boundary</title>
       <link>https://ivanball.github.io/articles/governed-llm-boundary.html</link>
-      <guid isPermaLink="true">https://ivanball.github.io/articles/governed-llm-boundary.html</guid>
+      <guid isPermaLink="true">https://medium.com/@ivanball76/the-llm-is-a-dependency-a-bounded-guarded-metered-boundary-for-chat-completions-4c989413694f</guid>
       <pubDate>Thu, 24 Sep 2026 12:00:00 GMT</pubDate>
       <description>A chat completion as a governed dependency: a pipeline of delegating clients that caps, guards, and meters every call to the model.</description>
       <category>Run &amp; extract</category>
