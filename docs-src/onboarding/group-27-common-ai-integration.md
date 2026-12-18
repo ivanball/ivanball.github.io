@@ -708,9 +708,9 @@ Conference service host reads one secret, `Ai:ApiKey`, and derives `Ai:Enabled` 
 template writes the Key Vault secret into the container app under that same key and local
 development keeps it in user secrets (`Program.cs:105-112`), so a host with no key starts with
 scoring unavailable rather than failing validation. It then registers the Anthropic adapter with
-`AddAnthropicAiProvider()` (`Program.cs:239`), its guardrails with `AddConferenceAiGuardrails`
-(`Program.cs:252`) and the governed client with `AddMmcaChatClient(configuration)`
-(`Program.cs:254`), in that order because the last call reads the guardrail descriptors. The meter
+`AddAnthropicAiProvider()` (`Program.cs:243`), its guardrails with `AddConferenceAiGuardrails`
+(`Program.cs:256`) and the governed client with `AddMmcaChatClient(configuration)`
+(`Program.cs:258`), in that order because the last call reads the guardrail descriptors. The meter
 and activity source need no line of their own: the framework's service defaults subscribe both
 through the literal `AiTelemetryName`
 (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:43`, used at `:73` and
@@ -731,9 +731,9 @@ host registers none
 is the only layer naming a language-model SDK type or the package
 (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:14`).
 The same host also adopts the MCP endpoint: `AddCommonMcpServer` exposes the read-only public schedule
-tools of `ConferenceMcpTools` (`Program.cs:372`,
+tools of `ConferenceMcpTools` (`Program.cs:376`,
 `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpTools.cs:22`) and
-`MapCommonMcp` maps `/mcp` (`Program.cs:383`).
+`MapCommonMcp` maps `/mcp` (`Program.cs:387`).
 
 `[Rubric section 14, Testability]` is served first by the factory overload. Because the innermost
 client is just a `Func<IServiceProvider, IChatClient>`
@@ -2320,7 +2320,7 @@ and [InvisibleText](#invisibletext), then the Level 3 registrations, the two con
 - **Where it's used**: consumed by `AddCommonMcpServer` (`McpHostingExtensions.cs:87,89-92`); the ADC
   Conference service adds one type,
   `builder.AddCommonMcpServer(options => options.ToolTypes.Add(typeof(ConferenceMcpTools)))`
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:372`, see
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:376`, see
   [`ConferenceMcpTools`](group-20-conference-api-grpc.md#conferencemcptools)).
 
 ### InvisibleKind
@@ -2813,7 +2813,7 @@ and [InvisibleText](#invisibletext), then the Level 3 registrations, the two con
   and the startup validation [ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html).
 - **Where it's used**: the ADC Conference service registers
   [`ConferenceMcpTools`](group-20-conference-api-grpc.md#conferencemcptools) and maps the endpoint
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:372,383`); exercised by
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:376,387`); exercised by
   `MMCA.Common/Tests/Presentation/MMCA.Common.Mcp.Tests/McpTestHost.cs` and `McpGovernanceTests.cs`.
 - **Caveats / not-in-source**: whether `Mcp:Enabled` is true in any deployed ADC environment is
   configuration, not determinable from source.
@@ -3015,7 +3015,7 @@ and [InvisibleText](#invisibletext), then the Level 3 registrations, the two con
   environment in configuration without one factory silently dropping another (`DependencyInjection.cs:9-11`).
   The OpenAI adapter's counterpart is
   [`OpenAiServiceCollectionExtensions`](#openaiservicecollectionextensions).
-- **Where it's used**: `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:239` calls
+- **Where it's used**: `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:243` calls
   `services.AddAnthropicAiProvider()`; exercised by
   `MMCA.Common/Tests/Core/MMCA.Common.AI.Tests/Providers/AdapterFactoryTests.cs`.
 

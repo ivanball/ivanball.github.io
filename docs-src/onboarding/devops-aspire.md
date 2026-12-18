@@ -78,7 +78,7 @@ referenced directly (`Aspire.Hosting.Redis`, `.SqlServer`, `.RabbitMQ`, AppHost.
 There are **no `ProjectReference`s**, and so no generated `Projects.*` types. Each service, the Gateway
 and the UI is declared by its `.csproj` path through `AddDotnetProject`, for example
 `builder.AddDotnetProject("notification", "../../Services/MMCA.ADC.Notification.Service/MMCA.ADC.Notification.Service.csproj", options => options.LaunchProfileName = "https")`
-(Program.cs:126-129). `.Build().RunAsync()` (Program.cs:490) launches the dashboard and every declared
+(Program.cs:126-129). `.Build().RunAsync()` (Program.cs:494) launches the dashboard and every declared
 resource.
 
 Building the project needs the matching Aspire CLI bundle (ASPIRE013): the build finds the CLI on `PATH`
@@ -106,8 +106,8 @@ touches another service's database; no service races for another service's outbo
 legacy single `AtlDevCon` database is deliberately not provisioned here, and it is gone in Azure too.
 It was exported to a bacpac blob and dropped on 2026-09-02, so the template no longer declares it,
 and the bacpac itself was deleted on 2026-10-03, so there is no restore path; the template points at
-`infra/DISASTER-RECOVERY.md` for the outcome (`MMCA.ADC/infra/main.bicep:1535-1541`). These four databases are the entire application
-data estate (main.bicep:1546-1560). Database-per-service is the topology everywhere, not a
+`infra/DISASTER-RECOVERY.md` for the outcome (`MMCA.ADC/infra/main.bicep:1541-1547`). These four databases are the entire application
+data estate (main.bicep:1552-1566). Database-per-service is the topology everywhere, not a
 local-development shortcut.
 
 **Redis** is also persistent (Program.cs:44-45), used by service hosts for distributed output caching
@@ -167,7 +167,7 @@ This is the part of the AppHost that is easiest to skim past and most expensive 
 target turns every existing `WaitFor` into "the app is up and answering". Every service resource in this
 AppHost carries one; only the probe differs, because of the Kestrel profile each target serves, and the
 `ServiceEndpointProfile` argument to `WithMmcaServiceInfrastructure` is what selects it
-(`ServiceInfrastructureExtensions.cs:80-84`; Program.cs:323-359 is the comment block that records all
+(`ServiceInfrastructureExtensions.cs:80-84`; Program.cs:327-363 is the comment block that records all
 of this):
 
 - **Notification** passes `ServiceEndpointProfile.Mixed` and so takes Aspire's stock
@@ -178,7 +178,7 @@ of this):
   Notification declares two named Kestrel endpoints and the other one, `grpc` on 8081, is `Http2`-only
   (Program.cs:135-136).
 - **Identity, Conference and Engagement** pass `ServiceEndpointProfile.Http2Only` and so take
-  `WithH2cHealthCheck()` (Program.cs:221, 196, 159; the enum at `ServiceEndpointProfile.cs:13, 19`).
+  `WithH2cHealthCheck()` (Program.cs:222, 197, 160; the enum at `ServiceEndpointProfile.cs:13, 19`).
   Those three run Kestrel `Http2`-only on cleartext (h2c prior knowledge) so gRPC clients negotiate
   HTTP/2 without TLS. A stock HTTP/1.1 probe is answered with GOAWAY `HTTP_1_1_REQUIRED` rather than the
   health payload, so it would never turn healthy, and since the gateway and the UI `WaitFor` all four
@@ -204,7 +204,7 @@ service stops listening on its Aspire-allocated port and every co-hosted service
 port. The probe listener is a deployment-only construct.
 
 The second half of the rule is which **path** the gate probes. Every service startup gate is `/alive`
-(liveness), never `/health/ready`, and the reason is a cycle (Program.cs:339-346). Service readiness
+(liveness), never `/health/ready`, and the reason is a cycle (Program.cs:343-350). Service readiness
 includes the [ADR-025](https://ivanball.github.io/docs/adr/025-startup-warmup-readiness.html) warm-up gate, whose OIDC metadata task fetches the discovery document **through the
 gateway**; the gateway in turn `WaitFor`s these services. A readiness gate there means each service
 hammers the not-yet-started gateway with 30 second Polly timeouts until warm-up fails open at roughly
@@ -212,7 +212,7 @@ hammers the not-yet-started gateway with 30 second Polly timeouts until warm-up 
 (ServiceInfrastructureExtensions.cs:33-37), and the default path in the framework helper is `/alive`
 for the same reason (`DefaultProbePath`, H2cHealthCheckExtensions.cs:54).
 
-The gateway resource stays on `/alive` too (Program.cs:352-359; `WithMmcaGateway` hard-codes that probe,
+The gateway resource stays on `/alive` too (Program.cs:356-363; `WithMmcaGateway` hard-codes that probe,
 GatewayUiExtensions.cs:55, rationale at 28-34), because `/alive` proves Kestrel is serving, which is all
 `ui.WaitFor(gateway)` needs. Its `downstream-{name}` probes are tagged `optional` and sit outside
 `/health/ready` (see
@@ -223,7 +223,7 @@ gateway's readiness still included those probes, and how Store's run 33237319737
 stack never became ready and a whole E2E run reported zero tests executed. Deployed environments own
 their own probes, and the deployed gateway's readiness probe targets `/alive` as well (the gateway app's
 probes in `MMCA.ADC/infra/main.bicep`). Only the UI, which nothing `WaitFor`s, gates on `/health/ready`
-(`WithMmcaUi`, GatewayUiExtensions.cs:108).
+(`WithMmcaUi`, GatewayUiExtensions.cs:119).
 
 [Rubric §29, Resilience and Business Continuity] assesses whether the system survives partial failure.
 The liveness-versus-readiness split here is that rubric applied to startup: readiness is the correct
@@ -233,7 +233,7 @@ resources and a startup gate that aggregates its own waiters cannot converge.
 ### The `WithSQLServerDataSource` extension (and its Cosmos/SQLite siblings)
 
 `WithSQLServerDataSource` is a framework extension method, not an AppHost-local helper. It lives in
-`MMCA.Common.Aspire.Hosting`'s `Extensions` class (Common.Aspire.Hosting/Extensions.cs:587-598). (It was
+`MMCA.Common.Aspire.Hosting`'s `Extensions` class (Common.Aspire.Hosting/Extensions.cs:587-599). (It was
 named `WithDataSource` until [ADR-018](https://ivanball.github.io/docs/adr/018-polyglot-persistence.html); the rename to `WithSQLServerDataSource` gives it a consistent
 `With*DataSource` shape with the polyglot siblings below, a breaking API change swept across
 consumers in one lockstep release, [ADR-016](https://ivanball.github.io/docs/adr/016-lockstep-versioning-masstransit-pin.html).) `WithMmcaServiceInfrastructure` calls it
@@ -268,10 +268,10 @@ With no top-level connection string present, the one database a host declares th
 check all resolve from it, and the logical name collapses onto Default: one `SQLServerDbContext`
 instance, one EF change tracker, one migrations set per service. The Azure side matches exactly: the
 Bicep hands Identity only `DataSources__Identity__SQLServerConnectionString`
-(`MMCA.ADC/infra/main.bicep:2726`) plus its migrations assembly (main.bicep:2727) and
-`Outbox__DatabaseName` (main.bicep:2728), with no top-level `ConnectionStrings__SQLServerConnectionString`
-anywhere. The `WaitFor(database)` (Extensions.cs:596) ensures the service process does not start until
-SQL Server is healthy. Its PostgreSQL peer, `WithPostgreSQLDataSource` (Extensions.cs:617-628), has the
+(`MMCA.ADC/infra/main.bicep:2733`) plus its migrations assembly (main.bicep:2734) and
+`Outbox__DatabaseName` (main.bicep:2735), with no top-level `ConnectionStrings__SQLServerConnectionString`
+anywhere. The `WaitFor(database)` (Extensions.cs:597) ensures the service process does not start until
+SQL Server is healthy. Its PostgreSQL peer, `WithPostgreSQLDataSource` (Extensions.cs:618-630), has the
 same shape and injects `DataSources__{logicalName}__PostgreSQLConnectionString`.
 
 **Polyglot siblings ([ADR-018](https://ivanball.github.io/docs/adr/018-polyglot-persistence.html)).** Two more helpers wire the engines that have no server container.
@@ -281,13 +281,13 @@ MMCA.Common's own sample AppHost exercises both
 (`MMCA.Common/Tests/Hosting/MMCA.Common.Testing.Aspire.AppHostTests.SampleAppHost/Program.cs`), and
 Helpdesk's template staging emits a `WithSqliteDataSource` call (`MMCA.Helpdesk/build/templates/stage.ps1:420`).
 
-- `WithCosmosDataSource(database, logicalName)` (Extensions.cs:646-658) takes an
+- `WithCosmosDataSource(database, logicalName)` (Extensions.cs:648-661) takes an
   `AzureCosmosDBDatabaseResource` and injects two env vars,
   `DataSources__{logicalName}__CosmosConnectionString` and
   `DataSources__{logicalName}__CosmosDatabaseName` (Cosmos's `UseCosmos` takes the database name
   separately). It layers **on top of** `WithSQLServerDataSource` (a service uses Cosmos for one module
-  alongside its SQL Server source, Extensions.cs:640-641).
-- `WithSqliteDataSource(logicalName, filePath)` (Extensions.cs:671-682) takes a file path (SQLite has no
+  alongside its SQL Server source, Extensions.cs:642-643).
+- `WithSqliteDataSource(logicalName, filePath)` (Extensions.cs:674-686) takes a file path (SQLite has no
   Aspire container resource) and injects `DataSources__{logicalName}__SqliteConnectionString`
   (`Data Source=<path>`). It adds no reference and no wait, because there is no resource to wait on.
 
@@ -295,7 +295,7 @@ Helpdesk's template staging emits a `WithSqliteDataSource` call (`MMCA.Helpdesk/
 
 Services are declared in this order: Notification (Program.cs:126-138), Engagement (153-159), Conference
 (190-200), Identity (214-230). Declaration order matters because the cross-service references, the
-gateway and the UI are added after all four are declared (Program.cs:266 onward). Each service is one
+gateway and the UI are added after all four are declared (Program.cs:268 onward). Each service is one
 `AddDotnetProject` plus one framework call:
 
 ```csharp
@@ -330,28 +330,28 @@ own Azure Service Bus transport keys its emulator branch off,
 connection-string shape at `ServiceBusEmulatorResource.cs:66-68`, admin address at 81-83). That branch
 only exists in a service that registered the transport: each ADC service passes
 `RegisterBrokerTransports = services => services.AddAzureServiceBusTransport()`
-(`MMCA.ADC.Conference.Service/Program.cs:300`; Identity 260, Engagement 140 and Notification 97 carry the same line), and
+(`MMCA.ADC.Conference.Service/Program.cs:320`; Identity 243, Engagement 147 and Notification 97 carry the same line), and
 `AddBrokerMessaging` throws, naming the package and the call, when the selected provider has no
-registered transport (`DependencyInjection.Messaging.cs:211-230`). Either way each service waits for the
+registered transport (`DependencyInjection.Messaging.cs:245-264`). Either way each service waits for the
 broker to be healthy and gets the environment variable that makes `AddBrokerMessaging()` select the
 transport. When that variable is absent (integration tests running via `WebApplicationFactory`),
 `AddBrokerMessaging` short-circuits to in-process mode so existing tests continue to work without a real
 broker (Program.cs:63-67).
 
-**Conference service** has one extra line (Program.cs:200):
+**Conference service** has one extra line (Program.cs:201):
 
 ```csharp
 .WithEnvironment("Seeding__IncludeSampleConferenceData", "true")
 ```
 
 This seeds sample speakers and sessions so the public browse grids are non-empty for the Playwright E2E
-suite. The comment (Program.cs:197-199) explicitly restricts this to local dev and E2E CI; production
+suite. The comment (Program.cs:198-200) explicitly restricts this to local dev and E2E CI; production
 leaves it unset, and the AppHost never runs in production at all.
 
-**Identity service** carries two extras. `Seeding__IncludeSampleUsers=true` (Program.cs:225) seeds the
+**Identity service** carries two extras. `Seeding__IncludeSampleUsers=true` (Program.cs:226) seeds the
 well-known organizer/attendee accounts the Playwright suite logs in with; the comment
-(Program.cs:222-224) restricts it to local dev and E2E CI so production creates no weak-credential
-accounts. `WithE2eRsaKeys()` (Program.cs:230) is a framework extension, not AppHost-local code: when
+(Program.cs:223-225) restricts it to local dev and E2E CI so production creates no weak-credential
+accounts. `WithE2eRsaKeys()` (Program.cs:231) is a framework extension, not AppHost-local code: when
 `E2E_JWT_PRIVATE_KEY_PEM` and `E2E_JWT_PUBLIC_KEY_PEM` are present in the AppHost's own environment
 (injected by the `e2e.yml` workflow for the ephemeral CI keypair, generated at 3072 bits because that is
 MMCA.Common's `Jwt:MinimumRsaKeySizeBits` floor outside Development, `MMCA.ADC/.github/workflows/e2e.yml:260-261`) it maps them onto
@@ -363,15 +363,15 @@ used instead.
 **The service-to-service token key** is the one symmetric secret the AppHost provisions.
 `AddServiceTokenSigningKey()` (`ServiceTokenExtensions.cs:46`) declares a generated secret parameter, and
 `WithServiceTokenSigningKey` (ServiceTokenExtensions.cs:67) hands it to Identity, Engagement and
-Notification (Program.cs:243-246): the HS256 key (`Grpc:ServiceToken`) for the gRPC calls that carry no
+Notification (Program.cs:244-247): the HS256 key (`Grpc:ServiceToken`) for the gRPC calls that carry no
 user token to forward. It is generated rather than read from user-secrets because three services must
 hold it identically; Aspire keeps the generated value in this AppHost's user secrets, so it is never
 committed, and production injects the Key Vault secret `Grpc--ServiceToken--SigningKey` instead
-(Program.cs:232-242).
+(Program.cs:233-243).
 
 ### gRPC cross-service references
 
-Nine directed edges express the gRPC topology (Program.cs:250-307):
+Nine directed edges express the gRPC topology (Program.cs:252-311):
 
 ```csharp
 // Notification -> Identity
@@ -399,43 +399,43 @@ Engagement-to-Notification edge targets a **named** endpoint rather than the def
 keeps `Http1AndHttp2` on its default endpoint so the SignalR WebSocket Upgrade works and declares a
 separate `Http2`-only `grpc` endpoint on 8081 (`Notification.Service/appsettings.json:15-18`), so the
 reference injects `services__notification__grpc__0` and the client resolves `http://_grpc.notification`
-(Program.cs:276-283, `Notification.Contracts/DependencyInjection.cs:42`).
+(Program.cs:280-287, `Notification.Contracts/DependencyInjection.cs:40`).
 
 The deliberate asymmetry in the Conference/Engagement pair is explained in the inline comment
-(Program.cs:256-263): bidirectional `WaitFor` would produce a circular wait and deadlock. Instead,
+(Program.cs:258-265): bidirectional `WaitFor` would produce a circular wait and deadlock. Instead,
 transient "peer not ready" gRPC errors during startup self-heal via the Polly retry and circuit-breaker
 pipeline baked into `AddTypedGrpcClient`. Engagement waits for Conference as a best-effort ordering hint
-since Conference is the heavier producer (Program.cs:262-263). Engagement's wait on Identity cannot
-deadlock, because Identity is a leaf that waits on no service (Program.cs:269-271). The remaining edges
+since Conference is the heavier producer (Program.cs:264-265). Engagement's wait on Identity cannot
+deadlock, because Identity is a leaf that waits on no service (Program.cs:271-273). The remaining edges
 omit `WaitFor` for the same cycle reason plus one of their own: Engagement's live-channel publish is
-fire-and-forget-with-logging (Program.cs:276-282); Engagement, Notification and Conference already depend
+fire-and-forget-with-logging (Program.cs:280-286); Engagement, Notification and Conference already depend
 on Identity, so a reciprocal wait for the export aggregation would deadlock startup, and an unreachable
-peer degrades only its own section of the export (Program.cs:284-299); and the live-channel join gate
+peer degrades only its own section of the export (Program.cs:288-303); and the live-channel join gate
 fails the join closed when Conference refuses the lookup, so a wait there would only join the
-Conference-Engagement pair in a startup deadlock (Program.cs:300-307). Aspire's hosting package has no
+Conference-Engagement pair in a startup deadlock (Program.cs:304-311). Aspire's hosting package has no
 gRPC-specific API here: these are stock `WithReference` calls, and MMCA.Common.Aspire.Hosting
 deliberately adds none.
 
 What consumes those injected variables lives in a third package, `MMCA.Common.Grpc`. On the server side
 `AddGrpcServiceDefaults()` registers `AddGrpc` with the `GrpcResultExceptionInterceptor` (mapping
 `Result` failures to `RpcException`), turns detailed errors off, and adds server reflection
-(`MMCA.Common.Grpc/DependencyInjection.cs:31-50`); `AddMmcaServiceHost` calls it for all four ADC services
+(`MMCA.Common.Grpc/DependencyInjection.cs:31-56`); `AddMmcaServiceHost` calls it for all four ADC services
 (`MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:167`). On the client side
-`AddTypedGrpcClient<TClient>(serviceName)` (DependencyInjection.cs:104-185) sets the address to
+`AddTypedGrpcClient<TClient>(serviceName)` (DependencyInjection.cs:115-229) sets the address to
 `http://{serviceName}`, which is HTTP/2 cleartext with prior knowledge, adds the
 `JwtForwardingClientInterceptor` so an inbound bearer token rides along to the peer, forces a
 `SocketsHttpHandler` (the global `ConfigureHttpClientDefaults` wrapper can otherwise defeat HTTP/2
-negotiation, DependencyInjection.cs:124-141) and applies a resilience pipeline whose values come from
-the `Grpc`-prefixed members of `HttpResilienceDefaults` (DependencyInjection.cs:143-181). Those members are the interesting part: their
+negotiation, DependencyInjection.cs:143-160) and applies a resilience pipeline whose values come from
+the `Grpc`-prefixed members of `HttpResilienceDefaults` (DependencyInjection.cs:182-225). Those members are the interesting part: their
 timeouts are the east-west path's own (8 s per attempt, 20 s total, a 5 s default call deadline), sized from measured gRPC latency, while the retry budget is shared with the
-outbound-HTTP path (`Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:61-90`),
+outbound-HTTP path (`Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:64-104`),
 and its circuit-breaker shape is stated explicitly (failure ratio 0.5 at line 96, minimum throughput
 10 at line 102, break duration 10 seconds at line 108) because an east-west gRPC call addresses a peer
 directly and bypasses the gateway's destination health checks, so the breaker is the only thing that notices
 a peer going bad. The h2c choice is not a shortcut: Aspire's endpoint discovery does not reliably
 produce a `services__{name}__https__0` key for project resources, so the resolver falls back to `http`
 regardless of the requested scheme, and the target must therefore serve HTTP/2 on its cleartext endpoint
-(DependencyInjection.cs:56-64).
+(DependencyInjection.cs:62-70).
 
 [Rubric §7, Microservices Architecture] assesses how cleanly services are decoupled and how
 inter-service calls are managed. Declaring `WithReference` only for actual call edges (not broadcasting
@@ -453,15 +453,15 @@ var gateway = builder.AddDotnetProject("gateway", "../../Hosts/MMCA.ADC.Gateway/
     .WithMmcaGateway(6001, notificationService, engagementService, conferenceService, identityService);
 ```
 
-Program.cs:362-363. `WithMmcaGateway` (`MMCA.Common.Aspire.Hosting/GatewayUiExtensions.cs:40-57`) adds a
+Program.cs:366-367. `WithMmcaGateway` (`MMCA.Common.Aspire.Hosting/GatewayUiExtensions.cs:40-57`) adds a
 `WithReference` and a `WaitFor` for each service in the order given, marks the gateway's endpoints
 external, gates it on `/alive`, and pins its `https` endpoint to the port passed in. The gateway has no
 data source, no Redis reference, and no broker attachment. It is stateless: no database, no cache, no
-broker traffic (Program.cs:319-321). The four references are purely for Aspire service-discovery
+broker traffic (Program.cs:323-325). The four references are purely for Aspire service-discovery
 injection: they make the gateway able to resolve `http://identity`, `http://conference`, and so on at
 runtime through YARP's configured route table. The HTTPS endpoint is pinned to port 6001 because the
 MAUI native client runs outside Aspire, cannot participate in its dynamic port allocation, and reaches
-the gateway at the well-known URL baked into its `appsettings.json` (Program.cs:315-317).
+the gateway at the well-known URL baked into its `appsettings.json` (Program.cs:319-321).
 
 The gateway waits for all four backend services before Aspire marks it healthy. This means the UI, which
 in turn waits for the gateway, only starts after the full backend is ready, a deliberate staging of the
@@ -471,7 +471,7 @@ startup sequence.
 
 Identity runs `Http2`-only on cleartext (h2c prior knowledge) so gRPC clients can negotiate HTTP/2
 without TLS. The downside is that the default JwtBearer backchannel `HttpClient` sends HTTP/1.1, which
-a Kestrel `Http2`-only endpoint rejects. The local solution (Program.cs:365-374 and
+a Kestrel `Http2`-only endpoint rejects. The local solution (Program.cs:369-378 and
 Common.Aspire.Hosting/Extensions.cs:370-398) is `WithJwksDiscovery`, which sets
 `Authentication__JwtBearer__Authority` to the **gateway's** HTTPS endpoint rather than Identity's:
 
@@ -485,24 +485,24 @@ The gateway accepts both HTTP/1.1 and HTTP/2 via ALPN, and its `/.well-known/*` 
 discovery fetch on to Identity over h2c internally. So the JwtBearer middleware's HTTP/1.1 metadata
 fetch works end-to-end without any workaround on the services themselves.
 
-The other half of that contract follows the JWKS wiring (Program.cs:384):
+The other half of that contract follows the JWKS wiring (Program.cs:388):
 
 ```csharp
 identityService.WithIssuer(gateway);
 ```
 
 `WithIssuer` (`IdentityLinkExtensions.cs:100`) sets `Jwt__Issuer` on Identity to the gateway's `https`
-endpoint (Program.cs:383). The issuer Identity stamps into every token it signs has to be the same URL
+endpoint (Program.cs:387). The issuer Identity stamps into every token it signs has to be the same URL
 its peers just discovered, or every cross-service call fails validation on the issuer claim. The
 `appsettings` default hardcodes the pinned dev port for a standalone F5 run, so deriving the value from
 the gateway resource means an Aspire run cannot mint wrong-issuer tokens if that port ever moves
-(Program.cs:376-382). Production sets the equivalent from the gateway's ACA FQDN as `Jwt__Issuer`
-(`MMCA.ADC/infra/main.bicep:2772`).
+(Program.cs:380-386). Production sets the equivalent from the gateway's ACA FQDN as `Jwt__Issuer`
+(`MMCA.ADC/infra/main.bicep:2779`).
 
 Production does not route the discovery fetch through the gateway, and the split is deliberate. On
 Conference, Engagement and Notification the Bicep sets `Authentication__JwtBearer__Authority` to the
 Identity container app's internal address over plain HTTP, `http://<identity app>`, together with
-`Authentication__JwtBearer__RequireHttpsMetadata=false` (`MMCA.ADC/infra/main.bicep:3054, 3058, 3211, 3215, 3390, 3394`),
+`Authentication__JwtBearer__RequireHttpsMetadata=false` (`MMCA.ADC/infra/main.bicep:3061, 3065, 3218, 3222, 3397, 3401`),
 so the metadata fetch goes straight to Identity through Container Apps internal ingress; the framework
 honors a configured `RequireHttpsMetadata=false` outside Development, with one startup warning, because
 that internal ingress needs it (`MMCA.Common/AGENTS.md`, cross-service auth). The gateway hop is the
@@ -524,70 +524,73 @@ var ui = builder.AddDotnetProject("ui", "../../Hosts/UI/MMCA.ADC.UI.Web/MMCA.ADC
     .WithMmcaUi(gateway, 6002, notificationService, engagementService, conferenceService, identityService);
 ```
 
-Program.cs:392-393. `WithMmcaUi` (`MMCA.Common.Aspire.Hosting/GatewayUiExtensions.cs:88-110`) marks the
+Program.cs:396-397. `WithMmcaUi` (`MMCA.Common.Aspire.Hosting/GatewayUiExtensions.cs:95-121`) marks the
 UI's endpoints external, references and waits for the gateway, then **waits for** each service without
 referencing it, gates on `/health/ready` and pins `https` to 6002. The services are waited for, not
 referenced, because the UI calls every API through the gateway: a `services__{service}__*` variable in
 the UI process would be a discovery name nothing resolves, and an edge production does not have, since
-the UI container app is given only the gateway (GatewayUiExtensions.cs:70-75). It is the one resource
+the UI container app is given only the gateway (GatewayUiExtensions.cs:70-75). One value travels the other
+way: the call also sets `OAuth__UIBaseUrl` on the **gateway** to the UI's `https` endpoint, because the edge
+rate limiter refuses a throttled external sign-in itself and redirects the browser to the UI's `/login`;
+without the origin that redirect would land on the gateway (GatewayUiExtensions.cs:83-89, 108-110). It is the one resource
 gated on `/health/ready` rather than `/alive`, and it can be: nothing waits for the UI, so there is no
 cycle to close, and the UI head runs the default `Http1AndHttp2` profile so the stock probe answers
 (GatewayUiExtensions.cs:77-82). Port 6002 is pinned for the same reason as 6001: E2E tests and
-out-of-Aspire clients need a stable address (Program.cs:386-391).
+out-of-Aspire clients need a stable address (Program.cs:390-395).
 
 Several environment-derived values are then pushed onto other resources, all of them things only the
 AppHost knows:
 
 - `Api__ApiEndpoint` and `Api__WasmApiEndpoint` on the UI, through `ui.WithGatewayApiEndpoints(gateway)`
-  (Program.cs:468; GatewayUiExtensions.cs:128-138). These are both halves of the split
-  `infra/main.bicep:3724` and `3726` make in production, derived from the gateway's `https` endpoint
+  (Program.cs:472; GatewayUiExtensions.cs:139-149). These are both halves of the split
+  `infra/main.bicep:3731` and `3733` make in production, derived from the gateway's `https` endpoint
   instead of hardcoded. The WASM one is what `/client-config` hands the **browser** (and what the Blazor
   CSP pins `connect-src` to), so it must be an externally reachable URL: a browser cannot resolve an
   Aspire service-discovery name. The server-side one is overridden here because exactly one consumer is
   not an `IHttpClientFactory` client: `NotificationHubService` builds a SignalR `HubConnection`, which
-  creates its own message handler and never sees the service-discovery handler (Program.cs:455-467).
-- The UI origin on Identity, through `identityService.WithUiLinks(ui)` (Program.cs:476;
+  creates its own message handler and never sees the service-discovery handler (Program.cs:459-471).
+- The UI origin on Identity, through `identityService.WithUiLinks(ui)` (Program.cs:480;
   `IdentityLinkExtensions.cs:74`): the OAuth post-login redirect base `OAuth__UIBaseUrl`, so the redirect
   lands on the UI host rather than staying on the API server, and the three emailed links, the password
   reset (`/reset-password`), the email confirmation (`/confirm-email`) and the sign-in link and
   ticket-holder invitation (`/auth/sign-in-link`). The UI port is dynamic under Aspire, so the
   appsettings defaults, which serve a standalone F5 run, would point each emailed link at a host that is
-  not listening (Program.cs:470-475).
+  not listening (Program.cs:474-479).
 - Passkeys (ADR-139) and machine clients (ADR-140). Both ship switched off (`Passkeys:Enabled` and
   `MachineClients:Enabled` are false in the Identity service's appsettings and nothing in `infra/` turns
   them on), and the local stack turns them on: `Passkeys__Enabled`, `Passkeys__Origins__0` set to the
   UI's dynamic `https` endpoint as the one WebAuthn origin, and `MachineClients__Enabled` on Identity,
-  plus `SignIn__OfferPasskeys` on the UI so the web head offers them (Program.cs:478-488).
+  plus `SignIn__OfferPasskeys` on the UI so the web head offers them (Program.cs:482-492).
 
-Between the UI declaration and those lines sit the E2E switches (Program.cs:395-429), all absent in
+Between the UI declaration and those lines sit the E2E switches (Program.cs:399-433), all absent in
 production. Each is a single framework call; the trigger, the target setting and any lifted value live
 in `MMCA.Common.Aspire.Hosting`:
 
 ```csharp
-ui.WithE2eForceWebAssembly();                        // Program.cs:408
-ui.WithE2eForceServer();                             // Program.cs:416
-identityService.WithE2eRegistrationThrottleLift();   // Program.cs:422
-gateway.WithE2eGatewayRateLimitLift();               // Program.cs:429
+ui.WithE2eForceWebAssembly();                        // Program.cs:412
+ui.WithE2eForceServer();                             // Program.cs:420
+identityService.WithE2eRegistrationThrottleLift();   // Program.cs:426
+gateway.WithE2eGatewayRateLimitLift();               // Program.cs:433
 ```
 
 `E2E_FORCE_WASM` sets `E2E__ForceWebAssembly` on the UI to run the suite without a Blazor Server circuit
 (Extensions.cs:63, 69); it is a local fast-box option only, since on the two-core hosted runner the
 per-context WASM boot never wins the race against the suite's waits, so `e2e.yml` deliberately does not
-set it (Program.cs:396-402). `E2E_FORCE_SERVER` sets `E2E__ForceServer` to pin the UI to
+set it (Program.cs:400-406). `E2E_FORCE_SERVER` sets `E2E__ForceServer` to pin the UI to
 InteractiveServer (Extensions.cs:49, 55), and loses to `E2E_FORCE_WASM` when both are set
-(Program.cs:410-415). `E2E_LIFT_REGISTRATION_THROTTLE`, set by `e2e.yml` and implied by `E2E_FORCE_WASM`
-for local runs, lifts the registration throttle (Program.cs:403-407) to the framework constant
+(Program.cs:414-419). `E2E_LIFT_REGISTRATION_THROTTLE`, set by `e2e.yml` and implied by `E2E_FORCE_WASM`
+for local runs, lifts the registration throttle (Program.cs:407-411) to the framework constant
 `E2eRegistrationsPerIpPerHour = 1000` (Common.Aspire.Hosting/Extensions.cs:36), from the production
-default of 10 (`MMCA.Common.Infrastructure/Auth/LoginProtectionSettings.cs:37`), because the suite
+default of 10 (`MMCA.Common.Infrastructure/Auth/LoginProtectionSettings.cs:49`), because the suite
 registers far more than ten accounts from one localhost IP. The same call lifts Identity's per-IP
 `auth-ip` limiter too: with passkeys offered, every login-page visit spends one permit on the passkey
-options call before the login spends another (Program.cs:418-421). The gateway lift is covered in the
+options call before the login spends another (Program.cs:422-425). The gateway lift is covered in the
 package section below.
 
 ### The multi-replica opt-in
 
 `ADC_REPLICAS=<n>` is the second environment variable that changes the stack's shape
-(Program.cs:431-453). Conference mode runs Identity, Conference, Engagement and the Gateway at up to four
+(Program.cs:435-457). Conference mode runs Identity, Conference, Engagement and the Gateway at up to four
 replicas and Notification at two, and nothing in the inner loop otherwise exercises more than one: the
 shared-store lockout, refresh-rotation reuse grace, outbox claims, the `MigrateAsync` applock and the
 non-sticky SignalR negotiate only misbehave across processes. `MmcaReplicas.FromEnvironment("ADC_REPLICAS")`
@@ -596,10 +599,10 @@ non-sticky SignalR negotiate only misbehave across processes. `MmcaReplicas.From
 gateway at that many replicas behind Aspire's proxy, each replica on its own target port. The flag is
 `true` on the services and `false` on the gateway, mirroring production, which sets
 `RateLimiting__Distributed` on the four services and not on the gateway, whose edge limiters stay per
-replica (Program.cs:445-453). The UI stays single-instance. Aspire's proxy balances per TCP connection
+replica (Program.cs:449-457). The UI stays single-instance. Aspire's proxy balances per TCP connection
 rather than per request, so the gateway's pooled HTTP/2 connections tend to pin to one service replica
 while browser, WebSocket and SignalR connections spread: the run proves correctness under concurrency,
-not capacity (Program.cs:440-443). Unset, or 1, keeps the single-instance stack.
+not capacity (Program.cs:444-447). Unset, or 1, keeps the single-instance stack.
 
 ---
 
@@ -609,7 +612,7 @@ There is **no** `MMCA.ADC.ServiceDefaults` project. `Source/Hosting/` contains t
 per-service migrations assemblies, nothing else. The conventional Aspire "ServiceDefaults" shared project
 that scaffolding generates has been deleted; each service host (and the UI, and the Gateway) instead
 calls `AddServiceDefaults()` from the framework's `MMCA.Common.Aspire` package, and `MapDefaultEndpoints()`
-to expose the health endpoints. All six ADC deployables do this. The four service hosts reach both through the framework's `AddMmcaServiceHost` (`AddServiceDefaults()` at `MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:85`) and `UseMmcaServiceHostAsync` (`MapDefaultEndpoints()` at `ServiceHostApplicationExtensions.cs:56`), the UI through `AddMmcaBlazorWebHost` (`MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:85` and `:198`), and the Gateway calls them itself (`MMCA.ADC.Gateway/Program.cs:77` and `195`).
+to expose the health endpoints. All six ADC deployables do this. The four service hosts reach both through the framework's `AddMmcaServiceHost` (`AddServiceDefaults()` at `MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:85`) and `UseMmcaServiceHostAsync` (`MapDefaultEndpoints()` at `ServiceHostApplicationExtensions.cs:56`), the UI through `AddMmcaBlazorWebHost` (`MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:85` and `:214`), and the Gateway calls them itself (`MMCA.ADC.Gateway/Program.cs:77` and `195`).
 Each host then runs `AddAzureMonitorExporter()` from the `MMCA.Common.Azure` adapter package straight
 after `AddServiceDefaults()`: the services and the UI pass it as the `AfterServiceDefaults` callback (for example `MMCA.ADC.Notification.Service/Program.cs:85`, invoked at `ServiceHostBuilderExtensions.cs:86`), the Gateway on the
 line after `AddServiceDefaults()` (see Dual telemetry export below). This means the OpenTelemetry wiring, health checks, service discovery, and Polly resilience
@@ -634,7 +637,7 @@ configuration differs.
   hosts ever reached Application Insights, while the Gateway (which never called `UseSerilog`) did show
   up. `builder.Logging.AddSerilog(Log.Logger, dispose: true)` (line 67) adds Serilog as one provider
   alongside the others. Production then caps what ships to Azure Monitor with
-  `Logging__OpenTelemetry__LogLevel__Default=Warning` (`MMCA.ADC/infra/main.bicep:341-351`); Serilog
+  `Logging__OpenTelemetry__LogLevel__Default=Warning` (`MMCA.ADC/infra/main.bicep:347-357`); Serilog
   keeps writing Information to stdout, so container logs stay complete while only warnings and above
   bill against the workspace.
 - **`ConfigureEndpointsWithHealthProbe(protocols, redeclareCleartextEndpoint, cleartextPort)`**
@@ -653,8 +656,8 @@ configuration differs.
   owns. A non-integer probe port throws at startup rather than silently producing no listener, since
   the platform would then probe a closed port and the revision would never come up
   (KestrelEndpointExtensions.cs:72-76). In Azure the key is `8081` on Identity, Conference and
-  Engagement (main.bicep:2722, 3028, 3186) and `8082` on Notification (main.bicep:3370), because the
-  [ADR-012](https://ivanball.github.io/docs/adr/012-grpc-host-transport.html) mixed profile already owns 8080 for ingress and 8081 for gRPC there (main.bicep:3316, 3320-3330).
+  Engagement (main.bicep:2729, 3035, 3193) and `8082` on Notification (main.bicep:3377), because the
+  [ADR-012](https://ivanball.github.io/docs/adr/012-grpc-host-transport.html) mixed profile already owns 8080 for ingress and 8081 for gRPC there (main.bicep:3323, 3327-3337).
   Locally the key is absent on every host, which is exactly why the AppHost has to use the h2c probe
   instead.
 - **`AddAzureKeyVaultConfiguration()`**
@@ -682,7 +685,7 @@ configuration differs.
   configuration separator, meaning `Jwt--SigningKey` arrives as `Jwt:SigningKey`
   (AzureKeyVaultConfigurationExtensions.cs:45-48). Authentication is `DefaultAzureCredential` (line 117), so a
   deployed host uses its managed identity. All four ADC services call it, as do the Gateway and the UI
-  (`MMCA.ADC.Gateway/Program.cs:75`, `MMCA.ADC.UI.Web/Program.cs:41`).
+  (`MMCA.ADC.Gateway/Program.cs:75`, `MMCA.ADC.UI.Web/Program.cs:40`).
 - **`AddAzureDataProtection()`** (`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureDataProtectionExtensions.cs:54`)
   persists the ASP.NET Core DataProtection key ring to a single Azure blob so every replica of a
   scaled-out host shares one key ring. The default key ring is per-process and in memory, which is
@@ -698,7 +701,7 @@ configuration differs.
   into a total auth outage. Leaving that key unset is therefore not a failure, but outside Development
   it registers a hosted service that logs one startup Warning naming the key
   (AzureDataProtectionExtensions.cs:95-99), so the hardening gap is visible rather than silent. The two ADC hosts that do cookie cryptography call it: Identity
-  (`MMCA.ADC.Identity.Service/Program.cs:106`) and the UI (`MMCA.ADC.UI.Web/Program.cs:49`).
+  (`MMCA.ADC.Identity.Service/Program.cs:103`) and the UI (`MMCA.ADC.UI.Web/Program.cs:48`).
 - **`AddRedisCaching()` / `AddRedisOutputCaching()`**
   (`MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:70-81` and `112` onward) register the Aspire
   distributed cache plus the `IConnectionMultiplexer` that `DistributedCacheService` needs for SCAN-based
@@ -720,12 +723,12 @@ configuration differs.
   hosted service via `TryAddEnumerable` (not `AddHostedService`, so two callers in one process cannot end
   up with two runners racing for the same job rows, DependencyInjection.Jobs.cs:44-48). Registering it is
   not the same as turning it on: the runner's `ExecuteAsync` logs once and returns when `Scheduler:Enabled`
-  is false (`MMCA.Common.Infrastructure/Scheduling/ScheduledJobRunner.cs:84-90`). The runner owns no jobs of
+  is false (`MMCA.Common.Infrastructure/Scheduling/ScheduledJobRunner.cs:86-92`). The runner owns no jobs of
   its own; jobs are `IScheduledJob` implementations contributed separately. The framework ships one,
   `AuditTrailCleanupJob` (`MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailCleanupJob.cs:45`),
   registered by `AddAuditTrail` and running daily at 03:00 UTC (`CronExpression => "0 3 * * *"`,
   AuditTrailCleanupJob.cs:60) to prune the change trail. Conference, Engagement and Identity all call
-  `AddScheduledJobs` (Conference.Service/Program.cs:266, comment 264-265; Identity 216, Engagement 118).
+  `AddScheduledJobs` (Conference.Service/Program.cs:274, comment 272-273; Identity 199, Engagement 125).
 
 [Rubric §11, Security] assesses how secrets and key material reach a running process. Vault-backed
 configuration keeps connection strings and signing keys out of both the repository and the process
@@ -736,12 +739,12 @@ way rather than inventing its own.
 One more AI signal is worth noting because ADC's session scorer is its only producer. Conference
 needs no subscription of its own: `AddServiceDefaults` already subscribes every host to the `"MMCA.Common.AI"` meter and activity source
 (`AiTelemetryName`, used as a meter at
-(`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:73` and as an activity source at `:117`). It carries the
+(`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:73` and as an activity source at `:92`). It carries the
 paid-call cost counters `mmca.ai.input_tokens` and `mmca.ai.output_tokens`, emitted by the governed chat
 client rather than by ADC code and tagged with `model`, `prompt_name`, `prompt_version` and `provider`
 (`MMCA.Common/Source/Core/MMCA.Common.AI/Observability/AiUsageMeter.cs:26-32`, tags at `:161-164`).
 They replace the former per-service `MMCA.ADC.Conference.Scoring` meter and its `scoring.tokens.*`
-counters, and the AI spend alert queries the new names (`MMCA.ADC/infra/main.bicep:522-556`). Reusing
+counters, and the AI spend alert queries the new names (`MMCA.ADC/infra/main.bicep:528-562`). Reusing
 the one name is the point: it is also the governed client's `ActivitySource`, so one name turns on both
 the token metrics and the per-call spans. The tags that move spend are the model (a swap changes the
 per-token price) and the prompt version (a revision changes the token count), which is why these
@@ -750,8 +753,8 @@ no longer counted on a Conference meter: it runs as an internal command
 (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/UseCases/DecisionSupport/ScoreEventSessions/ScoreEventSessionsInternalCommand.cs:36`),
 so the framework's `internal_commands.dead_letter.count`, tagged `reason` `attempts_exhausted`, reports
 it
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandMetrics.cs:53-61`).
-Like the framework meters, the name is a literal (`Extensions.Telemetry.cs:43`, comment at `:34-42`) so
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandMetrics.cs:54-62`).
+Like the framework meters, the name is a literal (`Extensions.Telemetry.cs:43`, comment at `:32-42`) so
 `MMCA.Common.Aspire` does not have to
 reference `MMCA.Common.AI`.
 
@@ -772,46 +775,58 @@ host calls its methods directly; there is no ADC-local copy that shadows or exte
 
 ### `AddServiceDefaults<TBuilder>`
 
-`MMCA.Common.Aspire/Extensions.cs:35-121`. The `Extensions` class is partial: this file holds the
+`MMCA.Common.Aspire/Extensions.cs:45-142`. The `Extensions` class is partial: this file holds the
 service defaults and the warm-up registration, while the health half lives in `Extensions.Health.cs` and
 the telemetry half in `Extensions.Telemetry.cs`. Called early in each service's `Program.cs`,
-`AddServiceDefaults` chains `ConfigureOpenTelemetry()` (Extensions.cs:37), `AddDefaultHealthChecks()`,
-which adds a `"self"` check tagged `"live"` (Extensions.cs:38; `Extensions.Health.cs:25-28`),
-`AddWarmupReadiness()` (Extensions.cs:39), and `Services.AddServiceDiscovery()` (Extensions.cs:40). It
+`AddServiceDefaults` chains `ConfigureOpenTelemetry()` (Extensions.cs:47), `AddDefaultHealthChecks()`,
+which adds a `"self"` check tagged `"live"` (Extensions.cs:53; `Extensions.Health.cs:25-28`),
+`AddWarmupReadiness()` (Extensions.cs:54), and `Services.AddServiceDiscovery()` (Extensions.cs:55). It
 then applies a Polly resilience pipeline to every `HttpClient` (`ConfigureHttpClientDefaults`,
-Extensions.cs:57-119) with 30 s per-attempt / 60 s circuit-breaker sampling / 90 s total-request timeouts
-and **one** retry per hop (Extensions.cs:59-73). That one retry is switched off for POST and PATCH
-(Extensions.cs:82): an attempt that timed out may still be running server-side, and most hops carry no
-idempotency key, since a server-to-server call never does and the UI's `"APIClient"` stamps one only on
-`EntityServiceBase` creates and updates, whose replay the UI service base classes own (Extensions.cs:75-78). GET,
+Extensions.cs:72-140) with 30 s per-attempt / 60 s circuit-breaker sampling / 90 s total-request timeouts
+and **one** retry per hop (Extensions.cs:74-88). That one retry is switched off for POST and PATCH
+(Extensions.cs:99): an attempt that timed out may still be running server-side, and most hops carry no
+idempotency key, since a server-to-server call never does and the UI's `"APIClient"` carries one only where a
+UI service mints it for a write it may resend (`EntityServiceBase` creates and updates,
+`ChildEntityServiceBase` joins, the push-notification send, plus whatever app services add), and the UI
+service base classes own that replay (Extensions.cs:90-95). GET,
 PUT, DELETE and the other idempotent verbs keep their retry, which is why the code names the two verbs
 instead of calling `DisableForUnsafeHttpMethods`, a helper that would also switch the retry off for PUT
-and DELETE (Extensions.cs:79-81). The retry also waits out a 429's `Retry-After` only within budget: a 429
+and DELETE (Extensions.cs:96-98). The retry also waits out a 429's `Retry-After` only within budget: a 429
 asking for longer than `MaxRetryAfterWait` is not retried, matching the UI service base classes, so a
-refused action stays one request rather than a request held for up to a minute (Extensions.cs:84-92).
+refused action stays one request rather than a request held for up to a minute (Extensions.cs:101-113). The
+same predicate never retries a 500 marked as a commit with an unknown outcome (`CommitOutcomeUnknown`),
+because a retried PUT or DELETE would run again against a write that may already be durable
+(Extensions.cs:105-111).
 Finally it installs a `SocketsHttpHandler` tuned explicitly for Azure Container Apps Consumption plan
-(Extensions.cs:109-116):
+(Extensions.cs:130-137):
 
 - `PooledConnectionLifetime = 10 min`, forces connection recycling so DNS changes during ACA replica
   rollovers are picked up without an app restart.
 - `PooledConnectionIdleTimeout = 5 min`, keeps idle connections in the pool long enough for low-traffic
   inter-service calls to reuse them.
 - `KeepAlivePingDelay = 60 s` with `KeepAlivePingTimeout = 30 s` under
-  `KeepAlivePingPolicy = HttpKeepAlivePingPolicy.WithActiveRequests` (Extensions.cs:113-115), HTTP/2 PING
+  `KeepAlivePingPolicy = HttpKeepAlivePingPolicy.WithActiveRequests` (Extensions.cs:134-136), HTTP/2 PING
   frames sent only while the connection has a request in flight, so a peer that dies during a long call
   or stream is detected within the ping timeout. An idle connection is never pinged and sends nothing at
   all, which is what keeps an idle replica on idle-vCPU billing (roughly 8x cheaper than active);
-  `PooledConnectionIdleTimeout` alone decides how long it stays pooled (comment at Extensions.cs:101-106).
+  `PooledConnectionIdleTimeout` alone decides how long it stays pooled (comment at Extensions.cs:122-127).
 - `EnableMultipleHttp2Connections = true`, avoids a single multiplexed connection becoming a bottleneck
   under concurrent requests.
 
-None of those numbers are literals here. They all come from `HttpResilienceDefaults` in
-`MMCA.Common.Shared` (`Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:13-43`), which
+Two host-wide hardening steps ride along. Kestrel sends no `Server` response header on any host
+(Extensions.cs:59), and `AddClassifiedLogRedaction()` (Extensions.cs:52) erases every classified log
+value, a `[Pii]` property of an object logged with `[LogProperties]` for example, before any logging
+provider writes it. The limit is stated in the method's own remarks: only source-generated
+`[LoggerMessage]` logging is covered, so an ad-hoc `Log*` call, destructuring or an interpolated message is
+written as it is (Extensions.cs:36-43).
+
+None of the resilience and handler numbers above are literals here. They all come from `HttpResilienceDefaults` in
+`MMCA.Common.Shared` (`Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:12-42`), which
 exists so the Aspire HTTP defaults and the `MMCA.Common.Grpc` typed clients cannot drift apart: the
 hand-mirrored copies previously did, leaving the gRPC side on the 10 s / 30 s library defaults
-(HttpResilienceDefaults.cs:3-9). `MaxRetryAttempts` is deliberately 1 (HttpResilienceDefaults.cs:28),
+(HttpResilienceDefaults.cs:3-9). `MaxRetryAttempts` is deliberately 1 (HttpResilienceDefaults.cs:32),
 because the UI service base classes own the user-facing retries and stacking a full budget at every hop
-turned a backend brownout into an up-to-16x request storm (HttpResilienceDefaults.cs:21-27).
+turned a backend brownout into an up-to-16x request storm (HttpResilienceDefaults.cs:23-31).
 
 ### Health-check tags, the vocabulary the endpoints filter on
 
@@ -833,7 +848,7 @@ added to `MapDefaultEndpoints` is automatically a probe route everywhere else
 
 ### Warmup infrastructure
 
-`AddWarmupReadiness<TBuilder>` (Common.Aspire/Extensions.cs:132-143) registers:
+`AddWarmupReadiness<TBuilder>` (Common.Aspire/Extensions.cs:153-164) registers:
 
 - `WarmupReadinessGate` (singleton), a boolean gate that opens when all warm-up tasks finish.
 - `WarmupHostedService`, runs all registered `IWarmupTask` implementations on startup, then opens the
@@ -842,7 +857,7 @@ added to `MapDefaultEndpoints` is automatically a probe route everywhere else
   (`TaskTimeoutSeconds`, WarmupHostedService.cs:42), a backstop rather than a latency budget: the built-in
   OIDC task is already bounded at 90 s by the resilience pipeline, so a task reaching this limit is one
   waiting on something that will never arrive (WarmupHostedService.cs:36-41).
-- `WarmupReadinessHealthCheck` tagged `"ready"` (Extensions.cs:139-140), reports unhealthy until the gate
+- `WarmupReadinessHealthCheck` tagged `"ready"` (Extensions.cs:160-161), reports unhealthy until the gate
   opens. Because it appears on `/health/ready` (the readiness probe) but not on `/alive`, ACA ingress
   holds back user traffic from a replica that is still warming up.
 - `OpenIdConnectMetadataWarmupTask`, pre-fetches `{authority}/.well-known/openid-configuration`, where
@@ -859,9 +874,9 @@ added to `MapDefaultEndpoints` is automatically a probe route everywhere else
   first authenticated request still performs its own fetch over a connection of its own. What the
   warm-up buys is a warmed authority, not a shared warm connection.
 
-Hosts can contribute their own tasks with `services.AddWarmupTask<TTask>()` (Extensions.cs:155), and
-three ADC services do. Identity (Program.cs:135), Engagement (Program.cs:114) and Conference
-(Program.cs:262) each register a subclass of the framework's `SelfHttpWarmupTaskBase`
+Hosts can contribute their own tasks with `services.AddWarmupTask<TTask>()` (Extensions.cs:176), and
+three ADC services do. Identity (Program.cs:132), Engagement (Program.cs:121) and Conference
+(Program.cs:270) each register a subclass of the framework's `SelfHttpWarmupTaskBase`
 (`Warmup/SelfHttpWarmupTaskBase.cs:28-33`), which replays a short list of hot read paths against the
 host's **own** Kestrel endpoint once the server is listening. The OIDC task warms the authority side
 of one outbound call; this warms the full inbound path (Kestrel, output cache, routing, authentication,
@@ -882,46 +897,54 @@ consumer inherits the fix.
 
 ### `ConfigureOpenTelemetry<TBuilder>`
 
-`MMCA.Common.Aspire/Extensions.Telemetry.cs:101-182`. Configures OTel logging (`IncludeFormattedMessage` +
-`IncludeScopes`, Extensions.Telemetry.cs:103-107), metrics (`ConfigureMetrics`, Extensions.Telemetry.cs:271-357:
+`MMCA.Common.Aspire/Extensions.Telemetry.cs:120-204`. Configures OTel logging (`IncludeFormattedMessage` +
+`IncludeScopes`, Extensions.Telemetry.cs:122-126), metrics (`ConfigureMetrics`, Extensions.Telemetry.cs:293-379:
 ASP.NET Core, HttpClient, .NET runtime), and tracing (the application's own source plus
 `"MMCA.Common.Outbox"`, `"MMCA.Common.Messaging"`, `"MMCA.Common.InternalCommands"` and the optional AI
-package's `"MMCA.Common.AI"`, Extensions.Telemetry.cs:113-117 and 43, with ASP.NET Core and HttpClient instrumentation). Four
+package's `"MMCA.Common.AI"`, read from the one `FrameworkActivitySourceNames` list, Extensions.Telemetry.cs:87-93, subscribed at 132-133, with ASP.NET Core and HttpClient instrumentation). Five
 MMCA.Common-specific additions stand out:
 
-1. **MMCA.Common meters, eleven of them, from one list** (`FrameworkMeterNames`,
-   Extensions.Telemetry.cs:61-74, subscribed in a single `AddMeter` call at 331). `"MMCA.Common.Outbox"`
+1. **MMCA.Common meters, thirteen of them, from one list** (`FrameworkMeterNames`,
+   Extensions.Telemetry.cs:59-74, subscribed in a single `AddMeter` call at 353). `"MMCA.Common.Outbox"`
    (outbox counters and dispatch lag), `"MMCA.Common.Cqrs"` (RED histograms for command/query handlers
    plus query cache hit/miss), `"MMCA.Common.Idempotency"` (the idempotency filter's replay, conflict
    and degraded counters), `"MMCA.Common.Scheduler"` (the recurring runner's run outcomes, duration and
-   schedule lag, inert in a host that never sets `Scheduler:Enabled`), `"MMCA.Common.Broker"` (consumer
-   faults plus outbox circuit-breaker openings, inert on the in-process bus),
+   schedule lag, inert in a host that never sets `Scheduler:Enabled`), `"MMCA.Common.Broker"` (every
+   dead-lettered message tagged by reason, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:85`, plus outbox
+   circuit-breaker openings, inert on the in-process bus),
    `"MMCA.Common.OutputCache"` (the eviction consumer's failed tag evictions),
    `"MMCA.Common.BestEffort"` (swallowed failures of best-effort side effects),
    `"MMCA.Common.InternalCommands"` (the internal-command queue's completions, dead letters, latency and
    backlog), `"MMCA.Common.Persistence"` (the optimistic-concurrency conflicts the API answers),
-   `"MMCA.Common.Auth"` (password sign-in outcomes) and `"MMCA.Common.AI"` (the optional AI package's
+   `"MMCA.Common.Auth"` (password sign-in outcomes), `"MMCA.Common.Mcp"` (MCP tool calls and refusals),
+   `"MMCA.Common.OriginSigning"` (origin signature verifications) and `"MMCA.Common.AI"` (the optional AI package's
    token spend plus call duration, inert until a host adds that package and enables `Ai:Enabled`)
-   (Extensions.Telemetry.cs:45-55, 327-330). They are literal names because the Aspire package references
+   (Extensions.Telemetry.cs:45-54, 349-352). They are literal names because the Aspire package references
    none of the defining assemblies, and a meter with no publisher in a host is inert, so subscribing all
    of them costs nothing where a capability is off. The list is a public property rather than an inline
    chain so a fitness test can hold it equal to the meters the Common packages actually create: a new
-   meter cannot ship unexported (remarks at Extensions.Telemetry.cs:56-60).
+   meter cannot ship unexported (remarks at Extensions.Telemetry.cs:55-58).
 
-2. **Polly's own meter** (Extensions.Telemetry.cs:338, `PollyMeterName = "Polly"` at 30). The standard
+2. **Polly's own meter** (Extensions.Telemetry.cs:360, `PollyMeterName = "Polly"` at 30). The standard
    resilience handler runs on every `HttpClient` and every gRPC typed client, so it is the component that
    decides whether an inter-service call is retried, timed out or refused by an open circuit; until this
    meter was subscribed none of that left the process, and a brownout looked from the outside exactly
-   like latency (Extensions.Telemetry.cs:333-337, citing ADR-009).
+   like latency (Extensions.Telemetry.cs:355-359, citing ADR-009).
 
-3. **`OutboxPollFilterProcessor`** is added to the tracing pipeline (Extensions.Telemetry.cs:155)
-   before the exporters, so its `OnEnd` runs first (comment at Extensions.Telemetry.cs:148-154).
+3. **`OutboxPollFilterProcessor`** is added to the tracing pipeline (Extensions.Telemetry.cs:171)
+   before the exporters, so its `OnEnd` runs first (comment at Extensions.Telemetry.cs:164-170).
 
-4. **Six cost knobs** ([Rubric §31, Cost and FinOps]): four that change nothing until a host sets
+4. **`AccessTokenQueryRedactionProcessor`** is registered next (Extensions.Telemetry.cs:177, rationale at
+   173-176). A SignalR WebSocket client sends its bearer as `?access_token=`, and the ASP.NET Core and
+   HttpClient instrumentation would otherwise record it in the URL tags, so the processor rewrites those
+   tags before any exporter reads them. It is always on, and the hub's query-string authentication is
+   unaffected.
+
+5. **Six cost knobs** ([Rubric §31, Cost and FinOps]): four that change nothing until a host sets
    them, and two whose saving is the default.
-   `Telemetry:DisableHttpClientMetrics` (Extensions.Telemetry.cs:282-304) and `Telemetry:DisableRuntimeMetrics`
-   (Extensions.Telemetry.cs:310-325) each drop a metric family. Both branches are more than "skip the
-   instrumentation call", and the comments explain why (Extensions.Telemetry.cs:284-294 and 312-314): a deployed
+   `Telemetry:DisableHttpClientMetrics` (Extensions.Telemetry.cs:304-326) and `Telemetry:DisableRuntimeMetrics`
+   (Extensions.Telemetry.cs:332-347) each drop a metric family. Both branches are more than "skip the
+   instrumentation call", and the comments explain why (Extensions.Telemetry.cs:306-316 and 312-314): a deployed
    host also registers the Azure Monitor distro (`AddAzureMonitorExporter()` from `MMCA.Common.Azure`
    calls `UseAzureMonitor()`), and that distro adds the `System.Net.Http` and
    `System.Runtime` meters itself, so skipping `AddHttpClientInstrumentation` left
@@ -931,41 +954,41 @@ MMCA.Common-specific additions stand out:
    authoritative instead of advisory (`System.Net.NameResolution` rides along because DNS-lookup metrics
    carry no signal without the rest of the family). The third knob,
    `Telemetry:TracesSampleRatio`, installs a `ParentBasedSampler` over a `TraceIdRatioBasedSampler` for
-   head-based trace sampling (Extensions.Telemetry.cs:171-172). Traces are the largest observability
-   line item while unsampled; once sampled, metrics can outweigh them (Extensions.Telemetry.cs:165-170,
+   head-based trace sampling (Extensions.Telemetry.cs:193-194). Traces are the largest observability
+   line item while unsampled; once sampled, metrics can outweigh them (Extensions.Telemetry.cs:187-192,
    pointing at ADR-041). A value outside the open interval (0,1), or one
    that fails to parse, falls back to "sample everything" rather than silently blinding the host
-   (`TryGetTraceSampleRatio`, Extensions.Telemetry.cs:213-226; the same defensive shape in
-   `IsInstrumentationDisabled`, Extensions.Telemetry.cs:236-237). The fourth,
+   (`TryGetTraceSampleRatio`, Extensions.Telemetry.cs:235-248; the same defensive shape in
+   `IsInstrumentationDisabled`, Extensions.Telemetry.cs:258-259). The fourth,
    `Telemetry:FilterProbeTelemetry`, is the first of the two that default **on** and is covered on its
-   own below (`IsProbeTelemetryFilterEnabled`, Extensions.Telemetry.cs:261-262). A fifth,
+   own below (`IsProbeTelemetryFilterEnabled`, Extensions.Telemetry.cs:283-284). A fifth,
    `Telemetry:DisableAspNetCoreMetrics`, drops the ASP.NET Core meter family (`http.server.*`,
    `kestrel.*`, `aspnetcore.*`, `signalr.server.*`) with the same whole-provider `Drop` View, matched on
    the `Microsoft.AspNetCore.` meter-name prefix, for the same reason: the distro adds those meters on its
-   own (`ConfigureAspNetCoreMetrics`, `MMCA.Common.Aspire/Extensions.Telemetry.cs:368-384`). The sixth,
+   own (`ConfigureAspNetCoreMetrics`, `MMCA.Common.Aspire/Extensions.Telemetry.cs:390-406`). The sixth,
    `Telemetry:EnablePollyDurationMetrics` (Extensions.Telemetry.cs:24), is the second default-on saving:
    unless a host sets it to `true` (while debugging a retry storm, say), a `Drop` View removes Polly's two
    duration histograms, `resilience.polly.strategy.attempt.duration` and
-   `resilience.polly.pipeline.duration` (Extensions.Telemetry.cs:348-356). They are per-bucket streams on
+   `resilience.polly.pipeline.duration` (Extensions.Telemetry.cs:370-378). They are per-bucket streams on
    a pipeline that runs on every outbound call and re-measure what `http.client.request.duration` and the
    dependency traces already report, while the `resilience.polly.strategy.events` counter (retries,
    circuit opens and closes, timeouts) is never dropped, because it is the signal the meter exists for
-   (Extensions.Telemetry.cs:340-347). ADC's production Bicep sets four of the first five explicitly:
-   `Telemetry__TracesSampleRatio=0.25` (`MMCA.ADC/infra/main.bicep:336-339`, rationale at 332-335),
-   `Telemetry__DisableHttpClientMetrics=true` (main.bicep:370-373)
-   and `Telemetry__DisableRuntimeMetrics=true` (main.bicep:374-377), those two measured at roughly 65% of
-   AppMetrics ingestion, about 290 MB of a 500 MB daily stream (main.bicep:363-369), and
-   `Telemetry__DisableAspNetCoreMetrics=true` (main.bicep:383-386), whose family was 73% of workspace
+   (Extensions.Telemetry.cs:362-369). ADC's production Bicep sets four of the first five explicitly:
+   `Telemetry__TracesSampleRatio=0.25` (`MMCA.ADC/infra/main.bicep:342-345`, rationale at 338-341),
+   `Telemetry__DisableHttpClientMetrics=true` (main.bicep:376-379)
+   and `Telemetry__DisableRuntimeMetrics=true` (main.bicep:380-383), those two measured at roughly 65% of
+   AppMetrics ingestion, about 290 MB of a 500 MB daily stream (main.bicep:369-375), and
+   `Telemetry__DisableAspNetCoreMetrics=true` (main.bicep:389-392), whose family was 73% of workspace
    ingestion over 2026-09-22..28 with no alert reading it, since request latency and failures alert off
-   `AppRequests` (main.bicep:379-382). Alongside them it sets the distro's own
-   `AzureMonitor__EnableLiveMetrics=false` (main.bicep:393-396): Live Metrics is on by default and keeps
+   `AppRequests` (main.bicep:385-388). Alongside them it sets the distro's own
+   `AzureMonitor__EnableLiveMetrics=false` (main.bicep:399-402): Live Metrics is on by default and keeps
    every replica talking to the Live Metrics service with nobody watching, which held every app just
    above the Container Apps idle line so that 64% of vCPU-seconds billed at the active rate
-   (main.bicep:388-392). All six container apps carry that entry (for example main.bicep:2716 on
-   Identity and 3563 on the gateway). It also stretches the OTel export cadence with the
-   standard `OTEL_METRIC_EXPORT_INTERVAL=300000` (main.bicep:404-407): the exporter ships cumulative
+   (main.bicep:394-398). All six container apps carry that entry (for example main.bicep:2723 on
+   Identity and 3570 on the gateway). It also stretches the OTel export cadence with the
+   standard `OTEL_METRIC_EXPORT_INTERVAL=300000` (main.bicep:410-413): the exporter ships cumulative
    aggregates, so a 5x longer interval drops roughly 80% of the remaining datapoints while five-minute
-   alert windows keep the same signal (main.bicep:398-403). The Bicep sets no
+   alert windows keep the same signal (main.bicep:404-409). The Bicep sets no
    `Telemetry__EnablePollyDurationMetrics`, so production keeps the Polly histograms dropped. An unset
    host keeps every other metric family, samples every trace and exports on the SDK's 60 second default.
 
@@ -1030,29 +1053,35 @@ quietly registering no check and reporting healthy (throw at Extensions.Health.c
 ### Dual telemetry export
 
 Two exporters can run, and they come from two packages. `AddServiceDefaults` enables only the
-vendor-neutral one: `AddOpenTelemetryExporters` (`MMCA.Common.Aspire/Extensions.Telemetry.cs:195-204`) turns
-on **OTLP** when `OTEL_EXPORTER_OTLP_ENDPOINT` is present (Extensions.Telemetry.cs:197-203). The Aspire
+vendor-neutral one: `AddOpenTelemetryExporters` (`MMCA.Common.Aspire/Extensions.Telemetry.cs:217-226`) turns
+on **OTLP** when `OTEL_EXPORTER_OTLP_ENDPOINT` is present (Extensions.Telemetry.cs:219-225). The Aspire
 dashboard sets this automatically; standalone deployments must supply it.
 
 **Azure Monitor** is an adapter call each host makes itself: `AddAzureMonitorExporter()`
-(`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:42-68`) calls
+(`MMCA.Common/Source/Hosting/MMCA.Common.Azure.Startup/AzureMonitorExporterExtensions.cs:55-100`) calls
 `UseAzureMonitor()` only when `APPLICATIONINSIGHTS_CONNECTION_STRING` is present
-(AzureMonitorExporterExtensions.cs:56-59, 65), injected by the Bicep deployment so logs, metrics, and traces flow
-to the workspace-based Application Insights resource (`MMCA.ADC/infra/main.bicep:306-322`, env entry at
-327-330). Keeping the vendor SDK in an adapter package is what lets the core packages stay cloud-neutral, and
+(AzureMonitorExporterExtensions.cs:69-72, 86), injected by the Bicep deployment so logs, metrics, and traces flow
+to the workspace-based Application Insights resource (`MMCA.ADC/infra/main.bicep:312-328`, env entry at
+333-336). Keeping the vendor SDK in an adapter package is what lets the core packages stay cloud-neutral, and
 two guards keep the split from failing silently:
 
 - **Ordering.** The call throws unless `AddServiceDefaults()` (or `ConfigureOpenTelemetry()`) has already
-  run (AzureMonitorExporterExtensions.cs:44-52), because the outbox-poll and probe filter processors must sit
+  run (AzureMonitorExporterExtensions.cs:57-65), because the outbox-poll and probe filter processors must sit
   ahead of the exporter's batch processor or the spans they drop are exported anyway. The check runs whether
   or not the connection string is set, so a misordered host fails on a developer machine rather than only in
   Azure. All six ADC hosts call it right after `AddServiceDefaults()` (for example
   `MMCA.ADC.Notification.Service/Program.cs:82-85`, reason in the comment at 82-84, via the `AfterServiceDefaults` callback that `ServiceHostBuilderExtensions.cs:86` runs; the Gateway calls it directly at `MMCA.ADC.Gateway/Program.cs:82`).
-- **Omission.** The call registers a marker only when it exports (AzureMonitorExporterExtensions.cs:61-63);
+- **Omission.** The call registers a marker only when it exports (AzureMonitorExporterExtensions.cs:74-76);
   with no connection string at call time it registers nothing, so a connection string that only appears in a
-  source added later still trips the check (comment at 54-55). The core startup tripwire fails a host that
+  source added later still trips the check (comment at 67-68). The core startup tripwire fails a host that
   has `APPLICATIONINSIGHTS_CONNECTION_STRING` set without that marker, naming the missing call (`MMCA.Common.Aspire/Integrations/HostIntegrationTripwire.cs:93-94`),
   instead of letting it start with no telemetry export.
+
+The call also switches off the distro's trace-based log sampler
+(AzureMonitorExporterExtensions.cs:87-97, `EnableTraceBasedLogsSampler = false` at 91). With it on, the
+distro default, ADC's 0.25 trace ratio would drop about three in four of the logs written inside a
+request, Critical and Error included, and any alert reading them would undercount. Log volume is governed
+by the log-level floor instead (AzureMonitorExporterExtensions.cs:41-47).
 
 Both can be active simultaneously; each exports an independent copy.
 
@@ -1076,28 +1105,28 @@ active (OutboxPollFilterProcessor.cs:6-16). The `InternalCommandProcessor` polls
 queue table the same way, so its idle polls are dropped by the same processor for the same reason
 (OutboxPollFilterProcessor.cs:9-12).
 
-The processor walks the in-process parent chain in `OnEnd` (OutboxPollFilterProcessor.cs:32-53),
+The processor walks the in-process parent chain in `OnEnd` (OutboxPollFilterProcessor.cs:34-55),
 matching spans on source and operation name together: `"MMCA.Common.Outbox"` with `"OutboxPoll"`, or
-`"MMCA.Common.InternalCommands"` with `"InternalCommandPoll"` (OutboxPollFilterProcessor.cs:26-29).
+`"MMCA.Common.InternalCommands"` with `"InternalCommandPoll"` (OutboxPollFilterProcessor.cs:28-31).
 Matching on both avoids suppressing an unrelated consumer span that happens to share a poll's name
-(OutboxPollFilterProcessor.cs:40-41). When a match is found it clears the `ActivityTraceFlags.Recorded`
-flag (line 49), which tells the batch export processors to skip the span. It is registered before the
-exporters (`MMCA.Common.Aspire/Extensions.Telemetry.cs:155`) so its `OnEnd` runs before the batch
+(OutboxPollFilterProcessor.cs:42-43). When a match is found it clears the `ActivityTraceFlags.Recorded`
+flag (line 51), which tells the batch export processors to skip the span. It is registered before the
+exporters (`MMCA.Common.Aspire/Extensions.Telemetry.cs:171`) so its `OnEnd` runs before the batch
 processors check the flag. A null activity returns early rather than throwing, because a telemetry
-callback must never throw (OutboxPollFilterProcessor.cs:34-38).
+callback must never throw (OutboxPollFilterProcessor.cs:36-40).
 
 Real work is unaffected: per-message `OutboxProcess` and per-command `InternalCommandExecute` spans
 restore explicit parent contexts from the stored trace IDs and are never descendants of a poll span
 (OutboxPollFilterProcessor.cs:12-15).
 
-The four name constants (OutboxPollFilterProcessor.cs:26-29) are deliberately duplicated from
+The four name constants (OutboxPollFilterProcessor.cs:28-31) are deliberately duplicated from
 `MMCA.Common.Infrastructure`; the comment explains that the Aspire package's only `ProjectReference` is
 `MMCA.Common.Shared` (for `HttpResilienceDefaults`), so `AddServiceDefaults` stays usable from a host
-that does not take the persistence stack (OutboxPollFilterProcessor.cs:19-25).
+that does not take the persistence stack (OutboxPollFilterProcessor.cs:19-27).
 
 [Rubric §31, Cost and FinOps] assesses whether observability costs are controlled. Suppressing poll
 spans on a 300 s polling interval in production (`Outbox__PollingIntervalSeconds=300` on all four ADC
-container apps, `MMCA.ADC/infra/main.bicep:2738, 3036, 3194, 3380`) eliminates the majority of
+container apps, `MMCA.ADC/infra/main.bicep:2745, 3043, 3201, 3387`) eliminates the majority of
 idle-process telemetry ingestion. The framework makes this the default for every consumer; individual
 services do not need to configure it.
 
@@ -1112,22 +1141,22 @@ workspaces, and their children (the health check's SQL `SELECT 1`, the Redis PIN
 HttpClient call to each backend's `/alive`) for most of the `AppDependencies` rows
 (ProbeTelemetryFilter.cs:6-11, ProbeTelemetryFilterProcessor.cs:6-12). None of it carries end-user
 signal, and none of it is touched by `Telemetry:TracesSampleRatio`, because proportional sampling keeps
-a proportion of exactly the traffic you did not want (`MMCA.Common.Aspire/Extensions.Telemetry.cs:119-130`).
+a proportion of exactly the traffic you did not want (`MMCA.Common.Aspire/Extensions.Telemetry.cs:135-146`).
 
 The knob is `Telemetry:FilterProbeTelemetry` and it is the one that defaults to **on**: absent, blank or
 unparseable all mean "filter", and only an explicit `false` turns it off, for a host debugging its own
-probes (`IsProbeTelemetryFilterEnabled`, Extensions.Telemetry.cs:261-262, rationale at 127-128). Enabled, it
+probes (`IsProbeTelemetryFilterEnabled`, Extensions.Telemetry.cs:283-284, rationale at 143-144). Enabled, it
 installs two halves:
 
-- **Instrumentation predicates** (Extensions.Telemetry.cs:131-146). `ShouldCollectRequest` refuses an inbound
+- **Instrumentation predicates** (Extensions.Telemetry.cs:147-162). `ShouldCollectRequest` refuses an inbound
   request whose path `HealthEndpointPaths.IsProbePath` matches (ProbeTelemetryFilter.cs:40-55) and
   `ShouldCollectOutgoing` refuses an outbound call to a probe path (ProbeTelemetryFilter.cs:62-63).
   Both configure the DEFAULT-named instrumentation options, which is why they are authoritative without
-  a View, unlike the metric toggles (Extensions.Telemetry.cs:134-136). The outbound half exists because the
+  a View, unlike the metric toggles (Extensions.Telemetry.cs:150-152). The outbound half exists because the
   gateway's `DownstreamServiceHealthCheck` calls and YARP's active checks are driven by background
   timers and are nobody's descendants, so a processor would never see them
   (ProbeTelemetryFilter.cs:20-25).
-- **`ProbeTelemetryFilterProcessor`** (Extensions.Telemetry.cs:162), registered under the same condition and,
+- **`ProbeTelemetryFilterProcessor`** (Extensions.Telemetry.cs:184), registered under the same condition and,
   like the outbox processor, before the exporters. It walks the in-process parent chain and unrecords
   any span sitting under a probe request (ProbeTelemetryFilterProcessor.cs:42-64), because the probe's
   children are sampled independently of the request the predicate just refused.
@@ -1183,8 +1212,8 @@ freshly generated 16-byte value per request and also stashes in `HttpContext.Ite
 `CspNonce.ItemKey` before the pipeline runs, because the page render is what stamps it onto its tags
 (SecurityHeaders.cs:110-117, 134-138, 222-230). Consumers call `AddCommonSecurityHeaders()` (line 268)
 and `UseCommonSecurityHeaders()` (line 296); the ADC UI gets both through
-`AddMmcaBlazorWebHost` (`BlazorWebHostExtensions.cs:157, 185`) with `EnableHsts` at its default, and its Program
-(UI.Web/Program.cs:102) deliberately never calls the built-in `UseHsts()`, which would overwrite the shared one-year value with a 30-day default.
+`AddMmcaBlazorWebHost` (`BlazorWebHostExtensions.cs:160, 190`) with `EnableHsts` at its default, and its Program
+(UI.Web/Program.cs:101) deliberately never calls the built-in `UseHsts()`, which would overwrite the shared one-year value with a 30-day default.
 
 The same package also ships `AddCommonGatewayCors`
 (`MMCA.Common.Aspire/GatewayCorsExtensions.cs:24` onward), which the ADC Gateway calls
@@ -1252,7 +1281,7 @@ routing-through-gateway rationale is in the method comment (Extensions.cs:382-39
 and routes `/.well-known/*` to Identity over h2c. The method also calls
 `WithReference(identity).WaitFor(identity)` (Extensions.cs:377-379). That `WaitFor` is easy to miss and
 it shapes the startup graph: all three non-Identity ADC services wait on Identity because they call
-`WithJwksDiscovery`; Conference has no other wait on Identity, while Notification and Engagement also carry an explicit one on their gRPC edge (AppHost Program.cs:266, 272).
+`WithJwksDiscovery`; Conference has no other wait on Identity, while Notification and Engagement also carry an explicit one on their gRPC edge (AppHost Program.cs:268, 274).
 
 ### `WithE2eRsaKeys`
 
@@ -1260,7 +1289,7 @@ Extensions.cs:414-429. Reads `E2E_JWT_PRIVATE_KEY_PEM` / `E2E_JWT_PUBLIC_KEY_PEM
 process environment and, only when both are non-blank, maps them onto `Jwt__RsaPrivateKeyPem`,
 `Jwt__RsaPublicKeyPem` and `Jwks__RsaPublicKeyPem` on the Identity resource. Without the forwarding
 every CI login and register fails with "No supported key formats were found" and the readiness gate
-times out (Extensions.cs:409-411). Both ADC (AppHost/Program.cs:230) and Store
+times out (Extensions.cs:409-411). Both ADC (AppHost/Program.cs:231) and Store
 (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:200`) call it, which is why it lives in the
 framework rather than in either AppHost.
 
@@ -1270,7 +1299,7 @@ Both are parameterless and read their triggers from the AppHost's own environmen
 resource untouched when no trigger fires. The trigger names, the target settings and the lifted values
 all live in the framework, so a consuming AppHost writes one line per lift. The shared trigger is
 `E2eLiftTriggerVariable = "E2E_LIFT_REGISTRATION_THROTTLE"` (Extensions.cs:43), and ADC's comment records
-that a forced-WASM run implies it for local runs (AppHost Program.cs:403-407).
+that a forced-WASM run implies it for local runs (AppHost Program.cs:407-411).
 
 - **`WithE2eRegistrationThrottleLift()`** (Extensions.cs:456) sets
   `LoginProtection__MaxRegistrationsPerIpPerHour` to `E2eRegistrationsPerIpPerHour` (1000,
@@ -1279,7 +1308,7 @@ that a forced-WASM run implies it for local runs (AppHost Program.cs:403-407).
   tenth and the failures look like broken registration rather than the anti-abuse control doing its job.
   It also lifts the service's per-IP `auth-ip` limiter (`E2eAuthIpPermitLimit`, 100000, Extensions.cs:94),
   because with passkeys offered each login-page visit spends one permit on the options call before the
-  login spends another (AppHost Program.cs:418-421).
+  login spends another (AppHost Program.cs:422-425).
 - **`WithE2eGatewayRateLimitLift()`** (Extensions.cs:548-569) lifts three gateway values:
   `GatewayRateLimiting__PermitLimit` to 100000 (`E2eGatewayPermitLimit`, Extensions.cs:75),
   `GatewayRateLimiting__GlobalConcurrencyLimit` to 10000 (line 81), and the `auth-tight` route policy's
@@ -1292,8 +1321,8 @@ that a forced-WASM run implies it for local runs (AppHost Program.cs:403-407).
   line 119, `AuthTightPolicyName` at line 126), because this AppHost-tier package must not pull in the
   service-defaults graph to spell one configuration key.
 
-ADC and Store call both the same way, parameterless (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:422`
-and `429`; `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:348` and `357`), leaving the
+ADC and Store call both the same way, parameterless (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:426`
+and `433`; `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:348` and `357`), leaving the
 environment as the only trigger. A silent regression here surfaces as login and register E2E reds,
 never as a build failure.
 
@@ -1308,7 +1337,7 @@ warming up (H2cHealthCheckExtensions.cs:13-21). See
 
 ### The data-source helpers
 
-`WithSQLServerDataSource` (Extensions.cs:587-598), its PostgreSQL peer `WithPostgreSQLDataSource`
+`WithSQLServerDataSource` (Extensions.cs:587-599), its PostgreSQL peer `WithPostgreSQLDataSource`
 (617-628), `WithCosmosDataSource` (646-658) and `WithSqliteDataSource` (671-682), covered in the AppHost
 section above.
 
@@ -1318,7 +1347,7 @@ The rest of the package is the wiring every gateway-fronted AppHost repeats, one
 through in the AppHost section above: `AddSelectedBroker` and `WithSelectedBroker`
 (`BrokerSelection.cs:58, 82`), `WithMmcaServiceInfrastructure` (`ServiceInfrastructureExtensions.cs:57`)
 over the `ServiceEndpointProfile` enum (`ServiceEndpointProfile.cs:7`), `WithMmcaGateway`, `WithMmcaUi`
-and `WithGatewayApiEndpoints` (`GatewayUiExtensions.cs:40, 88, 128`), `WithUiLinks` and `WithIssuer`
+and `WithGatewayApiEndpoints` (`GatewayUiExtensions.cs:40, 95, 139`), `WithUiLinks` and `WithIssuer`
 (`IdentityLinkExtensions.cs:74, 100`), `AddServiceTokenSigningKey` and `WithServiceTokenSigningKey`
 (`ServiceTokenExtensions.cs:46, 67`), `MmcaReplicas.FromEnvironment` and `WithMmcaReplicas`
 (`MmcaReplicas.cs:33, 63`), and the two UI render-mode switches `WithE2eForceServer` and
@@ -1540,7 +1569,11 @@ bases are digest-pinned (Gateway.Dockerfile:16, 18, 28), a CVE disclosed against
 every deploy until the digest is bumped, and the comment states that this is the intent, with two
 deliberate exits: bump the base-image digest to a patched one (the normal fix), or accept a specific CVE
 in a repo-root `.trivyignore`, one line per id with a written justification and a review date above it
-(deploy.yml:1709-1713). A failure of the action itself (an ACR pull, a vulnerability-database download)
+(deploy.yml:1709-1713). That second exit is in use: `MMCA.ADC/.trivyignore:15` accepts `CVE-2026-136270`, a
+libc6 flaw in the .NET 11 chiseled base that Ubuntu has fixed but Microsoft has not yet rebuilt into a
+published image, so there is no patched digest to move to. The entry ends in `exp:2027-01-15`, which makes
+the exception lapse by itself and the gate red again if the digest has not moved by then
+(.trivyignore:1-4, 6-14). A failure of the action itself (an ACR pull, a vulnerability-database download)
 also fails the leg, and the instruction is to re-run the failed job rather than bypass the gate;
 `ignore-unfixed: true` stays because a CVE with no fixed package version is not actionable inside a
 deploy (deploy.yml:1714-1716).
@@ -1560,19 +1593,20 @@ table below cross-references the local resource with its Azure equivalent:
 
 | Local (AppHost) | Azure (Bicep) |
 |---|---|
-| SQL Server container (persistent) | Azure SQL Server; the same four databases (`ADC_Identity`, `ADC_Conference`, `ADC_Engagement`, `ADC_Notification`, main.bicep:1555-1560), each Basic 5 DTU / 2 GB (main.bicep:1572-1576) outside conference mode, with `conferenceMode` lifting the attendee hot-path pair `ADC_Conference` and `ADC_Engagement` to S2 for the day (main.bicep:228-229, 242-245, 1570-1574), and carrying a `service` tag equal to the owning container app's, so one tag-grouped cost report splits compute and storage per service (main.bicep:247-251, 1566-1568), with weekly/monthly/yearly long-term retention on top of Basic-tier PITR (main.bicep:1582-1598). The three databases that hold an audit-trail table (`ADC_Identity`, `ADC_Conference`, `ADC_Engagement`; Notification has no audited entities) also get a database-level audit policy recording every `UPDATE` or `DELETE` on `dbo.AuditTrailEntries` outside the database, routed both to the Log Analytics workspace and to a year-long archive storage account in the SQL region (main.bicep:1629-1642, 1653-1670), because the services connect with the server admin login and could otherwise rewrite the [ADR-075](https://ivanball.github.io/docs/adr/075-audit-trail.html) trail without a record (main.bicep:1603-1611). The legacy `AtlDevCon` database is declared in neither place (main.bicep:1535-1541), and with its bacpac deleted on 2026-10-03 it has no rollback source (main.bicep:1585-1586) |
-| Redis container (persistent) | Azure Managed Redis (`Microsoft.Cache/redisEnterprise`, Balanced B0, no HA, main.bicep:2171-2182), OSS-cluster policy and volatile-LRU eviction (main.bicep:2202, 2205), injected as `ConnectionStrings__redis` from Key Vault (main.bicep:2753) |
-| RabbitMQ container (persistent, management plugin), or the Service Bus emulator container under `ADC_BROKER=servicebus` | Azure Service Bus (Standard tier, main.bicep:1703-1706; Basic only supports queues, while the transport publishes each event on its own topic and binds each consuming host with a subscription that forwards into that host's queue, main.bicep:1693-1695). The template declares that topology itself: one queue per consuming host, one topic per event, and the forwarding subscriptions (main.bicep:1730-1743, 1797, 1818, 1836), with one per-service SAS rule rather than one credential for the whole fleet (main.bicep:1881, 1892, 1903, 1914) |
-| MailDev container (fixed ports 1080/1025) | Not provisioned; a real SMTP relay via `Smtp__Host` / `Smtp__Port` / `Smtp__From` (main.bicep:2827 for Identity, 3419 for Notification) |
-| `MessageBus__Provider=RabbitMq` (AppHost default) | `MessageBus__Provider=AzureServiceBus` (Bicep env var on all four services, main.bicep:2801, 3071, 3241, 3410) |
-| Aspire dashboard (OTLP) | Application Insights workspace-based resource (`APPLICATIONINSIGHTS_CONNECTION_STRING`, main.bicep:327-330) |
-| `WithSQLServerDataSource` injects one connection-string env var | Bicep injects the same one plus `DataSources__{Module}__SQLServerMigrationsAssembly` and `Outbox__DatabaseName` (main.bicep:2726-2728) |
-| h2c health probe from the AppHost (`WithH2cHealthCheck`) | Dedicated HTTP/1.1 probe listener via `HealthProbe__Port`, 8081 on the three h2c services (main.bicep:2722, 3028, 3186) and 8082 on Notification (main.bicep:3370), because the ACA platform probes speak HTTP/1.1 |
-| `WithJwksDiscovery(identity, gateway)`: the JwtBearer authority is the gateway's `https` endpoint, which proxies the discovery fetch to Identity | `Authentication__JwtBearer__Authority=http://<identity app>` with `Authentication__JwtBearer__RequireHttpsMetadata=false` on Conference, Engagement and Notification (main.bicep:3054, 3058, 3211, 3215, 3390, 3394): the fetch goes to Identity through Container Apps internal ingress, not through the gateway, a deliberate split the Store AppHost records beside its own `WithJwksDiscovery` calls (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:324-336`). On Identity, the one app with configured keys, the signing key id comes from the `jwksKeyId` parameter (main.bicep:70, 2849); during a key rotation the optional `rsaPreviousPublicKeyPem` (fed by `deploy.yml` from the `JWT_RSA_PREVIOUS_PUBLIC_KEY_PEM` secret, deploy.yml:1811, 1959-1960) keeps the outgoing public key published under its old kid as `Jwks__AdditionalKeys__0__*`, and drops `Jwt__MinimumRsaKeySizeBits` to 2048 only while that pre-rotation key is configured (main.bicep:2873-2876), so the three validators see both keys through the one JWKS document |
-| `WaitFor` gates on `/alive`; only the UI gates on `/health/ready` | The ACA probe block splits the same two paths by job: startup and liveness on `/alive`, readiness on `/health/ready`, all three against the probe port (main.bicep:2931-2956). Readiness polls every 30 s rather than 10 s, because the DB-aware check issues a `SELECT 1` per probe and neither the probe request nor its dependency row is sampled (main.bicep:2925-2930) |
-| Outbox poll interval: framework default 2 s | `Outbox__PollingIntervalSeconds=300` on every service (main.bicep:2738, 3036, 3194, 3380); Identity, Conference and Engagement, the three hosts that call `AddScheduledJobs`, also slow the runner's idle wake to `Scheduler__PollingIntervalSeconds=300` (main.bicep:2749, 3044, 3202). Internal commands (ADR-114) deliberately poll faster at `InternalCommands__PollingIntervalSeconds=60` on all four (main.bicep:2744, 3037, 3195, 3381), because a row is signalled when it is written or, when enrolled in a transaction, once that transaction commits, so the interval mainly bounds the retry of a row that failed, and 60 s keeps such a retry from waiting five minutes (comment above the Identity entry at main.bicep:2744) |
-| Telemetry knobs at their defaults (sample everything, all metric families on, probe traces filtered) | `Telemetry__TracesSampleRatio=0.25`, `Telemetry__DisableHttpClientMetrics=true`, `Telemetry__DisableRuntimeMetrics=true`, `Telemetry__DisableAspNetCoreMetrics=true`, `OTEL_METRIC_EXPORT_INTERVAL=300000`, plus the distro switch `AzureMonitor__EnableLiveMetrics=false` (main.bicep:336-339, 370-377, 383-386, 393-396, 404-407). `Telemetry__FilterProbeTelemetry` is set nowhere, because its default is already the production behavior |
-| Gateway: YARP request-routing lines at `Information` (Gateway/appsettings.json:6) | `Logging__LogLevel__Yarp=Warning` on the gateway container and no other (main.bicep:352-361, 3559), because YARP's two lines per proxied request duplicated `AppRequests` and `AppDependencies` in the console-log stream; `Warning` keeps the forwarder's error lines |
+| SQL Server container (persistent) | Azure SQL Server; the same four databases (`ADC_Identity`, `ADC_Conference`, `ADC_Engagement`, `ADC_Notification`, main.bicep:1561-1566), each Basic 5 DTU / 2 GB (main.bicep:1579-1583) outside conference mode, with `conferenceMode` lifting all four to S2 for the day (main.bicep:228-233, 246-251, 1576-1581), because Conference and Engagement carry the attendee hot path, Identity reached 38 percent of Basic's 300 sessions in the rehearsals, and Notification was never loaded there, so its 400-user size is unproven; the template prices the four at about $9.20 a day over Basic while the mode is on, and carrying a `service` tag equal to the owning container app's, so one tag-grouped cost report splits compute and storage per service (main.bicep:253-257, 1572-1574), with weekly/monthly/yearly long-term retention on top of Basic-tier PITR (main.bicep:1589-1605). The three databases that hold an audit-trail table (`ADC_Identity`, `ADC_Conference`, `ADC_Engagement`; Notification has no audited entities) also get a database-level audit policy recording every `UPDATE` or `DELETE` on `dbo.AuditTrailEntries` outside the database, routed both to the Log Analytics workspace and to a year-long archive storage account in the SQL region (main.bicep:1636-1649, 1660-1677), because the services connect with the server admin login and could otherwise rewrite the [ADR-075](https://ivanball.github.io/docs/adr/075-audit-trail.html) trail without a record (main.bicep:1610-1618). The legacy `AtlDevCon` database is declared in neither place (main.bicep:1541-1547), and with its bacpac deleted on 2026-10-03 it has no rollback source (main.bicep:1592-1593) |
+| Redis container (persistent) | Azure Managed Redis (`Microsoft.Cache/redisEnterprise`, Balanced B0, no HA, main.bicep:2178-2189), OSS-cluster policy and volatile-LRU eviction (main.bicep:2209, 2212), injected as `ConnectionStrings__redis` from Key Vault (main.bicep:2760) |
+| RabbitMQ container (persistent, management plugin), or the Service Bus emulator container under `ADC_BROKER=servicebus` | Azure Service Bus (Standard tier, main.bicep:1710-1713; Basic only supports queues, while the transport publishes each event on its own topic and binds each consuming host with a subscription that forwards into that host's queue, main.bicep:1700-1702). The template declares that topology itself: one queue per consuming host, one topic per event, and the forwarding subscriptions (main.bicep:1737-1750, 1804, 1825, 1843), with one per-service SAS rule rather than one credential for the whole fleet (main.bicep:1888, 1899, 1910, 1921) |
+| MailDev container (fixed ports 1080/1025) | Not provisioned; a real SMTP relay via `Smtp__Host` / `Smtp__Port` / `Smtp__From` (main.bicep:2834 for Identity, 3426 for Notification) |
+| `MessageBus__Provider=RabbitMq` (AppHost default) | `MessageBus__Provider=AzureServiceBus` (Bicep env var on all four services, main.bicep:2808, 3078, 3248, 3417) |
+| Aspire dashboard (OTLP) | Application Insights workspace-based resource (`APPLICATIONINSIGHTS_CONNECTION_STRING`, main.bicep:333-336) |
+| `WithSQLServerDataSource` injects one connection-string env var | Bicep injects the same one plus `DataSources__{Module}__SQLServerMigrationsAssembly` and `Outbox__DatabaseName` (main.bicep:2733-2735) |
+| h2c health probe from the AppHost (`WithH2cHealthCheck`) | Dedicated HTTP/1.1 probe listener via `HealthProbe__Port`, 8081 on the three h2c services (main.bicep:2729, 3035, 3193) and 8082 on Notification (main.bicep:3377), because the ACA platform probes speak HTTP/1.1 |
+| `WithJwksDiscovery(identity, gateway)`: the JwtBearer authority is the gateway's `https` endpoint, which proxies the discovery fetch to Identity | `Authentication__JwtBearer__Authority=http://<identity app>` with `Authentication__JwtBearer__RequireHttpsMetadata=false` on Conference, Engagement and Notification (main.bicep:3061, 3065, 3218, 3222, 3397, 3401): the fetch goes to Identity through Container Apps internal ingress, not through the gateway, a deliberate split the Store AppHost records beside its own `WithJwksDiscovery` calls (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:324-336`). On Identity, the one app with configured keys, the signing key id comes from the `jwksKeyId` parameter (main.bicep:70, 2856); during a key rotation the optional `rsaPreviousPublicKeyPem` (fed by `deploy.yml` from the `JWT_RSA_PREVIOUS_PUBLIC_KEY_PEM` secret, deploy.yml:1811, 1959-1960) keeps the outgoing public key published under its old kid as `Jwks__AdditionalKeys__0__*`, and drops `Jwt__MinimumRsaKeySizeBits` to 2048 only while that pre-rotation key is configured (main.bicep:2880-2883), so the three validators see both keys through the one JWKS document |
+| `WaitFor` gates on `/alive`; only the UI gates on `/health/ready` | The ACA probe block splits the same two paths by job: startup and liveness on `/alive`, readiness on `/health/ready`, all three against the probe port (main.bicep:2938-2963). Readiness polls every 30 s rather than 10 s, because the DB-aware check issues a `SELECT 1` per probe and neither the probe request nor its dependency row is sampled (main.bicep:2932-2937) |
+| Outbox poll interval: framework default 2 s | `Outbox__PollingIntervalSeconds=300` on every service (main.bicep:2745, 3043, 3201, 3387); Identity, Conference and Engagement, the three hosts that call `AddScheduledJobs`, also slow the runner's idle wake to `Scheduler__PollingIntervalSeconds=300` (main.bicep:2756, 3051, 3209). Internal commands (ADR-114) deliberately poll faster at `InternalCommands__PollingIntervalSeconds=60` on all four (main.bicep:2751, 3044, 3202, 3388), because a row is signalled when it is written or, when enrolled in a transaction, once that transaction commits, so the interval mainly bounds the retry of a row that failed, and 60 s keeps such a retry from waiting five minutes (comment above the Identity entry at main.bicep:2751) |
+| Telemetry knobs at their defaults (sample everything, all metric families on, probe traces filtered) | `Telemetry__TracesSampleRatio=0.25`, `Telemetry__DisableHttpClientMetrics=true`, `Telemetry__DisableRuntimeMetrics=true`, `Telemetry__DisableAspNetCoreMetrics=true`, `OTEL_METRIC_EXPORT_INTERVAL=300000`, plus the distro switch `AzureMonitor__EnableLiveMetrics=false` (main.bicep:342-345, 376-383, 389-392, 399-402, 410-413). `Telemetry__FilterProbeTelemetry` is set nowhere, because its default is already the production behavior |
+| UI pages uncompressed: `UseMmcaBlazorWebPipeline` skips response compression in Development, because hot reload injects its script into the HTML and cannot once the body is encoded | Response compression on, ahead of everything that writes a body, so rendered pages, `/Error` and the `/not-found` re-execute are all compressed; static assets keep their own precompressed files (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:192-200`) |
+| Gateway: YARP request-routing lines at `Information` (Gateway/appsettings.json:6) | `Logging__LogLevel__Yarp=Warning` on the gateway container and no other (main.bicep:358-367, 3566), because YARP's two lines per proxied request duplicated `AppRequests` and `AppDependencies` in the console-log stream; `Warning` keeps the forwarder's error lines |
 
 The transport switch (`RabbitMq` to `AzureServiceBus`) is entirely environment-driven. No code path
 changes between local and production: the same `AddBrokerMessaging(configuration)` call in each
@@ -1583,7 +1617,7 @@ in-process dispatch + background processor) combined with the infrastructure fle
 Be honest about what that buys and what it does not. Environment-driven transport selection means no
 `#if` and no second code path, but the **default** local run still uses a different broker than
 production: RabbitMQ exercises the framework's built-in RabbitMQ transport
-(`MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs:24`), not the
+(`MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs:25`), not the
 Service Bus topic topology, its quotas, or its admin-plane behavior. ADC closes that gap on two fronts
 rather than one. The `ADC_BROKER=servicebus` opt-in (AppHost Program.cs:98, rationale at 69-92) runs the whole inner-loop
 stack against the official emulator, so a developer chasing a transport bug can reproduce it locally; and
@@ -1622,27 +1656,27 @@ cluster, so adding or repointing a route is an appsettings edit plus a matching 
 ### The route table
 
 `Gateway/appsettings.json` declares **45 routes across 5 clusters** in its `ReverseProxy` section
-(the section at appsettings.json:64, clusters at appsettings.json:341), every destination an in-cluster
+(the section at appsettings.json:73, clusters at appsettings.json:352), every destination an in-cluster
 service-discovery name over cleartext, never a public URL. The route families, in file order:
 
-- The identity and administration block (appsettings.json:86-173): the credential routes `/Auth/login`,
+- The identity and administration block (appsettings.json:95-184): the credential routes `/Auth/login`,
   `/Auth/register` and `/Auth/token`, the `/Auth/{**catch-all}` that carries everything else, `/Users`,
   `/UserClaims`, the administration prefixes `/Admin/Users`, `/Admin/Roles`, `/Admin/ViewAsGrants` and
   `/Admin/MachineClients`, the three per-module audit-history prefixes (`/Admin/Identity/AuditHistory`,
   `/Admin/Conference/AuditHistory`, `/Admin/Engagement/AuditHistory`), and the two `/.well-known`
   documents (`jwks.json` and `openid-configuration`).
 - The Conference block: seventeen aggregate prefixes from `/Events` to `/Activities`
-  (appsettings.json:178-258), the two `/SessionAssets` routes (268-278), `/Admin/Conference/FeatureFlags`
-  (285) and `/mcp` (293).
+  (appsettings.json:189-269), the two `/SessionAssets` routes (279-289), `/Admin/Conference/FeatureFlags`
+  (296) and `/mcp` (304).
 - The Engagement block: `/Bookmarks`, `/CheckIns`, `/LivePolls`, `/Points`, `/SessionQuestions`,
-  `/Tickets` and `/Admin/Engagement/FeatureFlags` (appsettings.json:298-328).
+  `/Tickets` and `/Admin/Engagement/FeatureFlags` (appsettings.json:309-339).
 - `/Notifications` to cluster `notification-rest` and `/hubs/*` to cluster `notification-hub`
-  (appsettings.json:333-338). Both point at the same `http://notification` destination; they are
+  (appsettings.json:344-349). Both point at the same `http://notification` destination; they are
   two clusters because a cluster is what carries the forwarder request config, and these two need
   different ones (Program.cs:15-31).
 
 The cluster each route names is pinned route by route, in both directions, by `RouteMapTests`, so an
-unpinned route fails the build. `/Partners` (appsettings.json:253) shows the shape every new aggregate
+unpinned route fails the build. `/Partners` (appsettings.json:264) shows the shape every new aggregate
 takes at the edge: one prefix route, `"AuthorizationPolicy": "anonymous"`, the same `conference`
 cluster, no forwarder config of its own, and a matching row in the test that pins the table. Nothing in
 the gateway image or its `Program.cs` changes to carry it.
@@ -1655,9 +1689,9 @@ catch-all, which also matched `/Auth/refresh`, and the UI container calls the ga
 the ClientIp partition keyed every user's refresh on the UI replica's own container IP: one shared
 30-per-minute bucket for the whole site. ADR-019 deliberately leaves `RefreshAsync` unthrottled at the
 service layer for exactly that shared-IP reason, and the gateway policy was silently undoing it
-(appsettings.json:74-82). Login and register are split out and keep the tight policy; everything else
+(appsettings.json:83-91). Login and register are split out and keep the tight policy; everything else
 under `/Auth` (refresh, logout, forgot/reset password, the OAuth callbacks) stays on the edge global
-limiter alone (appsettings.json:106-107).
+limiter alone (appsettings.json:115-116).
 
 **Every route states `"AuthorizationPolicy": "anonymous"`.** A proxied route carries no authorization
 metadata of its own, so without the declaration the anonymous posture of the whole table would be an
@@ -1680,7 +1714,7 @@ comment enumerates them, Gateway/Program.cs:15-31).
 
 The `identity`, `conference` and `engagement` clusters each state
 `"Version": "2.0"` with `"VersionPolicy": "RequestVersionExact"` in their own `HttpRequest` block
-(appsettings.json:346-349, 355-358, 364-367). Exact is load-bearing: on cleartext there is no ALPN to
+(appsettings.json:357-360, 366-369, 375-378). Exact is load-bearing: on cleartext there is no ALPN to
 negotiate, so `RequestVersionOrLower` silently downgrades to HTTP/1.1 and the `Http2`-only backend
 rejects it. That pair stays per-cluster rather than moving into the shared defaults, because **which**
 clusters speak h2c is a per-cluster fact, not a default (Program.cs:42-43).
@@ -1691,12 +1725,12 @@ therefore stays `Http1AndHttp2` (Program.cs:23-26).
 
 The **timeouts** moved out of the clusters entirely. They live in the `MmcaGateway` section that
 `MMCA.Common.Gateway` binds (`GatewaySettings.SectionName`,
-`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:15`):
+`MMCA.Common/Source/Hosting/MMCA.Common.Gateway/GatewaySettings.cs:16`):
 
 - `MmcaGateway:ClusterRequestDefaults:ActivityTimeout = "00:01:40"` (appsettings.json:43-45) applies to
   every cluster that states no value of its own. That value is the shared backend total-request budget of
   90 s (`HttpResilienceDefaults.TotalRequestTimeout`,
-  `Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:19`) plus a deliberate 10 second margin.
+  `Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:21`) plus a deliberate 10 second margin.
   The margin is the whole point: the forwarder must **outlive** the backend's own total request budget,
   or a call that exhausts the backend surfaces a gateway abort that hides the backend's real error
   (Program.cs:35-39).
@@ -1713,7 +1747,7 @@ Precedence is per property and most-specific-wins, which is why the three h2c cl
 `builder.Services.AddReverseProxy().LoadFromConfig(...).AddMmcaGateway(configuration).AddServiceDiscoveryDestinationResolver()`
 (Gateway/Program.cs:171-174). `AddServiceDiscoveryDestinationResolver` is what turns `http://identity`
 into a real endpoint; without it YARP would treat `identity` as a DNS host (Program.cs:142-147).
-`AddMmcaGateway` (`MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:47`) binds the `MmcaGateway`
+`AddMmcaGateway` (`MMCA.Common.Gateway/GatewayReverseProxyExtensions.cs:56`) binds the `MmcaGateway`
 section and adds six things on top of the loaded table, plus a connect retry this host leaves off
 (Program.cs:149-170):
 
@@ -1725,7 +1759,7 @@ section and adds six things on top of the loaded table, plus a connect retry thi
    (Program.cs:45-55, 156-158).
 3. Passive destination health checks on every cluster that declares none: YARP marks a destination
    unhealthy from the failures in the responses the gateway is already forwarding, with no extra probe
-   traffic (Program.cs:159-163, defaults at `GatewaySettings.cs:121-122`). Each cluster here has one
+   traffic (Program.cs:159-163, defaults at `GatewaySettings.cs:160-161`). Each cluster here has one
    destination, and YARP's default `HealthyOrPanic` policy keeps sending to it while it is marked
    unhealthy, so the signal steers traffic only where a cluster has a healthy peer to prefer. **Active**
    probes stay at the framework default, off: the gateway's `appsettings.json` declares no
@@ -1735,7 +1769,7 @@ section and adds six things on top of the loaded table, plus a connect retry thi
    ready replicas, and each probe is an HTTP request that bills an otherwise idle downstream replica at
    the Container Apps active rate ([Rubric §31, Cost and FinOps]).
 4. `X-MMCA-Route` / `X-MMCA-Cluster` trace headers on every proxied request, with any inbound value
-   stripped first so a downstream can trust them (`GatewaySettings.cs:181-184`), plus the named per-route
+   stripped first so a downstream can trust them (`GatewaySettings.cs:220-223`), plus the named per-route
    rate-limiter policies routes reference by name.
 5. Removal of the edge limiter's trusted-caller and synthetic-traffic bypass headers from every proxied
    request, so a downstream never receives them (Program.cs:167-168).
@@ -1774,14 +1808,14 @@ argued:
 The pipeline has no request-size branch. Session-material uploads are the one request the gateway
 forwards that is bigger than Kestrel's 30 MB default, so the cap is raised on that route alone: the
 `conference-session-assets-file` route (`/SessionAssets/file`) carries `"MaxRequestBodySize": 52494336`,
-50 MB plus multipart headroom (appsettings.json:268-273, rationale at 260-267), and `RouteMapTests.cs:419`
+50 MB plus multipart headroom (appsettings.json:279-284, rationale at 271-278), and `RouteMapTests.cs:452`
 pins it. A global raise would hand every other route a 50 MB body budget it has no use for, and the
 service that terminates the request enforces its own cap with `[RequestSizeLimit]`.
 
 The edge limiter's own numbers are configuration: 120 requests per 60 second window per client IP, a
 replica-wide concurrency ceiling of 200, and `/hubs` on the bypass list because a SignalR connection is
 long-lived and its negotiate/reconnect traffic must not be throttled (defaults in
-`MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs:60, 64, 74`); health probes and
+`MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs:62, 66, 76`); health probes and
 `/.well-known` are always exempt (Program.cs:84-88). The `auth-tight` route policy is 30 requests per
 60 seconds partitioned on client IP with no queue, declared in the `MmcaGateway` section of
 `appsettings.json`.
@@ -1789,12 +1823,12 @@ long-lived and its negotiate/reconnect traffic must not be throttled (defaults i
 A trusted-caller path exists for the same shared-IP problem the `auth-tight` split solves from the
 other side: every server-side call the UI container makes to this gateway, the SSR session refresh above
 all, leaves from that container's single address. `GatewayRateLimiting:TrustedCallerHeaderName` names
-the header (default `X-Internal-Caller-Key`, GatewayRateLimitingSettings.cs:128) and **only** the name;
+the header (default `X-Internal-Caller-Key`, GatewayRateLimitingSettings.cs:130) and **only** the name;
 the secret arrives as `GatewayRateLimiting__TrustedCallerSecret` from Key Vault, never from checked-in
-configuration (GatewayRateLimitingSettings.cs:148, 156). A request that proves the secret is **not**
+configuration (GatewayRateLimitingSettings.cs:150, 158). A request that proves the secret is **not**
 exempt by default: `TrustedCallerMode.PerVisitor`, the default, still counts it against the end visitor,
 and `TrustedCallerMode.Exempt` is the opt-in that exempts every trusted-caller request
-(GatewayRateLimitingSettings.cs:159-166; `MMCA.ADC/infra/OPERATIONS.md:768-775`).
+(GatewayRateLimitingSettings.cs:161-168; `MMCA.ADC/infra/OPERATIONS.md:842-849`).
 
 The two health paths are cached rather than exempted-and-uncached. `/health` and `/health/ready` are
 anonymous and unconditionally exempt from both limiters (which ADR-088 requires so a flood cannot
@@ -1822,8 +1856,8 @@ so the availability web test polling `/health` still alerts on a downstream outa
 the service that failed (GatewayHealthCheckExtensions.cs:129-132).
 
 Production points the platform's readiness probe at `/alive` as well. The gateway container app probes
-`/alive` for startup, liveness **and** readiness, all on port 8080 (`MMCA.ADC/infra/main.bicep:3615-3646`),
-and the comment on the readiness entry records why (main.bicep:3631-3637): `/alive` makes no downstream
+`/alive` for startup, liveness **and** readiness, all on port 8080 (`MMCA.ADC/infra/main.bicep:3622-3653`),
+and the comment on the readiness entry records why (main.bicep:3638-3644): `/alive` makes no downstream
 request, so a 30 second probe never keeps an idle service replica off the Container Apps idle rate, and
 because the downstream checks sit outside `/health/ready`, one failed downstream never marks the
 **only** gateway replica unready and takes the whole site down, healthy routes included. The full
@@ -1845,7 +1879,7 @@ attempts, the per-request `System.Net.Http.HttpClient` logs for the `gateway-dow
 the YARP health monitor, `Yarp.ReverseProxy.Health`) write a line per probe for traffic no user made, so
 they sit at `Warning` while YARP's own request-routing lines stay at `Information` (appsettings.json:6,
 13). Production goes one step further and caps YARP too: the Bicep sets `Logging__LogLevel__Yarp=Warning`
-on the gateway container and no other host (main.bicep:352-361, 3559), because at `Information` YARP writes two lines per
+on the gateway container and no other host (main.bicep:358-367, 3566), because at `Information` YARP writes two lines per
 proxied request that Container Apps ships to Log Analytics, measured at about 177k lines and 77 MB a week,
 the largest console-log stream in the workspace and all of it already recorded as `AppRequests` and
 `AppDependencies`. `Warning` keeps the forwarder's error lines, so a failed proxy hop still logs.
@@ -1893,19 +1927,19 @@ SQL Server container health
             |- Conference Service (WaitFor: conferenceDb, broker, redis, mailDev,
             |    identity via JWKS; gate: h2c /alive)
             |    |- Engagement Service (WaitFor: engagementDb, broker, redis, mailDev,
-            |         conferenceService, identityService explicit at Program.cs:272 and
+            |         conferenceService, identityService explicit at Program.cs:274 and
             |         again via JWKS; gate: h2c /alive)
             |- Notification Service (WaitFor: notificationDb, broker, redis, mailDev,
-                 identityService explicit at Program.cs:266 and again via JWKS;
+                 identityService explicit at Program.cs:268 and again via JWKS;
                  gate: stock HTTP/1.1 /alive)
                  |- Gateway (WaitFor: all four services; gate: stock /alive, never /health/ready)
                       |- UI (WaitFor: gateway + all four services; gate: /health/ready)
 ```
 
 Six edges deliberately carry a `WithReference` with no `WaitFor`: Conference to Engagement (the reverse
-half of the bidirectional gRPC pair, Program.cs:275), Engagement to Notification (fire-and-forget live
-channel, Program.cs:283), Identity to Engagement, Notification and Conference (the export aggregation,
-Program.cs:293-294, 299), and Notification to Conference (the live-channel join gate, Program.cs:307).
+half of the bidirectional gRPC pair, Program.cs:279), Engagement to Notification (fire-and-forget live
+channel, Program.cs:287), Identity to Engagement, Notification and Conference (the export aggregation,
+Program.cs:297-298, 303), and Notification to Conference (the live-channel join gate, Program.cs:311).
 Each would close a cycle against a wait that already exists in the other direction, or join the
 Conference-Engagement pair in one. All six retry via the gRPC resilience pipeline until the peer is ready.
 
@@ -1916,20 +1950,33 @@ Conference-Engagement pair in one. All six retry via the gRPC resilience pipelin
 Everything above is composition code, and composition code has a specific blind spot: a renamed
 resource, a reference that no longer resolves, a `WaitFor` cycle, or a data source that stopped being
 injected is invisible to `dotnet build` and to every in-process test tier, because those tiers boot hosts
-directly through `WebApplicationFactory` and bypass the orchestration. Two places run the orchestration
+directly through `WebApplicationFactory` and bypass the orchestration. Three places run the orchestration
 for real. The framework owns the test base: MMCA.Common's `apphost-testing` job boots a sample AppHost
-through `Aspire.Hosting.Testing` and is blocking in Common's CI, though not a required merge check
+through `Aspire.Hosting.Testing` and is both blocking and a required merge check
 (`MMCA.Common/.github/workflows/ci.yml:1494-1514`; the base is
 [ADR-117](https://ivanball.github.io/docs/adr/117-apphost-integration-test-base.html)). And ADC's
 `e2e.yml` starts this AppHost for every Playwright run (`MMCA.ADC/.github/workflows/e2e.yml:283`, after the Aspire CLI install through MMCA.Common's `aspire-cli` composite action at e2e.yml:228; the step sets `ASPIRE_SUPPRESS_CLI_RUN_HOOK=true` so Aspire 17's run hook does not turn that `dotnet run -c Release --no-build` into an `aspire run` that drops `-c Release` and starts a never-built `bin/Debug`, e2e.yml:293-295), so a
 wiring break surfaces as a failed stack start or a red browser suite: on the deploy path through the
 chromium `e2e-gate` on a UI diff (`MMCA.ADC/.github/workflows/deploy.yml:1306-1324`), and on the scheduled
-firefox and webkit legs. ADC carries no AppHost test project of its own.
+firefox and webkit legs.
+
+The third place is ADC's own **AppHost outage tier**, `apphost-tests.yml`. It boots this AppHost through
+Aspire's testing builder on throwaway session-lifetime containers, stops Redis and then RabbitMQ, and asserts
+what Notification's `/health`, `/health/ready` and `/alive` answer while each is down and after it is back
+(`MMCA.ADC/.github/workflows/apphost-tests.yml:3-8`; `MMCA.ADC/Tests/Integration/MMCA.ADC.AppHost.OutageTests/AdcDependencyOutageTests.cs:22`). That is the
+liveness-versus-readiness split this chapter keeps returning to, tested against a real outage rather than a
+mocked check. There is no SQL Server scenario, because a restarted SQL Server container comes back empty and
+the services migrate only at start. It runs on dispatch, weekly on Tuesdays, and on pull requests that touch
+the AppHost, the services, the tier itself or the package versions (apphost-tests.yml:15-25), and it is
+deliberately not a required check and not a deploy gate (apphost-tests.yml:10-13). The test project sits outside the
+solution and both filters, and without its opt-in variable, Docker or a development certificate every test
+skips with the reason, so an ordinary test run never starts containers.
 
 [Rubric §14, Testability and Test Strategy] assesses whether the test suite covers the risks the system
 actually carries. An orchestration file is a genuine failure surface with no compiler covering it, and the
 answer here is proportionate: the framework proves the shared test base once, and the consumer's
-composition is proven by the suite that has to boot it anyway.
+composition is proven by the suite that has to boot it anyway, with a narrow outage tier for the one thing a
+healthy boot cannot show.
 
 ---
 
@@ -1937,14 +1984,14 @@ composition is proven by the suite that has to boot it anyway.
 
 | Category | Where primarily embodied |
 |---|---|
-| §7 Microservices Architecture | `WithReference` declared only for real call edges, so the gRPC topology reads as code (AppHost Program.cs:250-307); the gateway as the only component that knows the service topology on behalf of clients; identical extraction boundaries (gRPC contracts, broker interfaces, JWKS discovery) locally and in Azure |
-| §11 Security | The GitHub Packages token as a BuildKit secret in all six Dockerfiles (Gateway.Dockerfile:34-36, 55-57), and the non-root `USER $APP_UID` final stage (Gateway.Dockerfile:108); JWKS discovery with no shared symmetric secret, routed through the gateway locally and issuer-pinned from the same resource (Program.cs:365-384); `AddAzureKeyVaultConfiguration` and `AddAzureDataProtection` as single framework calls gated on configuration keys absent locally; the hardened default CSP baseline (SecurityHeaders.cs:53-55) |
-| §12 Performance & Scalability | The ACA-tuned `SocketsHttpHandler` (`MMCA.Common.Aspire/Extensions.cs:78-86`) and the OIDC metadata warm-up task, both aimed at Consumption-plan cold starts and idle-replica penalties; ReadyToRun publish on the five non-UI images |
-| §13 Observability & Operability | Dual OTLP / Azure Monitor export from one binary (Extensions.Telemetry.cs:195-204); eleven MMCA.Common meters registered by literal name from one `FrameworkMeterNames` list (Extensions.Telemetry.cs:61-74, 331); probe-trace filtering that raises the signal ratio of `AppRequests` rather than only cutting volume |
-| §14 Testability & Test Strategy | `AppHostBicepParityTests` (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/AppHostBicepParityTests.cs:11`) subclasses MMCA.Common's `AppHostBicepParityTestsBase`, which reads the AppHost `Program.cs` and `infra/main.bicep` as text, without booting the stack, and fails when a `WithReference` edge has no matching `services__` entry in Bicep or a Bicep entry has no matching edge (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/ServiceDiscovery/AppHostBicepParityTestsBase.cs:75`, AppHostBicepParityTestsBase.cs:99); ADC exempts only the one UI-to-gateway edge (`ui->gateway`), with a stated reason (AppHostBicepParityTests.cs:26-30), and a blank reason fails the test (AppHostBicepParityTestsBase.cs:89-90), which pins the one failure surface no compiler covers; the booted composition is exercised by `e2e.yml`, and ADC carries no AppHost test project of its own |
+| §7 Microservices Architecture | `WithReference` declared only for real call edges, so the gRPC topology reads as code (AppHost Program.cs:252-311); the gateway as the only component that knows the service topology on behalf of clients; identical extraction boundaries (gRPC contracts, broker interfaces, JWKS discovery) locally and in Azure |
+| §11 Security | The GitHub Packages token as a BuildKit secret in all six Dockerfiles (Gateway.Dockerfile:34-36, 55-57), and the non-root `USER $APP_UID` final stage (Gateway.Dockerfile:108); JWKS discovery with no shared symmetric secret, routed through the gateway locally and issuer-pinned from the same resource (Program.cs:369-388); `AddAzureKeyVaultConfiguration` and `AddAzureDataProtection` as single framework calls gated on configuration keys absent locally; the hardened default CSP baseline (SecurityHeaders.cs:53-55) |
+| §12 Performance & Scalability | The ACA-tuned `SocketsHttpHandler` (`MMCA.Common.Aspire/Extensions.cs:93-103`) and the OIDC metadata warm-up task, both aimed at Consumption-plan cold starts and idle-replica penalties; ReadyToRun publish on the five non-UI images |
+| §13 Observability & Operability | Dual OTLP / Azure Monitor export from one binary (Extensions.Telemetry.cs:217-226); thirteen MMCA.Common meters registered by literal name from one `FrameworkMeterNames` list (Extensions.Telemetry.cs:59-74, 353); probe-trace filtering that raises the signal ratio of `AppRequests` rather than only cutting volume |
+| §14 Testability & Test Strategy | `AppHostBicepParityTests` (`MMCA.ADC/Tests/Hosts/MMCA.ADC.Gateway.Tests/AppHostBicepParityTests.cs:11`) subclasses MMCA.Common's `AppHostBicepParityTestsBase`, which reads the AppHost `Program.cs` and `infra/main.bicep` as text, without booting the stack, and fails when a `WithReference` edge has no matching `services__` entry in Bicep or a Bicep entry has no matching edge (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/ServiceDiscovery/AppHostBicepParityTestsBase.cs:75`, AppHostBicepParityTestsBase.cs:99); ADC exempts only the one UI-to-gateway edge (`ui->gateway`), with a stated reason (AppHostBicepParityTests.cs:26-30), and a blank reason fails the test (AppHostBicepParityTestsBase.cs:89-90), which pins the one failure surface no compiler covers; the booted composition is exercised by `e2e.yml`, and its behavior under a Redis or RabbitMQ outage by the opt-in `apphost-tests.yml` tier |
 | §17 DevOps & Deployment | Persistent container lifetimes shared by the inner loop and the Aspire-driven E2E CI run; one Dockerfile per deployable behind the six-way `build-images` matrix with per-image dirty gating (`deploy.yml:1537-1556`); the parity table's environment-driven local-to-cloud mapping |
-| §29 Resilience & Business Continuity | The liveness-versus-readiness split on every startup gate (Program.cs:323-359), including the gateway's `/alive` gate that avoids the readiness-aggregate wedge; `WithReference` without `WaitFor` on the six cycle-closing edges, absorbed by the gRPC resilience pipeline; `"optional"`-tagged dependency checks that keep a degradation partial |
-| §31 Cost / FinOps | The five telemetry knobs, the Live Metrics switch (main.bicep:388-396) and the metric export interval; `OutboxPollFilterProcessor` and `ProbeTelemetryFilterProcessor` suppressing the two highest-volume classes of span nobody asked for; the gateway's probe-log trim (Gateway/appsettings.json:2-16) and its production-only YARP log floor (main.bicep:352-361, 3559); the 30 s readiness cadence in the ACA probe block (main.bicep:2925-2930); the gateway's YARP active probe switched off (Gateway/appsettings.json:51-54) and its readiness probe on `/alive` rather than the downstream fan-out (main.bicep:3631-3646) |
+| §29 Resilience & Business Continuity | The liveness-versus-readiness split on every startup gate (Program.cs:327-363), including the gateway's `/alive` gate that avoids the readiness-aggregate wedge; `WithReference` without `WaitFor` on the six cycle-closing edges, absorbed by the gRPC resilience pipeline; `"optional"`-tagged dependency checks that keep a degradation partial |
+| §31 Cost / FinOps | The five telemetry knobs, the Live Metrics switch (main.bicep:394-402) and the metric export interval; `OutboxPollFilterProcessor` and `ProbeTelemetryFilterProcessor` suppressing the two highest-volume classes of span nobody asked for; the gateway's probe-log trim (Gateway/appsettings.json:2-16) and its production-only YARP log floor (main.bicep:358-367, 3566); the 30 s readiness cadence in the ACA probe block (main.bicep:2932-2937); the gateway's YARP active probe switched off (Gateway/appsettings.json:51-54) and its readiness probe on `/alive` rather than the downstream fan-out (main.bicep:3638-3653) |
 | §32 Dependency & Supply-Chain | Digest-pinned `aspnet` and `sdk` base images in all six Dockerfiles (Gateway.Dockerfile:16, 18, 28); `--locked-mode` restore in all six (Gateway.Dockerfile:57, UI.Web.Dockerfile:65); deploy by digest, pinned per image in `build-images` and refused when missing (`deploy.yml:1659-1696, 1893-1910`); the per-image Trivy scan of that same digest, a deploy gate on any fixable CRITICAL/HIGH finding (`deploy.yml:1706-1724`) |
 | §33 Developer Experience | One command brings up six processes and four containers with no Compose file and no hand-set environment variables; the `ADC_BROKER=servicebus` parity opt-in that is paid for only when needed |
 
@@ -1953,7 +2000,7 @@ composition is proven by the suite that has to boot it anyway.
 ## Not determinable from source
 
 - The specific integration events that flow over the broker (`UserRegistered`, `SpeakerLinkedToUser`,
-  `SpeakerUnlinkedFromUser`) are cited from AppHost inline comments (Program.cs:50-57, 168-177), not from
+  `SpeakerUnlinkedFromUser`) are cited from AppHost inline comments (Program.cs:50-57, 169-178), not from
   the handler implementations. The comments name the publisher and consumer handler on each side; whether
   those handlers still match the comment is a question for the messaging chapter, not this one.
 - The headless-AppHost stall is an operational fact recorded in `MMCA.ADC/CLAUDE.md` and the workspace
@@ -1965,9 +2012,9 @@ composition is proven by the suite that has to boot it anyway.
 - Every ingestion figure quoted in the cost sections (roughly 65% of AppMetrics, about 290 MB of a
   500 MB daily stream, 100% of `AppRequests` rows from probes, the ASP.NET Core meter family at 73% of
   ingestion, Live Metrics holding 64% of vCPU-seconds on the active rate, the YARP forwarder's roughly 177k console lines a week) comes from the inline comment that records the measurement, not from a workspace query this
-  chapter ran: `MMCA.ADC/infra/main.bicep:352-357`, `363-369`, `379-382` and `388-392`,
+  chapter ran: `MMCA.ADC/infra/main.bicep:358-363`, `369-375`, `385-388` and `394-398`,
   and `MMCA.Common.Aspire/Telemetry/ProbeTelemetryFilter.cs:8-11`.
 - That the `AtlDevCon` database is actually gone from the Azure SQL server is asserted by the template's
-  comment (main.bicep:1535-1541), which is explicit that Incremental-mode Bicep never deleted it and an
+  comment (main.bicep:1541-1547), which is explicit that Incremental-mode Bicep never deleted it and an
   operator did, after the template stopped declaring it. The template can only prove the declaration is
   absent, not the server's current state.

@@ -3,20 +3,20 @@
 Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file under
 `MMCA.Common/Source`, `MMCA.Common/Tests`, `MMCA.ADC/Source`, `MMCA.ADC/Tests`.
 
-- Files scanned: **6326** (in-scope **6103**, generated/excluded **223**)
-- Type declaration rows (including partial-class fragments): **9162**
-- Distinct type nodes (partials collapsed): **8863**
+- Files scanned: **6340** (in-scope **6115**, generated/excluded **225**)
+- Type declaration rows (including partial-class fragments): **9189**
+- Distinct type nodes (partials collapsed): **8885**
 - `extension(T)` blocks: **155**
-- Source HEADs: MMCA.Common `3e329abf`, MMCA.ADC `28fca7509`
+- Source HEADs: MMCA.Common `d989be7a`, MMCA.ADC `b47fd7e5d`
 
 ## Counts by kind
 
 | Kind | Count (declarations) |
 |------|------|
-| class | 7466 |
-| record | 1168 |
+| class | 7490 |
+| record | 1170 |
 | interface | 359 |
-| enum | 94 |
+| enum | 95 |
 | record struct | 70 |
 | struct | 3 |
 | delegate | 2 |
@@ -42,14 +42,14 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | MMCA.ADC.Conference.Service | 6 |
 | MMCA.ADC.Conference.Shared | 69 |
 | MMCA.ADC.Conference.Shared.Tests | 8 |
-| MMCA.ADC.Conference.UI | 172 |
-| MMCA.ADC.Conference.UI.Tests | 179 |
+| MMCA.ADC.Conference.UI | 171 |
+| MMCA.ADC.Conference.UI.Tests | 181 |
 | MMCA.ADC.CrossService.IntegrationTests | 13 |
 | MMCA.ADC.E2E.Tests | 126 |
 | MMCA.ADC.Engagement.API | 18 |
 | MMCA.ADC.Engagement.API.Tests | 18 |
 | MMCA.ADC.Engagement.Application | 178 |
-| MMCA.ADC.Engagement.Application.Tests | 100 |
+| MMCA.ADC.Engagement.Application.Tests | 101 |
 | MMCA.ADC.Engagement.Contracts | 5 |
 | MMCA.ADC.Engagement.Domain | 31 |
 | MMCA.ADC.Engagement.Domain.Tests | 14 |
@@ -60,7 +60,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | MMCA.ADC.Engagement.Shared | 104 |
 | MMCA.ADC.Engagement.Shared.Tests | 7 |
 | MMCA.ADC.Engagement.UI | 93 |
-| MMCA.ADC.Engagement.UI.Tests | 88 |
+| MMCA.ADC.Engagement.UI.Tests | 90 |
 | MMCA.ADC.Gateway.Tests | 11 |
 | MMCA.ADC.Identity.API | 24 |
 | MMCA.ADC.Identity.API.Tests | 18 |
@@ -76,7 +76,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | MMCA.ADC.Identity.Shared | 29 |
 | MMCA.ADC.Identity.Shared.Tests | 2 |
 | MMCA.ADC.Identity.UI | 13 |
-| MMCA.ADC.Identity.UI.Tests | 29 |
+| MMCA.ADC.Identity.UI.Tests | 30 |
 | MMCA.ADC.Notification.API | 2 |
 | MMCA.ADC.Notification.API.Tests | 1 |
 | MMCA.ADC.Notification.Application | 3 |
@@ -95,10 +95,10 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | MMCA.Common.AI.Testing | 10 |
 | MMCA.Common.AI.Tests | 54 |
 | MMCA.Common.API | 167 |
-| MMCA.Common.API.Tests | 427 |
+| MMCA.Common.API.Tests | 429 |
 | MMCA.Common.Application | 403 |
 | MMCA.Common.Application.Tests | 624 |
-| MMCA.Common.Architecture.Tests | 660 |
+| MMCA.Common.Architecture.Tests | 663 |
 | MMCA.Common.Aspire | 51 |
 | MMCA.Common.Aspire.Hosting | 12 |
 | MMCA.Common.Aspire.Hosting.Tests | 17 |
@@ -111,7 +111,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | MMCA.Common.Azure.Startup | 4 |
 | MMCA.Common.Azure.Startup.Tests | 9 |
 | MMCA.Common.Azure.Tests | 34 |
-| MMCA.Common.Benchmarks | 7 |
+| MMCA.Common.Benchmarks | 15 |
 | MMCA.Common.Build | 15 |
 | MMCA.Common.Domain | 67 |
 | MMCA.Common.Domain.Tests | 84 |
@@ -151,13 +151,13 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | MMCA.Common.Testing.Tests | 62 |
 | MMCA.Common.Testing.UI | 34 |
 | MMCA.Common.Tests.Shared | 23 |
-| MMCA.Common.UI | 362 |
+| MMCA.Common.UI | 363 |
 | MMCA.Common.UI.E2E.Tests | 45 |
 | MMCA.Common.UI.Gallery | 14 |
 | MMCA.Common.UI.Maui | 49 |
-| MMCA.Common.UI.Tests | 483 |
+| MMCA.Common.UI.Tests | 484 |
 | MMCA.Common.UI.Web | 47 |
-| MMCA.Common.UI.Web.Tests | 63 |
+| MMCA.Common.UI.Web.Tests | 65 |
 
 ## Full inventory
 
@@ -1243,10 +1243,9 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `ADCHome` | class | MMCA.ADC.Conference.UI | `MMCA.ADC.Conference.UI.Pages.Home` | `MMCA.ADC.Conference.UI/Pages/Home/ADCHome.razor.cs:21` |
 | `ADCHomeContent` | class | MMCA.ADC.Conference.UI | `MMCA.ADC.Conference.UI.Pages.Home` | `MMCA.ADC.Conference.UI/Pages/Home/ADCHomeContent.cs:15` |
 | `ADCHomePageContent` | class | MMCA.ADC.Conference.UI | `MMCA.ADC.Conference.UI.Pages.Home` | `MMCA.ADC.Conference.UI/Pages/Home/ADCHomePageContent.cs:11` |
-| `ConferenceTrackInfo` | record | MMCA.ADC.Conference.UI | `MMCA.ADC.Conference.UI.Pages.Home` | `MMCA.ADC.Conference.UI/Pages/Home/ADCHomeContent.cs:90` |
-| `EventPhase` | enum | MMCA.ADC.Conference.UI | `MMCA.ADC.Conference.UI.Pages.Home` | `MMCA.ADC.Conference.UI/Pages/Home/ADCHome.razor.cs:90` |
-| `KeynoteSpeakerInfo` | record | MMCA.ADC.Conference.UI | `MMCA.ADC.Conference.UI.Pages.Home` | `MMCA.ADC.Conference.UI/Pages/Home/ADCHomeContent.cs:81` |
-| `PreConferenceWorkshopInfo` | record | MMCA.ADC.Conference.UI | `MMCA.ADC.Conference.UI.Pages.Home` | `MMCA.ADC.Conference.UI/Pages/Home/ADCHomeContent.cs:98` |
+| `ConferenceTrackInfo` | record | MMCA.ADC.Conference.UI | `MMCA.ADC.Conference.UI.Pages.Home` | `MMCA.ADC.Conference.UI/Pages/Home/ADCHomeContent.cs:69` |
+| `EventPhase` | enum | MMCA.ADC.Conference.UI | `MMCA.ADC.Conference.UI.Pages.Home` | `MMCA.ADC.Conference.UI/Pages/Home/ADCHome.razor.cs:76` |
+| `KeynoteSpeakerInfo` | record | MMCA.ADC.Conference.UI | `MMCA.ADC.Conference.UI.Pages.Home` | `MMCA.ADC.Conference.UI/Pages/Home/ADCHomeContent.cs:60` |
 | `PartnerCreate` | class | MMCA.ADC.Conference.UI | `MMCA.ADC.Conference.UI.Pages.Partners` | `MMCA.ADC.Conference.UI/Pages/Partners/PartnerCreate.razor.cs:15` |
 | `PartnerCreateModel` | class | MMCA.ADC.Conference.UI | `MMCA.ADC.Conference.UI.Pages.Partners` | `MMCA.ADC.Conference.UI/Pages/Partners/PartnerCreateModel.cs:10` |
 | `PartnerDetail` | class | MMCA.ADC.Conference.UI | `MMCA.ADC.Conference.UI.Pages.Partners` | `MMCA.ADC.Conference.UI/Pages/Partners/PartnerDetail.razor.cs:20` |
@@ -1422,16 +1421,18 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `LoadStates` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Events` | `MMCA.ADC.Conference.UI.Tests/Pages/Events/EventDetailTests.cs:246` |
 | `OrganizerEventFeedbackTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Feedback` | `MMCA.ADC.Conference.UI.Tests/Pages/Feedback/OrganizerEventFeedbackTests.cs:23` |
 | `OrganizerSessionFeedbackTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Feedback` | `MMCA.ADC.Conference.UI.Tests/Pages/Feedback/OrganizerSessionFeedbackTests.cs:24` |
-| `ADCHomeDisposalTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs:671` |
+| `ADCHomeDisposalTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs:558` |
+| `ADCHomeEventEndTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeEventEndTests.cs:21` |
 | `ADCHomeEventUnknownTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeEventUnknownTests.cs:20` |
 | `ADCHomeParallelLoadTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeParallelLoadTests.cs:20` |
-| `ADCHomePartnersTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs:368` |
-| `ADCHomeServiceDoubles` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs:723` |
-| `ADCHomeSponsorsTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs:461` |
-| `ADCHomeStaffEventListTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs:525` |
+| `ADCHomePartnersTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs:255` |
+| `ADCHomeServiceDoubles` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs:610` |
+| `ADCHomeSponsorsTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs:348` |
+| `ADCHomeStaffEventListTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs:412` |
 | `ADCHomeTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs:28` |
-| `ADCHomeTicketingPhaseTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs:228` |
-| `ADCHomeTicketingTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs:190` |
+| `ADCHomeTicketingPhaseTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs:145` |
+| `ADCHomeTicketingTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeTests.cs:111` |
+| `LaggingClock` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Home` | `MMCA.ADC.Conference.UI.Tests/Pages/Home/ADCHomeEventEndTests.cs:94` |
 | `LoadStates` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Partners` | `MMCA.ADC.Conference.UI.Tests/Pages/Partners/PartnerDetailTests.cs:104` |
 | `PartnerCreateTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Partners` | `MMCA.ADC.Conference.UI.Tests/Pages/Partners/PartnerCreateTests.cs:23` |
 | `PartnerDetailDeleteTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Partners` | `MMCA.ADC.Conference.UI.Tests/Pages/Partners/PartnerDetailDeleteTests.cs:20` |
@@ -1450,15 +1451,15 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `PublicActivityListDirectionsTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Activities` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Activities/PublicActivityListDirectionsTests.cs:20` |
 | `FixedTimeProvider` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionDetailLiveButtonTests.cs:223` |
 | `GatedCacheStore` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListRetryRaceTests.cs:243` |
-| `InMemoryCacheStore` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListEventsLoadFailedTests.cs:461` |
+| `InMemoryCacheStore` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListEventsLoadFailedTests.cs:568` |
 | `LoadStates` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionDetailTests.cs:569` |
-| `NoRecordsContentRecorder` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListEventsLoadFailedTests.cs:431` |
+| `NoRecordsContentRecorder` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListEventsLoadFailedTests.cs:538` |
 | `PendingTextToSpeechService` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionDetailTests.cs:500` |
 | `PublicSessionDetailBookmarkTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionDetailBookmarkTests.cs:29` |
 | `PublicSessionDetailLiveButtonTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionDetailLiveButtonTests.cs:34` |
 | `PublicSessionDetailTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionDetailTests.cs:30` |
 | `PublicSessionListEventFilterTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListEventFilterTests.cs:23` |
-| `PublicSessionListEventsLoadFailedTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListEventsLoadFailedTests.cs:30` |
+| `PublicSessionListEventsLoadFailedTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListEventsLoadFailedTests.cs:32` |
 | `PublicSessionListMyScheduleTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListMyScheduleTests.cs:28` |
 | `PublicSessionListPhoneRenderTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListMyScheduleTests.cs:357` |
 | `PublicSessionListPrerenderedEventsLoadFailedTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListPrerenderedEventsLoadFailedTests.cs:29` |
@@ -1467,7 +1468,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `PublicSessionListShortcutRedirectTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListMyScheduleTests.cs:495` |
 | `PublicSessionListSortTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListSortTests.cs:21` |
 | `PublicSessionListViewBookmarkTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListViewBookmarkTests.cs:23` |
-| `RecordingComponent` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListEventsLoadFailedTests.cs:439` |
+| `RecordingComponent` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListEventsLoadFailedTests.cs:546` |
 | `ServerLikeNavigationManager` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/PublicSessionListMyScheduleTests.cs:568` |
 | `SessionBookmarkButtonTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Sessions` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Sessions/SessionBookmarkButtonTests.cs:23` |
 | `LoadStates` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Public.Speakers` | `MMCA.ADC.Conference.UI.Tests/Pages/Public/Speakers/PublicSpeakerDetailTests.cs:209` |
@@ -1534,7 +1535,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `SpeakerEditModelTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Speakers` | `MMCA.ADC.Conference.UI.Tests/Pages/Speakers/SpeakerEditModelTests.cs:8` |
 | `SpeakerFormFieldsEmailInputTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Speakers` | `MMCA.ADC.Conference.UI.Tests/Pages/Speakers/SpeakerFormFieldsEmailInputTests.cs:16` |
 | `SpeakerFormModelEmailTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Speakers` | `MMCA.ADC.Conference.UI.Tests/Pages/Speakers/SpeakerFormModelEmailTests.cs:11` |
-| `SpeakerListPageTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Speakers` | `MMCA.ADC.Conference.UI.Tests/Pages/Speakers/SpeakerListPageTests.cs:18` |
+| `SpeakerListPageTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Speakers` | `MMCA.ADC.Conference.UI.Tests/Pages/Speakers/SpeakerListPageTests.cs:22` |
 | `SpeakerProfileEditModelTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Speakers` | `MMCA.ADC.Conference.UI.Tests/Pages/Speakers/SpeakerProfileEditModelTests.cs:11` |
 | `SpeakerQrTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Speakers` | `MMCA.ADC.Conference.UI.Tests/Pages/Speakers/SpeakerQrTests.cs:21` |
 | `SpeakerUserSearchTests` | class | MMCA.ADC.Conference.UI.Tests | `MMCA.ADC.Conference.UI.Tests.Pages.Speakers` | `MMCA.ADC.Conference.UI.Tests/Pages/Speakers/SpeakerUserSearchTests.cs:18` |
@@ -1663,7 +1664,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `OrganizerSpeakerManagementTests` | class | MMCA.ADC.E2E.Tests | `MMCA.ADC.E2E.Tests.Workflows.Conference.Organizer` | `MMCA.ADC.E2E.Tests/Workflows/Conference/Organizer/OrganizerSpeakerManagementTests.cs:10` |
 | `OrganizerSponsorManagementTests` | class | MMCA.ADC.E2E.Tests | `MMCA.ADC.E2E.Tests.Workflows.Conference.Organizer` | `MMCA.ADC.E2E.Tests/Workflows/Conference/Organizer/OrganizerSponsorManagementTests.cs:13` |
 | `FeaturedEvent` | record | MMCA.ADC.E2E.Tests | `MMCA.ADC.E2E.Tests.Workflows.Conference.Public` | `MMCA.ADC.E2E.Tests/Workflows/Conference/Public/PublicBrowseTests.cs:435` |
-| `HomeTicketingTests` | class | MMCA.ADC.E2E.Tests | `MMCA.ADC.E2E.Tests.Workflows.Conference.Public` | `MMCA.ADC.E2E.Tests/Workflows/Conference/Public/HomeTicketingTests.cs:19` |
+| `HomeTicketingTests` | class | MMCA.ADC.E2E.Tests | `MMCA.ADC.E2E.Tests.Workflows.Conference.Public` | `MMCA.ADC.E2E.Tests/Workflows/Conference/Public/HomeTicketingTests.cs:18` |
 | `InstallableWebAppTests` | class | MMCA.ADC.E2E.Tests | `MMCA.ADC.E2E.Tests.Workflows.Conference.Public` | `MMCA.ADC.E2E.Tests/Workflows/Conference/Public/InstallableWebAppTests.cs:13` |
 | `PhoneViewportTests` | class | MMCA.ADC.E2E.Tests | `MMCA.ADC.E2E.Tests.Workflows.Conference.Public` | `MMCA.ADC.E2E.Tests/Workflows/Conference/Public/PhoneViewportTests.cs:18` |
 | `PublicActivitiesTests` | class | MMCA.ADC.E2E.Tests | `MMCA.ADC.E2E.Tests.Workflows.Conference.Public` | `MMCA.ADC.E2E.Tests/Workflows/Conference/Public/PublicActivitiesTests.cs:17` |
@@ -1716,7 +1717,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `TicketRosterImportController` | class | MMCA.ADC.Engagement.API | `MMCA.ADC.Engagement.API.Controllers` | `MMCA.ADC.Engagement.API/Controllers/TicketRosterImportController.cs:36` |
 | `TicketsController` | class | MMCA.ADC.Engagement.API | `MMCA.ADC.Engagement.API.Controllers` | `MMCA.ADC.Engagement.API/Controllers/TicketsController.cs:47` |
 | `TicketClaimRateLimiting` | class | MMCA.ADC.Engagement.API | `MMCA.ADC.Engagement.API.RateLimiting` | `MMCA.ADC.Engagement.API/RateLimiting/TicketClaimRateLimiting.cs:30` |
-| `TicketClaimRateLimitPolicy` | class | MMCA.ADC.Engagement.API | `MMCA.ADC.Engagement.API.RateLimiting` | `MMCA.ADC.Engagement.API/RateLimiting/TicketClaimRateLimitPolicy.cs:39` |
+| `TicketClaimRateLimitPolicy` | class | MMCA.ADC.Engagement.API | `MMCA.ADC.Engagement.API.RateLimiting` | `MMCA.ADC.Engagement.API/RateLimiting/TicketClaimRateLimitPolicy.cs:42` |
 | `EngagementErrorResources` | class | MMCA.ADC.Engagement.API | `MMCA.ADC.Engagement.API.Resources` | `MMCA.ADC.Engagement.API/Resources/EngagementErrorResources.cs:9` |
 | `EngagementModuleTests` | class | MMCA.ADC.Engagement.API.Tests | `MMCA.ADC.Engagement.API.Tests` | `MMCA.ADC.Engagement.API.Tests/EngagementModuleTests.cs:5` |
 | `EngagementPermissionGrantsTests` | class | MMCA.ADC.Engagement.API.Tests | `MMCA.ADC.Engagement.API.Tests.Authorization` | `MMCA.ADC.Engagement.API.Tests/Authorization/EngagementPermissionGrantsTests.cs:22` |
@@ -1740,7 +1741,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `TicketsControllerTests` | class | MMCA.ADC.Engagement.API.Tests | `MMCA.ADC.Engagement.API.Tests.Controllers` | `MMCA.ADC.Engagement.API.Tests/Controllers/TicketsControllerTests.cs:30` |
 | `LiveManageAuthorization` | class | MMCA.ADC.Engagement.API.Tests | `MMCA.ADC.Engagement.API.Tests.Helpers` | `MMCA.ADC.Engagement.API.Tests/Helpers/LiveManageAuthorization.cs:14` |
 | `EngagementErrorResourcesTests` | class | MMCA.ADC.Engagement.API.Tests | `MMCA.ADC.Engagement.API.Tests.Localization` | `MMCA.ADC.Engagement.API.Tests/Localization/EngagementErrorResourcesTests.cs:15` |
-| `TicketClaimRateLimitingPipelineTests` | class | MMCA.ADC.Engagement.API.Tests | `MMCA.ADC.Engagement.API.Tests.RateLimiting` | `MMCA.ADC.Engagement.API.Tests/RateLimiting/TicketClaimRateLimitingPipelineTests.cs:28` |
+| `TicketClaimRateLimitingPipelineTests` | class | MMCA.ADC.Engagement.API.Tests | `MMCA.ADC.Engagement.API.Tests.RateLimiting` | `MMCA.ADC.Engagement.API.Tests/RateLimiting/TicketClaimRateLimitingPipelineTests.cs:49` |
 | `TicketClaimRateLimitingTests` | class | MMCA.ADC.Engagement.API.Tests | `MMCA.ADC.Engagement.API.Tests.RateLimiting` | `MMCA.ADC.Engagement.API.Tests/RateLimiting/TicketClaimRateLimitingTests.cs:15` |
 | `AssemblyReference` | class | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application` | `MMCA.ADC.Engagement.Application/AssemblyReference.cs:5` |
 | `ClassReference` | class | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application` | `MMCA.ADC.Engagement.Application/AssemblyReference.cs:11` |
@@ -1872,7 +1873,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `Activity` | record | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/GetEngagementInsightsHandler.cs:553` |
 | `AdoptionCell` | record | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/GetRosterInsightsHandler.cs:395` |
 | `ArrivalCells` | record | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/GetEngagementInsightsHandler.cs:504` |
-| `Cell` | class | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/InsightSuppression.cs:120` |
+| `Cell` | class | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/InsightSuppression.cs:129` |
 | `EngagementCells` | record | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/GetEngagementInsightsHandler.cs:384` |
 | `EventCheckInRow` | record | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/GetEngagementInsightsHandler.cs:543` |
 | `EventClock` | record | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/EventClock.cs:26` |
@@ -1882,7 +1883,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `GetRosterInsightsHandler` | class | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/GetRosterInsightsHandler.cs:34` |
 | `GetRosterInsightsQuery` | record | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/GetRosterInsightsQuery.cs:8` |
 | `Holders` | record | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/GetEngagementInsightsHandler.cs:548` |
-| `InsightSuppression` | class | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/InsightSuppression.cs:37` |
+| `InsightSuppression` | class | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/InsightSuppression.cs:45` |
 | `NameComparer` | class | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/GetRosterInsightsHandler.cs:404` |
 | `OrderTally` | record | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/GetRosterInsightsHandler.cs:398` |
 | `PersonalWebmailDomains` | class | MMCA.ADC.Engagement.Application | `MMCA.ADC.Engagement.Application.Tickets.UseCases.GetTicketInsights` | `MMCA.ADC.Engagement.Application/Tickets/UseCases/GetTicketInsights/PersonalWebmailDomains.cs:10` |
@@ -2022,6 +2023,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `GetTicketRosterImportHandlerTests` | class | MMCA.ADC.Engagement.Application.Tests | `MMCA.ADC.Engagement.Application.Tests.Tickets.UseCases.RosterImports` | `MMCA.ADC.Engagement.Application.Tests/Tickets/UseCases/RosterImports/GetTicketRosterImportHandlerTests.cs:13` |
 | `ProcessTicketRosterImportHandlerTests` | class | MMCA.ADC.Engagement.Application.Tests | `MMCA.ADC.Engagement.Application.Tests.Tickets.UseCases.RosterImports` | `MMCA.ADC.Engagement.Application.Tests/Tickets/UseCases/RosterImports/ProcessTicketRosterImportHandlerTests.cs:29` |
 | `StartTicketRosterImportHandlerTests` | class | MMCA.ADC.Engagement.Application.Tests | `MMCA.ADC.Engagement.Application.Tests.Tickets.UseCases.RosterImports` | `MMCA.ADC.Engagement.Application.Tests/Tickets/UseCases/RosterImports/StartTicketRosterImportHandlerTests.cs:24` |
+| `StateCapturingLogger` | class | MMCA.ADC.Engagement.Application.Tests | `MMCA.ADC.Engagement.Application.Tests.Tickets.UseCases.RosterImports` | `MMCA.ADC.Engagement.Application.Tests/Tickets/UseCases/RosterImports/ExpireTicketRosterImportHandlerTests.cs:132` |
 | `TicketValidatorTests` | class | MMCA.ADC.Engagement.Application.Tests | `MMCA.ADC.Engagement.Application.Tests.Tickets.Validation` | `MMCA.ADC.Engagement.Application.Tests/Tickets/Validation/TicketValidatorTests.cs:12` |
 | `UserSessionBookmarkCacheEvictionHandlerTests` | class | MMCA.ADC.Engagement.Application.Tests | `MMCA.ADC.Engagement.Application.Tests.UserSessionBookmarks.DomainEventHandlers` | `MMCA.ADC.Engagement.Application.Tests/UserSessionBookmarks/DomainEventHandlers/UserSessionBookmarkCacheEvictionHandlerTests.cs:15` |
 | `UserSessionBookmarkDTOMapperTests` | class | MMCA.ADC.Engagement.Application.Tests | `MMCA.ADC.Engagement.Application.Tests.UserSessionBookmarks.DTOs` | `MMCA.ADC.Engagement.Application.Tests/UserSessionBookmarks/DTOs/UserSessionBookmarkDTOMapperTests.cs:7` |
@@ -2030,7 +2032,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `CreateBookmarkHandlerTests` | class | MMCA.ADC.Engagement.Application.Tests | `MMCA.ADC.Engagement.Application.Tests.UserSessionBookmarks.UseCases` | `MMCA.ADC.Engagement.Application.Tests/UserSessionBookmarks/UseCases/CreateBookmarkHandlerTests.cs:16` |
 | `GetBookmarkedSessionIdsHandlerTests` | class | MMCA.ADC.Engagement.Application.Tests | `MMCA.ADC.Engagement.Application.Tests.UserSessionBookmarks.UseCases` | `MMCA.ADC.Engagement.Application.Tests/UserSessionBookmarks/UseCases/GetBookmarkedSessionIdsHandlerTests.cs:9` |
 | `GetUserBookmarksHandlerTests` | class | MMCA.ADC.Engagement.Application.Tests | `MMCA.ADC.Engagement.Application.Tests.UserSessionBookmarks.UseCases` | `MMCA.ADC.Engagement.Application.Tests/UserSessionBookmarks/UseCases/GetUserBookmarksHandlerTests.cs:15` |
-| `HandlerMocks` | record | MMCA.ADC.Engagement.Application.Tests | `MMCA.ADC.Engagement.Application.Tests.UserSessionBookmarks.UseCases` | `MMCA.ADC.Engagement.Application.Tests/UserSessionBookmarks/UseCases/CreateBookmarkHandlerTests.cs:160` |
+| `HandlerMocks` | record | MMCA.ADC.Engagement.Application.Tests | `MMCA.ADC.Engagement.Application.Tests.UserSessionBookmarks.UseCases` | `MMCA.ADC.Engagement.Application.Tests/UserSessionBookmarks/UseCases/CreateBookmarkHandlerTests.cs:202` |
 | `HandlerMocks` | record | MMCA.ADC.Engagement.Application.Tests | `MMCA.ADC.Engagement.Application.Tests.UserSessionBookmarks.UseCases` | `MMCA.ADC.Engagement.Application.Tests/UserSessionBookmarks/UseCases/GetUserBookmarksHandlerTests.cs:24` |
 | `CreateBookmarkRequestValidatorTests` | class | MMCA.ADC.Engagement.Application.Tests | `MMCA.ADC.Engagement.Application.Tests.UserSessionBookmarks.Validation` | `MMCA.ADC.Engagement.Application.Tests/UserSessionBookmarks/Validation/CreateBookmarkRequestValidatorTests.cs:7` |
 | `BookmarkCountServiceGrpcAdapter` | class | MMCA.ADC.Engagement.Contracts | `MMCA.ADC.Engagement.Contracts` | `MMCA.ADC.Engagement.Contracts/BookmarkCountServiceGrpcAdapter.cs:14` |
@@ -2290,12 +2292,14 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `FeedbackAnswerModel` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Pages.Feedback` | `MMCA.ADC.Engagement.UI/Pages/Feedback/FeedbackAnswerModel.cs:26` |
 | `FeedbackAnswers<TAnswerId>` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Pages.Feedback` | `MMCA.ADC.Engagement.UI/Pages/Feedback/FeedbackAnswers.cs:15` |
 | `SessionFeedback` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Pages.Feedback` | `MMCA.ADC.Engagement.UI/Pages/Feedback/SessionFeedback.razor.cs:16` |
+| `HappeningNow` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Pages.HappeningNow` | `MMCA.ADC.Engagement.UI/Pages/HappeningNow/HappeningNow.Loading.cs:9` |
 | `HappeningNow` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Pages.HappeningNow` | `MMCA.ADC.Engagement.UI/Pages/HappeningNow/HappeningNow.razor.cs:26` |
 | `HappeningNow` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Pages.HappeningNow` | `MMCA.ADC.Engagement.UI/Pages/HappeningNow/HappeningNow.Reloads.cs:6` |
 | `PollManagementPanel` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Pages.HappeningNow` | `MMCA.ADC.Engagement.UI/Pages/HappeningNow/PollManagementPanel.razor.cs:21` |
 | `MyPoints` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Pages.Points` | `MMCA.ADC.Engagement.UI/Pages/Points/MyPoints.razor.cs:16` |
 | `OrganizerPointsOverview` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Pages.Points` | `MMCA.ADC.Engagement.UI/Pages/Points/OrganizerPointsOverview.razor.cs:19` |
 | `PresenterView` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Pages.SessionLive` | `MMCA.ADC.Engagement.UI/Pages/SessionLive/PresenterView.razor.cs:21` |
+| `SessionLive` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Pages.SessionLive` | `MMCA.ADC.Engagement.UI/Pages/SessionLive/SessionLive.Loading.cs:8` |
 | `SessionLive` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Pages.SessionLive` | `MMCA.ADC.Engagement.UI/Pages/SessionLive/SessionLive.razor.cs:30` |
 | `SessionLive` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Pages.SessionLive` | `MMCA.ADC.Engagement.UI/Pages/SessionLive/SessionLive.Reloads.cs:6` |
 | `SessionLiveModerationPanel` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Pages.SessionLive` | `MMCA.ADC.Engagement.UI/Pages/SessionLive/SessionLiveModerationPanel.razor.cs:22` |
@@ -2357,7 +2361,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `LiveChannelSubscription` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Services.SessionLive` | `MMCA.ADC.Engagement.UI/Services/SessionLive/LiveChannelSubscription.cs:16` |
 | `LiveEventContext` | record | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Services.SessionLive` | `MMCA.ADC.Engagement.UI/Services/SessionLive/LiveEventContext.cs:13` |
 | `LiveEventLookup` | record | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Services.SessionLive` | `MMCA.ADC.Engagement.UI/Services/SessionLive/LiveEventLookup.cs:10` |
-| `LiveEventService` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Services.SessionLive` | `MMCA.ADC.Engagement.UI/Services/SessionLive/LiveEventService.cs:17` |
+| `LiveEventService` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Services.SessionLive` | `MMCA.ADC.Engagement.UI/Services/SessionLive/LiveEventService.cs:33` |
 | `LivePollUIService` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Services.SessionLive` | `MMCA.ADC.Engagement.UI/Services/SessionLive/LivePollUIService.cs:14` |
 | `LiveWindowStartTimer` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Services.SessionLive` | `MMCA.ADC.Engagement.UI/Services/SessionLive/LiveWindowStartTimer.cs:12` |
 | `SessionLiveUIService` | class | MMCA.ADC.Engagement.UI | `MMCA.ADC.Engagement.UI.Services.SessionLive` | `MMCA.ADC.Engagement.UI/Services/SessionLive/SessionLiveUIService.cs:10` |
@@ -2413,6 +2417,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `LiveTallyDispatcherTests` | class | MMCA.ADC.Engagement.UI.Tests | `MMCA.ADC.Engagement.UI.Tests.Pages.SessionLive` | `MMCA.ADC.Engagement.UI.Tests/Pages/SessionLive/LiveTallyDispatcherTests.cs:35` |
 | `PresenterViewTests` | class | MMCA.ADC.Engagement.UI.Tests | `MMCA.ADC.Engagement.UI.Tests.Pages.SessionLive` | `MMCA.ADC.Engagement.UI.Tests/Pages/SessionLive/PresenterViewTests.cs:31` |
 | `SessionLiveChannelEventTests` | class | MMCA.ADC.Engagement.UI.Tests | `MMCA.ADC.Engagement.UI.Tests.Pages.SessionLive` | `MMCA.ADC.Engagement.UI.Tests/Pages/SessionLive/SessionLiveChannelEventTests.cs:31` |
+| `SessionLiveConcurrentLoadTests` | class | MMCA.ADC.Engagement.UI.Tests | `MMCA.ADC.Engagement.UI.Tests.Pages.SessionLive` | `MMCA.ADC.Engagement.UI.Tests/Pages/SessionLive/SessionLiveConcurrentLoadTests.cs:29` |
 | `SessionLiveIneligibleSessionTests` | class | MMCA.ADC.Engagement.UI.Tests | `MMCA.ADC.Engagement.UI.Tests.Pages.SessionLive` | `MMCA.ADC.Engagement.UI.Tests/Pages/SessionLive/SessionLiveIneligibleSessionTests.cs:30` |
 | `SessionLiveModerationGateTests` | class | MMCA.ADC.Engagement.UI.Tests | `MMCA.ADC.Engagement.UI.Tests.Pages.SessionLive` | `MMCA.ADC.Engagement.UI.Tests/Pages/SessionLive/SessionLiveModerationGateTests.cs:29` |
 | `SessionLiveModerationPanelTests` | class | MMCA.ADC.Engagement.UI.Tests | `MMCA.ADC.Engagement.UI.Tests.Pages.SessionLive` | `MMCA.ADC.Engagement.UI.Tests/Pages/SessionLive/SessionLiveModerationPanelTests.cs:24` |
@@ -2446,6 +2451,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `RosterRow` | record | MMCA.ADC.Engagement.UI.Tests | `MMCA.ADC.Engagement.UI.Tests.Services.Lookups` | `MMCA.ADC.Engagement.UI.Tests/Services/Lookups/AttendeeLookupServiceTests.cs:291` |
 | `SessionLookupServiceTests` | class | MMCA.ADC.Engagement.UI.Tests | `MMCA.ADC.Engagement.UI.Tests.Services.Lookups` | `MMCA.ADC.Engagement.UI.Tests/Services/Lookups/SessionLookupServiceTests.cs:18` |
 | `CurrentEventNotificationScopeProviderTests` | class | MMCA.ADC.Engagement.UI.Tests | `MMCA.ADC.Engagement.UI.Tests.Services.Notifications` | `MMCA.ADC.Engagement.UI.Tests/Services/Notifications/CurrentEventNotificationScopeProviderTests.cs:16` |
+| `GatedHandler` | class | MMCA.ADC.Engagement.UI.Tests | `MMCA.ADC.Engagement.UI.Tests.Services.SessionLive` | `MMCA.ADC.Engagement.UI.Tests/Services/SessionLive/LiveEventServiceTests.cs:224` |
 | `LiveBroadcastPatchTests` | class | MMCA.ADC.Engagement.UI.Tests | `MMCA.ADC.Engagement.UI.Tests.Services.SessionLive` | `MMCA.ADC.Engagement.UI.Tests/Services/SessionLive/LiveBroadcastPatchTests.cs:14` |
 | `LiveChannelSubscriptionTests` | class | MMCA.ADC.Engagement.UI.Tests | `MMCA.ADC.Engagement.UI.Tests.Services.SessionLive` | `MMCA.ADC.Engagement.UI.Tests/Services/SessionLive/LiveChannelSubscriptionTests.cs:17` |
 | `LiveEventServiceTests` | class | MMCA.ADC.Engagement.UI.Tests | `MMCA.ADC.Engagement.UI.Tests.Services.SessionLive` | `MMCA.ADC.Engagement.UI.Tests/Services/SessionLive/LiveEventServiceTests.cs:20` |
@@ -2556,7 +2562,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `InviteEmail` | class | MMCA.ADC.Identity.Application | `MMCA.ADC.Identity.Application.Users.UseCases.SendSignInLink` | `MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/InviteEmail.cs:15` |
 | `InviteEmailSettings` | class | MMCA.ADC.Identity.Application | `MMCA.ADC.Identity.Application.Users.UseCases.SendSignInLink` | `MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/InviteEmailSettings.cs:8` |
 | `SendSignInLinkCommand` | record | MMCA.ADC.Identity.Application | `MMCA.ADC.Identity.Application.Users.UseCases.SendSignInLink` | `MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkCommand.cs:22` |
-| `SendSignInLinkHandler` | class | MMCA.ADC.Identity.Application | `MMCA.ADC.Identity.Application.Users.UseCases.SendSignInLink` | `MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkHandler.cs:44` |
+| `SendSignInLinkHandler` | class | MMCA.ADC.Identity.Application | `MMCA.ADC.Identity.Application.Users.UseCases.SendSignInLink` | `MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkHandler.cs:46` |
 | `SendSignInLinkInternalCommand` | record | MMCA.ADC.Identity.Application | `MMCA.ADC.Identity.Application.Users.UseCases.SendSignInLink` | `MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkInternalCommand.cs:38` |
 | `SendSignInLinkInternalCommandHandler` | class | MMCA.ADC.Identity.Application | `MMCA.ADC.Identity.Application.Users.UseCases.SendSignInLink` | `MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkInternalCommandHandler.cs:41` |
 | `SendSignInLinkInternalCommandValidator` | class | MMCA.ADC.Identity.Application | `MMCA.ADC.Identity.Application.Users.UseCases.SendSignInLink` | `MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkInternalCommandValidator.cs:14` |
@@ -2600,8 +2606,8 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `RemoveUserAvatarHandlerTests` | class | MMCA.ADC.Identity.Application.Tests | `MMCA.ADC.Identity.Application.Tests.Users.UseCases.RemoveUserAvatar` | `MMCA.ADC.Identity.Application.Tests/Users/UseCases/RemoveUserAvatar/RemoveUserAvatarHandlerTests.cs:19` |
 | `ResetPasswordHandlerTests` | class | MMCA.ADC.Identity.Application.Tests | `MMCA.ADC.Identity.Application.Tests.Users.UseCases.ResetPassword` | `MMCA.ADC.Identity.Application.Tests/Users/UseCases/ResetPassword/ResetPasswordHandlerTests.cs:21` |
 | `SendEmailConfirmationHandlerTests` | class | MMCA.ADC.Identity.Application.Tests | `MMCA.ADC.Identity.Application.Tests.Users.UseCases.SendEmailConfirmation` | `MMCA.ADC.Identity.Application.Tests/Users/UseCases/SendEmailConfirmation/SendEmailConfirmationHandlerTests.cs:23` |
-| `CollectingLogger` | class | MMCA.ADC.Identity.Application.Tests | `MMCA.ADC.Identity.Application.Tests.Users.UseCases.SendSignInLink` | `MMCA.ADC.Identity.Application.Tests/Users/UseCases/SendSignInLink/SendSignInLinkHandlerTests.cs:251` |
-| `LogEntry` | record | MMCA.ADC.Identity.Application.Tests | `MMCA.ADC.Identity.Application.Tests.Users.UseCases.SendSignInLink` | `MMCA.ADC.Identity.Application.Tests/Users/UseCases/SendSignInLink/SendSignInLinkHandlerTests.cs:249` |
+| `CollectingLogger` | class | MMCA.ADC.Identity.Application.Tests | `MMCA.ADC.Identity.Application.Tests.Users.UseCases.SendSignInLink` | `MMCA.ADC.Identity.Application.Tests/Users/UseCases/SendSignInLink/SendSignInLinkHandlerTests.cs:292` |
+| `LogEntry` | record | MMCA.ADC.Identity.Application.Tests | `MMCA.ADC.Identity.Application.Tests.Users.UseCases.SendSignInLink` | `MMCA.ADC.Identity.Application.Tests/Users/UseCases/SendSignInLink/SendSignInLinkHandlerTests.cs:290` |
 | `SendSignInLinkHandlerTests` | class | MMCA.ADC.Identity.Application.Tests | `MMCA.ADC.Identity.Application.Tests.Users.UseCases.SendSignInLink` | `MMCA.ADC.Identity.Application.Tests/Users/UseCases/SendSignInLink/SendSignInLinkHandlerTests.cs:25` |
 | `SendSignInLinkInternalCommandHandlerTests` | class | MMCA.ADC.Identity.Application.Tests | `MMCA.ADC.Identity.Application.Tests.Users.UseCases.SendSignInLink` | `MMCA.ADC.Identity.Application.Tests/Users/UseCases/SendSignInLink/SendSignInLinkInternalCommandHandlerTests.cs:18` |
 | `SendSignInLinkInternalCommandValidatorTests` | class | MMCA.ADC.Identity.Application.Tests | `MMCA.ADC.Identity.Application.Tests.Users.UseCases.SendSignInLink` | `MMCA.ADC.Identity.Application.Tests/Users/UseCases/SendSignInLink/SendSignInLinkInternalCommandValidatorTests.cs:11` |
@@ -2633,6 +2639,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `IdentityModuleDbSeeder` | class | MMCA.ADC.Identity.Infrastructure | `MMCA.ADC.Identity.Infrastructure.Persistence.DbContexts.Seeding` | `MMCA.ADC.Identity.Infrastructure/Persistence/DbContexts/Seeding/IdentityModuleDbSeeder.cs:27` |
 | `UserConfiguration` | class | MMCA.ADC.Identity.Infrastructure | `MMCA.ADC.Identity.Infrastructure.Persistence.EntityConfiguration` | `MMCA.ADC.Identity.Infrastructure/Persistence/EntityConfiguration/UserConfiguration.cs:12` |
 | `SkiaSharpImageProcessor` | class | MMCA.ADC.Identity.Infrastructure | `MMCA.ADC.Identity.Infrastructure.Services.Users` | `MMCA.ADC.Identity.Infrastructure/Services/Users/SkiaSharpImageProcessor.cs:16` |
+| `SkiaSharpImageProcessor` | class | MMCA.ADC.Identity.Infrastructure | `MMCA.ADC.Identity.Infrastructure.Services.Users` | `MMCA.ADC.Identity.Infrastructure/Services/Users/SkiaSharpImageProcessor.Decoding.cs:8` |
 | `CaseConference` | class | MMCA.ADC.Identity.Infrastructure.Tests | `MMCA.ADC.Identity.Infrastructure.Tests.Persistence` | `MMCA.ADC.Identity.Infrastructure.Tests/Persistence/RefreshSessionModelGateTests.cs:263` |
 | `CaseIdentity` | class | MMCA.ADC.Identity.Infrastructure.Tests | `MMCA.ADC.Identity.Infrastructure.Tests.Persistence` | `MMCA.ADC.Identity.Infrastructure.Tests/Persistence/RefreshSessionModelGateTests.cs:261` |
 | `CaseWrongSource` | class | MMCA.ADC.Identity.Infrastructure.Tests | `MMCA.ADC.Identity.Infrastructure.Tests.Persistence` | `MMCA.ADC.Identity.Infrastructure.Tests/Persistence/RefreshSessionModelGateTests.cs:265` |
@@ -2643,7 +2650,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `IdentityModuleDbSeederTests` | class | MMCA.ADC.Identity.Infrastructure.Tests | `MMCA.ADC.Identity.Infrastructure.Tests.Seeding` | `MMCA.ADC.Identity.Infrastructure.Tests/Seeding/IdentityModuleDbSeederTests.cs:11` |
 | `SeederMocks` | record | MMCA.ADC.Identity.Infrastructure.Tests | `MMCA.ADC.Identity.Infrastructure.Tests.Seeding` | `MMCA.ADC.Identity.Infrastructure.Tests/Seeding/IdentityModuleDbSeederTests.cs:104` |
 | `ImageFixtures` | class | MMCA.ADC.Identity.Infrastructure.Tests | `MMCA.ADC.Identity.Infrastructure.Tests.Services.Users` | `MMCA.ADC.Identity.Infrastructure.Tests/Services/Users/ImageFixtures.cs:11` |
-| `NonSeekableStream` | class | MMCA.ADC.Identity.Infrastructure.Tests | `MMCA.ADC.Identity.Infrastructure.Tests.Services.Users` | `MMCA.ADC.Identity.Infrastructure.Tests/Services/Users/SkiaSharpImageProcessorTests.cs:321` |
+| `NonSeekableStream` | class | MMCA.ADC.Identity.Infrastructure.Tests | `MMCA.ADC.Identity.Infrastructure.Tests.Services.Users` | `MMCA.ADC.Identity.Infrastructure.Tests/Services/Users/SkiaSharpImageProcessorTests.cs:394` |
 | `SkiaSharpImageProcessorTests` | class | MMCA.ADC.Identity.Infrastructure.Tests | `MMCA.ADC.Identity.Infrastructure.Tests.Services.Users` | `MMCA.ADC.Identity.Infrastructure.Tests/Services/Users/SkiaSharpImageProcessorTests.cs:14` |
 | `JwksDiscoveryTests` | class | MMCA.ADC.Identity.IntegrationTests | `MMCA.ADC.Identity.IntegrationTests.Anonymous` | `MMCA.ADC.Identity.IntegrationTests/Anonymous/JwksDiscoveryTests.cs:16` |
 | `OAuthChallengeTests` | class | MMCA.ADC.Identity.IntegrationTests | `MMCA.ADC.Identity.IntegrationTests.Anonymous` | `MMCA.ADC.Identity.IntegrationTests/Anonymous/OAuthChallengeTests.cs:14` |
@@ -2776,6 +2783,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `ProfilePasskeysTests` | class | MMCA.ADC.Identity.UI.Tests | `MMCA.ADC.Identity.UI.Tests.Pages.Users.Profile` | `MMCA.ADC.Identity.UI.Tests/Pages/Users/Profile/ProfilePasskeysTests.cs:26` |
 | `ProfileTests` | class | MMCA.ADC.Identity.UI.Tests | `MMCA.ADC.Identity.UI.Tests.Pages.Users.Profile` | `MMCA.ADC.Identity.UI.Tests/Pages/Users/Profile/ProfileTests.cs:18` |
 | `UserClaimsSpanishResourcesTests` | class | MMCA.ADC.Identity.UI.Tests | `MMCA.ADC.Identity.UI.Tests.Pages.Users.Profile` | `MMCA.ADC.Identity.UI.Tests/Pages/Users/Profile/UserClaimsSpanishResourcesTests.cs:12` |
+| `RoleChangeCopyResourcesTests` | class | MMCA.ADC.Identity.UI.Tests | `MMCA.ADC.Identity.UI.Tests.Pages.Users.UserDetail` | `MMCA.ADC.Identity.UI.Tests/Pages/Users/UserDetail/RoleChangeCopyResourcesTests.cs:14` |
 | `SpanishScope` | class | MMCA.ADC.Identity.UI.Tests | `MMCA.ADC.Identity.UI.Tests.Pages.Users.UserDetail` | `MMCA.ADC.Identity.UI.Tests/Pages/Users/UserDetail/UserDetailRoleDisplayTests.cs:107` |
 | `UserDetailRoleChangeTests` | class | MMCA.ADC.Identity.UI.Tests | `MMCA.ADC.Identity.UI.Tests.Pages.Users.UserDetail` | `MMCA.ADC.Identity.UI.Tests/Pages/Users/UserDetail/UserDetailRoleChangeTests.cs:23` |
 | `UserDetailRoleDisplayTests` | class | MMCA.ADC.Identity.UI.Tests | `MMCA.ADC.Identity.UI.Tests.Pages.Users.UserDetail` | `MMCA.ADC.Identity.UI.Tests/Pages/Users/UserDetail/UserDetailRoleDisplayTests.cs:23` |
@@ -3373,7 +3381,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `RecordingHandle` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Controllers.Auth` | `MMCA.Common.API.Tests/Controllers/Auth/OAuthControllerBaseTests.cs:875` |
 | `RoutedOAuthController` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Controllers.Auth` | `MMCA.Common.API.Tests/Controllers/Auth/OAuthControllerBaseOidcTests.cs:229` |
 | `RoutedOAuthControllerFeatureProvider` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Controllers.Auth` | `MMCA.Common.API.Tests/Controllers/Auth/OAuthControllerBaseOidcTests.cs:218` |
-| `SingleServiceProvider` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Controllers.Auth` | `MMCA.Common.API.Tests/Controllers/Auth/OAuthControllerBaseProofKeyTests.cs:299` |
+| `SingleServiceProvider` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Controllers.Auth` | `MMCA.Common.API.Tests/Controllers/Auth/OAuthControllerBaseProofKeyTests.cs:301` |
 | `SingleServiceProvider` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Controllers.Auth` | `MMCA.Common.API.Tests/Controllers/Auth/OAuthControllerBaseTests.cs:885` |
 | `TestAuthController` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Controllers.Auth` | `MMCA.Common.API.Tests/Controllers/Auth/AuthControllerBaseTests.cs:548` |
 | `TestChangePasswordCommand` | record | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Controllers.Auth` | `MMCA.Common.API.Tests/Controllers/Auth/UserAccountAuthControllerBaseTests.cs:225` |
@@ -3585,9 +3593,11 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `FormFileCsvUploadTests` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Uploads` | `MMCA.Common.API.Tests/Uploads/FormFileCsvUploadTests.cs:14` |
 | `FormFileUploadExtensionsTests` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Uploads` | `MMCA.Common.API.Tests/Uploads/FormFileUploadExtensionsTests.cs:14` |
 | `OversizeFormResourceFilterTests` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Uploads` | `MMCA.Common.API.Tests/Uploads/OversizeFormResourceFilterTests.cs:28` |
-| `ProbeControllerFeatureProvider` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Uploads` | `MMCA.Common.API.Tests/Uploads/OversizeFormResourceFilterTests.cs:126` |
+| `ProbeControllerFeatureProvider` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Uploads` | `MMCA.Common.API.Tests/Uploads/OversizeFormResourceFilterTests.cs:158` |
+| `RecordingLogger` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Uploads` | `MMCA.Common.API.Tests/Uploads/OversizeFormResourceFilterTests.cs:177` |
+| `RecordingLoggerProvider` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Uploads` | `MMCA.Common.API.Tests/Uploads/OversizeFormResourceFilterTests.cs:165` |
 | `TrackingStream` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Uploads` | `MMCA.Common.API.Tests/Uploads/FormFileUploadExtensionsTests.cs:189` |
-| `UploadProbeController` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Uploads` | `MMCA.Common.API.Tests/Uploads/OversizeFormResourceFilterTests.cs:136` |
+| `UploadProbeController` | class | MMCA.Common.API.Tests | `MMCA.Common.API.Tests.Uploads` | `MMCA.Common.API.Tests/Uploads/OversizeFormResourceFilterTests.cs:203` |
 | `AssemblyReference` | class | MMCA.Common.Application | `MMCA.Common.Application` | `MMCA.Common.Application/AssemblyReference.cs:5` |
 | `ClassReference` | class | MMCA.Common.Application | `MMCA.Common.Application` | `MMCA.Common.Application/AssemblyReference.cs:11` |
 | `DecoratorPipelineSeal` | class | MMCA.Common.Application | `MMCA.Common.Application` | `MMCA.Common.Application/DependencyInjection.cs:372` |
@@ -3664,9 +3674,9 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `SignInHistory` | class | MMCA.Common.Application | `MMCA.Common.Application.Auth.Sessions` | `MMCA.Common.Application/Auth/Sessions/SignInHistory.cs:20` |
 | `ISignInLinkTokenService` | interface | MMCA.Common.Application | `MMCA.Common.Application.Auth.SignInLinks` | `MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:18` |
 | `SignInLinkErrors` | class | MMCA.Common.Application | `MMCA.Common.Application.Auth.SignInLinks` | `MMCA.Common.Application/Auth/SignInLinks/SignInLinkErrors.cs:9` |
-| `SignInLinkGrant` | record | MMCA.Common.Application | `MMCA.Common.Application.Auth.SignInLinks` | `MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:80` |
-| `SignInLinkProfile` | record | MMCA.Common.Application | `MMCA.Common.Application.Auth.SignInLinks` | `MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:75` |
-| `SignInLinkPurpose` | enum | MMCA.Common.Application | `MMCA.Common.Application.Auth.SignInLinks` | `MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:63` |
+| `SignInLinkGrant` | record | MMCA.Common.Application | `MMCA.Common.Application.Auth.SignInLinks` | `MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:95` |
+| `SignInLinkProfile` | record | MMCA.Common.Application | `MMCA.Common.Application.Auth.SignInLinks` | `MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:90` |
+| `SignInLinkPurpose` | enum | MMCA.Common.Application | `MMCA.Common.Application.Auth.SignInLinks` | `MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:78` |
 | `SignInLinkSettings` | class | MMCA.Common.Application | `MMCA.Common.Application.Auth.SignInLinks` | `MMCA.Common.Application/Auth/SignInLinks/SignInLinkSettings.cs:10` |
 | `ISoftDeletedUserMarkerWriter` | interface | MMCA.Common.Application | `MMCA.Common.Application.Auth.SoftDeletedUsers` | `MMCA.Common.Application/Auth/SoftDeletedUsers/ISoftDeletedUserMarkerWriter.cs:10` |
 | `SoftDeletedUserMarkerWriter` | class | MMCA.Common.Application | `MMCA.Common.Application.Auth.SoftDeletedUsers` | `MMCA.Common.Application/Auth/SoftDeletedUsers/SoftDeletedUserMarkerWriter.cs:13` |
@@ -5116,9 +5126,12 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `CommonSubstitutabilityTests` | class | MMCA.Common.Architecture.Tests | `MMCA.Common.Architecture.Tests.Governance.Substitutability` | `MMCA.Common.Architecture.Tests/Governance/Substitutability/CommonSubstitutabilityTests.cs:10` |
 | `FixtureAssemblyMap` | class | MMCA.Common.Architecture.Tests | `MMCA.Common.Architecture.Tests.Governance.Substitutability` | `MMCA.Common.Architecture.Tests/Governance/Substitutability/SubstitutabilityRuleTests.cs:73` |
 | `SubstitutabilityRuleTests` | class | MMCA.Common.Architecture.Tests | `MMCA.Common.Architecture.Tests.Governance.Substitutability` | `MMCA.Common.Architecture.Tests/Governance/Substitutability/SubstitutabilityRuleTests.cs:16` |
+| `FixtureMap` | class | MMCA.Common.Architecture.Tests | `MMCA.Common.Architecture.Tests.Governance.Telemetry` | `MMCA.Common.Architecture.Tests/Governance/Telemetry/LogTemplateReservedNameTests.cs:37` |
 | `FrameworkActivitySourceExportTests` | class | MMCA.Common.Architecture.Tests | `MMCA.Common.Architecture.Tests.Governance.Telemetry` | `MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkActivitySourceExportTests.cs:25` |
 | `FrameworkMeterExportTests` | class | MMCA.Common.Architecture.Tests | `MMCA.Common.Architecture.Tests.Governance.Telemetry` | `MMCA.Common.Architecture.Tests/Governance/Telemetry/FrameworkMeterExportTests.cs:15` |
+| `LogTemplateReservedNameTests` | class | MMCA.Common.Architecture.Tests | `MMCA.Common.Architecture.Tests.Governance.Telemetry` | `MMCA.Common.Architecture.Tests/Governance/Telemetry/LogTemplateReservedNameTests.cs:13` |
 | `PerMessageLogLevelTests` | class | MMCA.Common.Architecture.Tests | `MMCA.Common.Architecture.Tests.Governance.Telemetry` | `MMCA.Common.Architecture.Tests/Governance/Telemetry/PerMessageLogLevelTests.cs:14` |
+| `ShapeReservedLogTemplates` | class | MMCA.Common.Architecture.Tests | `MMCA.Common.Architecture.Tests.Governance.Telemetry` | `MMCA.Common.Architecture.Tests/Governance/Telemetry/LogTemplateReservedNameTests.cs:47` |
 | `FixtureModuleMap` | class | MMCA.Common.Architecture.Tests | `MMCA.Common.Architecture.Tests.Governance.TestGaps` | `MMCA.Common.Architecture.Tests/Governance/TestGaps/HandlerTestCoverageFitnessTests.cs:121` |
 | `HandlerTestCoverageFitnessTests` | class | MMCA.Common.Architecture.Tests | `MMCA.Common.Architecture.Tests.Governance.TestGaps` | `MMCA.Common.Architecture.Tests/Governance/TestGaps/HandlerTestCoverageFitnessTests.cs:15` |
 | `LinkedFloor` | class | MMCA.Common.Architecture.Tests | `MMCA.Common.Architecture.Tests.Governance.TestGaps` | `MMCA.Common.Architecture.Tests/Governance/TestGaps/ManualCaseTraitFitnessTests.cs:78` |
@@ -5443,7 +5456,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `GatewayRetryAfterTests` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Gateway` | `MMCA.Common.Aspire.Tests/Gateway/GatewayRetryAfterTests.cs:21` |
 | `GatewayTrustedCallerPerVisitorTests` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Gateway` | `MMCA.Common.Aspire.Tests/Gateway/GatewayTrustedCallerPerVisitorTests.cs:23` |
 | `GatewayTrustedCallerTests` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Gateway` | `MMCA.Common.Aspire.Tests/Gateway/GatewayTrustedCallerTests.cs:12` |
-| `InProcessHttpPipelineCollection` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Gateway` | `MMCA.Common.Aspire.Tests/Gateway/GatewayTrustedCallerPerVisitorTests.cs:206` |
+| `InProcessHttpPipelineCollection` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Gateway` | `MMCA.Common.Aspire.Tests/Gateway/GatewayTrustedCallerPerVisitorTests.cs:209` |
 | `ProbeAttempt` | record | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Gateway` | `MMCA.Common.Aspire.Tests/Gateway/GatewayDownstreamHealthCheckPollingTests.cs:109` |
 | `RecordingHttpResponseFeature` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Gateway` | `MMCA.Common.Aspire.Tests/Gateway/GatewayCorrelationMiddlewareTests.cs:164` |
 | `RefusesHttp2Handler` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Gateway` | `MMCA.Common.Aspire.Tests/Gateway/GatewayDownstreamHealthCheckPollingTests.cs:141` |
@@ -5482,16 +5495,16 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `StubCspProvider` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Security` | `MMCA.Common.Aspire.Tests/Security/SecurityHeadersMiddlewareTests.cs:245` |
 | `StubWebHostEnvironment` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Security` | `MMCA.Common.Aspire.Tests/Security/SecurityHeadersCacheControlTests.cs:134` |
 | `StubWebHostEnvironment` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Security` | `MMCA.Common.Aspire.Tests/Security/SecurityHeadersMiddlewareTests.cs:250` |
-| `AccessTokenQueryRedactionTests` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Telemetry` | `MMCA.Common.Aspire.Tests/Telemetry/AccessTokenQueryRedactionTests.cs:23` |
+| `AccessTokenQueryRedactionTests` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Telemetry` | `MMCA.Common.Aspire.Tests/Telemetry/AccessTokenQueryRedactionTests.cs:25` |
 | `ActivityRecording` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Telemetry` | `MMCA.Common.Aspire.Tests/Telemetry/ActivityRecording.cs:8` |
 | `AiTelemetryExportTests` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Telemetry` | `MMCA.Common.Aspire.Tests/Telemetry/AiTelemetryExportTests.cs:20` |
-| `LockedActivityList` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Telemetry` | `MMCA.Common.Aspire.Tests/Telemetry/AccessTokenQueryRedactionTests.cs:154` |
+| `LockedActivityList` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Telemetry` | `MMCA.Common.Aspire.Tests/Telemetry/AccessTokenQueryRedactionTests.cs:156` |
 | `MetricsInstrumentationToggleTests` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Telemetry` | `MMCA.Common.Aspire.Tests/Telemetry/MetricsInstrumentationToggleTests.cs:16` |
 | `OutboxPollFilterProcessorTests` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Telemetry` | `MMCA.Common.Aspire.Tests/Telemetry/OutboxPollFilterProcessorTests.cs:13` |
 | `PollyResilienceMetricsTests` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Telemetry` | `MMCA.Common.Aspire.Tests/Telemetry/PollyResilienceMetricsTests.cs:23` |
 | `ProbeTelemetryFilterProcessorTests` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Telemetry` | `MMCA.Common.Aspire.Tests/Telemetry/ProbeTelemetryFilterProcessorTests.cs:14` |
 | `ProbeTelemetryFilterTests` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Telemetry` | `MMCA.Common.Aspire.Tests/Telemetry/ProbeTelemetryFilterTests.cs:16` |
-| `ProbeTelemetryToggleTests` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Telemetry` | `MMCA.Common.Aspire.Tests/Telemetry/ProbeTelemetryToggleTests.cs:20` |
+| `ProbeTelemetryToggleTests` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Telemetry` | `MMCA.Common.Aspire.Tests/Telemetry/ProbeTelemetryToggleTests.cs:22` |
 | `TracesSampleRatioTests` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Telemetry` | `MMCA.Common.Aspire.Tests/Telemetry/TracesSampleRatioTests.cs:11` |
 | `CapturingLogger` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Warmup` | `MMCA.Common.Aspire.Tests/Warmup/SelfHttpWarmupTaskBaseTests.cs:403` |
 | `ConfigurableWarmupTask` | class | MMCA.Common.Aspire.Tests | `MMCA.Common.Aspire.Tests.Warmup` | `MMCA.Common.Aspire.Tests/Warmup/SelfHttpWarmupTaskBaseTests.cs:330` |
@@ -5698,7 +5711,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `NotificationHubRestClientRequestShapeTests` | class | MMCA.Common.Azure.Tests | `MMCA.Common.Azure.Tests.Notifications` | `MMCA.Common.Azure.Tests/Notifications/NotificationHubRestClientRequestShapeTests.cs:20` |
 | `Recorded` | record | MMCA.Common.Azure.Tests | `MMCA.Common.Azure.Tests.Notifications` | `MMCA.Common.Azure.Tests/Notifications/NotificationHubRestClientRequestShapeTests.cs:36` |
 | `RecordingHandler` | class | MMCA.Common.Azure.Tests | `MMCA.Common.Azure.Tests.Notifications` | `MMCA.Common.Azure.Tests/Notifications/NotificationHubRestClientRequestShapeTests.cs:43` |
-| `StalledHandler` | class | MMCA.Common.Azure.Tests | `MMCA.Common.Azure.Tests.Notifications` | `MMCA.Common.Azure.Tests/Notifications/AzureNotificationHubDeviceRegistrarTests.cs:351` |
+| `StalledHandler` | class | MMCA.Common.Azure.Tests | `MMCA.Common.Azure.Tests.Notifications` | `MMCA.Common.Azure.Tests/Notifications/AzureNotificationHubDeviceRegistrarTests.cs:357` |
 | `AzurePostgreSqlEntraAuthenticationTests` | class | MMCA.Common.Azure.Tests | `MMCA.Common.Azure.Tests.PostgreSql` | `MMCA.Common.Azure.Tests/PostgreSql/AzurePostgreSqlEntraAuthenticationTests.cs:24` |
 | `RecordingTokenCredential` | class | MMCA.Common.Azure.Tests | `MMCA.Common.Azure.Tests.PostgreSql` | `MMCA.Common.Azure.Tests/PostgreSql/AzurePostgreSqlEntraAuthenticationTests.cs:186` |
 | `AzureRedisEntraAuthenticationTests` | class | MMCA.Common.Azure.Tests | `MMCA.Common.Azure.Tests.Redis` | `MMCA.Common.Azure.Tests/Redis/AzureRedisEntraAuthenticationTests.cs:26` |
@@ -5708,10 +5721,18 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `SqlClientEntraAuthenticationTests` | class | MMCA.Common.Azure.Tests | `MMCA.Common.Azure.Tests.SqlClient` | `MMCA.Common.Azure.Tests/SqlClient/SqlClientEntraAuthenticationTests.cs:14` |
 | `AzureBlobFileStorageServiceTests` | class | MMCA.Common.Azure.Tests | `MMCA.Common.Azure.Tests.Storage` | `MMCA.Common.Azure.Tests/Storage/AzureBlobFileStorageServiceTests.cs:20` |
 | `ActiveSpec` | class | MMCA.Common.Benchmarks | `MMCA.Common.Benchmarks` | `MMCA.Common.Benchmarks/SpecificationBenchmarks.cs:28` |
+| `BenchItem` | class | MMCA.Common.Benchmarks | `MMCA.Common.Benchmarks` | `MMCA.Common.Benchmarks/CommandPipelineBenchmarks.cs:117` |
+| `BenchItemConfiguration` | class | MMCA.Common.Benchmarks | `MMCA.Common.Benchmarks` | `MMCA.Common.Benchmarks/CommandPipelineBenchmarks.cs:149` |
+| `BenchItemRepriced` | record | MMCA.Common.Benchmarks | `MMCA.Common.Benchmarks` | `MMCA.Common.Benchmarks/CommandPipelineBenchmarks.cs:115` |
+| `CommandPipelineBenchmarks` | class | MMCA.Common.Benchmarks | `MMCA.Common.Benchmarks` | `MMCA.Common.Benchmarks/CommandPipelineBenchmarks.cs:27` |
 | `JwtTokenInfoBenchmarks` | class | MMCA.Common.Benchmarks | `MMCA.Common.Benchmarks` | `MMCA.Common.Benchmarks/JwtTokenInfoBenchmarks.cs:15` |
 | `MinValueSpec` | class | MMCA.Common.Benchmarks | `MMCA.Common.Benchmarks` | `MMCA.Common.Benchmarks/SpecificationBenchmarks.cs:23` |
+| `PingCommand` | record | MMCA.Common.Benchmarks | `MMCA.Common.Benchmarks` | `MMCA.Common.Benchmarks/CommandPipelineBenchmarks.cs:111` |
+| `PingHandler` | class | MMCA.Common.Benchmarks | `MMCA.Common.Benchmarks` | `MMCA.Common.Benchmarks/CommandPipelineBenchmarks.cs:129` |
 | `ProductRow` | class | MMCA.Common.Benchmarks | `MMCA.Common.Benchmarks` | `MMCA.Common.Benchmarks/QueryPipelineBenchmarks.cs:19` |
 | `QueryPipelineBenchmarks` | class | MMCA.Common.Benchmarks | `MMCA.Common.Benchmarks` | `MMCA.Common.Benchmarks/QueryPipelineBenchmarks.cs:17` |
+| `RepriceCommand` | record | MMCA.Common.Benchmarks | `MMCA.Common.Benchmarks` | `MMCA.Common.Benchmarks/CommandPipelineBenchmarks.cs:113` |
+| `RepriceHandler` | class | MMCA.Common.Benchmarks | `MMCA.Common.Benchmarks` | `MMCA.Common.Benchmarks/CommandPipelineBenchmarks.cs:135` |
 | `SampleItem` | class | MMCA.Common.Benchmarks | `MMCA.Common.Benchmarks` | `MMCA.Common.Benchmarks/SpecificationBenchmarks.cs:16` |
 | `SpecificationBenchmarks` | class | MMCA.Common.Benchmarks | `MMCA.Common.Benchmarks` | `MMCA.Common.Benchmarks/SpecificationBenchmarks.cs:14` |
 | `JwtAlgorithms` | class | MMCA.Common.Build | `MMCA.Common.Auth` | `MMCA.Common/Source/Build/Auth/JwtAlgorithms.cs:16` |
@@ -6097,7 +6118,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `SetRequest` | record | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Auth.Administration` | `MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:379` |
 | `StoredPermissionRoleAdministrationService` | class | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Auth.Administration` | `MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:62` |
 | `MachineClientSettingsValidator` | class | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Auth.MachineClients` | `MMCA.Common.Infrastructure/Auth/MachineClients/MachineClientSettingsValidator.cs:15` |
-| `SignInLinkEntry` | record | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Auth.SignInLinks` | `MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:212` |
+| `SignInLinkEntry` | record | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Auth.SignInLinks` | `MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:227` |
 | `SignInLinkTokenService` | class | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Auth.SignInLinks` | `MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:45` |
 | `Base32` | class | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Auth.TwoFactor` | `MMCA.Common.Infrastructure/Auth/TwoFactor/Base32.cs:13` |
 | `DataProtectionTwoFactorSecretProtector` | class | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Auth.TwoFactor` | `MMCA.Common.Infrastructure/Auth/TwoFactor/DataProtectionTwoFactorSecretProtector.cs:15` |
@@ -6177,7 +6198,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `OutgoingBrokerMessage` | record | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Messaging.Broker` | `MMCA.Common.Infrastructure/Messaging/Broker/OutgoingBrokerMessage.cs:13` |
 | `Redeliver` | record | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Messaging.Broker` | `MMCA.Common.Infrastructure/Messaging/Broker/BrokerDisposition.cs:24` |
 | `BrokerConsumerBuilder` | class | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Messaging.Consumers` | `MMCA.Common.Infrastructure/Messaging/Consumers/BrokerConsumerBuilder.cs:12` |
-| `BrokerReceivePipeline` | class | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Messaging.Consumers` | `MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:29` |
+| `BrokerReceivePipeline` | class | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Messaging.Consumers` | `MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:31` |
 | `ConsumerOriginRestore` | class | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Messaging.Consumers` | `MMCA.Common.Infrastructure/Messaging/Consumers/ConsumerOriginRestore.cs:20` |
 | `EventUpcasterStartupValidator` | class | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Messaging.Consumers` | `MMCA.Common.Infrastructure/Messaging/Consumers/EventUpcasterStartupValidator.cs:20` |
 | `IBrokerMessageConsumer` | interface | MMCA.Common.Infrastructure | `MMCA.Common.Infrastructure.Messaging.Consumers` | `MMCA.Common.Infrastructure/Messaging/Consumers/IBrokerMessageConsumer.cs:12` |
@@ -6542,7 +6563,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `EmailConfirmationTokenServiceTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth` | `MMCA.Common.Infrastructure.Tests/Auth/EmailConfirmationTokenServiceTests.cs:22` |
 | `EmailIdentityTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth` | `MMCA.Common.Infrastructure.Tests/Auth/EmailIdentityTests.cs:12` |
 | `FakeCacheService` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth` | `MMCA.Common.Infrastructure.Tests/Auth/PasswordResetTokenServiceTests.cs:300` |
-| `FakeCacheService` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth` | `MMCA.Common.Infrastructure.Tests/Auth/SignInLinkTokenServiceTests.cs:187` |
+| `FakeCacheService` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth` | `MMCA.Common.Infrastructure.Tests/Auth/SignInLinkTokenServiceTests.cs:217` |
 | `FakeConfirmationCacheService` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth` | `MMCA.Common.Infrastructure.Tests/Auth/EmailConfirmationTokenServiceTests.cs:298` |
 | `PasswordHasherSecurityTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth` | `MMCA.Common.Infrastructure.Tests/Auth/PasswordHasherSecurityTests.cs:23` |
 | `PasswordHasherTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth` | `MMCA.Common.Infrastructure.Tests/Auth/PasswordHasherTests.cs:6` |
@@ -6558,7 +6579,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `StoredPermissionRoleAdministrationServiceTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth.Administration` | `MMCA.Common.Infrastructure.Tests/Auth/Administration/StoredPermissionRoleAdministrationServiceTests.cs:25` |
 | `FakeCacheService` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth.LoginProtection` | `MMCA.Common.Infrastructure.Tests/Auth/LoginProtection/LoginProtectionServiceTests.cs:827` |
 | `LockoutCounterRecorder` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth.LoginProtection` | `MMCA.Common.Infrastructure.Tests/Auth/LoginProtection/LoginProtectionServiceTests.cs:713` |
-| `LoginProtectionNetworkScopeTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth.LoginProtection` | `MMCA.Common.Infrastructure.Tests/Auth/LoginProtection/LoginProtectionNetworkScopeTests.cs:20` |
+| `LoginProtectionNetworkScopeTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth.LoginProtection` | `MMCA.Common.Infrastructure.Tests/Auth/LoginProtection/LoginProtectionNetworkScopeTests.cs:25` |
 | `LoginProtectionServiceHybridCacheTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth.LoginProtection` | `MMCA.Common.Infrastructure.Tests/Auth/LoginProtection/LoginProtectionServiceHybridCacheTests.cs:22` |
 | `LoginProtectionServiceTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth.LoginProtection` | `MMCA.Common.Infrastructure.Tests/Auth/LoginProtection/LoginProtectionServiceTests.cs:20` |
 | `SharedStore` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Auth.LoginProtection` | `MMCA.Common.Infrastructure.Tests/Auth/LoginProtection/LoginProtectionServiceHybridCacheTests.cs:100` |
@@ -6714,14 +6735,14 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `UserRegistered` | record | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Broker` | `MMCA.Common.Infrastructure.Tests/Messaging/Broker/BrokerNamingTests.cs:14` |
 | `AlphaHandler` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerTests.cs:282` |
 | `BetaHandler` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerTests.cs:293` |
-| `BrokerReceivePipelineTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/BrokerReceivePipelineTests.cs:29` |
+| `BrokerReceivePipelineTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/BrokerReceivePipelineTests.cs:31` |
 | `CountingHandler` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerInboxTests.cs:204` |
 | `EventUpcasterStartupValidatorTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/EventUpcasterStartupValidatorTests.cs:20` |
 | `FailingHandler` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerTests.cs:304` |
 | `FailsOnceHandler` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerInboxTests.cs:226` |
-| `FakeInbox` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/BrokerReceivePipelineTests.cs:537` |
+| `FakeInbox` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/BrokerReceivePipelineTests.cs:600` |
 | `HandlerWrite` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerInboxTests.cs:303` |
-| `Harness` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/BrokerReceivePipelineTests.cs:406` |
+| `Harness` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/BrokerReceivePipelineTests.cs:469` |
 | `HarnessEvent` | record | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerInboxTests.cs:201` |
 | `InboxHarnessContext` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerInboxTests.cs:312` |
 | `IntegrationEventConsumerContextTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerContextTests.cs:21` |
@@ -6730,10 +6751,10 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `NamedHandler` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerInboxTests.cs:217` |
 | `NamedIntegrationEvent` | record | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerTests.cs:23` |
 | `NoAssemblies` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerInboxTests.cs:352` |
-| `NotSubscribedEvent` | record | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/BrokerReceivePipelineTests.cs:33` |
+| `NotSubscribedEvent` | record | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/BrokerReceivePipelineTests.cs:35` |
 | `OrderPlacedV2` | record | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/UpcastingIntegrationEventConsumerTests.cs:31` |
-| `PipelineEvent` | record | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/BrokerReceivePipelineTests.cs:31` |
-| `RecordingHandler` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/BrokerReceivePipelineTests.cs:503` |
+| `PipelineEvent` | record | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/BrokerReceivePipelineTests.cs:33` |
+| `RecordingHandler` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/BrokerReceivePipelineTests.cs:566` |
 | `RetiredOrderPlaced` | record | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/UpcastingIntegrationEventConsumerTests.cs:29` |
 | `RetiredToV2Upcaster` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/UpcastingIntegrationEventConsumerTests.cs:36` |
 | `RivalV1ToV3Upcaster` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Consumers` | `MMCA.Common.Infrastructure.Tests/Messaging/Consumers/EventUpcasterStartupValidatorTests.cs:40` |
@@ -6764,7 +6785,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `PostgreSqlDeadLetterCleanupServiceTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Transports.PostgreSql` | `MMCA.Common.Infrastructure.Tests/Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupServiceTests.cs:14` |
 | `PostgreSqlDispositionApplierTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Transports.PostgreSql` | `MMCA.Common.Infrastructure.Tests/Messaging/Transports/PostgreSql/PostgreSqlDispositionApplierTests.cs:8` |
 | `PostgreSqlMessageStoreTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Transports.PostgreSql` | `MMCA.Common.Infrastructure.Tests/Messaging/Transports/PostgreSql/PostgreSqlMessageStoreTests.cs:12` |
-| `PostgreSqlReceiverTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Transports.PostgreSql` | `MMCA.Common.Infrastructure.Tests/Messaging/Transports/PostgreSql/PostgreSqlReceiverTests.cs:15` |
+| `PostgreSqlReceiverTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Transports.PostgreSql` | `MMCA.Common.Infrastructure.Tests/Messaging/Transports/PostgreSql/PostgreSqlReceiverTests.cs:16` |
 | `PostgreSqlTransportSqlTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Transports.PostgreSql` | `MMCA.Common.Infrastructure.Tests/Messaging/Transports/PostgreSql/PostgreSqlTransportSqlTests.cs:12` |
 | `Published` | record | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Transports.RabbitMq` | `MMCA.Common.Infrastructure.Tests/Messaging/Transports/RabbitMq/RecordingRabbitMqOperations.cs:65` |
 | `RabbitMqBrokerTransportTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Messaging.Transports.RabbitMq` | `MMCA.Common.Infrastructure.Tests/Messaging/Transports/RabbitMq/RabbitMqBrokerTransportTests.cs:17` |
@@ -7456,14 +7477,14 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `WebhookDeliveryLaneTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Webhooks` | `MMCA.Common.Infrastructure.Tests/Webhooks/WebhookDeliveryLaneTests.cs:25` |
 | `WebhookSubscriptionModelGateTests` | class | MMCA.Common.Infrastructure.Tests | `MMCA.Common.Infrastructure.Tests.Webhooks` | `MMCA.Common.Infrastructure.Tests/Webhooks/WebhookSubscriptionModelGateTests.cs:32` |
 | `CreateMigrationProofTable` | class | MMCA.Common.Infrastructure.Tests.MigrationsFixture | `MMCA.Common.Infrastructure.Tests.MigrationsFixture` | `MMCA.Common.Infrastructure.Tests.MigrationsFixture/CreateMigrationProofTable.cs:24` |
-| `Measured` | record | MMCA.Common.LoadTests | `MMCA.Common.LoadTests` | `MMCA.Common.LoadTests/PagedQueryLoadTests.cs:201` |
+| `Measured` | record | MMCA.Common.LoadTests | `MMCA.Common.LoadTests` | `MMCA.Common.LoadTests/PagedQueryLoadTests.cs:221` |
 | `OutboxThroughputLoadTests` | class | MMCA.Common.LoadTests | `MMCA.Common.LoadTests` | `MMCA.Common.LoadTests/OutboxThroughputLoadTests.cs:20` |
 | `PagedQueryLoadTests` | class | MMCA.Common.LoadTests | `MMCA.Common.LoadTests` | `MMCA.Common.LoadTests/PagedQueryLoadTests.cs:13` |
 | `CountingMessageBus` | class | MMCA.Common.LoadTests | `MMCA.Common.LoadTests.Support` | `MMCA.Common.LoadTests/Support/CountingMessageBus.cs:20` |
 | `LoadDatabaseServer` | class | MMCA.Common.LoadTests | `MMCA.Common.LoadTests.Support` | `MMCA.Common.LoadTests/Support/LoadDatabaseServer.cs:17` |
 | `LoadDatabaseServerLifetime` | class | MMCA.Common.LoadTests | `MMCA.Common.LoadTests.Support` | `MMCA.Common.LoadTests/Support/LoadDatabaseServer.cs:97` |
 | `LoadEngine` | class | MMCA.Common.LoadTests | `MMCA.Common.LoadTests.Support` | `MMCA.Common.LoadTests/Support/LoadEngine.cs:18` |
-| `LoadFloors` | record | MMCA.Common.LoadTests | `MMCA.Common.LoadTests.Support` | `MMCA.Common.LoadTests/Support/LoadEngine.cs:100` |
+| `LoadFloors` | record | MMCA.Common.LoadTests | `MMCA.Common.LoadTests.Support` | `MMCA.Common.LoadTests/Support/LoadEngine.cs:114` |
 | `LoadIntegrationEvent` | record | MMCA.Common.LoadTests | `MMCA.Common.LoadTests.Support` | `MMCA.Common.LoadTests/Support/CountingMessageBus.cs:11` |
 | `LoadItem` | class | MMCA.Common.LoadTests | `MMCA.Common.LoadTests.Support` | `MMCA.Common.LoadTests/Support/LoadItems.cs:18` |
 | `LoadItemConfiguration` | class | MMCA.Common.LoadTests | `MMCA.Common.LoadTests.Support` | `MMCA.Common.LoadTests/Support/LoadItems.cs:60` |
@@ -7873,6 +7894,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `ArchitectureRules` | class | MMCA.Common.Testing.Architecture | `MMCA.Common.Testing.Architecture` | `MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.SharedEnums.cs:7` |
 | `ArchitectureRules` | class | MMCA.Common.Testing.Architecture | `MMCA.Common.Testing.Architecture` | `MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.Transport.cs:3` |
 | `ArchitectureRules` | class | MMCA.Common.Testing.Architecture | `MMCA.Common.Testing.Architecture` | `MMCA.Common.Testing.Architecture/Rules/Observability/ArchitectureRules.LogLevels.cs:5` |
+| `ArchitectureRules` | class | MMCA.Common.Testing.Architecture | `MMCA.Common.Testing.Architecture` | `MMCA.Common.Testing.Architecture/Rules/Observability/ArchitectureRules.LogTemplates.cs:5` |
 | `ArchitectureRules` | class | MMCA.Common.Testing.Architecture | `MMCA.Common.Testing.Architecture` | `MMCA.Common.Testing.Architecture/Rules/Ui/ArchitectureRules.AddedCultures.cs:8` |
 | `ArchitectureRules` | class | MMCA.Common.Testing.Architecture | `MMCA.Common.Testing.Architecture` | `MMCA.Common.Testing.Architecture/Rules/Ui/ArchitectureRules.InlineStyles.cs:6` |
 | `ArchitectureRules` | class | MMCA.Common.Testing.Architecture | `MMCA.Common.Testing.Architecture` | `MMCA.Common.Testing.Architecture/Rules/Ui/ArchitectureRules.LifetimeTokens.cs:6` |
@@ -7944,7 +7966,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `ModuleIsolationTestsBase` | class | MMCA.Common.Testing.Architecture | `MMCA.Common.Testing.Architecture` | `MMCA.Common.Testing.Architecture/Bases/Layering/ModuleIsolationTestsBase.cs:8` |
 | `ModuleProject` | record | MMCA.Common.Testing.Architecture | `MMCA.Common.Testing.Architecture` | `MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.ModuleReferences.cs:152` |
 | `NamespaceCycleTestsBase` | class | MMCA.Common.Testing.Architecture | `MMCA.Common.Testing.Architecture` | `MMCA.Common.Testing.Architecture/Bases/Layering/NamespaceCycleTestsBase.cs:15` |
-| `NamingConventionTestsBase` | class | MMCA.Common.Testing.Architecture | `MMCA.Common.Testing.Architecture` | `MMCA.Common.Testing.Architecture/Bases/Governance/NamingConventionTestsBase.cs:8` |
+| `NamingConventionTestsBase` | class | MMCA.Common.Testing.Architecture | `MMCA.Common.Testing.Architecture` | `MMCA.Common.Testing.Architecture/Bases/Governance/NamingConventionTestsBase.cs:9` |
 | `ObservabilityConventionTestsBase` | class | MMCA.Common.Testing.Architecture | `MMCA.Common.Testing.Architecture` | `MMCA.Common.Testing.Architecture/Bases/Governance/ObservabilityConventionTestsBase.cs:30` |
 | `PageAttributeReflection` | class | MMCA.Common.Testing.Architecture | `MMCA.Common.Testing.Architecture` | `MMCA.Common.Testing.Architecture/Bases/Api/PageAttributeReflection.cs:10` |
 | `PageE2ECoverageTestsBase` | class | MMCA.Common.Testing.Architecture | `MMCA.Common.Testing.Architecture` | `MMCA.Common.Testing.Architecture/Bases/Governance/TestGaps/PageE2ECoverageTestsBase.cs:16` |
@@ -8256,7 +8278,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `LayoutSettings` | class | MMCA.Common.UI | `MMCA.Common.UI.Common.Settings` | `MMCA.Common.UI/Common/Settings/LayoutSettings.cs:9` |
 | `LegalSettings` | class | MMCA.Common.UI | `MMCA.Common.UI.Common.Settings` | `MMCA.Common.UI/Common/Settings/LegalSettings.cs:16` |
 | `MmcaClientConfigBootstrap` | class | MMCA.Common.UI | `MMCA.Common.UI.Common.Settings` | `MMCA.Common.UI/Common/Settings/MmcaClientConfigBootstrap.cs:28` |
-| `NotificationBellOptions` | class | MMCA.Common.UI | `MMCA.Common.UI.Common.Settings` | `MMCA.Common.UI/Common/Settings/NotificationBellOptions.cs:12` |
+| `NotificationBellOptions` | class | MMCA.Common.UI | `MMCA.Common.UI.Common.Settings` | `MMCA.Common.UI/Common/Settings/NotificationBellOptions.cs:11` |
 | `RegistrationSettings` | class | MMCA.Common.UI | `MMCA.Common.UI.Common.Settings` | `MMCA.Common.UI/Common/Settings/RegistrationSettings.cs:8` |
 | `SignInSettings` | class | MMCA.Common.UI | `MMCA.Common.UI.Common.Settings` | `MMCA.Common.UI/Common/Settings/SignInSettings.cs:13` |
 | `UIModuleConfiguration` | class | MMCA.Common.UI | `MMCA.Common.UI.Common.Settings` | `MMCA.Common.UI/Common/Settings/UIModuleConfiguration.cs:17` |
@@ -8281,7 +8303,8 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `InfiniteScrollSentinel` | class | MMCA.Common.UI | `MMCA.Common.UI.Components.Lists` | `MMCA.Common.UI/Components/Lists/InfiniteScrollSentinel.razor.cs:21` |
 | `ListPageShell<TItem>` | class | MMCA.Common.UI | `MMCA.Common.UI.Components.Lists` | `MMCA.Common.UI/Components/Lists/ListPageShell.razor.cs:23` |
 | `MobileInfiniteScrollList<TItem>` | class | MMCA.Common.UI | `MMCA.Common.UI.Components.Lists` | `MMCA.Common.UI/Components/Lists/MobileInfiniteScrollList.razor.cs:20` |
-| `NotificationBell` | class | MMCA.Common.UI | `MMCA.Common.UI.Components.Notifications` | `MMCA.Common.UI/Components/Notifications/NotificationBell.razor.cs:34` |
+| `NotificationBell` | class | MMCA.Common.UI | `MMCA.Common.UI.Components.Notifications` | `MMCA.Common.UI/Components/Notifications/NotificationBell.razor.cs:35` |
+| `NotificationListener` | class | MMCA.Common.UI | `MMCA.Common.UI.Components.Notifications` | `MMCA.Common.UI/Components/Notifications/NotificationListener.razor.cs:16` |
 | `StaleToastSweeper` | class | MMCA.Common.UI | `MMCA.Common.UI.Components.Notifications` | `MMCA.Common.UI/Components/Notifications/StaleToastSweeper.cs:24` |
 | `DetailLoadState` | enum | MMCA.Common.UI | `MMCA.Common.UI.Components.PageState` | `MMCA.Common.UI/Components/PageState/DetailLoadState.cs:8` |
 | `RatingInput` | class | MMCA.Common.UI | `MMCA.Common.UI.Components.Ratings` | `MMCA.Common.UI/Components/Ratings/RatingInput.razor.cs:12` |
@@ -8359,7 +8382,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `ListPageActions` | class | MMCA.Common.UI | `MMCA.Common.UI.Pages.Common` | `MMCA.Common.UI/Pages/Common/ListPageActions.cs:14` |
 | `OfflineFirstPageSnapshot<TItem>` | class | MMCA.Common.UI | `MMCA.Common.UI.Pages.Common` | `MMCA.Common.UI/Pages/Common/OfflineFirstPageSnapshot.cs:35` |
 | `PersistedGridState` | record | MMCA.Common.UI | `MMCA.Common.UI.Pages.Common` | `MMCA.Common.UI/Pages/Common/DataGridListPageBase.cs:343` |
-| `NotificationInbox` | class | MMCA.Common.UI | `MMCA.Common.UI.Pages.Notifications` | `MMCA.Common.UI/Pages/Notifications/NotificationInbox.razor.cs:28` |
+| `NotificationInbox` | class | MMCA.Common.UI | `MMCA.Common.UI.Pages.Notifications` | `MMCA.Common.UI/Pages/Notifications/NotificationInbox.razor.cs:29` |
 | `NotificationList` | class | MMCA.Common.UI | `MMCA.Common.UI.Pages.Notifications` | `MMCA.Common.UI/Pages/Notifications/NotificationList.razor.cs:22` |
 | `NotificationSend` | class | MMCA.Common.UI | `MMCA.Common.UI.Pages.Notifications` | `MMCA.Common.UI/Pages/Notifications/NotificationSend.razor.cs:23` |
 | `NotificationSendModel` | class | MMCA.Common.UI | `MMCA.Common.UI.Pages.Notifications` | `MMCA.Common.UI/Pages/Notifications/NotificationSendModel.cs:19` |
@@ -8436,7 +8459,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `ITokenRefresher` | interface | MMCA.Common.UI | `MMCA.Common.UI.Services.Auth.Tokens` | `MMCA.Common.UI/Services/Auth/Tokens/ITokenRefresher.cs:17` |
 | `ITokenStorageService` | interface | MMCA.Common.UI | `MMCA.Common.UI.Services.Auth.Tokens` | `MMCA.Common.UI/Services/Auth/Tokens/ITokenStorageService.cs:8` |
 | `JwtTokenInfo` | class | MMCA.Common.UI | `MMCA.Common.UI.Services.Auth.Tokens` | `MMCA.Common.UI/Services/Auth/Tokens/JwtTokenInfo.cs:17` |
-| `SameOriginProxyTokenRefresher` | class | MMCA.Common.UI | `MMCA.Common.UI.Services.Auth.Tokens` | `MMCA.Common.UI/Services/Auth/Tokens/SameOriginProxyTokenRefresher.cs:17` |
+| `SameOriginProxyTokenRefresher` | class | MMCA.Common.UI | `MMCA.Common.UI.Services.Auth.Tokens` | `MMCA.Common.UI/Services/Auth/Tokens/SameOriginProxyTokenRefresher.cs:18` |
 | `SecureStoreTokenStorageService` | class | MMCA.Common.UI | `MMCA.Common.UI.Services.Auth.Tokens` | `MMCA.Common.UI/Services/Auth/Tokens/SecureStoreTokenStorageService.cs:55` |
 | `TokenAcquisition` | class | MMCA.Common.UI | `MMCA.Common.UI.Services.Auth.Tokens` | `MMCA.Common.UI/Services/Auth/Tokens/TokenAcquisition.cs:9` |
 | `TokenHydrationWarmup` | class | MMCA.Common.UI | `MMCA.Common.UI.Services.Auth.Tokens` | `MMCA.Common.UI/Services/Auth/Tokens/TokenHydrationWarmup.cs:26` |
@@ -8705,7 +8728,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `MauiSecureTokenStore` | class | MMCA.Common.UI.Maui | `MMCA.Common.UI.Maui.Services` | `MMCA.Common.UI.Maui/Services/MauiSecureTokenStore.cs:22` |
 | `MauiInitialThemeModeSource` | class | MMCA.Common.UI.Maui | `MMCA.Common.UI.Maui.Theme` | `MMCA.Common.UI.Maui/Theme/MauiInitialThemeModeSource.cs:12` |
 | `MauiThemeStore` | class | MMCA.Common.UI.Maui | `MMCA.Common.UI.Maui.Theme` | `MMCA.Common.UI.Maui/Theme/MauiThemeStore.cs:15` |
-| `BunitTestBase` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests` | `MMCA.Common.UI.Tests/BunitTestBase.cs:16` |
+| `BunitTestBase` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests` | `MMCA.Common.UI.Tests/BunitTestBase.cs:17` |
 | `PagePermissionPolicyTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Authorization` | `MMCA.Common.UI.Tests/Authorization/PagePermissionPolicyTests.cs:21` |
 | `WidgetsModule` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Authorization` | `MMCA.Common.UI.Tests/Authorization/PagePermissionPolicyTests.cs:81` |
 | `WidgetsPage` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Authorization` | `MMCA.Common.UI.Tests/Authorization/PagePermissionPolicyTests.cs:90` |
@@ -8724,8 +8747,8 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `UIModuleConfigurationTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Common.Settings` | `MMCA.Common.UI.Tests/Common/Settings/UIModuleConfigurationTests.cs:13` |
 | `PrimitivesSnapshotTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components` | `MMCA.Common.UI.Tests/Components/PrimitivesSnapshotTests.cs:14` |
 | `AuditHistoryPanelTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Auditing` | `MMCA.Common.UI.Tests/Components/Auditing/AuditHistoryPanelTests.cs:22` |
-| `ChangePasswordCardErrorSummaryTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Auth` | `MMCA.Common.UI.Tests/Components/Auth/ChangePasswordCardErrorSummaryTests.cs:18` |
-| `ChangePasswordCardTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Auth` | `MMCA.Common.UI.Tests/Components/Auth/ChangePasswordCardTests.cs:19` |
+| `ChangePasswordCardErrorSummaryTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Auth` | `MMCA.Common.UI.Tests/Components/Auth/ChangePasswordCardErrorSummaryTests.cs:25` |
+| `ChangePasswordCardTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Auth` | `MMCA.Common.UI.Tests/Components/Auth/ChangePasswordCardTests.cs:21` |
 | `EmailConfirmationResendPromptTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Auth` | `MMCA.Common.UI.Tests/Components/Auth/EmailConfirmationResendPromptTests.cs:17` |
 | `MultiFactorRequiredListenerTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Auth` | `MMCA.Common.UI.Tests/Components/Auth/MultiFactorRequiredListenerTests.cs:25` |
 | `PasskeysPanelTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Auth` | `MMCA.Common.UI.Tests/Components/Auth/PasskeysPanelTests.cs:21` |
@@ -8775,8 +8798,9 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `ShellPage` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Lists` | `MMCA.Common.UI.Tests/Components/Lists/ListPageShellLayoutGateTests.cs:48` |
 | `CountingTimer` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Notifications` | `MMCA.Common.UI.Tests/Components/Notifications/NotificationBellTests.cs:537` |
 | `NotificationBellHost` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Notifications` | `MMCA.Common.UI.Tests/Components/Notifications/NotificationBellTests.cs:22` |
+| `NotificationBellPollingTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Notifications` | `MMCA.Common.UI.Tests/Components/Notifications/NotificationBellPollingTests.cs:24` |
 | `NotificationBellTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Notifications` | `MMCA.Common.UI.Tests/Components/Notifications/NotificationBellTests.cs:53` |
-| `NotificationListenerTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Notifications` | `MMCA.Common.UI.Tests/Components/Notifications/NotificationListenerTests.cs:23` |
+| `NotificationListenerTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Notifications` | `MMCA.Common.UI.Tests/Components/Notifications/NotificationListenerTests.cs:25` |
 | `PendingToastHostTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Notifications` | `MMCA.Common.UI.Tests/Components/Notifications/PendingToastHostTests.cs:18` |
 | `StaleToastSweeperTests` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Notifications` | `MMCA.Common.UI.Tests/Components/Notifications/StaleToastSweeperTests.cs:16` |
 | `TimerCountingTimeProvider` | class | MMCA.Common.UI.Tests | `MMCA.Common.UI.Tests.Components.Notifications` | `MMCA.Common.UI.Tests/Components/Notifications/NotificationBellTests.cs:512` |
@@ -9269,15 +9293,18 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `AntiforgeryCookiePolicyTests` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Hosting` | `MMCA.Common.UI.Web.Tests/Hosting/AntiforgeryCookiePolicyTests.cs:17` |
 | `AntiforgeryOrderTests` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Hosting` | `MMCA.Common.UI.Web.Tests/Hosting/AntiforgeryOrderTests.cs:24` |
 | `ApiClientPipelineTests` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Hosting` | `MMCA.Common.UI.Web.Tests/Hosting/ApiClientPipelineTests.cs:15` |
+| `BlazorWebCompressionTests` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Hosting` | `MMCA.Common.UI.Web.Tests/Hosting/BlazorWebCompressionTests.cs:23` |
 | `BlazorWebHostExtensionsTests` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Hosting` | `MMCA.Common.UI.Web.Tests/Hosting/BlazorWebHostExtensionsTests.cs:30` |
 | `BlazorWebHostHarness` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Hosting` | `MMCA.Common.UI.Web.Tests/Hosting/BlazorWebHostHarness.cs:17` |
 | `BlazorWebPipelineTests` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Hosting` | `MMCA.Common.UI.Web.Tests/Hosting/BlazorWebPipelineTests.cs:26` |
+| `BodyWriter` | enum | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Hosting` | `MMCA.Common.UI.Web.Tests/Hosting/BlazorWebCompressionTests.cs:37` |
 | `E2eRenderModeTests` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Hosting` | `MMCA.Common.UI.Web.Tests/Hosting/E2eRenderModeTests.cs:16` |
 | `InteractivePage` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Hosting` | `MMCA.Common.UI.Web.Tests/Hosting/E2eRenderModeTests.cs:110` |
 | `ProbePage` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Hosting` | `MMCA.Common.UI.Web.Tests/Hosting/RazorComponentsEndpointExtensionsTests.cs:83` |
 | `ProbeRoot` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Hosting` | `MMCA.Common.UI.Web.Tests/Hosting/RazorComponentsEndpointExtensionsTests.cs:79` |
 | `RazorComponentsEndpointExtensionsTests` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Hosting` | `MMCA.Common.UI.Web.Tests/Hosting/RazorComponentsEndpointExtensionsTests.cs:19` |
 | `SignedInUserHandler` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Hosting` | `MMCA.Common.UI.Web.Tests/Hosting/AntiforgeryOrderTests.cs:71` |
+| `SignedInUserHandler` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Hosting` | `MMCA.Common.UI.Web.Tests/Hosting/BlazorWebCompressionTests.cs:308` |
 | `ErrorPageTests` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Pages` | `MMCA.Common.UI.Web.Tests/Pages/ErrorPageTests.cs:22` |
 | `OfflinePageTests` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Pwa` | `MMCA.Common.UI.Web.Tests/Pwa/OfflinePageTests.cs:13` |
 | `ServiceWorkerEndpointTests` | class | MMCA.Common.UI.Web.Tests | `MMCA.Common.UI.Web.Tests.Pwa` | `MMCA.Common.UI.Web.Tests/Pwa/ServiceWorkerEndpointTests.cs:20` |
@@ -9481,14 +9508,14 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `IApplicationBuilder app` | MMCA.Common.UI.Web | `MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:244` |
 | `IApplicationBuilder app` | MMCA.Common.UI.Web | `MMCA.Common.UI.Web/Hosting/AuthenticatedNoStoreExtensions.cs:10` |
 | `WebApplicationBuilder builder` | MMCA.Common.UI.Web | `MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:48` |
-| `WebApplication app` | MMCA.Common.UI.Web | `MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:163` |
+| `WebApplication app` | MMCA.Common.UI.Web | `MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:166` |
 | `IEndpointRouteBuilder endpoints` | MMCA.Common.UI.Web | `MMCA.Common.UI.Web/Pwa/ServiceWorkerEndpointExtensions.cs:32` |
 | `IEndpointRouteBuilder endpoints` | MMCA.Common.UI.Web | `MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyEndpointExtensions.cs:17` |
 | `IServiceCollection services` | MMCA.Common.UI.Web | `MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs:39` |
 
 ## Generated / excluded artifacts (no type sections written)
 
-223 files excluded as generated (EF migrations, snapshots, *.g.cs, AssemblyInfo).
+225 files excluded as generated (EF migrations, snapshots, *.g.cs, AssemblyInfo).
 
 | File |
 |------|
@@ -9713,5 +9740,7 @@ Generated mechanically by a Roslyn syntactic parse of every in-scope `.cs` file 
 | `MMCA.ADC.Migrations.SqlServer.Notification/Migrations/20261124005629_AddTraceFlags.Designer.cs` |
 | `MMCA.ADC.Migrations.SqlServer.Notification/Migrations/20261130200530_InboxConsumerAndOutboxDeadLetters.cs` |
 | `MMCA.ADC.Migrations.SqlServer.Notification/Migrations/20261130200530_InboxConsumerAndOutboxDeadLetters.Designer.cs` |
+| `MMCA.ADC.Migrations.SqlServer.Notification/Migrations/20261217205334_AddUserNotificationPushIndex.cs` |
+| `MMCA.ADC.Migrations.SqlServer.Notification/Migrations/20261217205334_AddUserNotificationPushIndex.Designer.cs` |
 | `MMCA.ADC.Migrations.SqlServer.Notification/Migrations/SQLServerDbContextModelSnapshot.cs` |
 | `MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/ModelSnapshots/FrameworkModelSnapshotTests.cs` |

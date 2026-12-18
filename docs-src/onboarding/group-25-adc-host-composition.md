@@ -115,7 +115,7 @@ no-op, is how the Blazor host's composed call wires its dynamic Content-Security
 `AddCommonBlazorCsp()`, backed by
 [`BlazorCspPolicyProvider`](group-15-common-ui-framework.md#blazorcsppolicyprovider), is registered
 *before* `AddCommonSecurityHeaders(...)`, whose static default is a `TryAdd`
-(`BlazorWebHostExtensions.cs:155-157`), feeding the framework's
+(`BlazorWebHostExtensions.cs:158-160`), feeding the framework's
 [`SecurityHeadersMiddleware`](group-16-aspire-orchestration.md#securityheadersmiddleware) over the
 [`ICspPolicyProvider`](group-16-aspire-orchestration.md#icsppolicyprovider) boundary. Two calls
 in the sequence are ordering-insensitive, and their comments say so. `UseMmcaMauiErrorHandling()`
@@ -142,7 +142,7 @@ registered. On the web host the composition is explicit at the end of `Program.c
 `GetMmcaRazorComponentAssemblies` concatenates `MMCA.Common.UI`, `MMCA.Common.UI.Web` (the shared
 SSR error page) and the WASM client assembly with every registered `IUIModule`'s `Assembly`,
 deduplicated with the first occurrence kept
-(`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:228-246`),
+(`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:243-261`),
 and the head hands that list to `MapRazorComponents<App>().AddAdditionalAssemblies(...)`
 (`MMCA.ADC.UI.Web/Program.cs:154-158`). This is the group's cleanest
 `[Rubric §15, Best Practices & Code Quality]` and `[Rubric §25, Navigation, Routing & IA]` moment: routes and
@@ -155,7 +155,7 @@ UI library and are documented in [Group 21](group-21-conference-ui.md#adchome). 
 the page serves every head, and the page's editorial image ships once as a static web asset of that
 library (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Home/ADCHomePageContent.cs:5-11`).
 The adapter names the component (`ADCHomePageContent.cs:14`) and returns the page title, "Atlanta
-Developers Conference", with an explicit `// i18n: allow` comment that marks the brand name as a
+Cloud + AI Conference", with an explicit `// i18n: allow` comment that marks the brand name as a
 deliberate localization exemption (`ADCHomePageContent.cs:17`,
 [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)). What is left in the
 hosts is one identical `AddSingleton<IHomePageContent, ADCHomePageContent>()` line per head, which is
@@ -341,7 +341,7 @@ same-origin proxy refresher
 cookie-backed SSR authentication scheme,
 [`SessionCookieAuthenticationHandler`](group-08-auth.md#sessioncookieauthenticationhandler), plus an
 SSR cookie-refresh step ahead of authentication, so `[Authorize]` component routes survive F5
-and open-in-new-tab (`BlazorWebHostExtensions.cs:128-129,203-205`). On MAUI, which has no DOM and
+and open-in-new-tab (`BlazorWebHostExtensions.cs:128-129,218-220`). On MAUI, which has no DOM and
 therefore no XSS surface, the framework's
 [`MauiSecureTokenStore`](group-26-device-capability-layer.md#mauisecuretokenstore) stores both
 tokens in OS SecureStorage (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Services/MauiSecureTokenStore.cs:22-25`), the platform secure enclave (Android Keystore, iOS Keychain, Windows
@@ -403,7 +403,7 @@ fails open rather than collapsing every unattributable request into one shared b
 (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:96`), and the
 composed pipeline places the middleware after the forwarded headers, so the partition key is the
 caller's address and not the ingress's, and before anything that renders a page or opens a circuit
-(`BlazorWebHostExtensions.cs:185-187`, invoked at `MMCA.ADC.UI.Web/Program.cs:120`, or `:122` on the `net10.0` line).
+(`BlazorWebHostExtensions.cs:189-202`, invoked at `MMCA.ADC.UI.Web/Program.cs:120`, or `:122` on the `net10.0` line).
 
 **Bounding circuits, not just arrival rate.** The second ceiling bounds resident *state*. Because
 the app renders Interactive Auto, every first page load opens a Blazor Server circuit, and a circuit
@@ -459,7 +459,7 @@ container survives a flood instead of OOM-restarting under it.
 localization stance and each implements its own half of it. The Blazor Server host's composed
 pipeline sets the request culture from the culture cookie *before* SSR prerender and maps a
 culture-switch endpoint
-(`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:201,214`);
+(`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:216,229`);
 the WASM client mirrors the same cookie into the browser thread culture through
 [`MmcaCultureBootstrap`](group-15-common-ui-framework.md#mmcaculturebootstrap) before the app runs,
 so there is no locale flash or prerender/hydration mismatch
@@ -494,7 +494,7 @@ nothing flashes white before the WebView renders (`MMCA.ADC.UI/MainPage.xaml:8,1
 
 **How it all fits at runtime.** A request to the Blazor Web host passes forwarded headers, the
 shared security-header middleware and this origin's own edge limiter
-(`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:185-187`),
+(`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:189-202`),
 then renders the shared layout from
 [`MMCA.Common.UI`](group-15-common-ui-framework.md); the navbar is composed from each enabled
 module's `IUIModule` descriptor, and `/` renders the Conference landing page through
@@ -504,7 +504,7 @@ downloaded WASM runtime takes over; auth state flows through
 reading whichever [`ITokenStorageService`](group-15-common-ui-framework.md#itokenstorageservice) the
 host registered, and the WASM client discovers its API endpoint at startup from the Server host's
 `/client-config` endpoint instead of having it baked into the static bundle (mapped by the composed
-pipeline, `BlazorWebHostExtensions.cs:211`, with ADC's own extras at
+pipeline, `BlazorWebHostExtensions.cs:226`, with ADC's own extras at
 `MMCA.ADC.UI.Web/Program.cs:162-167`; read at `MMCA.ADC.UI.Web.Client/Program.cs:29-30`), with exactly one
 retry on a cold start and a loud failure after that through the framework's
 [`MmcaClientConfigBootstrap`](group-15-common-ui-framework.md#mmcaclientconfigbootstrap)

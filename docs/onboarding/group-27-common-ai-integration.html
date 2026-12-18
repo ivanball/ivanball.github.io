@@ -810,9 +810,9 @@
           template writes the Key Vault secret into the container app under that same key and local
           development keeps it in user secrets<span class="cite"><span> (<code>Program.cs:105-112</code>)</span></span>, so a host with no key starts with
           scoring unavailable rather than failing validation. It then registers the Anthropic adapter with
-          <code>AddAnthropicAiProvider()</code><span class="cite"><span> (<code>Program.cs:239</code>)</span></span>, its guardrails with <code>AddConferenceAiGuardrails</code><span class="cite"><span>
-          (<code>Program.cs:252</code>)</span></span> and the governed client with <code>AddMmcaChatClient(configuration)</code><span class="cite"><span>
-          (<code>Program.cs:254</code>)</span></span>, in that order because the last call reads the guardrail descriptors. The meter
+          <code>AddAnthropicAiProvider()</code><span class="cite"><span> (<code>Program.cs:243</code>)</span></span>, its guardrails with <code>AddConferenceAiGuardrails</code><span class="cite"><span>
+          (<code>Program.cs:256</code>)</span></span> and the governed client with <code>AddMmcaChatClient(configuration)</code><span class="cite"><span>
+          (<code>Program.cs:258</code>)</span></span>, in that order because the last call reads the guardrail descriptors. The meter
           and activity source need no line of their own: the framework&#39;s service defaults subscribe both
           through the literal <code>AiTelemetryName</code>
           (<span class="cite"><span><code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:43</code></span></span>, used at <span class="cite"><span><code>:73</code></span></span> and
@@ -833,9 +833,9 @@
           is the only layer naming a language-model SDK type or the package<span class="cite"><span>
           (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:14</code>)</span></span>.
           The same host also adopts the MCP endpoint: <code>AddCommonMcpServer</code> exposes the read-only public schedule
-          tools of <code>ConferenceMcpTools</code><span class="cite"><span> (<code>Program.cs:372</code>,
+          tools of <code>ConferenceMcpTools</code><span class="cite"><span> (<code>Program.cs:376</code>,
           <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpTools.cs:22</code>)</span></span> and
-          <code>MapCommonMcp</code> maps <code>/mcp</code><span class="cite"><span> (<code>Program.cs:383</code>)</span></span>.</p>
+          <code>MapCommonMcp</code> maps <code>/mcp</code><span class="cite"><span> (<code>Program.cs:387</code>)</span></span>.</p>
           <p><code>[Rubric section 14, Testability]</code> is served first by the factory overload. Because the innermost
           client is just a <code>Func&lt;IServiceProvider, IChatClient&gt;</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.AI/DependencyInjection.cs:114-116</code>)</span></span>, the whole
@@ -2451,7 +2451,7 @@
           <li><strong>Where it&#39;s used</strong>: consumed by <code>AddCommonMcpServer</code><span class="cite"><span> (<code>McpHostingExtensions.cs:87,89-92</code>)</span></span>; the ADC
           Conference service adds one type,
           <code>builder.AddCommonMcpServer(options =&gt; options.ToolTypes.Add(typeof(ConferenceMcpTools)))</code>
-          (<span class="cite"><span><code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:372</code></span></span>, see
+          (<span class="cite"><span><code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:376</code></span></span>, see
           <a href="group-20-conference-api-grpc.html#conferencemcptools"><code>ConferenceMcpTools</code></a>).</li>
           </ul>
           <h3 id="invisiblekind">InvisibleKind</h3>
@@ -2966,7 +2966,7 @@
           and the startup validation <a href="https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html" target="_blank" rel="noopener">ADR-070</a>.</li>
           <li><strong>Where it&#39;s used</strong>: the ADC Conference service registers
           <a href="group-20-conference-api-grpc.html#conferencemcptools"><code>ConferenceMcpTools</code></a> and maps the endpoint<span class="cite"><span>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:372,383</code>)</span></span>; exercised by
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:376,387</code>)</span></span>; exercised by
           <code>MMCA.Common/Tests/Presentation/MMCA.Common.Mcp.Tests/McpTestHost.cs</code> and <code>McpGovernanceTests.cs</code>.</li>
           <li><strong>Caveats / not-in-source</strong>: whether <code>Mcp:Enabled</code> is true in any deployed ADC environment is
           configuration, not determinable from source.</li>
@@ -3180,7 +3180,7 @@
           environment in configuration without one factory silently dropping another<span class="cite"><span> (<code>DependencyInjection.cs:9-11</code>)</span></span>.
           The OpenAI adapter&#39;s counterpart is
           <a href="#openaiservicecollectionextensions"><code>OpenAiServiceCollectionExtensions</code></a>.</li>
-          <li><strong>Where it&#39;s used</strong>: <span class="cite"><span><code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:239</code></span></span> calls
+          <li><strong>Where it&#39;s used</strong>: <span class="cite"><span><code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:243</code></span></span> calls
           <code>services.AddAnthropicAiProvider()</code>; exercised by
           <code>MMCA.Common/Tests/Core/MMCA.Common.AI.Tests/Providers/AdapterFactoryTests.cs</code>.</li>
           </ul>

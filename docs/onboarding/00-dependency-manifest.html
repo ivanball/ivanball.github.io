@@ -161,10 +161,10 @@
           is still linked (only one possible target). Names that are neither visible nor unique are
           dropped as unresolvable without full semantic binding.</p>
           <ul>
-          <li>Edges resolved by namespace visibility: <strong>33322</strong> (~96%)</li>
-          <li>Edges resolved by globally-unique name (fallback): <strong>1420</strong></li>
+          <li>Edges resolved by namespace visibility: <strong>33443</strong> (~96%)</li>
+          <li>Edges resolved by globally-unique name (fallback): <strong>1432</strong></li>
           <li>References dropped as ambiguous (matched &gt;1 type, none visible): <strong>284</strong></li>
-          <li>Sensitivity: <strong>1897 / 8863</strong> type levels would change if the globally-unique fallback
+          <li>Sensitivity: <strong>1904 / 8885</strong> type levels would change if the globally-unique fallback
           were excluded; the fallback is retained because a globally-unique first-party name is
           unambiguous, so excluding it would under-count real dependencies.</li>
           </ul>
@@ -182,11 +182,11 @@
           </thead>
           <tbody><tr>
           <td>0</td>
-          <td>1823</td>
+          <td>1826</td>
           </tr>
           <tr>
           <td>1</td>
-          <td>1154</td>
+          <td>1158</td>
           </tr>
           <tr>
           <td>2</td>
@@ -194,7 +194,7 @@
           </tr>
           <tr>
           <td>3</td>
-          <td>645</td>
+          <td>646</td>
           </tr>
           <tr>
           <td>4</td>
@@ -206,31 +206,31 @@
           </tr>
           <tr>
           <td>6</td>
-          <td>393</td>
+          <td>391</td>
           </tr>
           <tr>
           <td>7</td>
-          <td>307</td>
+          <td>303</td>
           </tr>
           <tr>
           <td>8</td>
-          <td>560</td>
+          <td>564</td>
           </tr>
           <tr>
           <td>9</td>
-          <td>462</td>
+          <td>467</td>
           </tr>
           <tr>
           <td>10</td>
-          <td>402</td>
+          <td>405</td>
           </tr>
           <tr>
           <td>11</td>
-          <td>404</td>
+          <td>409</td>
           </tr>
           <tr>
           <td>12</td>
-          <td>265</td>
+          <td>268</td>
           </tr>
           <tr>
           <td>13</td>
@@ -437,11 +437,6 @@
           <td>Tests:WidgetsModule, Tests:WidgetsModule</td>
           </tr>
           <tr>
-          <td>3</td>
-          <td>2</td>
-          <td>API:TicketClaimRateLimiting, API:TicketClaimRateLimitPolicy</td>
-          </tr>
-          <tr>
           <td>4</td>
           <td>2</td>
           <td>Tests:Severity, Tests:Severity</td>
@@ -595,6 +590,11 @@
           <td>10</td>
           <td>2</td>
           <td>Tests:GalleryProcess, Tests:GalleryProcess</td>
+          </tr>
+          <tr>
+          <td>10</td>
+          <td>2</td>
+          <td>API:TicketClaimRateLimiting, API:TicketClaimRateLimitPolicy</td>
           </tr>
           <tr>
           <td>10</td>
@@ -1660,13 +1660,6 @@
           <tr>
           <td>0</td>
           <td><code>NewestLoadTracker&lt;T&gt;</code></td>
-          <td>MMCA.ADC.Conference.UI</td>
-          <td>0</td>
-          <td>(none)</td>
-          </tr>
-          <tr>
-          <td>0</td>
-          <td><code>PreConferenceWorkshopInfo</code></td>
           <td>MMCA.ADC.Conference.UI</td>
           <td>0</td>
           <td>(none)</td>
@@ -2927,6 +2920,13 @@
           <tr>
           <td>0</td>
           <td><code>Eventually</code></td>
+          <td>MMCA.ADC.Engagement.UI.Tests</td>
+          <td>0</td>
+          <td>(none)</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>GatedHandler</code></td>
           <td>MMCA.ADC.Engagement.UI.Tests</td>
           <td>0</td>
           <td>(none)</td>
@@ -4327,6 +4327,13 @@
           <tr>
           <td>0</td>
           <td><code>RecordingHandle</code></td>
+          <td>MMCA.Common.API.Tests</td>
+          <td>0</td>
+          <td>(none)</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>RecordingLogger</code></td>
           <td>MMCA.Common.API.Tests</td>
           <td>0</td>
           <td>(none)</td>
@@ -6748,6 +6755,13 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>ShapeReservedLogTemplates</code></td>
+          <td>MMCA.Common.Architecture.Tests</td>
+          <td>0</td>
+          <td>(none)</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>ShapeSealedInvariants</code></td>
           <td>MMCA.Common.Architecture.Tests</td>
           <td>0</td>
@@ -7245,13 +7259,6 @@
           </tr>
           <tr>
           <td>0</td>
-          <td><code>ProbeTelemetryToggleTests</code></td>
-          <td>MMCA.Common.Aspire.Tests</td>
-          <td>0</td>
-          <td>(none)</td>
-          </tr>
-          <tr>
-          <td>0</td>
           <td><code>RecordingHttpResponseFeature</code></td>
           <td>MMCA.Common.Aspire.Tests</td>
           <td>0</td>
@@ -7688,6 +7695,13 @@
           <td>0</td>
           <td><code>StalledHandler</code></td>
           <td>MMCA.Common.Azure.Tests</td>
+          <td>0</td>
+          <td>(none)</td>
+          </tr>
+          <tr>
+          <td>0</td>
+          <td><code>PingCommand</code></td>
+          <td>MMCA.Common.Benchmarks</td>
           <td>0</td>
           <td>(none)</td>
           </tr>
@@ -13370,6 +13384,13 @@
           </tr>
           <tr>
           <td>0</td>
+          <td><code>BodyWriter</code></td>
+          <td>MMCA.Common.UI.Web.Tests</td>
+          <td>0</td>
+          <td>(none)</td>
+          </tr>
+          <tr>
+          <td>0</td>
           <td><code>CapturingHandler</code></td>
           <td>MMCA.Common.UI.Web.Tests</td>
           <td>0</td>
@@ -14149,8 +14170,8 @@
           <td>1</td>
           <td><code>ADCHomeContent</code></td>
           <td>MMCA.ADC.Conference.UI</td>
-          <td>3</td>
-          <td>ConferenceTrackInfo, KeynoteSpeakerInfo, PreConferenceWorkshopInfo</td>
+          <td>2</td>
+          <td>ConferenceTrackInfo, KeynoteSpeakerInfo</td>
           </tr>
           <tr>
           <td>1</td>
@@ -14214,6 +14235,13 @@
           <td>MMCA.ADC.Conference.UI.Tests</td>
           <td>1</td>
           <td>ILocalCacheStore</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>LaggingClock</code></td>
+          <td>MMCA.ADC.Conference.UI.Tests</td>
+          <td>1</td>
+          <td>FakeTimeProvider</td>
           </tr>
           <tr>
           <td>1</td>
@@ -15593,6 +15621,13 @@
           <td>MMCA.Common.API.Tests</td>
           <td>1</td>
           <td>LogEntry</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>RecordingLoggerProvider</code></td>
+          <td>MMCA.Common.API.Tests</td>
+          <td>1</td>
+          <td>RecordingLogger</td>
           </tr>
           <tr>
           <td>1</td>
@@ -17507,6 +17542,13 @@
           </tr>
           <tr>
           <td>1</td>
+          <td><code>ProbeTelemetryToggleTests</code></td>
+          <td>MMCA.Common.Aspire.Tests</td>
+          <td>1</td>
+          <td>InProcessHttpPipelineCollection</td>
+          </tr>
+          <tr>
+          <td>1</td>
           <td><code>RecordingTask</code></td>
           <td>MMCA.Common.Aspire.Tests</td>
           <td>1</td>
@@ -17812,6 +17854,13 @@
           <td>MMCA.Common.Benchmarks</td>
           <td>1</td>
           <td>JwtTokenInfo</td>
+          </tr>
+          <tr>
+          <td>1</td>
+          <td><code>RepriceCommand</code></td>
+          <td>MMCA.Common.Benchmarks</td>
+          <td>1</td>
+          <td>ITransactional</td>
           </tr>
           <tr>
           <td>1</td>
@@ -26985,20 +27034,6 @@
           </tr>
           <tr>
           <td>3</td>
-          <td><code>TicketClaimRateLimiting</code></td>
-          <td>MMCA.ADC.Engagement.API</td>
-          <td>4</td>
-          <td>ClientAddressPartitionKey, RateLimitPartitions, TicketClaimRateLimitPolicy, TicketSettings</td>
-          </tr>
-          <tr>
-          <td>3</td>
-          <td><code>TicketClaimRateLimitPolicy</code></td>
-          <td>MMCA.ADC.Engagement.API</td>
-          <td>6</td>
-          <td>ClaimTicketRequest, ErrorType, IErrorLocalizer, RetryAfterHeader, TicketClaimRateLimiting, TicketSettings</td>
-          </tr>
-          <tr>
-          <td>3</td>
           <td><code>EngagementModuleTests</code></td>
           <td>MMCA.ADC.Engagement.API.Tests</td>
           <td>2</td>
@@ -27311,6 +27346,13 @@
           <td>MMCA.ADC.Identity.UI</td>
           <td>1</td>
           <td>Result</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>RoleChangeCopyResourcesTests</code></td>
+          <td>MMCA.ADC.Identity.UI.Tests</td>
+          <td>2</td>
+          <td>UserAdminListResources, UserDetailPage</td>
           </tr>
           <tr>
           <td>3</td>
@@ -29064,10 +29106,24 @@
           </tr>
           <tr>
           <td>3</td>
+          <td><code>BenchItemRepriced</code></td>
+          <td>MMCA.Common.Benchmarks</td>
+          <td>1</td>
+          <td>BaseIntegrationEvent</td>
+          </tr>
+          <tr>
+          <td>3</td>
           <td><code>MinValueSpec</code></td>
           <td>MMCA.Common.Benchmarks</td>
           <td>2</td>
           <td>SampleItem, Specification&lt;TEntity, TIdentifierType&gt;</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td><code>PingHandler</code></td>
+          <td>MMCA.Common.Benchmarks</td>
+          <td>3</td>
+          <td>ICommandHandler&lt;in TCommand, TResult&gt;, PingCommand, Result</td>
           </tr>
           <tr>
           <td>3</td>
@@ -31381,13 +31437,6 @@
           </tr>
           <tr>
           <td>4</td>
-          <td><code>TicketClaimRateLimitingTests</code></td>
-          <td>MMCA.ADC.Engagement.API.Tests</td>
-          <td>3</td>
-          <td>ClientAddressPartitionKey, TicketClaimRateLimiting, TicketSettings</td>
-          </tr>
-          <tr>
-          <td>4</td>
           <td><code>EventFeedbackSubmittedPointsHandler</code></td>
           <td>MMCA.ADC.Engagement.Application</td>
           <td>5</td>
@@ -33161,6 +33210,13 @@
           <td>4</td>
           <td><code>FixtureMap</code></td>
           <td>MMCA.Common.Architecture.Tests</td>
+          <td>3</td>
+          <td>ArchitectureMapBase, Layer, LayerRef</td>
+          </tr>
+          <tr>
+          <td>4</td>
+          <td><code>FixtureMap</code></td>
+          <td>MMCA.Common.Architecture.Tests</td>
           <td>2</td>
           <td>ArchitectureMapBase, LayerRef</td>
           </tr>
@@ -33392,8 +33448,8 @@
           <td>4</td>
           <td><code>AccessTokenQueryRedactionTests</code></td>
           <td>MMCA.Common.Aspire.Tests</td>
-          <td>1</td>
-          <td>LockedActivityList</td>
+          <td>2</td>
+          <td>InProcessHttpPipelineCollection, LockedActivityList</td>
           </tr>
           <tr>
           <td>4</td>
@@ -37646,6 +37702,13 @@
           </tr>
           <tr>
           <td>5</td>
+          <td><code>BenchItem</code></td>
+          <td>MMCA.Common.Benchmarks</td>
+          <td>2</td>
+          <td>AuditableAggregateRootEntity&lt;TIdentifierType&gt;, BenchItemRepriced</td>
+          </tr>
+          <tr>
+          <td>5</td>
           <td><code>AndSpecification&lt;TEntity, TIdentifierType&gt;</code></td>
           <td>MMCA.Common.Domain</td>
           <td>4</td>
@@ -38987,13 +39050,6 @@
           <td>MMCA.Common.UI</td>
           <td>10</td>
           <td>AuthenticatedServiceBase, HttpResultExecutor, INotificationInboxUIService, INotificationScopeProvider, ITokenRefresher, ITokenStorageService, PagedCollectionResult&lt;T&gt;, ProblemDetailsResultReader, Result, UserNotificationDTO</td>
-          </tr>
-          <tr>
-          <td>5</td>
-          <td><code>NotificationUIModule</code></td>
-          <td>MMCA.Common.UI</td>
-          <td>7</td>
-          <td>IUIModule, NavItem, NavSection, NotificationBell, NotificationPermissions, NotificationRoutePaths, SharedResource</td>
           </tr>
           <tr>
           <td>5</td>
@@ -41580,13 +41636,6 @@
           </tr>
           <tr>
           <td>6</td>
-          <td><code>NotificationPageGate</code></td>
-          <td>MMCA.Common.UI</td>
-          <td>5</td>
-          <td>IUIModule, NotificationInbox, NotificationList, NotificationSend, NotificationUIModule</td>
-          </tr>
-          <tr>
-          <td>6</td>
           <td><code>PushNotificationService</code></td>
           <td>MMCA.Common.UI</td>
           <td>8</td>
@@ -41745,20 +41794,6 @@
           <td>MMCA.Common.UI.Tests</td>
           <td>11</td>
           <td>ErrorType, ITokenRefresher, ITokenStorageService, Mocks, NotificationInboxService, PagedCollectionResult&lt;T&gt;, PaginationMetadata, StubHttpClientFactory, StubHttpMessageHandler, StubScopeProvider, UserNotificationDTO</td>
-          </tr>
-          <tr>
-          <td>6</td>
-          <td><code>NotificationNavResourceTests</code></td>
-          <td>MMCA.Common.UI.Tests</td>
-          <td>1</td>
-          <td>NotificationUIModule</td>
-          </tr>
-          <tr>
-          <td>6</td>
-          <td><code>NotificationPageAuthorizationTests</code></td>
-          <td>MMCA.Common.UI.Tests</td>
-          <td>7</td>
-          <td>AuthClaimTypes, IUIModule, NotificationInbox, NotificationList, NotificationPermissions, NotificationSend, NotificationUIModule</td>
           </tr>
           <tr>
           <td>6</td>
@@ -41927,6 +41962,13 @@
           <td>MMCA.Common.UI.Web.Tests</td>
           <td>2</td>
           <td>BlazorWebHostHarness, HttpResilienceDefaults</td>
+          </tr>
+          <tr>
+          <td>6</td>
+          <td><code>BlazorWebCompressionTests</code></td>
+          <td>MMCA.Common.UI.Web.Tests</td>
+          <td>3</td>
+          <td>BlazorWebHostHarness, BodyWriter, SignedInUserHandler</td>
           </tr>
           <tr>
           <td>6</td>
@@ -42875,13 +42917,6 @@
           </tr>
           <tr>
           <td>7</td>
-          <td><code>TicketsController</code></td>
-          <td>MMCA.ADC.Engagement.API</td>
-          <td>28</td>
-          <td>ApiControllerBase, ClaimTicketRequest, DeleteTicketRosterCommand, EngagementFeatures, EngagementInsightsDTO, EngagementPermissions, Error, GetEngagementInsightsQuery, GetMyTicketsQuery, GetRosterInsightsQuery, GetTicketRosterSummaryQuery, ICommandHandler&lt;in TCommand, TResult&gt;, IQueryHandler&lt;in TQuery, TResult&gt;, LinkExistingAccountsCommand, MyTicketDTO, ReassignTicketCommand, ReassignTicketRequest, Result, RosterInsightsDTO, Route …(+8)</td>
-          </tr>
-          <tr>
-          <td>7</td>
           <td><code>TicketRosterImportControllerTests</code></td>
           <td>MMCA.ADC.Engagement.API.Tests</td>
           <td>17</td>
@@ -43089,13 +43124,6 @@
           <td>MMCA.ADC.Engagement.UI.Tests</td>
           <td>6</td>
           <td>AttendeeSummary, IAttendeeLookupService, ICheckInUIService, IToastService, Result, RoleNames</td>
-          </tr>
-          <tr>
-          <td>7</td>
-          <td><code>HappeningNowTests</code></td>
-          <td>MMCA.ADC.Engagement.UI.Tests</td>
-          <td>24</td>
-          <td>ApiSettings, BunitComponentTestBase, Error, FakeTimeProvider, HappeningNowPage, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ITokenStorageService, LiveEventContext, LiveEventLookup, LiveManagerPrincipal, LivePollDTO, LivePollResultsDTO, NotificationHubService, NotificationState, NowNextSessionInfo, NowNextSnapshot, NullHapticFeedbackService …(+4)</td>
           </tr>
           <tr>
           <td>7</td>
@@ -43974,13 +44002,6 @@
           </tr>
           <tr>
           <td>7</td>
-          <td><code>DependencyInjection</code></td>
-          <td>MMCA.Common.UI</td>
-          <td>10</td>
-          <td>INotificationInboxUIService, INotificationScopeProvider, IPushNotificationUIService, IUIModule, NotificationHubService, NotificationInboxService, NotificationState, NotificationUIModule, NullNotificationScopeProvider, PushNotificationService</td>
-          </tr>
-          <tr>
-          <td>7</td>
           <td><code>EmailConfirmationUIService</code></td>
           <td>MMCA.Common.UI</td>
           <td>7</td>
@@ -43988,10 +44009,10 @@
           </tr>
           <tr>
           <td>7</td>
-          <td><code>NotificationPageAuthorizationHandler</code></td>
+          <td><code>NotificationListener</code></td>
           <td>MMCA.Common.UI</td>
-          <td>3</td>
-          <td>IUIModule, NotificationPageGate, NotificationPageRequirement</td>
+          <td>6</td>
+          <td>INotificationScopeProvider, IToastService, NotificationBellOptions, NotificationHubService, NotificationScopeKey, NotificationState</td>
           </tr>
           <tr>
           <td>7</td>
@@ -44097,13 +44118,6 @@
           <td>MMCA.Common.UI.Tests</td>
           <td>5</td>
           <td>FixtureGuard, NavigationFixture, NavItem, NavItemGuardContractTestsBase, ReflectedFixtureUIModule</td>
-          </tr>
-          <tr>
-          <td>7</td>
-          <td><code>NotificationPageGateTests</code></td>
-          <td>MMCA.Common.UI.Tests</td>
-          <td>7</td>
-          <td>NotificationInbox, NotificationList, NotificationPageGate, NotificationSend, NotificationUIModule, OtherModule, Pages</td>
           </tr>
           <tr>
           <td>7</td>
@@ -44933,13 +44947,6 @@
           </tr>
           <tr>
           <td>8</td>
-          <td><code>TicketClaimRateLimitingPipelineTests</code></td>
-          <td>MMCA.ADC.Engagement.API.Tests</td>
-          <td>4</td>
-          <td>EngagementErrorResources, RateLimitingSettings, TicketsController, TicketSettings</td>
-          </tr>
-          <tr>
-          <td>8</td>
           <td><code>BookmarkCountService</code></td>
           <td>MMCA.ADC.Engagement.Application</td>
           <td>3</td>
@@ -45297,6 +45304,13 @@
           </tr>
           <tr>
           <td>8</td>
+          <td><code>HappeningNowTests</code></td>
+          <td>MMCA.ADC.Engagement.UI.Tests</td>
+          <td>27</td>
+          <td>ApiSettings, BunitComponentTestBase, Error, FakeTimeProvider, HappeningNowPage, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ITokenStorageService, LiveEventContext, LiveEventLookup, LiveManagerPrincipal, LivePollDTO, LivePollOptionResultDTO, LivePollResultsDTO, LivePollStatus, NotificationHubService, NotificationState, NowNextSessionInfo …(+7)</td>
+          </tr>
+          <tr>
+          <td>8</td>
           <td><code>LiveBroadcastPatchTests</code></td>
           <td>MMCA.ADC.Engagement.UI.Tests</td>
           <td>5</td>
@@ -45336,6 +45350,13 @@
           <td>MMCA.ADC.Engagement.UI.Tests</td>
           <td>27</td>
           <td>ApiSettings, BunitComponentTestBase, Error, HeldDispatcher, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ISessionLookupService, ISessionQuestionUIService, ISpeechToTextService, IToastService, ITokenStorageService, LiveChannelSubscription, LiveManagerPrincipal, LivePollChannel, LivePollDTO, LivePollResultsDTO, NotificationHubService, NotificationState …(+7)</td>
+          </tr>
+          <tr>
+          <td>8</td>
+          <td><code>SessionLiveConcurrentLoadTests</code></td>
+          <td>MMCA.ADC.Engagement.UI.Tests</td>
+          <td>25</td>
+          <td>ApiSettings, BunitComponentTestBase, Error, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, ISessionLookupService, ISessionQuestionUIService, ISpeechToTextService, ITokenStorageService, LiveManagerPrincipal, LivePollDTO, LivePollResultsDTO, NotificationHubService, NotificationState, NullHapticFeedbackService, NullSpeechToTextService, Result, SessionInfo …(+5)</td>
           </tr>
           <tr>
           <td>8</td>
@@ -46501,6 +46522,13 @@
           </tr>
           <tr>
           <td>8</td>
+          <td><code>RepriceHandler</code></td>
+          <td>MMCA.Common.Benchmarks</td>
+          <td>5</td>
+          <td>BenchItem, ICommandHandler&lt;in TCommand, TResult&gt;, IUnitOfWork, RepriceCommand, Result</td>
+          </tr>
+          <tr>
+          <td>8</td>
           <td><code>PushNotificationTests</code></td>
           <td>MMCA.Common.Domain.Tests</td>
           <td>2</td>
@@ -46615,8 +46643,8 @@
           <td>8</td>
           <td><code>LoginProtectionNetworkScopeTests</code></td>
           <td>MMCA.Common.Infrastructure.Tests</td>
-          <td>8</td>
-          <td>ICacheService, ICounterStore, InMemoryCounterStore, LoginProtectionService, LoginProtectionServiceHybridCacheTests, LoginProtectionSettings, Result, SharedStore</td>
+          <td>9</td>
+          <td>FakeTimeProvider, ICacheService, ICounterStore, InMemoryCounterStore, LoginProtectionService, LoginProtectionServiceHybridCacheTests, LoginProtectionSettings, Result, SharedStore</td>
           </tr>
           <tr>
           <td>8</td>
@@ -47215,6 +47243,13 @@
           </tr>
           <tr>
           <td>8</td>
+          <td><code>NotificationUIModule</code></td>
+          <td>MMCA.Common.UI</td>
+          <td>8</td>
+          <td>IUIModule, NavItem, NavSection, NotificationBell, NotificationListener, NotificationPermissions, NotificationRoutePaths, SharedResource</td>
+          </tr>
+          <tr>
+          <td>8</td>
           <td><code>TwoFactorPageGate</code></td>
           <td>MMCA.Common.UI</td>
           <td>3</td>
@@ -47733,6 +47768,13 @@
           </tr>
           <tr>
           <td>8</td>
+          <td><code>NotificationBellPollingTests</code></td>
+          <td>MMCA.Common.UI.Tests</td>
+          <td>8</td>
+          <td>BunitTestBase, Error, FakeTimeProvider, INotificationInboxUIService, NotificationBell, NotificationBellOptions, NotificationState, Result</td>
+          </tr>
+          <tr>
+          <td>8</td>
           <td><code>NotificationBellTests</code></td>
           <td>MMCA.Common.UI.Tests</td>
           <td>11</td>
@@ -47756,8 +47798,8 @@
           <td>8</td>
           <td><code>NotificationListenerTests</code></td>
           <td>MMCA.Common.UI.Tests</td>
-          <td>11</td>
-          <td>ApiSettings, BunitTestBase, InMemoryHubServer, INotificationScopeProvider, IToastService, ITokenStorageService, NotificationHubService, NotificationState, NullNotificationScopeProvider, TestPrincipal, ToastSeverity</td>
+          <td>17</td>
+          <td>ApiSettings, BunitTestBase, FakeTimeProvider, InMemoryHubServer, INotificationInboxUIService, INotificationScopeProvider, IToastService, ITokenStorageService, NotificationBell, NotificationBellOptions, NotificationHubService, NotificationListener, NotificationState, NullNotificationScopeProvider, Result, TestPrincipal, ToastSeverity</td>
           </tr>
           <tr>
           <td>8</td>
@@ -49343,6 +49385,13 @@
           </tr>
           <tr>
           <td>9</td>
+          <td><code>StateCapturingLogger</code></td>
+          <td>MMCA.ADC.Engagement.Application.Tests</td>
+          <td>1</td>
+          <td>ExpireTicketRosterImportHandler</td>
+          </tr>
+          <tr>
+          <td>9</td>
           <td><code>TestSupport</code></td>
           <td>MMCA.ADC.Engagement.Application.Tests</td>
           <td>22</td>
@@ -49401,8 +49450,8 @@
           <td>9</td>
           <td><code>LiveEventService</code></td>
           <td>MMCA.ADC.Engagement.UI</td>
-          <td>9</td>
-          <td>CurrentEventSelector, EventDTO, HttpResultExecutor, IdempotentReadRetry, ILiveEventUIService, LiveEventContext, LiveEventLookup, PagedCollectionResult&lt;T&gt;, ProblemDetailsResultReader</td>
+          <td>11</td>
+          <td>CurrentEventSelector, EventDTO, HttpResultExecutor, IdempotentReadRetry, ILiveEventUIService, LiveEventContext, LiveEventLookup, PagedCollectionResult&lt;T&gt;, ProblemDetailsResultReader, Result, ScopedMemo&lt;T&gt;</td>
           </tr>
           <tr>
           <td>9</td>
@@ -49919,8 +49968,8 @@
           <td>9</td>
           <td><code>OversizeFormResourceFilterTests</code></td>
           <td>MMCA.Common.API.Tests</td>
-          <td>3</td>
-          <td>ICacheService, ICurrentUserService, ProbeControllerFeatureProvider</td>
+          <td>4</td>
+          <td>ICacheService, ICurrentUserService, ProbeControllerFeatureProvider, RecordingLoggerProvider</td>
           </tr>
           <tr>
           <td>9</td>
@@ -51191,6 +51240,20 @@
           </tr>
           <tr>
           <td>9</td>
+          <td><code>DependencyInjection</code></td>
+          <td>MMCA.Common.UI</td>
+          <td>10</td>
+          <td>INotificationInboxUIService, INotificationScopeProvider, IPushNotificationUIService, IUIModule, NotificationHubService, NotificationInboxService, NotificationState, NotificationUIModule, NullNotificationScopeProvider, PushNotificationService</td>
+          </tr>
+          <tr>
+          <td>9</td>
+          <td><code>NotificationPageGate</code></td>
+          <td>MMCA.Common.UI</td>
+          <td>5</td>
+          <td>IUIModule, NotificationInbox, NotificationList, NotificationSend, NotificationUIModule</td>
+          </tr>
+          <tr>
+          <td>9</td>
           <td><code>TwoFactorPageAuthorizationHandler</code></td>
           <td>MMCA.Common.UI</td>
           <td>3</td>
@@ -51258,6 +51321,20 @@
           <td>MMCA.Common.UI.Tests</td>
           <td>12</td>
           <td>AuthClaimTypes, BunitTestBase, IAuthUIService, IUIModule, LayoutSettings, NavItem, NavMenu, NavSection, RoutePaths, SharedResource, StubUiModule, TestPrincipal</td>
+          </tr>
+          <tr>
+          <td>9</td>
+          <td><code>NotificationNavResourceTests</code></td>
+          <td>MMCA.Common.UI.Tests</td>
+          <td>1</td>
+          <td>NotificationUIModule</td>
+          </tr>
+          <tr>
+          <td>9</td>
+          <td><code>NotificationPageAuthorizationTests</code></td>
+          <td>MMCA.Common.UI.Tests</td>
+          <td>7</td>
+          <td>AuthClaimTypes, IUIModule, NotificationInbox, NotificationList, NotificationPermissions, NotificationSend, NotificationUIModule</td>
           </tr>
           <tr>
           <td>9</td>
@@ -52066,6 +52143,13 @@
           </tr>
           <tr>
           <td>10</td>
+          <td><code>ADCHomeEventEndTests</code></td>
+          <td>MMCA.ADC.Conference.UI.Tests</td>
+          <td>8</td>
+          <td>ADCHome, ADCHomeServiceDoubles, BunitTestBase, EventDTO, FakeTimeProvider, IEventUIService, LaggingClock, Result</td>
+          </tr>
+          <tr>
+          <td>10</td>
           <td><code>ADCHomeEventUnknownTests</code></td>
           <td>MMCA.ADC.Conference.UI.Tests</td>
           <td>7</td>
@@ -52276,6 +52360,20 @@
           </tr>
           <tr>
           <td>10</td>
+          <td><code>TicketClaimRateLimiting</code></td>
+          <td>MMCA.ADC.Engagement.API</td>
+          <td>4</td>
+          <td>ClientAddressPartitionKey, RateLimitPartitions, TicketClaimRateLimitPolicy, TicketSettings</td>
+          </tr>
+          <tr>
+          <td>10</td>
+          <td><code>TicketClaimRateLimitPolicy</code></td>
+          <td>MMCA.ADC.Engagement.API</td>
+          <td>7</td>
+          <td>ClaimTicketHandler, ClaimTicketRequest, ErrorType, IErrorLocalizer, RetryAfterHeader, TicketClaimRateLimiting, TicketSettings</td>
+          </tr>
+          <tr>
+          <td>10</td>
           <td><code>CheckInsControllerTests</code></td>
           <td>MMCA.ADC.Engagement.API.Tests</td>
           <td>31</td>
@@ -52287,13 +52385,6 @@
           <td>MMCA.ADC.Engagement.API.Tests</td>
           <td>19</td>
           <td>ControllerMocks, EngagementFeatures, EngagementPermissions, Error, GetLeaderboardQuery, GetMyPointsQuery, GetPointsOverviewQuery, HasPermissionAttribute, ICommandHandler&lt;in TCommand, TResult&gt;, IQueryHandler&lt;in TQuery, TResult&gt;, LeaderboardEntryDTO, MyPointsDTO, PointsActivityTotalDTO, PointsActivityType, PointsController, PointsEntryDTO, PointsOverviewDTO, Result, SetLeaderboardParticipationRequest</td>
-          </tr>
-          <tr>
-          <td>10</td>
-          <td><code>TicketsControllerTests</code></td>
-          <td>MMCA.ADC.Engagement.API.Tests</td>
-          <td>32</td>
-          <td>ClaimTicketRequest, ControllerMocks, DeleteTicketRosterCommand, EngagementFeatures, EngagementInsightsDTO, EngagementPermissions, Error, FollowUpQueueDTO, GetEngagementInsightsQuery, GetMyTicketsQuery, GetRosterInsightsQuery, GetTicketRosterSummaryQuery, HasPermissionAttribute, IdempotentAttribute, InsightCount, LinkExistingAccountsCommand, MyTicketDTO, ReassignTicketCommand, ReassignTicketRequest, Result …(+12)</td>
           </tr>
           <tr>
           <td>10</td>
@@ -52502,8 +52593,8 @@
           <td>10</td>
           <td><code>HappeningNow</code></td>
           <td>MMCA.ADC.Engagement.UI</td>
-          <td>18</td>
-          <td>EngagementPermissions, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, IToastService, LiveBroadcastPatch, LiveChannelSubscription, LiveEventContext, LiveEventService, LivePollChannel, LivePollDTO, LivePollResultsDTO, LiveWindowStartTimer, NotificationHubService, NotificationState, NowNextSessionInfo, Result</td>
+          <td>19</td>
+          <td>EngagementPermissions, IHapticFeedbackService, ILiveEventUIService, ILivePollUIService, INowNextService, IToastService, LiveBroadcastPatch, LiveChannelSubscription, LiveEventContext, LiveEventService, LivePollChannel, LivePollDTO, LivePollResultsDTO, LiveWindowStartTimer, NotificationHubService, NotificationState, NowNextSessionInfo, NowNextSnapshot, Result</td>
           </tr>
           <tr>
           <td>10</td>
@@ -52551,8 +52642,8 @@
           <td>10</td>
           <td><code>LiveEventServiceTests</code></td>
           <td>MMCA.ADC.Engagement.UI.Tests</td>
-          <td>8</td>
-          <td>CapturingHttpMessageHandler, EventDTO, FakeTimeProvider, HttpTestDoubles, LiveEventLookup, LiveEventService, PagedCollectionResult&lt;T&gt;, PaginationMetadata</td>
+          <td>9</td>
+          <td>CapturingHttpMessageHandler, EventDTO, FakeTimeProvider, GatedHandler, HttpTestDoubles, LiveEventLookup, LiveEventService, PagedCollectionResult&lt;T&gt;, PaginationMetadata</td>
           </tr>
           <tr>
           <td>10</td>
@@ -54110,10 +54201,10 @@
           </tr>
           <tr>
           <td>10</td>
-          <td><code>DependencyInjection</code></td>
+          <td><code>NotificationPageAuthorizationHandler</code></td>
           <td>MMCA.Common.UI</td>
-          <td>84</td>
-          <td>ApiSettings, ApiSettingsValidator, ApiUserPreferenceReader, ApiUserPreferenceWriter, AuditHistoryService, AuthDelegatingHandler, AuthUIService, ConfigurationOAuthUISettings, CultureDelegatingHandler, EmailConfirmationUIService, EndpointCultureApplier, FeatureFlagAdminService, FeatureFlagAdminUIOptions, HttpResilienceDefaults, IAppDialogService, IAuditHistoryUIService, IAuthUIService, ICultureApplier, IEmailConfirmationUIService, IEntityService&lt;TEntityDTO, TIdentifierType&gt; …(+64)</td>
+          <td>3</td>
+          <td>IUIModule, NotificationPageGate, NotificationPageRequirement</td>
           </tr>
           <tr>
           <td>10</td>
@@ -54135,6 +54226,13 @@
           <td>MMCA.Common.UI.E2E.Tests</td>
           <td>2</td>
           <td>GalleryHost, GalleryProcess</td>
+          </tr>
+          <tr>
+          <td>10</td>
+          <td><code>NotificationPageGateTests</code></td>
+          <td>MMCA.Common.UI.Tests</td>
+          <td>7</td>
+          <td>NotificationInbox, NotificationList, NotificationPageGate, NotificationSend, NotificationUIModule, OtherModule, Pages</td>
           </tr>
           <tr>
           <td>10</td>
@@ -55097,6 +55195,13 @@
           </tr>
           <tr>
           <td>11</td>
+          <td><code>TicketsController</code></td>
+          <td>MMCA.ADC.Engagement.API</td>
+          <td>28</td>
+          <td>ApiControllerBase, ClaimTicketRequest, DeleteTicketRosterCommand, EngagementFeatures, EngagementInsightsDTO, EngagementPermissions, Error, GetEngagementInsightsQuery, GetMyTicketsQuery, GetRosterInsightsQuery, GetTicketRosterSummaryQuery, ICommandHandler&lt;in TCommand, TResult&gt;, IQueryHandler&lt;in TQuery, TResult&gt;, LinkExistingAccountsCommand, MyTicketDTO, ReassignTicketCommand, ReassignTicketRequest, Result, RosterInsightsDTO, Route …(+8)</td>
+          </tr>
+          <tr>
+          <td>11</td>
           <td><code>AuditHistoryControllerTests</code></td>
           <td>MMCA.ADC.Engagement.API.Tests</td>
           <td>9</td>
@@ -55129,6 +55234,13 @@
           <td>MMCA.ADC.Engagement.API.Tests</td>
           <td>19</td>
           <td>ControllerMocks, Error, GetModerationQueueQuery, GetSessionQuestionsQuery, ICommandHandler&lt;in TCommand, TResult&gt;, ICurrentUserService, IdempotentAttribute, IQueryHandler&lt;in TQuery, TResult&gt;, LiveManageAuthorization, ModerateQuestionCommand, ModerationAction, QuestionStatus, Result, SessionQuestionDTO, SessionQuestionsController, SubmitQuestionCommand, SubmitQuestionRequest, SupportsIfMatchAttribute, ToggleUpvoteCommand</td>
+          </tr>
+          <tr>
+          <td>11</td>
+          <td><code>TicketClaimRateLimitingTests</code></td>
+          <td>MMCA.ADC.Engagement.API.Tests</td>
+          <td>3</td>
+          <td>ClientAddressPartitionKey, TicketClaimRateLimiting, TicketSettings</td>
           </tr>
           <tr>
           <td>11</td>
@@ -56021,6 +56133,13 @@
           </tr>
           <tr>
           <td>11</td>
+          <td><code>LogTemplateReservedNameTests</code></td>
+          <td>MMCA.Common.Architecture.Tests</td>
+          <td>5</td>
+          <td>ArchitectureRules, CommonArchitectureMap, FixtureMap, FixtureMap, ShapeReservedLogTemplates</td>
+          </tr>
+          <tr>
+          <td>11</td>
           <td><code>MarkerProbe</code></td>
           <td>MMCA.Common.Architecture.Tests</td>
           <td>3</td>
@@ -56207,6 +56326,13 @@
           <td>MMCA.Common.Aws.LocalStack.Tests</td>
           <td>22</td>
           <td>AwsDoomedEvent, AwsFanOutEvent, AwsHeaderRoundTripEvent, AwsPublishOnlyEvent, AwsRedeliveryEvent, BrokerHeaders, BrokerMessageBus, BrokerNaming, BrokerTopology, ContextRecordingHandler&lt;TEvent&gt;, CorrelationContext, IBrokerConsumerBuilder, IBrokerPublisher, ICorrelationContext, IIntegrationEventHandler&lt;in TIntegrationEvent&gt;, ITenantContext, LocalStackFixture, MessageHeaders, RecordingHandler, RunningHost …(+2)</td>
+          </tr>
+          <tr>
+          <td>11</td>
+          <td><code>CommandPipelineBenchmarks</code></td>
+          <td>MMCA.Common.Benchmarks</td>
+          <td>10</td>
+          <td>BenchItem, DataSource, ICommandHandler&lt;in TCommand, TResult&gt;, IDbContextFactory, IUnitOfWork, PingCommand, PingHandler, RepriceCommand, RepriceHandler, Result</td>
           </tr>
           <tr>
           <td>11</td>
@@ -56952,6 +57078,13 @@
           </tr>
           <tr>
           <td>11</td>
+          <td><code>DependencyInjection</code></td>
+          <td>MMCA.Common.UI</td>
+          <td>84</td>
+          <td>ApiSettings, ApiSettingsValidator, ApiUserPreferenceReader, ApiUserPreferenceWriter, AuditHistoryService, AuthDelegatingHandler, AuthUIService, ConfigurationOAuthUISettings, CultureDelegatingHandler, EmailConfirmationUIService, EndpointCultureApplier, FeatureFlagAdminService, FeatureFlagAdminUIOptions, HttpResilienceDefaults, IAppDialogService, IAuditHistoryUIService, IAuthUIService, ICultureApplier, IEmailConfirmationUIService, IEntityService&lt;TEntityDTO, TIdentifierType&gt; …(+64)</td>
+          </tr>
+          <tr>
+          <td>11</td>
           <td><code>GalleryE2ECollection</code></td>
           <td>MMCA.Common.UI.E2E.Tests</td>
           <td>2</td>
@@ -57402,8 +57535,8 @@
           <td>12</td>
           <td><code>PublicSessionListEventsLoadFailedTests</code></td>
           <td>MMCA.ADC.Conference.UI.Tests</td>
-          <td>19</td>
-          <td>BunitTestBase, Error, EventDTO, IConnectivityStatusService, IEventUIService, ILocalCacheStore, InMemoryCacheStore, ISessionUIService, ISpeakerLookupService, IToastService, NoRecordsContentRecorder, PublicSessionList, RenderSignal, Result, RoomDTO, SessionDTO, SpeakerInfo, TestPrincipal, ToastSeverity</td>
+          <td>20</td>
+          <td>BunitTestBase, Error, EventDTO, IConnectivityStatusService, IEventUIService, ILocalCacheStore, InMemoryCacheStore, ISessionUIService, ISpeakerLookupService, IToastService, NoRecordsContentRecorder, PublicSessionEventCatalog, PublicSessionList, RenderSignal, Result, RoomDTO, SessionDTO, SpeakerInfo, TestPrincipal, ToastSeverity</td>
           </tr>
           <tr>
           <td>12</td>
@@ -57467,6 +57600,20 @@
           <td>MMCA.ADC.Engagement.API.Tests</td>
           <td>20</td>
           <td>BookmarksController, ControllerMocks, CreateBookmarkRequest, DeleteEntityCommand&lt;TEntity, TIdentifierType&gt;, EntityChange&lt;TEntityDTO, TIdentifierType&gt;, Error, GetBookmarkedSessionIdsQuery, GetUserBookmarksQuery, ICommandHandler&lt;in TCommand, TResult&gt;, ICurrentUserService, IEntityQueryService&lt;TEntity, TEntityDTO, TIdentifierType&gt;, IQueryHandler&lt;in TQuery, TResult&gt;, ISpecification&lt;TEntity, TIdentifierType&gt;, KeysetCollectionResult&lt;T&gt;, OwnerOrAdminFilter, PagedCollectionResult&lt;T&gt;, PaginationMetadata, Result, UserSessionBookmark, UserSessionBookmarkDTO</td>
+          </tr>
+          <tr>
+          <td>12</td>
+          <td><code>TicketClaimRateLimitingPipelineTests</code></td>
+          <td>MMCA.ADC.Engagement.API.Tests</td>
+          <td>26</td>
+          <td>ClaimTicketHandler, ClaimTicketRequest, DeleteTicketRosterCommand, EngagementErrorResources, EngagementInsightsDTO, GetEngagementInsightsQuery, GetMyTicketsQuery, GetRosterInsightsQuery, GetTicketRosterSummaryQuery, ICommandHandler&lt;in TCommand, TResult&gt;, ICounterStore, ICurrentUserService, IQueryHandler&lt;in TQuery, TResult&gt;, IUnitOfWork, LinkExistingAccountsCommand, MyTicketDTO, RateLimitingSettings, ReassignTicketCommand, Result, RosterInsightsDTO …(+6)</td>
+          </tr>
+          <tr>
+          <td>12</td>
+          <td><code>TicketsControllerTests</code></td>
+          <td>MMCA.ADC.Engagement.API.Tests</td>
+          <td>32</td>
+          <td>ClaimTicketRequest, ControllerMocks, DeleteTicketRosterCommand, EngagementFeatures, EngagementInsightsDTO, EngagementPermissions, Error, FollowUpQueueDTO, GetEngagementInsightsQuery, GetMyTicketsQuery, GetRosterInsightsQuery, GetTicketRosterSummaryQuery, HasPermissionAttribute, IdempotentAttribute, InsightCount, LinkExistingAccountsCommand, MyTicketDTO, ReassignTicketCommand, ReassignTicketRequest, Result …(+12)</td>
           </tr>
           <tr>
           <td>12</td>
@@ -58097,6 +58244,13 @@
           <td>MMCA.Common.Architecture.Tests</td>
           <td>2</td>
           <td>AnonymousEndpointTestsBase, AnonymousEndpointTestsBaseTests</td>
+          </tr>
+          <tr>
+          <td>12</td>
+          <td><code>BenchItemConfiguration</code></td>
+          <td>MMCA.Common.Benchmarks</td>
+          <td>3</td>
+          <td>BenchItem, CommandPipelineBenchmarks, EntityTypeConfigurationSqlite&lt;TEntity, TIdentifierType&gt;</td>
           </tr>
           <tr>
           <td>12</td>
@@ -59446,8 +59600,8 @@
           <td>13</td>
           <td><code>ExpireTicketRosterImportHandlerTests</code></td>
           <td>MMCA.ADC.Engagement.Application.Tests</td>
-          <td>12</td>
-          <td>Error, ExpireTicketRosterImportHandler, ExpireTicketRosterImportInternalCommand, FakeTimeProvider, HandlerTestBase&lt;THandler&gt;, IInternalCommand, IInternalCommandScheduler, Result, TicketImportRun, TicketRosterImportErrorCodes, TicketRosterImportStatus, UnitOfWork</td>
+          <td>13</td>
+          <td>Error, ExpireTicketRosterImportHandler, ExpireTicketRosterImportInternalCommand, FakeTimeProvider, HandlerTestBase&lt;THandler&gt;, IInternalCommand, IInternalCommandScheduler, Result, StateCapturingLogger, TicketImportRun, TicketRosterImportErrorCodes, TicketRosterImportStatus, UnitOfWork</td>
           </tr>
           <tr>
           <td>13</td>
@@ -60307,8 +60461,8 @@
           <td>13</td>
           <td><code>NotificationConfigurationEngineTests</code></td>
           <td>MMCA.Common.Infrastructure.Tests</td>
-          <td>7</td>
-          <td>ApplicationDbContext, ConnectionStringSettings, DataSourceEntrySettings, DesignTimeDbContextHelper, PushNotification, UserNotification, UserNotificationConfiguration</td>
+          <td>8</td>
+          <td>ApplicationDbContext, Columns, ConnectionStringSettings, DataSourceEntrySettings, DesignTimeDbContextHelper, PushNotification, UserNotification, UserNotificationConfiguration</td>
           </tr>
           <tr>
           <td>13</td>
@@ -61826,8 +61980,8 @@
           <td>17</td>
           <td><code>Harness</code></td>
           <td>MMCA.Common.Infrastructure.Tests</td>
-          <td>13</td>
-          <td>BrokerReceivePipeline, FakeInbox, IBrokerReceivePipeline, IInboxStore, IIntegrationEvent, IIntegrationEventHandler&lt;in TIntegrationEvent&gt;, IMessageBus, InMemoryBroker, InMemoryBrokerTransport, OutgoingBrokerMessage, PipelineEvent, RecordingHandler, RecordingLogger&lt;T&gt;</td>
+          <td>14</td>
+          <td>BrokerReceivePipeline, FakeInbox, Harness, IBrokerReceivePipeline, IInboxStore, IIntegrationEvent, IIntegrationEventHandler&lt;in TIntegrationEvent&gt;, IMessageBus, InMemoryBroker, InMemoryBrokerTransport, OutgoingBrokerMessage, PipelineEvent, RecordingHandler, RecordingLogger&lt;T&gt;</td>
           </tr>
           <tr>
           <td>17</td>
@@ -62631,8 +62785,8 @@
           <td>18</td>
           <td><code>BrokerReceivePipelineTests</code></td>
           <td>MMCA.Common.Infrastructure.Tests</td>
-          <td>11</td>
-          <td>BrokerDisposition, BrokerHeaders, BrokerReceivePipeline, DeadLetter, FakeTimeProvider, Harness, IncomingBrokerMessage, InMemoryBroker, NotSubscribedEvent, PipelineEvent, Redeliver</td>
+          <td>14</td>
+          <td>BrokerDisposition, BrokerHeaders, BrokerReceivePipeline, DeadLetter, FakeTimeProvider, Harness, Harness, IncomingBrokerMessage, InMemoryBroker, MessageHeaders, NotSubscribedEvent, OriginSignerTests, PipelineEvent, Redeliver</td>
           </tr>
           <tr>
           <td>18</td>

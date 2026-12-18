@@ -382,7 +382,7 @@ for the best-effort live-channel push (`Program.cs:229`, replacing the framework
 [`ILiveChannelPublisher`](group-10-notifications.md#ilivechannelpublisher)), Engagement to Identity
 for verified-user lookup (`Program.cs:230`), Conference to Engagement
 for `IBookmarkCountService` on the speaker dashboard
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:362`), Notification to Identity for
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:366`), Notification to Identity for
 attendee user ids and Notification to Conference for event-live validation
 (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:119-120`), Identity to Engagement,
 Notification and Conference for the cross-service data-subject export aggregation
@@ -392,7 +392,7 @@ Server sides get `AddGrpcServiceDefaults()` from the shared host
 (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:167`) and are
 mapped with `MapGrpcService<...>()`, mostly behind `.RequireAuthorization()`; Conference keeps its three
 mappings in `ConferenceGrpcEndpoints`
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:389`,
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:393`,
 `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:20`, `:28`). The
 exceptions are the two anonymous edges serving public or internal-ingress reads
 (`MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:270`,

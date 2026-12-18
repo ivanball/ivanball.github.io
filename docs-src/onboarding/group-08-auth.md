@@ -1316,13 +1316,13 @@ and redeems single-use tokens whose material lives outside the database, hashed 
 per-address request throttle and a per-token validation-attempt cap; its implementation
 [`SignInLinkTokenService`](#signinlinktokenservice)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:45`)
-keeps each record as a [`SignInLinkEntry`](#signinlinkentry) (`SignInLinkTokenService.cs:212`) in
+keeps each record as a [`SignInLinkEntry`](#signinlinkentry) (`SignInLinkTokenService.cs:227`) in
 [`ICacheService`](group-09-caching.md#icacheservice). A token is keyed by address and
-[`SignInLinkPurpose`](#signinlinkpurpose) (`ISignInLinkTokenService.cs:63`), not by account: `SignIn`
+[`SignInLinkPurpose`](#signinlinkpurpose) (`ISignInLinkTokenService.cs:78`), not by account: `SignIn`
 is the short-lived link the owner asks for, `Invite` the long-lived one an organizer sends to an address
 that may have no account yet, and redeeming an invitation is what creates the account, named from the
-optional [`SignInLinkProfile`](#signinlinkprofile) (`ISignInLinkTokenService.cs:75`) the redeemed
-[`SignInLinkGrant`](#signinlinkgrant) carries (`ISignInLinkTokenService.cs:80`). One active token per
+optional [`SignInLinkProfile`](#signinlinkprofile) (`ISignInLinkTokenService.cs:90`) the redeemed
+[`SignInLinkGrant`](#signinlinkgrant) carries (`ISignInLinkTokenService.cs:95`). One active token per
 address and purpose means asking for a sign-in link never invalidates an outstanding invitation. The
 cache keys carry their own `signinlink:` prefix so this workflow cannot silently invalidate another's
 link, and redemption deliberately takes no distributed lock: two concurrent redemptions of one token
@@ -3406,7 +3406,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   itself cannot double-rotate a token
   ([ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html)).
 - **Where it's used**: registered immediately before `UseAuthentication()` by the shared Blazor web
-  pipeline, `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:203`
+  pipeline, `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:218`
   (with `UseAuthentication()` on the very next statement at `:205`), which both Blazor Server hosts call
   through `UseMmcaBlazorWebPipeline` (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:120` and
   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:92`). Its
@@ -3503,7 +3503,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   support access while the staff session stays intact underneath
   ([ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html)).
 - **Where it's used**: mapped by the shared Blazor Web pipeline, `UseMmcaBlazorWebPipeline`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:212`), so no
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:227`), so no
   host maps it by hand. The routes are exercised end to end by
   `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/SessionCookies/SessionCookieEndpointsTests.cs`,
   whose `CreateHostAsync` (`:245`) builds a real pipeline around the mapper; the cases that matter most
@@ -3610,7 +3610,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   load-bearing rule in bold: register it immediately **before** `UseAuthentication()` on the Blazor
   Server (UI.Web) host.
 - **Where it's used**: the shared Blazor web pipeline
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:203`), which
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:218`), which
   the two Blazor Server hosts call (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:120`,
   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:92`). Both the null guard and the
   pipeline wiring are covered directly at
@@ -4234,7 +4234,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 ### AuthenticationServiceBase<TUser>
 > MMCA.Common.Application · `MMCA.Common.Application.Auth` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.AlternateSignIn.cs:12` · Level 8 · class (abstract, partial)
 
-- **What it is**: the **shared authentication workflow** (password login, registration, refresh-token rotation, per-device and global revocation, session and sign-in history listing, and the sign-in-link and passkey sign-ins) hoisted once into the framework, generic over the app's `User` aggregate. It realises [IAuthenticationService](#iauthenticationservice) and leaves the genuinely app-specific decisions to a small set of `abstract` and `virtual` hooks a sealed subclass overrides (class doc comment, `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:21-48`). The class is `partial`, split by concern across six files, each opening with a `<content>` note: the declaration, constructor, fields, abstract hooks and the log and metric companions in `AuthenticationServiceBase.cs` (`:70`), password sign-in in `AuthenticationServiceBase.Login.cs` (`:15-18`), registration in `AuthenticationServiceBase.Registration.cs` (`:14-16`), refresh, revocation, the lists and the issuance in `AuthenticationServiceBase.Sessions.cs` (`:12-15`), the sign-in gates and second-factor helpers in `AuthenticationServiceBase.SignInGates.cs` (`:10`), and external, sign-in-link and passkey sign-in in `AuthenticationServiceBase.AlternateSignIn.cs` (`:12`).
+- **What it is**: the **shared authentication workflow** (password login, registration, refresh-token rotation, per-device and global revocation, session and sign-in history listing, and the sign-in-link and passkey sign-ins) hoisted once into the framework, generic over the app's `User` aggregate. It realises [IAuthenticationService](#iauthenticationservice) and leaves the genuinely app-specific decisions to a small set of `abstract` and `virtual` hooks a sealed subclass overrides (class doc comment, `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:21-48`). The class is `partial`, split by concern across six files, the main one carrying the class doc comment and each of the other five opening with a `<content>` note: the declaration, constructor, fields, abstract hooks and the log and metric companions in `AuthenticationServiceBase.cs` (`:70`), password sign-in in `AuthenticationServiceBase.Login.cs` (`:15-18`), registration in `AuthenticationServiceBase.Registration.cs` (`:14-16`), refresh, revocation, the lists and the issuance in `AuthenticationServiceBase.Sessions.cs` (`:12-15`), the sign-in gates and second-factor helpers in `AuthenticationServiceBase.SignInGates.cs` (`:10`), and external, sign-in-link and passkey sign-in in `AuthenticationServiceBase.AlternateSignIn.cs` (`:12`).
 - **Depends on**: [IUnitOfWork](group-07-persistence-ef-core.md#iunitofwork) and [IRepository<TEntity, TIdentifierType>](group-07-persistence-ef-core.md#irepositorytentity-tidentifiertype) (persistence, G07), [IPasswordHasher](#ipasswordhasher), [ILoginProtectionService](#iloginprotectionservice), [AuthenticationValidators](#authenticationvalidators) and [IAuthSessionIssuer](#iauthsessionissuer) (the five required constructor parameters, `AuthenticationServiceBase.cs:71-75`), and two optional ones: an [ITwoFactorAuthenticator](#itwofactorauthenticator)`?` and `IOptions<`[EmailConfirmationSettings](#emailconfirmationsettings)`>?` (`:76-77`, both default `null` so a subclass that adopts neither passes nothing), the [IAuthUser](#iauthuser) credential contract, [IEmailIdentifiedUser](#iemailidentifieduser) and [AuditableAggregateRootEntity<TIdentifierType>](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype) as the `TUser` constraint (`:78`), [UserEmailLookup](group-14-module-system-composition.md#useremaillookup) for the sign-in lookup by address (class doc, `:27-29`) and, where a host adopts the matching feature, [IEmailConfirmableUser](#iemailconfirmableuser) (matched in `CheckEmailConfirmed`), [IPasswordRehashableUser](#ipasswordrehashableuser) (matched in the sign-in rehash) and [IUserPreferences](#iuserpreferences) (matched when seeding the registration culture), [PasswordCredential](#passwordcredential) (the stored-credential test), [BestEffort](group-03-querying-specifications.md#besteffort), the companions [AuthenticationServiceLog](#authenticationservicelog) and [AuthSignInMetrics](#authsigninmetrics), [ITokenService](#itokenservice) (reached only through the issuer's `TokenService` property), [TwoFactorOutcome](#twofactoroutcome), [TwoFactorErrors](#twofactorerrors) and [AuthClaimTypes](#authclaimtypes) (the `mfa` claim values), [SignInLinkErrors](#signinlinkerrors) and [PasskeyErrors](#passkeyerrors), [RegistrationOutcome](#registrationoutcome), [Email](group-02-domain-building-blocks.md#email) (normalizing the login and register address), [ClaimsPrincipalExtensions](#claimsprincipalextensions) (`principal.GetUserId()`, `principal.FindMultiFactorMethod()` and `principal.FindAuthTime()`), [Result](group-01-result-error-handling.md#result) and [Error](group-01-result-error-handling.md#error), and the request and response DTOs. The base itself takes no session store, no session settings, no clock and no logger (`:70-77`): the first three belong to the issuer, and the logger rides in on the validators bundle (`AuthenticationValidators.Logger`).
 - **Concept introduced: the Template Method that de-duplicates a whole vertical slice.** `[Rubric §2, Design Patterns]` assesses idiomatic pattern use: this is a textbook **Template Method**, the invariant sequence of an operation living in the base while the variable steps are deferred to subclass hooks, and the class doc comment lists the hooks with what each app supplies (`AuthenticationServiceBase.cs:26-38`). `[Rubric §15, Best Practices & Code Quality]` (DRY across services) and `[Rubric §1, SOLID]` also apply: a fix to the lockout order or the rotation logic is written once for every app. `[Rubric §11, Security]`: the base encodes the security posture directly, validate first, an [ILoginProtectionService](#iloginprotectionservice) lockout and rate-limit gate keyed by account and client network ([ADR-029](https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html), STRIDE-D-002), an untracked-then-tracked dual fetch ([ADR-004](https://ivanball.github.io/docs/adr/004-authentication-dual-fetch.html)), an opt-in upgrade of an outdated password hash on sign-in ([ADR-133](https://ivanball.github.io/docs/adr/133-versioned-password-hash-work-factor.html)), a refusal of every interactive sign-in for a machine client's service account ([ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)), and, through [IAuthSessionIssuer](#iauthsessionissuer), refresh-token rotation with **reuse detection** ([ADR-050](https://ivanball.github.io/docs/adr/050-jwt-refresh-token-rotation.html), BR-205/206). `[Rubric §13, Observability]`: every password sign-in is counted by outcome and every failure logged without the address. `[Rubric §7, Microservices Readiness]`: the workflow depends only on ports, so it runs unchanged whether the Identity module is in-monolith or its own service.
 
@@ -4255,7 +4255,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   - **`SignInWithPasskeyAsync`** (`:88-117`): the passkey path. A missing account or a service account answers `PasskeyErrors.AssertionFailed` (`:95-100`), the app gate runs (`:102`), and with **no second-factor challenge** `_multiFactorMethod` is armed to `AuthClaimTypes.MultiFactorMethodPasskey` around the issuance (`:108-116`): a passkey is possession of the authenticator plus its own user verification, so it satisfies the second factor itself, and `RefreshTokenAsync` carries `mfa=passkey` across rotations like `otp` (remarks, `:81-86`). The email-confirmation gate is skipped here too, because a passkey can only have been registered by a signed-in account that already passed it (`:84-86`).
   - **`HasSignInMethodBesidesPasskeysAsync`** (`:125-137`): a vanished account answers `false` (`:130-133`); otherwise a non-empty stored password hash counts, and so does the virtual `HasExternalLoginAsync` (`:135-136`, hook at `:148-149`, default `false`).
   - **`IssueTokensAsync`** (`AuthenticationServiceBase.Sessions.cs:189-211`): the protected open-and-respond an app-level sign-in that proves no factor (external login) mints through. It null-guards the user (`:195`) and, for anyone but a service account, runs the second-factor challenge with no code first, refusing an enrolled account with `TwoFactorErrors.TwoFactorRequired` and opening no session (`:196-209`; doc `:175-182`). It ends in the private **`IssueTokensCoreAsync`** (`:223-241`), the core every framework sign-in (password, registration, sign-in link, passkey) calls directly once it has settled the factor itself (doc `:213-217`). The core refuses a service account with the generic `Auth.InvalidCredentials` 401 (`:229-233`), which makes it the backstop behind every path-specific refusal (doc `:166-173`), and otherwise delegates to `sessionIssuer.IssueAsync(user.Id, sessionId => CreateAccessTokenForSession(user, sessionId), ...)` (`:235-240`): the access token is a callback because it carries the session's id, which exists only once the issuer has opened the session.
-  - **The private mechanics** are login-side only. `ChallengeSecondFactorCountingFailuresAsync` (`AuthenticationServiceBase.SignInGates.cs:69-83`) is the counting wrapper described under `LoginAsync`. `MultiFactorMethodFor` (`:91-100`) maps an unrecognized outcome to `null`, so an enum that grew cannot silently mint an `mfa` claim. `HasStoredCredential` (`AuthenticationServiceBase.Login.cs:174`) delegates to `PasswordCredential.IsStored`, and `CanSignInWithPassword` (`:180-181`) adds the existence and service-account checks. `BurnPasswordVerificationCost` (`:197-205`) skips a blank password and otherwise calls the hasher's own `passwordHasher.BurnVerificationCost(password)` (`:204`), so a branch that never reaches the real check still pays the key-derivation cost. The remarks (`:188-196`) explain both choices: the burn costs what verifying the most expensive record the hasher can have stored costs (for the shipped hasher, the larger of its current and legacy work factors), so an unknown address costs the same as an account still on an older record, and it does not verify against fixed decoy material because a hasher that rejects wrong-sized material before deriving anything (the shipped one does) would answer a decoy instantly and silently reopen the timing gap. `SignInFailed` (`:215-223`) is the record-and-log helper above; it logs through `validators.Logger` (`:221`).
+  - **The private mechanics** are login-side only. `ChallengeSecondFactorCountingFailuresAsync` (`AuthenticationServiceBase.SignInGates.cs:69-83`) is the counting wrapper described under `LoginAsync`. `MultiFactorMethodFor` (`:91-100`) maps an unrecognized outcome to `null`, so an enum that grew cannot silently mint an `mfa` claim. `HasStoredCredential` (`AuthenticationServiceBase.Login.cs:174`) delegates to `PasswordCredential.IsStored`, and `CanSignInWithPassword` (`:180-181`) adds the existence and service-account checks. `BurnPasswordVerificationCost` (`:197-205`) skips a blank password and otherwise calls the hasher's own `passwordHasher.BurnVerificationCost(password)` (`:204`), so a branch that never reaches the real check still pays the key-derivation cost. The remarks (`:188-196`) explain both choices: the burn costs what verifying a record at the hasher's **current** parameters costs, so an unknown address costs the same as every new, changed, reset or rehashed account, and a record still on an older work factor takes a different time until a sign-in re-derives it (burning at an older, higher work factor would instead make the unknown address the slow one, `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/IPasswordHasher.cs:30-38`; the shipped [PasswordHasher](#passwordhasher) derives once over a fresh salt at that current cost, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordHasher.cs:112-122`). It also does not verify against fixed decoy material because a hasher that rejects wrong-sized material before deriving anything (the shipped one does) would answer a decoy instantly and silently reopen the timing gap. `SignInFailed` (`:215-223`) is the record-and-log helper above; it logs through `validators.Logger` (`:221`).
 
     `RehashPasswordIfNeededAsync` (`AuthenticationServiceBase.Login.cs:243-274`) is the work-factor upgrade. It returns at once unless the issuance succeeded and the app's `User` opts in by implementing [IPasswordRehashableUser](#ipasswordrehashableuser) (`:245-248`). Otherwise it runs inside `BestEffort.ExecuteAsync(PasswordRehashOperation, validators.Logger, ..., CancellationToken.None)` (`:250-273`): when `passwordHasher.NeedsRehash(rehashable.PasswordHash)` reports the stored hash is current it does nothing (`:255-258`); otherwise it hashes the verified plaintext and hands the new material to `rehashable.RehashPassword(hash, salt)` (`:260-261`), logs [AuthenticationServiceLog](#authenticationservicelog)`.PasswordRehashRejected` through `validators.Logger` with the joined error codes and returns if the aggregate refuses (`:262-269`), and saves through the unit of work on its own (`:271`). The remarks (`:231-239`) give the ordering its reason: it runs **after** the tokens are issued and saves separately, so the session save never carries the user row, and a refused invariant, a concurrency conflict or a dropped connection cannot fail a sign-in that has already succeeded; any non-domain failure is logged and counted by the best-effort wrapper, and the record is simply upgraded on a later sign-in. `CancellationToken.None` is deliberate: the sign-in is complete, and an abandoned request must not surface as a cancellation from this step. `EmailAlreadyExistsFailure()` (`AuthenticationServiceBase.Registration.cs:160-162`) is the 409 shared by the up-front check and the race recovery so the two paths are indistinguishable to a caller. Session resolution, rotation, family revocation and the cap are private to [AuthSessionIssuer](#authsessionissuer).
   - **The hooks**: four are `abstract`, so a subclass must supply them. `EmailExistsAsync` (`AuthenticationServiceBase.cs:145`) is written against the app's concrete `User` so EF translates the predicate against the app's own mapped columns, and explicitly leaves the app to decide whether soft-deleted accounts count (`ignoreQueryFilters: true` blocks re-registration of an erased address); `CreateUser` (`:148`) runs the app's domain factory; `CreateAccessToken` (`:151`) mints the app's claim set (for example `speaker_id` versus `customer_id`); and `ExternalLoginAsync` (`AuthenticationServiceBase.AlternateSignIn.cs:19`) is the OAuth path above. The sign-in lookup by address is not a hook: the framework owns it over `IEmailIdentifiedUser.Email` (class doc, `AuthenticationServiceBase.cs:27-29`). Eight `virtual` methods can be overridden: `CreateAccessTokenForSession` (`AuthenticationServiceBase.Sessions.cs:261-262`) calls `sessionIssuer.MintForSession(sessionId, _multiFactorMethod, _authenticatedAt, () => CreateAccessToken(user))`, so the issuer arms its stamping token service for the duration of the app hook and `sid` (plus `mfa` when this request verified a second factor, and `auth_time`, carried over unchanged on a refresh) is appended to whatever claim set the app passes, which is what keeps the claims additive with no change to `CreateAccessToken`'s signature (remarks, `:247-257`); `CheckEmailConfirmed` (`AuthenticationServiceBase.SignInGates.cs:24-34`) is the email-confirmation gate, used by both sign-in and registration; `ChallengeSecondFactorAsync` (`:50-56`) runs the second-factor challenge through `twoFactor ?? validators.TwoFactor` (`:54`) and, with neither, answers `TwoFactorOutcome.NotEnrolled` with no extra query, which is what keeps the feature free for an app that has not adopted it; `HasExternalLoginAsync` (`AuthenticationServiceBase.AlternateSignIn.cs:148-149`) reports an external login for the last-passkey check; `ValidateLoginCandidateAsync` (`AuthenticationServiceBase.SignInGates.cs:103`) and `ValidateRefreshCandidateAsync` (`:107`) add extra gates such as a deactivated-account check (the first also guards the sign-in-link and passkey paths); `OnUserRegisteredAsync` (`AuthenticationServiceBase.cs:157-158`) runs the post-commit side-effect; and `CreateRefreshUserMissingError` (`:165-166`) defaults the vanished-user case to 401 (a token for a missing user is indistinguishable from an invalid one) while letting an app return 404 where its public contract already promises it.
@@ -4606,18 +4606,18 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Where it's used**: returned by `OpenSessionAsync` (`AuthSessionIssuer.cs:494`, constructed at `:337`) and `RotateSessionAsync` (`:350`, constructed at `:390`); unwrapped by `IssueAsync` (`:84-85`) and by `RotateAsync` (`:120-121`), each of which passes `SessionId` to the caller's `mintAccessToken` callback and puts `RefreshToken` into the response.
 
 ### SignInLinkProfile
-> MMCA.Common.Application · `MMCA.Common.Application.Auth.SignInLinks` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:75` · Level 0 · record (sealed)
+> MMCA.Common.Application · `MMCA.Common.Application.Auth.SignInLinks` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:90` · Level 0 · record (sealed)
 
-- **What it is**: the name an invitation creates the account with when the invited address has no account yet (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:72-75`).
+- **What it is**: the name an invitation creates the account with when the invited address has no account yet (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:87-90`).
 - **Depends on**: [PiiAttribute](group-02-domain-building-blocks.md#piiattribute) on both members; otherwise only `string`.
 - **Concept**: the personal-data marking is taught at [PiiAttribute](group-02-domain-building-blocks.md#piiattribute). The one detail worth seeing here is the `[property: Pii]` target: on a positional record parameter an unqualified attribute lands on the constructor parameter, so the explicit `property:` target is what puts the marker on the generated `FirstName` and `LastName` properties that tooling actually reflects over.
-- **Walkthrough**: one positional declaration, `SignInLinkProfile(string FirstName, string LastName)` (`ISignInLinkTokenService.cs:75`).
+- **Walkthrough**: one positional declaration, `SignInLinkProfile(string FirstName, string LastName)` (`ISignInLinkTokenService.cs:90`).
 - **Where it's used**: passed as the optional `profile` argument of [ISignInLinkTokenService](#isigninlinktokenservice)`.IssueAsync` (`ISignInLinkTokenService.cs:38`, supplied only for an invitation, doc `:26-29`), stored with the token by [SignInLinkTokenService](#signinlinktokenservice), and handed back on redemption as [SignInLinkGrant](#signinlinkgrant)`.Profile`, which [RedeemSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#redeemsigninlinkhandlerbasetuser-tcommand) reads to provision the account.
 
 ### SignInLinkPurpose
-> MMCA.Common.Application · `MMCA.Common.Application.Auth.SignInLinks` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:63` · Level 0 · enum
+> MMCA.Common.Application · `MMCA.Common.Application.Auth.SignInLinks` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:78` · Level 0 · enum
 
-- **What it is**: why a sign-in link was sent. Each purpose has its own lifetime and its own active token (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:62`).
+- **What it is**: why a sign-in link was sent. Each purpose has its own lifetime and its own active token (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:77`).
 - **Depends on**: nothing.
 - **Concept**: keying a single-use token by address AND purpose. The interface remarks (`ISignInLinkTokenService.cs:12-17`) give the reason: one active token per address and purpose, so asking for a sign-in link does not silently invalidate an outstanding invitation for the same address.
 - **Walkthrough**: `SignIn = 0` (`:62`), the account owner asked for a link from the sign-in page, short-lived; `Invite = 1` (`:65`), an organizer invited the address, long-lived, and may create the account. The explicit values pin the numbering.
@@ -4642,12 +4642,12 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Caveats / not-in-source**: the framework's own short-lived mints (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/MachineClients/MachineClientService.cs:115`, `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:109`) call `GenerateShortLivedAccessToken` on their own injected `ITokenService`, not on this nested wrapper, so the short-lived stamping applies only to a short-lived token minted through `IAuthSessionIssuer.TokenService` inside an armed `MintForSession`.
 
 ### SignInLinkGrant
-> MMCA.Common.Application · `MMCA.Common.Application.Auth.SignInLinks` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:80` · Level 1 · record (sealed)
+> MMCA.Common.Application · `MMCA.Common.Application.Auth.SignInLinks` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:95` · Level 1 · record (sealed)
 
-- **What it is**: what a redeemed sign-in token grants: the [SignInLinkPurpose](#signinlinkpurpose) it was issued for and, for an invitation that carried one, the [SignInLinkProfile](#signinlinkprofile) to provision the account with (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:77-80`).
+- **What it is**: what a redeemed sign-in token grants: the [SignInLinkPurpose](#signinlinkpurpose) it was issued for and, for an invitation that carried one, the [SignInLinkProfile](#signinlinkprofile) to provision the account with (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:92-95`).
 - **Depends on**: [SignInLinkPurpose](#signinlinkpurpose), [SignInLinkProfile](#signinlinkprofile).
 - **Concept**: the redemption result carries the token's purpose rather than a bare success, so the caller decides what the link may do (sign in an existing account, or also create one) from what was actually issued, never from what the redeeming client claims.
-- **Walkthrough**: one positional declaration, `SignInLinkGrant(SignInLinkPurpose Purpose, SignInLinkProfile? Profile)` (`ISignInLinkTokenService.cs:80`).
+- **Walkthrough**: one positional declaration, `SignInLinkGrant(SignInLinkPurpose Purpose, SignInLinkProfile? Profile)` (`ISignInLinkTokenService.cs:95`).
 - **Where it's used**: the success value of [ISignInLinkTokenService](#isigninlinktokenservice)`.ValidateAndConsumeAsync` (`ISignInLinkTokenService.cs:56`), produced by [SignInLinkTokenService](#signinlinktokenservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:99`) and read by [RedeemSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#redeemsigninlinkhandlerbasetuser-tcommand) after the consume at `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:101`.
 
 ### SignInLinkSettings
@@ -4705,14 +4705,15 @@ live in later groups; this chapter is the engine those endpoints call into.
 ### ISignInLinkTokenService
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.SignInLinks` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:18` · Level 3 · interface
 
-- **What it is**: the contract that issues and redeems the single-use tokens behind sign-in links (ADR-116), on the design [IEmailConfirmationTokenService](#iemailconfirmationtokenservice) uses: the token material lives outside the database, hashed at rest, with a per-address request throttle and a per-token validation-attempt cap (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:6-11`).
+- **What it is**: the contract that issues and redeems the single-use tokens behind sign-in links (ADR-116), and reports whether one is still outstanding (`ISignInLinkTokenService.cs:71`), on the design [IEmailConfirmationTokenService](#iemailconfirmationtokenservice) uses: the token material lives outside the database, hashed at rest, with a per-address request throttle and a per-token validation-attempt cap (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:6-11`).
 - **Depends on**: [SignInLinkPurpose](#signinlinkpurpose), [SignInLinkProfile](#signinlinkprofile), [SignInLinkGrant](#signinlinkgrant), `Result<T>` from the primer.
 - **Concept introduced: a token keyed by address, not by account.** `[Rubric §11, Security]` assesses how emailed bearer tokens are issued and spent. The remarks (`ISignInLinkTokenService.cs:12-17`) explain the key choice: an invitation is issued to an address that may have no account yet, and redeeming it is what creates one, so the token cannot be keyed by a user id. One active token per address and purpose means a new link of one purpose replaces only the outstanding link of that purpose. Redemption is validate-and-consume in one call, so sequential redemptions of one token succeed once, and every failure collapses to one generic error (`:52-55`). The contract is explicit that this is not a lock: two concurrent redemptions can both read the entry before either removes it and both succeed (`:41-48`).
 - **Walkthrough**:
   - `IssueAsync(email, purpose, profile = null, ct)` (`:35`): issues a token for the normalized address, replacing any token of the same purpose already outstanding (`:20-23`). `profile` is supplied only for an invitation; a plain sign-in link never creates an account (`:26-29`). Returns the raw token to email, or a failure when the per-address request throttle is exceeded (`:31-34`).
   - `ValidateAndConsumeAsync(email, token, ct)` (`:56`): validates the token against the address's outstanding tokens and consumes the one it matches, returning the [SignInLinkGrant](#signinlinkgrant); unknown, expired, mismatched and attempt-capped all collapse to the same error (`:52-55`). Under a concurrent double redemption, an existing account gets two sessions for the owner the link proved, and an invitation to an address with no account has its losing account insert turned into an email conflict by the redeem workflow (`:41-48`).
-- **Why it's built this way**: reusing the email-confirmation token design keeps one reviewed shape for every emailed single-use token in the framework. Leaving redemption lock-free is a stated trade-off in the implementation's remarks: a double tap on the link asks for exactly the second session the race produces, and the invitation race is already settled at account provisioning (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:31-38`). Recorded in [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
-- **Where it's used**: implemented by [SignInLinkTokenService](#signinlinktokenservice) and registered `TryAddScoped` by `AddSignInLinks` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:125`; the remarks at `:112-113` note that registering it issues nothing until the app wires the handlers and a controller and sets `Authentication:SignInLinks:Enabled`). Injected into [SendSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#sendsigninlinkhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:65`) and [RedeemSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#redeemsigninlinkhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:64`, consumed at `:101`). ADC issues invitations through it directly in `SendSignInLinkInternalCommandHandler` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/`).
+  - `HasOutstandingAsync(email, purpose, ct)` (`:71`): tells whether a token of that purpose is still redeemable for the address: issued, not yet redeemed, not expired and not discarded (`:61-66`). It returns a plain `bool`, not a `Result`, and takes no token, so it proves nothing about the caller. The implementation only reads: it consumes nothing and touches neither the request throttle nor the attempt counter. It goes to the shared store, so a token consumed on another replica reads as gone, and it also compares the record's own expiry stamp with the clock, as a backup to the cache TTL (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:148-160`).
+- **Why it's built this way**: reusing the email-confirmation token design keeps one reviewed shape for every emailed single-use token in the framework. `HasOutstandingAsync` follows from the one-token-per-purpose rule: because issuing replaces the previous token, a caller needs a way to ask first and avoid superseding a link the recipient may still be holding (`ISignInLinkTokenService.cs:64-65`). Leaving redemption lock-free is a stated trade-off in the implementation's remarks: a double tap on the link asks for exactly the second session the race produces, and the invitation race is already settled at account provisioning (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:31-38`). Recorded in [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
+- **Where it's used**: implemented by [SignInLinkTokenService](#signinlinktokenservice) and registered `TryAddScoped` by `AddSignInLinks` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:125`; the remarks at `:114-115` note that registering it issues nothing until the app wires the handlers and a controller and sets `Authentication:SignInLinks:Enabled`). Injected into [SendSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#sendsigninlinkhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:65`) and [RedeemSignInLinkHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#redeemsigninlinkhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:64`, consumed at `:101`). ADC issues invitations through it directly in [SendSignInLinkInternalCommandHandler](group-24-identity-module.md#sendsigninlinkinternalcommandhandler) (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkInternalCommandHandler.cs:90`). The one production caller of `HasOutstandingAsync` is ADC's [SendSignInLinkHandler](group-24-identity-module.md#sendsigninlinkhandler): when an address with no account asks for a link and an invitation still stands, it re-issues the invitation only if no `Invite` token is outstanding, so a sign-in request cannot silently cancel a live invite link (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkHandler.cs:75-83`).
 
 ### RefreshSessionDevice
 > MMCA.Common.Application · `MMCA.Common.Application.Auth.Sessions` · `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/RefreshSessionDevice.cs:11` · Level 5 · class (internal static)
@@ -10026,7 +10027,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   [`BrokerReceivePipeline`](group-14-module-system-composition.md#brokerreceivepipeline) verifies the
   signature against the same [`OriginEnvelope`](group-14-module-system-composition.md#originenvelope)
   shape before anything else uses the headers
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:153-159`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:158-164`),
   and [`ConsumerOriginRestore`](group-14-module-system-composition.md#consumeroriginrestore) reads the
   origin headers back to rehydrate the tenant/actor context for a handler
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/ConsumerOriginRestore.cs`).
@@ -11067,30 +11068,30 @@ live in later groups; this chapter is the engine those endpoints call into.
 
 ### SignInLinkEntry
 
-> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Auth.SignInLinks` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:212` · Level 1 · record
+> MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Auth.SignInLinks` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:227` · Level 1 · record
 
 - **What it is**: the `internal sealed` positional record a sign-in-link token is cached as:
   `TokenHashBase64`, `Purpose`, optional `FirstName` and `LastName`, `FailedAttempts`, and
   `ExpiresAtUnixSeconds`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:212-218`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:227-233`).
 - **Depends on**: [`SignInLinkPurpose`](#signinlinkpurpose).
 - **Concept**: a cache record shaped for its serializer. The doc comment states the rule: every member
   is a JSON primitive (or an enum) "because the cache round-trips values through
-  `System.Text.Json`" (`SignInLinkTokenService.cs:202-205`). `[Rubric §11, Security]`: the record stores
-  the Base64 of the token's SHA-256, "never the token itself" (`SignInLinkTokenService.cs:206`), so a
+  `System.Text.Json`" (`SignInLinkTokenService.cs:217-220`). `[Rubric §11, Security]`: the record stores
+  the Base64 of the token's SHA-256, "never the token itself" (`SignInLinkTokenService.cs:221`), so a
   cache dump yields nothing redeemable.
 - **Walkthrough**: `FirstName` and `LastName` carry the provisioning name an invitation brings and are
-  null for a plain sign-in link (`SignInLinkTokenService.cs:208-209`). `ExpiresAtUnixSeconds` exists so
-  a rewrite after a wrong guess can keep the original lifetime (`SignInLinkTokenService.cs:211`); the
+  null for a plain sign-in link (`SignInLinkTokenService.cs:223-224`). `ExpiresAtUnixSeconds` exists so
+  a rewrite after a wrong guess can keep the original lifetime (`SignInLinkTokenService.cs:226`); the
   service rewrites with `entry with { FailedAttempts = attempts }` and the remaining TTL
-  (`SignInLinkTokenService.cs:194-198`).
+  (`SignInLinkTokenService.cs:209-213`).
 - **Why it's built this way**: it mirrors the record the email-confirmation service caches
   ([`EmailConfirmationEntry`](#emailconfirmationentry)), the design
   [`SignInLinkTokenService`](#signinlinktokenservice) says it follows (`SignInLinkTokenService.cs:12-15`).
 - **Where it's used**: only inside [`SignInLinkTokenService`](#signinlinktokenservice), which creates it
   on issue (`SignInLinkTokenService.cs:85-91`), reads it from the shared store on redeem
   (`SignInLinkTokenService.cs:113`), and maps its name fields back to a
-  [`SignInLinkProfile`](#signinlinkprofile) (`SignInLinkTokenService.cs:173-176`).
+  [`SignInLinkProfile`](#signinlinkprofile) (`SignInLinkTokenService.cs:188-191`).
 
 ### AuthUserCredentialExtensions
 
@@ -11288,8 +11289,9 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **What it is**: the `sealed` implementation of
   [`ISignInLinkTokenService`](#isigninlinktokenservice) over
   [`ICacheService`](group-09-caching.md#icacheservice): it issues a one-time sign-in or invitation token
-  for an address (`IssueAsync`) and redeems it (`ValidateAndConsumeAsync`), with no database table
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:45-49,58,99`).
+  for an address (`IssueAsync`), redeems it (`ValidateAndConsumeAsync`), and answers whether one is
+  still outstanding without consuming it (`HasOutstandingAsync`), with no database table
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:45-49,58,99,148`).
 - **Depends on**: [`ICacheService`](group-09-caching.md#icacheservice) (the token records);
   [`ICounterStore`](group-05-cqrs-pipeline.md#icounterstore) (the per-address request throttle);
   `IOptions<SignInLinkSettings>` ([`SignInLinkSettings`](#signinlinksettings)); `TimeProvider`;
@@ -11302,10 +11304,10 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`SignInLinkTokenService.cs:16-25`):
   - **One active token per address and purpose**: issuing overwrites the record for that purpose, so an
     older link dies when a newer one is requested, while a sign-in request leaves an outstanding
-    invitation alone (the key carries the purpose, `SignInLinkTokenService.cs:151-152`).
-  - **Hashed at rest**: only the token's SHA-256 is stored (`SignInLinkTokenService.cs:86,156-157`).
+    invitation alone (the key carries the purpose, `SignInLinkTokenService.cs:166-167`).
+  - **Hashed at rest**: only the token's SHA-256 is stored (`SignInLinkTokenService.cs:86,171-172`).
   - **Attempt cap**: a wrong token counts against every outstanding record of the address, and a record
-    is dropped at `MaxValidationAttempts` (`SignInLinkTokenService.cs:139-142,186-190`).
+    is dropped at `MaxValidationAttempts` (`SignInLinkTokenService.cs:139-142,201-205`).
   - **Per-address request throttle**: a counter with the request window's TTL caps how often one
     address can trigger an email (`SignInLinkTokenService.cs:64-80`).
 - **Walkthrough**:
@@ -11330,11 +11332,17 @@ live in later groups; this chapter is the engine those endpoints call into.
     [`SignInLinkGrant`](#signinlinkgrant) carrying the purpose and any invitation profile (`:133`). With
     no match, every outstanding record gets a failed attempt (`:139-142`) and the caller receives one
     generic `SignInLinkErrors.InvalidLink` (`:144`).
+  - `HasOutstandingAsync` is the read-only query: it looks up the one record for the address and purpose,
+    again with `GetFromSharedStoreAsync`, so a token consumed on another replica reads as gone
+    (`:153-154`). It returns `true` only when the record exists, its hash is readable, and its
+    `ExpiresAtUnixSeconds` stamp is still in the future; the stamp backs up the cache TTL, so a record
+    that lingers past its lifetime never counts as outstanding (`:156-159`). It removes nothing, records
+    no failed attempt, and does not touch the request counter.
   - `RecordFailedAttemptAsync` removes the record once attempts reach the cap or its time is up, and
     otherwise rewrites it with the REMAINING lifetime, so a wrong guess cannot extend how long the token
-    stays redeemable (`:178-199`).
+    stays redeemable (`:193-214`).
   - Keys run the address through `EmailIdentity.KeySegment`, so `User@x.com` and `user@x.com` share one
-    token and one counter (`:147-154`).
+    token and one counter (`:162-169`).
 - **Why it's built this way**: the cache substrate is
   [ADR-077](https://ivanball.github.io/docs/adr/077-hybridcache-substrate.html), and sign-in links are
   one of the opt-in identity completions
@@ -11342,8 +11350,11 @@ live in later groups; this chapter is the engine those endpoints call into.
   their own `signinlink:` prefix so one workflow can never silently invalidate another's outstanding
   link (`SignInLinkTokenService.cs:28-29`). Redemption deliberately takes no `IDistributedLock`: two
   concurrent redemptions of one token would both open a session for the account the link already
-  proved, which is what a double tap asks for (`SignInLinkTokenService.cs:31-34`). The defaults it reads
-  live in [`SignInLinkSettings`](#signinlinksettings): a 15-minute sign-in link, a 20160-minute (14-day)
+  proved, which is what a double tap asks for (`SignInLinkTokenService.cs:31-34`). `HasOutstandingAsync`
+  exists because issuing supersedes: a caller checks it first to avoid re-issuing, and so killing, a link
+  the recipient may still be holding
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/ISignInLinkTokenService.cs:61-66`).
+  The defaults it reads live in [`SignInLinkSettings`](#signinlinksettings): a 15-minute sign-in link, a 20160-minute (14-day)
   invitation, 5 validation attempts, and 3 requests per 60-minute window
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/SignInLinkSettings.cs:35,39,45,49,53`).
 - **Where it's used**: registered scoped by `AddSignInLinks(configuration)`, which binds
@@ -11351,9 +11362,14 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:117-126`); its remarks
   note that registering issues nothing until the app wires the handler bases and a controller and sets
   `Authentication:SignInLinks:Enabled` (`DependencyInjection.Auth.cs:113-116`). Consumers resolve the
-  interface, not this class. Tests construct it directly in
-  `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/SignInLinkTokenServiceTests.cs` and in
-  `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Privacy/InvitationLifetimeTests.cs:57,72`.
+  interface, not this class: ADC's [`SendSignInLinkHandler`](group-24-identity-module.md#sendsigninlinkhandler)
+  calls `HasOutstandingAsync` for the `Invite` purpose before re-issuing a ticket invitation, and leaves a
+  live invite link alone
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkHandler.cs:79-83`).
+  Tests construct it directly in
+  `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/SignInLinkTokenServiceTests.cs` (the
+  outstanding check is covered at `:170-197`) and in
+  `MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Privacy/InvitationLifetimeTests.cs:58,73`.
 
 ### Fido2PasskeyCeremony
 > MMCA.Common.Passkeys · `MMCA.Common.Passkeys` · `MMCA.Common/Source/Core/MMCA.Common.Passkeys/Fido2PasskeyCeremony.cs:20` · Level 8 · class
