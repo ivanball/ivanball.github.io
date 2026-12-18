@@ -36,7 +36,11 @@ window.PLATFORM_FACTS = {
     { name: "Metapackage", note: "MMCA.Common: one reference that bundles the six core packages (Shared, Domain, Application, Infrastructure, API, Aspire) so a standard app starts from a single PackageReference", items: ["MMCA.Common"] },
   ],
   /* FACTS.md "Architecture fitness functions": test methods, not base classes */
-  fitnessTests: 186,
+  fitnessTests: 219,
+  /* Tests executed per framework leg by MMCA.Common CI (about 15,440 on net11.0 and
+     net10.0 each). Owned by the test-pyramid article (docs-src/articles/test-pyramid.md),
+     which carries the CI run it was measured on; rounded down so it survives small swings. */
+  frameworkTests: "15,000+",
   /* Store, ADC, Helpdesk */
   referenceApps: 3,
   /* docs-src/governance/ArchitectureEvaluationCriteria.md */

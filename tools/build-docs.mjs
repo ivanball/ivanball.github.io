@@ -51,6 +51,7 @@ const ROOT_PAGES = [
   { file: "index.html", priority: "1.0", loc: `${SITE}/` },
   { file: "resume.html", priority: "0.9" },
   { file: "platform.html", priority: "0.9" },
+  { file: "ai.html", priority: "0.9" },
   { file: "writing.html", priority: "0.9" },
   { file: "speaking.html", priority: "0.7" },
   { file: "contact.html", priority: "0.6" },
@@ -659,6 +660,7 @@ const NAV_ITEMS = [
   ["index.html", "Home"],
   ["resume.html", "Résumé"],
   ["platform.html", "Platform"],
+  ["ai.html", "AI"],
   ["docs/index.html", "Reference"],
   ["writing.html", "Writing"],
   ["speaking.html", "Speaking"],
@@ -680,6 +682,7 @@ const THEME_COLOR_META = `  <meta name="theme-color" content="#ffffff" media="(p
 const FOOTER_LINKS = [
   ["resume.html", "Résumé"],
   ["platform.html", "Platform"],
+  ["ai.html", "AI"],
   ["docs/index.html", "Reference"],
   ["writing.html", "Writing"],
   ["speaking.html", "Speaking"],
@@ -764,18 +767,15 @@ ${links}
   </footer>`;
 }
 
-/* Authored hidden and revealed by analytics.js only once a list URL exists, so a
-   half-configured site never shows a form that silently drops addresses. The id prefix
-   keeps the label/input pairing unique on pages that both carry the block. */
-function subscribeHtml(idPrefix) {
-  return `        <div class="subscribe" data-newsletter-wrap hidden>
-          <h2 style="margin:0 0 0.4rem">Get each deep dive by email</h2>
-          <p class="mb-0" style="max-width:60ch">One message per article, no digests and no other mail.</p>
-          <form class="subscribe-form" data-newsletter method="post" target="_blank">
-            <label class="sr-only" for="${idPrefix}-subscribe-email">Email address</label>
-            <input id="${idPrefix}-subscribe-email" type="email" name="email" required placeholder="you@example.com" autocomplete="email">
-            <button class="btn btn--primary" type="submit">Subscribe</button>
-          </form>
+/* A follow line where the newsletter form used to be. The form needed a mailing list
+   that was never stood up, so it shipped hidden on every page; the three channels below
+   already exist and need no list. The region keeps its name ("subscribe") so the root
+   pages need no marker change. idPrefix is unused now but kept so the call site and
+   SUBSCRIBE_PAGES stay as they are. */
+function subscribeHtml(_idPrefix) {
+  return `        <div class="subscribe">
+          <h2 style="margin:0 0 0.4rem">Follow the series</h2>
+          <p class="mb-0" style="max-width:60ch">New deep dives land on the <a href="feed.xml">RSS feed</a> first, then on <a href="https://www.linkedin.com/in/ivan-ball-llovera-6549a911" target="_blank" rel="me noopener">LinkedIn</a>. The code is on <a href="https://github.com/ivanball" target="_blank" rel="me noopener">GitHub</a>.</p>
         </div>`;
 }
 
@@ -1495,9 +1495,9 @@ ${tags ? `              <ul class="tags" style="margin-bottom:0.85rem">${tags}</
 }
 
 /* ----- index.html stat row -----
-   The ADR count is the rigor signal that was missing here: years, packages, and
-   conferences say experience and community, but nothing said the decisions are written
-   down. Generated for the same reason as the platform stats, so it tracks docs-src/. */
+   Years, packages, and conferences say experience and community; the test figure says the
+   work is verified, which is the rigor signal a hiring manager reads first. The ADR count
+   still leads the platform page stats. Generated so it tracks platform-facts.js. */
 {
   const file = "index.html";
   const abs = path.join(WEBSITE_ROOT, file);
@@ -1505,7 +1505,7 @@ ${tags ? `              <ul class="tags" style="margin-bottom:0.85rem">${tags}</
   html = replaceRegion(html, "home-stats", [
     stat("25+", "Years on the Microsoft stack"),
     stat(PLATFORM_FACTS.packages, "Open-source NuGet packages"),
-    stat(adrFiles.length, "Architecture Decision Records"),
+    stat(PLATFORM_FACTS.frameworkTests, "Automated framework tests per CI run"),
     stat(2, "Atlanta tech conferences organized"),
   ].join("\n"), file);
 

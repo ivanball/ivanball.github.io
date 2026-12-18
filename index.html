@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>Ivan Ball-llovera · Principal Software Architect</title>
-  <meta name="description" content="Ivan Ball-llovera is a Principal Software Architect with 25+ years building cloud-native systems on the Microsoft stack: .NET, Azure, Domain-Driven Design, Clean Architecture, CQRS, and microservices.">
+  <meta name="description" content="Ivan Ball-llovera is a Principal Software Architect with 25+ years building cloud-native systems on the Microsoft stack: .NET, Azure, Domain-Driven Design, CQRS, microservices, and agentic AI delivery under guardrails.">
   <link rel="canonical" href="https://ivanball.github.io/">
   <!-- Search-engine verification. A crawler will not accept a token injected by JavaScript, so this
        has to sit in the served HTML. Do not remove it: verification is re-checked periodically, not
@@ -19,14 +19,14 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="Ivan Ball-llovera · Principal Software Architect">
-  <meta property="og:description" content="25+ years building cloud-native systems on the Microsoft stack: .NET, Azure, DDD, Clean Architecture, CQRS, and microservices.">
+  <meta property="og:description" content="25+ years building cloud-native systems on the Microsoft stack: .NET, Azure, DDD, CQRS, microservices, and agentic AI delivery under guardrails.">
   <meta property="og:url" content="https://ivanball.github.io/">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Ivan Ball-llovera · Principal Software Architect">
-  <meta name="twitter:description" content="25+ years building cloud-native systems on the Microsoft stack: .NET, Azure, DDD, Clean Architecture, CQRS, and microservices.">
+  <meta name="twitter:description" content="25+ years building cloud-native systems on the Microsoft stack: .NET, Azure, DDD, CQRS, microservices, and agentic AI delivery under guardrails.">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <!-- BEGIN head-assets -->
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -44,13 +44,14 @@
     "name": "Ivan Ball-llovera",
     "jobTitle": "Principal Software Architect",
     "url": "https://ivanball.github.io/",
+    "worksFor": { "@type": "Organization", "name": "Cleavestack", "url": "https://cleavestack.com/" },
     "image": "https://ivanball.github.io/assets/img/ivan-ball-llovera.jpg",
     "sameAs": [
       "https://github.com/ivanball",
       "https://www.linkedin.com/in/ivan-ball-llovera-6549a911"
     ],
     "address": { "@type": "PostalAddress", "addressLocality": "Douglasville", "addressRegion": "GA", "addressCountry": "US" },
-    "knowsAbout": [".NET", "C#", "Azure", "Domain-Driven Design", "Clean Architecture", "CQRS", "Microservices", "Blazor", ".NET Aspire", "Event-Driven Architecture"],
+    "knowsAbout": [".NET", "C#", "Azure", "Domain-Driven Design", "Clean Architecture", "CQRS", "Microservices", "Blazor", ".NET Aspire", "Event-Driven Architecture", "Agentic AI Engineering", "Claude Code", "Model Context Protocol"],
     "alumniOf": { "@type": "CollegeOrUniversity", "name": "University of Havana" }
   }
   </script>
@@ -70,6 +71,7 @@
           <li><a href="index.html" aria-current="page">Home</a></li>
           <li><a href="resume.html">Résumé</a></li>
           <li><a href="platform.html">Platform</a></li>
+          <li><a href="ai.html">AI</a></li>
           <li><a href="docs/index.html">Reference</a></li>
           <li><a href="writing.html">Writing</a></li>
           <li><a href="speaking.html">Speaking</a></li>
@@ -115,12 +117,12 @@
           <div>
             <p class="eyebrow">Principal Software Architect</p>
             <h1>Ivan Ball-llovera</h1>
-            <p class="role">Cloud-native enterprise architecture on the Microsoft stack</p>
-            <p class="lede">I design and ship production-grade .NET platforms: modular monoliths that extract cleanly into microservices, event-driven messaging, and Azure-native delivery, with architecture discipline enforced at build time, not in a wiki.</p>
+            <p class="role">Enterprise .NET architecture, delivered with AI agents under guardrails</p>
+            <p class="lede">I design and ship production-grade .NET platforms: modular monoliths that extract cleanly into microservices, event-driven messaging, and Azure-native delivery, with architecture discipline enforced at build time, not in a wiki. I build with AI agents every day, and I build the guardrails that keep them honest: hooks that refuse unsafe actions, gates that fail the build, and independent verifiers that check the work before anything ships.</p>
             <div class="btn-row">
-              <a class="btn btn--primary" href="platform.html">Explore the platform</a>
-              <a class="btn btn--ghost" href="resume.html">View résumé</a>
-              <a class="btn btn--ghost" href="contact.html">Get in touch</a>
+              <a class="btn btn--primary" href="resume.html">Hiring? View résumé</a>
+              <a class="btn btn--ghost" href="ai.html">How I build with AI</a>
+              <a class="btn btn--ghost" href="https://cleavestack.com/start/" target="_blank" rel="noopener">Work with me ↗</a>
             </div>
           </div>
           <!-- alt is empty on purpose: the h1 immediately beside it already gives the
@@ -132,7 +134,7 @@
           <!-- BEGIN home-stats -->
           <div class="stat"><div class="num">25+</div><div class="label">Years on the Microsoft stack</div></div>
           <div class="stat"><div class="num">30</div><div class="label">Open-source NuGet packages</div></div>
-          <div class="stat"><div class="num">149</div><div class="label">Architecture Decision Records</div></div>
+          <div class="stat"><div class="num">15,000+</div><div class="label">Automated framework tests per CI run</div></div>
           <div class="stat"><div class="num">2</div><div class="label">Atlanta tech conferences organized</div></div>
           <!-- END home-stats -->
         </div>
@@ -280,6 +282,7 @@
         <ul class="footer-links">
           <li><a href="resume.html">Résumé</a></li>
           <li><a href="platform.html">Platform</a></li>
+          <li><a href="ai.html">AI</a></li>
           <li><a href="docs/index.html">Reference</a></li>
           <li><a href="writing.html">Writing</a></li>
           <li><a href="speaking.html">Speaking</a></li>
