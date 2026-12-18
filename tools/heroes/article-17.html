@@ -1,0 +1,40 @@
+<hero topic="password hashing" accent="red" glow="red">
+<div class="left">
+  <div class="kicker">Assume the hashes will be stolen</div>
+  <h1>Password hashing<br>done right.</h1>
+  <p class="lede">You are not hiding the password. You are making every guess expensive and every comparison constant-time, so a stolen table stays economically uncrackable.</p>
+  <div class="stats">
+    <div class="stat" style="padding-right:28px"><b class="fg-red">210k</b><span>PBKDF2-SHA512 iterations<br>per guess (OWASP)</span></div>
+    <div class="stat" style="padding:0 28px"><b class="fg-green">32</b><span>random salt bytes,<br>unique per password</span></div>
+    <div class="stat" style="padding:0 0 0 28px"><b class="fg-teal">0</b><span>flag days: old hashes<br>verify, then rehash</span></div>
+  </div>
+</div>
+<div class="right" style="gap:10px">
+  <div class="label">Four decisions, one hasher<small>PBKDF2-SHA512</small></div>
+  <div class="card bar red" style="padding:12px 20px">
+    <h4>&times; The breach you ship on purpose</h4>
+    <div class="fg-text">user.PasswordHash = Sha256(password);</div>
+    <div class="fg-red">fast hash, no salt &rarr; billions of GPU guesses per second</div>
+  </div>
+  <div class="card bar red" style="display:flex;align-items:center;gap:18px;padding:11px 20px">
+    <span class="c" style="font-size:17px">&check;</span>
+    <div><div class="fg-text" style="font-weight:700;font-size:17px">PBKDF2-HMAC-SHA512 &middot; 210,000 iterations</div><div class="small" style="font-size:13.5px">a deliberately slow KDF: each guess costs 210k HMAC-SHA512 ops, not one</div></div>
+  </div>
+  <div class="card bar yellow" style="display:flex;align-items:center;gap:18px;padding:11px 20px">
+    <span class="c" style="font-size:17px">&check;</span>
+    <div><div class="fg-text" style="font-weight:700;font-size:17px">32-byte random salt &middot; 69-byte versioned hash</div><div class="small" style="font-size:13.5px">identical passwords hash differently; the hash records its own work factor</div></div>
+  </div>
+  <div class="card bar green" style="display:flex;align-items:center;gap:18px;padding:11px 20px">
+    <span class="c" style="font-size:17px">&check;</span>
+    <div><div class="fg-text" style="font-weight:700;font-size:17px">CryptographicOperations.FixedTimeEquals</div><div class="small" style="font-size:13.5px">constant-time compare: response time reveals nothing about a near-miss</div></div>
+  </div>
+  <div class="card bar purple" style="display:flex;align-items:center;gap:18px;padding:11px 20px">
+    <span class="c" style="font-size:17px">&check;</span>
+    <div><div class="fg-text" style="font-weight:700;font-size:17px">AES-256-GCM for other PII at rest</div><div class="small" style="font-size:13.5px">EncryptedStringConverter: authenticated encryption on the way to the column, shipped but latent</div></div>
+  </div>
+  <div class="card dashed purple" style="padding:12px 18px">
+    <h4 class="plain">The work factor lives in the hash, not a flag day</h4>
+    <div style="font-size:14.5px;line-height:21px">A version byte and the iteration count lead each hash. Legacy hashes verify at 600,000 and rehash on the next sign-in where the app opts in. Swap in Argon2id later behind IPasswordHasher: one registration line.</div>
+  </div>
+</div>
+</hero>

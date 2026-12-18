@@ -1,0 +1,31 @@
+<hero topic="durable internal commands" accent="blue" glow="green">
+<div class="left">
+  <div class="kicker">Decide what losing it costs first</div>
+  <h1>Four ways to<br>do work later.</h1>
+  <p class="lede">The durable one is an ordinary CQRS command written to a table inside your transaction, claimed by a leased processor, and run later through the same decorator pipeline it would have run through inline.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-blue">4</b><span>mechanisms, not<br>interchangeable</span></div>
+    <div class="stat"><b class="fg-green">0</b><span>new handler contracts:<br>it is ICommand&lt;Result&gt;</span></div>
+    <div class="stat"><b class="fg-yellow">0</b><span>rows scheduled<br>by a rollback</span></div>
+  </div>
+</div>
+<div class="right" style="gap:11px">
+  <div class="label">Four mechanisms, one question<small>ADR-114 / 121</small></div>
+  <div class="grid2" style="gap:12px">
+    <div class="card topbar purple" style="padding:11px 16px; line-height:20px"><h4 class="plain" style="margin-bottom:2px">Bounded channel</h4><div class="small">ADR-121</div><div class="small fg-muted" style="margin-top:4px">in-process, DropOldest; a missed UI refresh at worst</div></div>
+    <div class="card topbar tint yellow" style="padding:11px 16px; line-height:20px"><h4 class="plain" style="margin-bottom:2px">Recurring scheduler</h4><div class="small">ADR-074</div><div class="small fg-muted" style="margin-top:4px">cron occurrences; a missed one is not replayed</div></div>
+    <div class="card topbar blue" style="padding:11px 16px; line-height:20px"><h4 class="plain" style="margin-bottom:2px">Transactional outbox</h4><div class="small">ADR-003</div><div class="small fg-muted" style="margin-top:4px">events: this happened, tell whoever cares</div></div>
+    <div class="card topbar tint green" style="padding:11px 16px; line-height:20px"><h4 class="plain" style="margin-bottom:2px">Internal command queue</h4><div class="small">ADR-114</div><div class="small fg-muted" style="margin-top:4px">an instruction that must run, after the commit</div></div>
+  </div>
+  <div class="card" style="padding:11px 18px; line-height:21px">
+    <div class="small" style="letter-spacing:0.12em; text-transform:uppercase">The deciding question</div>
+    <div class="fg-text" style="font-size:15.5px; margin-top:4px">Would losing this item be noticed as anything more than a missed UI refresh?</div>
+    <div class="small" style="margin-top:4px">yes &rarr; internal command &middot; no &rarr; channel item</div>
+  </div>
+  <div class="card bar tint green" style="padding:12px 20px">
+    <h4>A deferred run is the inline run</h4>
+    <div class="fg-text" style="font-size:14px; line-height:21px">ScheduleAsync rides the caller's unit of work; the drain claims under a lease, resolves the closed handler, and the whole ADR-014 chain applies.</div>
+  </div>
+  <div class="note blue">Must-run work on an ephemeral queue is <b>a loss you cannot measure.</b></div>
+</div>
+</hero>

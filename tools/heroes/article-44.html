@@ -1,0 +1,38 @@
+<hero topic="HTTP API versioning" accent="blue" glow="blue">
+<div class="left">
+  <div class="kicker">A versioning story you can demonstrate</div>
+  <h1>Versioning,<br>proven not<br>claimed.</h1>
+  <p class="lede">Most APIs "support versioning" by shipping v1.0 and never a second. A header-based policy in one registration, plus a fitness contract that proves two live versions coexist.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-blue">1</b><span>registration wires<br>the whole policy</span></div>
+    <div class="stat"><b class="fg-green">0</b><span>callers broken:<br>no header &rarr; 1.0</span></div>
+    <div class="stat"><b class="fg-teal">2</b><span>live versions, one<br>route, header-picked</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Header-selected, version-free URLs<small>ADR-046 &middot; &sect;9</small></div>
+  <div class="card bar blue" style="font-size:14.5px; line-height:24px">
+    <h4><span style="text-transform:none; letter-spacing:0">AddCommonApiVersioning</span> &middot; three load-bearing lines</h4>
+    <div class="fg-text"><b class="fg-blue">HeaderApiVersionReader</b> &middot; opt in with one header, not a URL</div>
+    <div class="fg-text"><b class="fg-blue">AssumeDefault</b> &middot; unspecified &rarr; 1.0, non-breaking rollout</div>
+    <div class="fg-text"><b class="fg-blue">ReportApiVersions</b> &middot; supported + deprecated in every response</div>
+  </div>
+  <div class="grid2">
+    <div class="card topbar yellow" style="font-size:14px; line-height:21px">
+      <div class="c" style="margin-bottom:6px">api-version: 1.0</div>
+      <div class="t" style="font-size:15.5px; margin-bottom:6px">ServiceInfoResponse</div>
+      minimal shape, marked Deprecated so the report path is live
+    </div>
+    <div class="card topbar green" style="font-size:14px; line-height:21px">
+      <div class="c" style="margin-bottom:6px">api-version: 2.0</div>
+      <div class="t" style="font-size:15.5px; margin-bottom:6px">ServiceInfoV2Response</div>
+      evolved superset, advertises the version lists in its body
+    </div>
+  </div>
+  <div class="card dashed" style="font-size:14.5px; line-height:22px">
+    <h4 class="plain fg-green">ServiceInfoVersioningContractTestsBase proves it</h4>
+    sends each header over the real host, asserts the shape and the reported-version headers. Identical body across every repo; each supplies only its fixture.
+  </div>
+  <div class="note green">The 2.0 lives on discovery <b>so the machinery is proven, not merely configured.</b></div>
+</div>
+</hero>

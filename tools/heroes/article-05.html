@@ -1,0 +1,42 @@
+<hero topic="rich aggregates" accent="teal" glow="teal">
+<div class="left">
+  <div class="kicker">Rich aggregates &middot; invalid state unconstructable</div>
+  <h1 style="font-size:60px; line-height:64px">Kill the anemic<br>domain model.</h1>
+  <p class="lede">Public setters plus logic-in-services is a database row with extra steps. Private constructors and a static <b>Create</b> that returns <b>Result</b> make invalid state impossible to build.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-teal">3</b><span>rung hierarchy,<br>one job each</span></div>
+    <div class="stat"><b class="fg-green">0</b><span>public setters<br>on the aggregate</span></div>
+    <div class="stat"><b class="fg-purple">1</b><span>way in: a Create<br>factory method</span></div>
+  </div>
+</div>
+<div class="right" style="gap:16px">
+  <div class="label">Three rungs &middot; one capability each<small>READ BOTTOM-UP &uarr;</small></div>
+  <div class="card bar purple" style="margin-left:40px; display:flex; align-items:center; padding:13px 22px">
+    <div><div class="t" style="font-size:19px; line-height:26px">AuditableAggregateRootEntity&lt;TId&gt;</div><div class="c" style="font-size:13.5px; font-weight:500">+ domain events &middot; child-collection helpers</div></div>
+    <span style="margin-left:auto; color:var(--dim); font-size:20px">&#9672;</span>
+  </div>
+  <div class="arrow" style="margin:-12px 0 -12px 22px; text-align:left">&uarr;</div>
+  <div class="card bar blue" style="margin-left:20px; display:flex; align-items:center; padding:13px 22px">
+    <div><div class="t" style="font-size:19px; line-height:26px">AuditableBaseEntity&lt;TId&gt;</div><div class="c" style="font-size:13.5px; font-weight:500">+ soft-delete &middot; audit fields &middot; concurrency</div></div>
+    <span style="margin-left:auto; color:var(--dim); font-size:20px">&#9671;</span>
+  </div>
+  <div class="arrow" style="margin:-12px 0 -12px 22px; text-align:left">&uarr;</div>
+  <div class="card bar teal" style="display:flex; align-items:center; padding:13px 22px">
+    <div><div class="t" style="font-size:19px; line-height:26px">BaseEntity&lt;TId&gt;</div><div class="c" style="font-size:13.5px; font-weight:500">identity &middot; required init Id, set once</div></div>
+    <span style="margin-left:auto; color:var(--dim); font-size:20px">&#9675;</span>
+  </div>
+  <div class="grid2" style="margin-top:16px">
+    <div class="card bar red tint" style="padding:13px 18px; font-size:15.5px; line-height:23px">
+      <div class="fg-red" style="font-size:13.5px; font-weight:700; letter-spacing:0.06em; margin-bottom:6px">&#10006; ANEMIC</div>
+      <div><span class="fg-text">Status</span> { get; set; }</div>
+      <div class="fg-text">OrderService.Ship(o)</div>
+    </div>
+    <div class="card bar green tint" style="padding:13px 18px; font-size:15.5px; line-height:23px">
+      <div class="fg-green" style="font-size:13.5px; font-weight:700; letter-spacing:0.06em; margin-bottom:6px">&#10004; RICH</div>
+      <div><span class="fg-text">Status</span> { get; private set; }</div>
+      <div><span class="fg-text">order.Ship()</span> : <span class="fg-green">Result</span></div>
+    </div>
+  </div>
+  <div class="note green">If you are holding the object, it is valid <b>by construction.</b> The only way to change it keeps it valid.</div>
+</div>
+</hero>

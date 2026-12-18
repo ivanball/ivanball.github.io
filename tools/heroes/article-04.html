@@ -1,0 +1,43 @@
+<hero topic="the result railway" accent="green" glow="green">
+<div class="left">
+  <div class="kicker">Result railway &middot; failure is a value</div>
+  <h1 style="font-size:60px; line-height:64px">Stop throwing<br>exceptions for<br>control flow.</h1>
+  <p class="lede">Model expected failure as a value with <b>Result&lt;T&gt;</b>: visible in the signature, aggregated, and mapped to a status code only at the edge.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-green">0</b><span>business-outcome throws<br>in the domain &sect;15</span></div>
+    <div class="stat"><b class="fg-purple">3</b><span>types: ErrorType<br>&middot; Error &middot; Result</span></div>
+    <div class="stat"><b class="fg-teal">10</b><span>error categories,<br>one enum</span></div>
+  </div>
+</div>
+<div class="right" style="gap:12px">
+  <div class="label">Put failure in the signature<small>ADR-013</small></div>
+  <div class="card bar red tint" style="display:flex; align-items:center; gap:22px; padding:0 20px; height:64px; font-size:20px; color:var(--muted)">
+    <span class="fg-red" style="font-size:16px">&#10006;</span><span><b class="fg-text">Order</b> GetOrder(int id)</span>
+    <span class="fg-red" style="margin-left:auto; text-align:right; font-size:13.5px; line-height:18px; font-weight:700; letter-spacing:0.08em">FAILURE<br>INVISIBLE</span>
+  </div>
+  <div class="card bar green tint" style="display:flex; align-items:center; gap:22px; padding:0 20px; height:64px; font-size:20px; color:var(--text)">
+    <span class="fg-green" style="font-size:18px">&#10004;</span><span><b class="fg-green" style="font-weight:500">Result&lt;Order&gt;</b> GetOrder(int id)</span>
+    <span class="fg-green" style="margin-left:auto; text-align:right; font-size:13.5px; line-height:18px; font-weight:700; letter-spacing:0.08em">FAILURE<br>IN THE TYPE</span>
+  </div>
+  <div class="card" style="position:relative; height:352px; padding:0">
+    <svg width="658" height="350" viewBox="0 0 658 350" style="position:absolute; left:0; top:0">
+      <defs>
+        <marker id="ag" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4ade80"/></marker>
+        <marker id="ar" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f87171"/></marker>
+      </defs>
+      <line x1="174" y1="111" x2="212" y2="111" stroke="#4ade80" stroke-width="2"/>
+      <line x1="352" y1="111" x2="386" y2="111" stroke="#4ade80" stroke-width="2"/>
+      <line x1="498" y1="111" x2="518" y2="111" stroke="#4ade80" stroke-width="2.5" marker-end="url(#ag)"/>
+      <path d="M174,111 C206,111 200,218 240,218 L494,218" fill="none" stroke="#f87171" stroke-width="2" marker-end="url(#ar)"/>
+    </svg>
+    <div style="position:absolute; left:24px; top:22px; color:var(--dim); font-size:14px; letter-spacing:0.17em">RAILWAY-ORIENTED FLOW</div>
+    <div class="fg-green" style="position:absolute; left:24px; top:58px; font-size:13px; font-weight:700; letter-spacing:0.06em">SUCCESS TRACK</div>
+    <div style="position:absolute; left:24px; top:86px; width:150px; height:50px; border:1.5px solid var(--green); border-radius:6px; background:var(--bg); text-align:center; padding-top:5px"><div class="fg-text" style="font-size:16px; font-weight:700; line-height:20px">Create()</div><div class="small" style="font-size:13px">validate</div></div>
+    <div style="position:absolute; left:212px; top:86px; width:140px; height:50px; border:1.5px solid var(--green); border-radius:6px; background:var(--bg); text-align:center; padding-top:5px"><div class="fg-text" style="font-size:16px; font-weight:700; line-height:20px">BindAsync()</div><div class="small" style="font-size:13px">PersistAsync</div></div>
+    <div style="position:absolute; left:386px; top:86px; width:112px; height:50px; border:1.5px solid var(--green); border-radius:6px; background:var(--bg); text-align:center; padding-top:5px"><div class="fg-text" style="font-size:16px; font-weight:700; line-height:20px">Map()</div><div class="small" style="font-size:13px">MapToDTO</div></div>
+    <div style="position:absolute; left:524px; top:86px; width:112px; height:150px; border:1.5px solid var(--purple); border-radius:6px; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px"><div class="fg-text" style="font-size:17px; font-weight:700">Match</div><div class="fg-purple" style="font-size:13px">one value out</div></div>
+    <div class="fg-red" style="position:absolute; left:24px; top:250px; font-size:13px; font-weight:700; letter-spacing:0.06em">FAILURE TRACK / BINDER NEVER RUNS</div>
+    <div class="flow" style="position:absolute; left:24px; top:286px; gap:9px"><span class="chip">Match</span><span class="chip">Map</span><span class="chip">BindAsync</span><span class="chip">Combine &rarr; all errors</span></div>
+  </div>
+</div>
+</hero>

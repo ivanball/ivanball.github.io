@@ -1,0 +1,24 @@
+<hero topic="finishing identity" accent="red" glow="red">
+<div class="left">
+  <div class="kicker">Unreachable, not merely disabled</div>
+  <h1>Finishing<br>identity.</h1>
+  <p class="lede">A TOTP challenge, an email-confirmation gate, operator-editable permission grants and Terms acceptance arrive as optional constructor arguments, a model contributor, a decorator and an unset setting. A consumer that adopts none of them observes nothing.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-red">2</b><span>optional args,<br>null by default</span></div>
+    <div class="stat"><b class="fg-green">0</b><span>queries if<br>never adopted</span></div>
+    <div class="stat"><b class="fg-yellow">mfa</b><span>claim: presence is<br>the whole test</span></div>
+  </div>
+</div>
+<div class="right" style="gap:9px">
+  <div class="label">The sign-in sequence<small>ADR-116</small></div>
+  <div class="card bar tint blue" style="display:flex; align-items:center; gap:18px; padding:9px 18px; border-left-color:var(--line)"><span class="c" style="color:var(--purple); font-size:14px">01</span><div style="line-height:21px"><div class="t">Password proved</div><div class="small fg-muted">both gates run after this, so neither leaks to a sweep</div></div></div>
+  <div class="card tint yellow" style="display:flex; align-items:center; gap:18px; padding:9px 18px; border-style:dashed"><span class="c" style="font-size:14px">02</span><div style="line-height:21px"><div class="t" style="color:var(--yellow)">Email gate <span class="small" style="font-weight:400">opt-in</span></div><div class="small fg-muted">RequireConfirmedEmail + IEmailConfirmableUser</div></div></div>
+  <div class="card tint red" style="display:flex; align-items:center; gap:18px; padding:9px 18px; border-style:dashed"><span class="c" style="font-size:14px">03</span><div style="line-height:21px"><div class="t" style="color:var(--red)">Second factor <span class="small" style="font-weight:400">opt-in</span></div><div class="small fg-muted">no ITwoFactorAuthenticator &rarr; NotEnrolled, no code path</div></div></div>
+  <div class="card tint green" style="display:flex; align-items:center; gap:18px; padding:9px 18px"><span class="c" style="font-size:14px">04</span><div style="line-height:21px"><div class="t" style="color:var(--green)">Token minted with mfa=otp | recovery</div><div class="small fg-muted">carried through every refresh-token rotation</div></div></div>
+  <div class="grid2" style="margin-top:4px">
+    <div class="card topbar red" style="padding:11px 16px; line-height:20px"><h4 class="plain">RequiredForRoles</h4><div class="small fg-muted">absent claim withholds the role; no fallback</div></div>
+    <div class="card topbar purple" style="padding:11px 16px; line-height:20px"><h4>Stored grants</h4><div class="small fg-muted">union with the compiled registry; unable to deny</div></div>
+  </div>
+  <div class="note red" style="margin-top:2px">The cost of a feature is paid by consumers who do not want it. <b>Make that bill zero.</b></div>
+</div>
+</hero>

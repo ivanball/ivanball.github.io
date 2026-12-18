@@ -1,0 +1,42 @@
+<hero topic="database per service" accent="blue" glow="blue">
+<div class="left">
+  <div class="kicker">Same binary &middot; monolith or isolated, by config</div>
+  <h1>Database-per-service<br>inside a monolith.</h1>
+  <p class="lede">One context class per engine, instantiated once per database. With no config it collapses to a plain single-database monolith. Add one entry and a module isolates, with no change to entity or handler code.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-blue">1</b><span>context class per<br>engine, N instances</span></div>
+    <div class="stat"><b class="fg-green">0</b><span>code changes to<br>split a service</span></div>
+    <div class="stat"><b class="fg-yellow">eventual</b><span>consistency once<br>sources are split</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">One compiled binary, two configs<small>ADR-006</small></div>
+  <div class="card bar tint green" style="padding:14px 20px">
+    <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:12px"><h4 style="margin:0">No DataSources &middot; collapses to monolith</h4><span class="small" style="font-size:13.5px">FKs intact</span></div>
+    <div class="flow" style="gap:10px">
+      <span class="chip" style="font-size:14px; padding:8px 11px">Conference</span>
+      <span class="chip" style="font-size:14px; padding:8px 11px">Engagement</span>
+      <span class="chip" style="font-size:14px; padding:8px 11px">Identity</span>
+      <span class="arrow fg-green">&rarr;</span>
+      <span class="chip" style="flex:1; font-size:16px">Default DB</span>
+    </div>
+  </div>
+  <div class="flow" style="gap:14px"><div style="flex:1;height:1px;background:var(--line)"></div><span class="fg-blue" style="font-size:14px;font-weight:700">+ 1 config entry per module</span><div style="flex:1;height:1px;background:var(--line)"></div></div>
+  <div class="card bar blue" style="padding:14px 20px">
+    <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:12px"><h4 style="margin:0">DataSources set &middot; physical isolation</h4><span class="small" style="font-size:13.5px">own OutboxMessages</span></div>
+    <div class="grid3" style="row-gap:4px">
+      <span class="chip" style="font-size:13.5px; padding:6px 8px">Conference</span>
+      <span class="chip" style="font-size:13.5px; padding:6px 8px">Engagement</span>
+      <span class="chip" style="font-size:13.5px; padding:6px 8px">Identity</span>
+      <span class="fg-blue" style="text-align:center; font-size:14px">&darr;</span>
+      <span class="fg-blue" style="text-align:center; font-size:14px">&darr;</span>
+      <span class="fg-blue" style="text-align:center; font-size:14px">&darr;</span>
+      <span class="chip" style="font-size:13.5px; padding:6px 8px; font-weight:600">App_Conference</span>
+      <span class="chip" style="font-size:13.5px; padding:6px 8px; font-weight:600">App_Engagement</span>
+      <span class="chip" style="font-size:13.5px; padding:6px 8px; font-weight:600">App_Identity</span>
+    </div>
+    <div class="small" style="margin-top:12px; line-height:19px">cross-module FK degrades to a scalar id + index; consistency moves to the outbox</div>
+  </div>
+  <div class="note green">When everything collapses to one database, the machinery is a <b>byte-for-byte no-op.</b></div>
+</div>
+</hero>

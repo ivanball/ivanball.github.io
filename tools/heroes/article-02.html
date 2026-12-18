@@ -1,0 +1,33 @@
+<hero topic="the boundary" accent="blue" glow="blue">
+<div class="left">
+  <div class="kicker">Build the boundary now &middot; cut the service later</div>
+  <h1 style="font-size:60px; line-height:62px">Modular monolith<br>to microservices,<br>without the rewrite.</h1>
+  <p class="lede">The boundary is real and tested inside one deployable. Extraction becomes a hosting &amp; config change, not a rewrite of business logic.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-blue">4</b><span>extraction points<br>enforced in the monolith</span></div>
+    <div class="stat"><b class="fg-purple">1</b><span>DI line to<br>extract a module</span></div>
+    <div class="stat"><b class="fg-green">0</b><span>business logic<br>rewritten</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">One interface &middot; two topologies<small>ADR 006 / 007 / 008</small></div>
+  <div class="card green" style="padding:14px 20px 18px">
+    <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:12px"><h4 style="margin:0">Monolith &middot; one deployable</h4><span class="small">InProcessMessageBus</span></div>
+    <div style="display:grid; grid-template-columns:198px 1fr 198px; gap:18px; align-items:center">
+      <div class="chip" style="flex-direction:column; padding:12px 10px; font-size:17px">Conference<span class="small" style="font-weight:400">caller</span></div>
+      <div style="text-align:center"><div class="fg-teal" style="font-size:14px; font-weight:600">in-process method call</div><div style="height:2px; background:var(--teal); margin:7px 0 6px; position:relative"><span style="position:absolute; right:-2px; top:-6px; color:var(--teal); font-size:11px">&#9654;</span></div><div class="small" style="font-size:13px">IBookmarkCountService</div></div>
+      <div class="chip" style="flex-direction:column; padding:12px 10px; font-size:17px">Engagement<span class="small" style="font-weight:400">provides count</span></div>
+    </div>
+  </div>
+  <div class="card" style="padding:12px 18px; display:flex; align-items:center; gap:14px; font-size:16px; color:var(--text)"><b class="fg-purple" style="font-size:13.5px; letter-spacing:0.08em; white-space:nowrap">THE BOUNDARY</b><span style="white-space:nowrap; font-size:15.5px">services.Replace&lt;<span class="fg-blue">IBookmarkCountService</span>&gt;(grpcAdapter)</span><span class="fg-purple" style="margin-left:auto">&#8645;</span></div>
+  <div class="card purple" style="padding:14px 20px 18px">
+    <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:12px"><h4 style="margin:0">Extracted &middot; module = its own service</h4><span class="small">BrokerMessageBus</span></div>
+    <div style="display:grid; grid-template-columns:198px 1fr 198px; gap:18px; align-items:center">
+      <div class="chip" style="flex-direction:column; padding:12px 10px; font-size:17px">Conference<span class="small" style="font-weight:400">service</span></div>
+      <div style="text-align:center"><div class="fg-purple" style="font-size:14px; font-weight:600">gRPC call</div><div style="height:2px; background:var(--purple); margin:7px 0 6px; position:relative"><span style="position:absolute; right:-2px; top:-6px; color:var(--purple); font-size:11px">&#9654;</span></div><div class="small" style="font-size:13px">Result over the wire</div></div>
+      <div class="chip" style="flex-direction:column; padding:12px 10px; font-size:17px">Engagement<span class="small" style="font-weight:400">own DB &middot; svc</span></div>
+    </div>
+  </div>
+  <div class="note green" style="font-size:16px">Code talks to abstractions; transport lives at the edge. <b>Enforced by MicroserviceExtractionTests.</b></div>
+</div>
+</hero>

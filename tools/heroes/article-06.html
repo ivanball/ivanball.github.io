@@ -1,0 +1,35 @@
+<hero topic="specifications" accent="purple" glow="purple">
+<div class="left">
+  <div class="kicker">Query intent as a first-class object</div>
+  <h1>Specifications<br>over LINQ<br>spaghetti.</h1>
+  <p class="lede">A copied <b>.Where()</b> is nine places to forget the authorization clause. Make the predicate a named, composable, testable object, and keep untrusted filters on their own track.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-purple">And<span style="display:inline;color:var(--faint);font-size:50px;line-height:1">/</span>Or<span style="display:inline;color:var(--faint);font-size:50px;line-height:1">/</span>Not</b><span>combinators rebind<br>onto one parameter</span></div>
+    <div class="stat"><b class="fg-green">1,000</b><span>cap on unpaginated<br>reads, never unbounded</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">The split is the point<small>querying subsystem</small></div>
+  <div class="card bar red" style="padding:12px 20px"><span class="c" style="font-size:14px;margin-right:14px">LEAK</span><span class="code">.Where(s =&gt; s.IsPublished)</span> <span class="fg-red">// forgot SpeakerId scope</span></div>
+  <div class="grid2">
+    <div class="card topbar tint green">
+      <h4>Trusted &middot; Domain</h4>
+      <div class="t" style="font-size:17px;margin-bottom:6px">Specification&lt;T&gt;</div>
+      <div style="font-size:14.5px;line-height:21px">Criteria expression tree, programmer-authored, server-supplied scope</div>
+      <div class="flow" style="gap:6px;margin-top:12px"><span class="chip c" style="padding:6px 10px;font-size:14px">And</span><span class="chip c" style="padding:6px 10px;font-size:14px">Or</span><span class="chip c" style="padding:6px 10px;font-size:14px">Not</span></div>
+    </div>
+    <div class="card topbar tint yellow">
+      <h4>Untrusted &middot; Edge</h4>
+      <div class="t" style="font-size:17px;margin-bottom:6px">?filter=&amp;sort=</div>
+      <div style="font-size:14.5px;line-height:21px">user-authored, allow-listed against the DTO contract and entity metadata before the query</div>
+      <div class="flow" style="gap:6px;margin-top:12px"><span class="chip c" style="padding:6px 10px;font-size:14px">Validate</span><span class="chip c" style="padding:6px 10px;font-size:14px">400 on bad</span></div>
+    </div>
+  </div>
+  <div style="display:flex;justify-content:space-around;padding:0 210px 0 200px;color:var(--faint);font-size:14px;line-height:14px;margin:-6px 0"><span>&darr;</span><span>&darr;</span></div>
+  <div class="card bar purple">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><span class="t fg-purple" style="font-size:19px">EntityQueryPipeline</span><span class="small">filter &rarr; sort &rarr; page &rarr; project</span></div>
+    <div style="font-size:14.5px;line-height:21px">runs against <span class="fg-purple">IQueryableExecutor</span>: the read engine with zero <span class="t">using EntityFrameworkCore</span></div>
+  </div>
+  <div class="note green">Authorization scope is an object the server supplies, <b>never something the request can shape.</b></div>
+</div>
+</hero>

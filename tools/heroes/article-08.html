@@ -1,0 +1,47 @@
+<hero topic="validation kit" accent="teal" glow="teal">
+<div class="left">
+  <div class="kicker">Write the rule once, include it everywhere</div>
+  <h1>Compose validators,<br>don't copy them.</h1>
+  <p class="lede">A copied <b>EmailAddress()</b> chain turns up five times, a name rule fifteen. Make each field contract a generic fragment, compose with <b>Include</b>, and bridge a failure into the Result railway.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-teal">10</b><span>rule fragments,<br>one field each</span></div>
+    <div class="stat"><b class="fg-green">400</b><span>not 500, before any<br>transaction opens</span></div>
+    <div class="stat"><b class="fg-purple">0</b><span>RuleFor chains in<br>AddressValidator</span></div>
+  </div>
+</div>
+<div class="right" style="gap:12px">
+  <div class="label">Fragments compose into a validator<small style="text-transform:none">CommonValidationRules</small></div>
+  <div style="display:flex;flex-wrap:wrap;gap:7px 8px">
+    <span class="chip" style="padding:6px 11px;font-size:14px;font-weight:600;border-color:color-mix(in srgb,var(--green) 30%,var(--line));background:color-mix(in srgb,var(--green) 6%,var(--card))">RequiredStringRules&lt;T&gt;</span>
+    <span class="chip" style="padding:6px 11px;font-size:14px;font-weight:600;border-color:color-mix(in srgb,var(--green) 30%,var(--line));background:color-mix(in srgb,var(--green) 6%,var(--card))">OptionalStringRules&lt;T&gt;</span>
+    <span class="chip" style="padding:6px 11px;font-size:14px;font-weight:600;border-color:color-mix(in srgb,var(--green) 30%,var(--line));background:color-mix(in srgb,var(--green) 6%,var(--card))">EmailRules&lt;T&gt;</span>
+    <span class="chip" style="padding:6px 11px;font-size:14px;font-weight:600;border-color:color-mix(in srgb,var(--green) 30%,var(--line));background:color-mix(in srgb,var(--green) 6%,var(--card))">AbsoluteUrlRules&lt;T&gt;</span>
+    <span class="chip" style="padding:6px 11px;font-size:14px;font-weight:600;border-color:color-mix(in srgb,var(--green) 30%,var(--line));background:color-mix(in srgb,var(--green) 6%,var(--card))">PositiveIntRules&lt;T&gt;</span>
+    <span class="chip" style="padding:6px 11px;font-size:14px;font-weight:600;border-color:color-mix(in srgb,var(--green) 30%,var(--line));background:color-mix(in srgb,var(--green) 6%,var(--card))">PositiveDecimalRules&lt;T&gt;</span>
+    <span class="chip" style="padding:6px 11px;font-size:14px;font-weight:600;border-color:color-mix(in srgb,var(--green) 30%,var(--line));background:color-mix(in srgb,var(--green) 6%,var(--card))">NonNegativeIntRules&lt;T&gt;</span>
+    <span class="chip" style="padding:6px 11px;font-size:14px;font-weight:600;border-color:color-mix(in srgb,var(--green) 30%,var(--line));background:color-mix(in srgb,var(--green) 6%,var(--card))">StrongPasswordRules&lt;T&gt;</span>
+    <span class="chip" style="padding:6px 11px;font-size:14px;font-weight:600;border-color:color-mix(in srgb,var(--green) 30%,var(--line));background:color-mix(in srgb,var(--green) 6%,var(--card))">RequiredIdRules&lt;T, TId&gt;</span>
+    <span class="chip" style="padding:6px 11px;font-size:14px;font-weight:600;border-color:color-mix(in srgb,var(--green) 30%,var(--line));background:color-mix(in srgb,var(--green) 6%,var(--card))">OptionalPositiveIdRules&lt;T, TId&gt;</span>
+  </div>
+  <div style="border-top:1px solid var(--line);text-align:center;margin:-2px 0 -6px;padding-top:6px;font-size:14px;font-weight:700;color:var(--teal);line-height:16px">Include(...) &darr;</div>
+  <div class="card bar green" style="padding:14px 20px">
+    <div class="t" style="font-size:17px;margin-bottom:6px">RegisterRequestValidator</div>
+    <div style="font-size:14.5px;line-height:23px;color:var(--text)">Include(new EmailRules&lt;T&gt;(x =&gt; x.Email, ...));<br>Include(new StrongPasswordRules&lt;T&gt;(x =&gt; x.Password, ...));</div>
+    <div class="small" style="margin-top:6px">a wrapping command is validated for free via CommandRequestValidator</div>
+  </div>
+  <div class="label" style="font-size:14px;margin:0 0 -4px">Two layers, each rule in one place</div>
+  <div class="grid2">
+    <div class="card topbar tint green" style="padding:12px 16px">
+      <h4>Validator &middot; Edge</h4>
+      <div style="color:var(--text);font-size:15px;line-height:22px">structural: non-empty, max length, email shape, password regex</div>
+      <div class="small" style="margin-top:8px">no DB &middot; reject as 400</div>
+    </div>
+    <div class="card topbar tint purple" style="padding:12px 16px">
+      <h4 class="fg-text">Domain factory</h4>
+      <div style="color:var(--text);font-size:15px;line-height:22px">business invariants: email already taken, outside parent window</div>
+      <div class="small" style="margin-top:8px">needs state &middot; Result failure</div>
+    </div>
+  </div>
+  <div class="note green">ValidationFailureExtensions bridges FluentValidation into the Result railway at <b>exactly one point.</b></div>
+</div>
+</hero>

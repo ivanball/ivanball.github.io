@@ -1,0 +1,35 @@
+<hero topic="idempotency" accent="teal" glow="green">
+<div class="left">
+  <div class="kicker" style="margin-bottom:24px">A retry is only safe if the write is</div>
+  <h1 style="margin-bottom:30px">Idempotency in<br>one attribute.</h1>
+  <p class="lede">Clients retry, resilient handlers retry harder, and a non-idempotent POST double-charges someone. Mark the action <b>[Idempotent]</b>, key it by header, and a duplicate replays the first response instead of running again.</p>
+  <div class="stats" style="margin-top:40px">
+    <div class="stat" style="padding:0 26px 0 0"><b class="fg-teal">1</b><span>attribute; create and<br>update get it free</span></div>
+    <div class="stat" style="padding:0 26px"><b class="fg-green">24h</b><span>replay window,<br>capped at one week</span></div>
+    <div class="stat" style="padding:0 0 0 26px"><b class="fg-purple">2</b><span>edges: HTTP filter<br>+ broker inbox</span></div>
+  </div>
+</div>
+<div class="right" style="gap:11px">
+  <div class="label">Same key, one effect<small>ADR-017 / ADR-021</small></div>
+  <div class="card bar tint red" style="padding:10px 20px; font-size:14.5px; line-height:21px">
+    <h4>&times; The default behavior</h4>
+    <div class="fg-text">tap "Place order" &rarr; connection hiccup &rarr; client retries</div>
+    <div class="fg-red">the server got both &middot; two orders, no error, no log</div>
+  </div>
+  <div class="card bar tint green" style="padding:12px 20px">
+    <h4>[Idempotent] + Idempotency-Key header</h4>
+    <div class="grid2" style="gap:12px">
+      <div class="card" style="padding:9px 14px; font-size:14px; line-height:20px"><h4 style="font-size:13.5px; margin-bottom:4px">First request</h4><span class="fg-text">action runs once; status, body and body hash cached as an IdempotencyRecord</span></div>
+      <div class="card" style="padding:9px 14px; font-size:14px; line-height:20px"><h4 style="font-size:13.5px; margin-bottom:4px">Same key, same body</h4><span class="fg-text">cached response replayed verbatim, X-Idempotent-Replay: true, action never runs</span></div>
+    </div>
+    <div class="small" style="margin-top:8px; line-height:19px">201 replays as 201 &middot; different body &rarr; 422 &middot; no header &rarr; the action just runs</div>
+  </div>
+  <div class="card bar purple" style="padding:10px 20px; font-size:14.5px; line-height:21px">
+    <h4 class="plain" style="margin-bottom:4px">Distributed double-check locking</h4>
+    lock-free fast path &rarr; IDistributedLock &rarr; re-check &rarr; run once. A concurrent burst of the same key collapses to one execution; one still in flight after 5s gets a 409.
+  </div>
+  <div class="card dashed" style="padding:10px 18px; font-size:14.5px; line-height:21px">
+    <span class="t">The broker has the same problem.</span> At-least-once delivery hands consumers duplicates; the inbox (IInboxStore, on by default on a broker) dedups each handler by MessageId.
+  </div>
+</div>
+</hero>

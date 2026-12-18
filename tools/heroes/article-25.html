@@ -1,0 +1,41 @@
+<hero topic="session-cookie auth" accent="blue" glow="blue">
+<div class="left">
+  <div class="kicker">The API stays the boundary</div>
+  <h1>Blazor SSR auth<br>that survives<br>the F5.</h1>
+  <p class="lede">A fresh GET carries no Authorization header, so the prerender pass bounces [Authorize] pages to login. Fix it with an HttpOnly cookie and a read-only SSR reader, never a second security boundary.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-blue">2</b><span>HttpOnly cookies:<br>access + refresh</span></div>
+    <div class="stat"><b class="fg-green">0</b><span>refresh tokens a<br>script can read</span></div>
+    <div class="stat"><b class="fg-yellow">4</b><span>overlapping CSRF<br>checks, two layers</span></div>
+  </div>
+</div>
+<div class="right" style="justify-content:flex-start; padding-top:22px; gap:10px">
+  <div class="label" style="margin-bottom:4px">BFF token storage, parse-don't-validate<small>ADR-022</small></div>
+  <div class="card bar red" style="background:color-mix(in srgb, var(--red) 4%, var(--card)); padding:12px 20px; margin-bottom:4px">
+    <h4>&times; The SSR prerender gap</h4>
+    <div class="fg-text">F5 on an [Authorize] page &rarr; plain GET, no Authorization header</div>
+    <div class="fg-red">prerender sees anonymous &middot; bounced to /login while signed in</div>
+  </div>
+  <div class="row blue" style="height:42px; gap:0">
+    <span class="n fg-blue" style="flex:none; font-size:14px; width:150px">HttpOnly cookies</span>
+    <span class="d" style="margin-left:0; font-size:13.5px">access + refresh, SameSite=Lax, no script can read</span>
+  </div>
+  <div class="row blue" style="height:42px; gap:0">
+    <span class="n fg-blue" style="flex:none; font-size:14px; width:150px">SSR reader</span>
+    <span class="d" style="margin-left:0; font-size:13.5px">ReadJwtToken, not Validate &middot; claims for render only</span>
+  </div>
+  <div class="row blue" style="height:42px; gap:0">
+    <span class="n fg-blue" style="flex:none; font-size:14px; width:150px">/session/token</span>
+    <span class="d" style="margin-left:0; font-size:13.5px">unsigned claims copy; no credential leaves the server</span>
+  </div>
+  <div class="row blue" style="height:52px; gap:0">
+    <span class="n fg-blue" style="flex:none; font-size:14px; width:150px; line-height:17px">same-origin<br>proxy</span>
+    <span class="d" style="margin-left:0; font-size:13.5px">/api/** with the cookie's bearer &middot; X-CSRF + origin gate</span>
+  </div>
+  <div class="row blue" style="height:52px; gap:0">
+    <span class="n fg-blue" style="flex:none; font-size:14px; width:150px; line-height:17px">refresh<br>middleware</span>
+    <span class="d" style="margin-left:0; font-size:13.5px">runs before UseAuthentication, closes the expiry race</span>
+  </div>
+  <div class="note green" style="margin-top:4px">Read the cookie to render, <b>never to decide.</b></div>
+</div>
+</hero>

@@ -1,0 +1,40 @@
+<hero topic="self-ordering modules" accent="blue" glow="blue">
+<div class="left">
+  <div class="kicker">Declare intent, not position</div>
+  <h1>Self-ordering<br>modules.</h1>
+  <p class="lede">A hand-typed registration list makes a human responsible for a graph property. A module declares its name and dependencies; the framework discovers, Kahn-sorts, and registers them so a dependency always exists first.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-blue">2</b><span>members a minimal<br>module implements</span></div>
+    <div class="stat"><b class="fg-red">loud</b><span>cycles throw at startup,<br>with the names</span></div>
+    <div class="stat"><b class="fg-green">1</b><span>module = the unit<br>of extraction</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Discover &rarr; Kahn-sort &rarr; Register<small style="text-transform:none">ModuleLoader</small></div>
+  <div class="card">
+    <div class="small" style="letter-spacing:0.14em;text-transform:uppercase;margin-bottom:10px">Each module declares only this</div>
+    <div class="flow" style="flex-wrap:wrap;gap:10px">
+      <span class="chip">Identity&nbsp;<span class="fg-dim" style="font-weight:400">deps: []</span></span>
+      <span class="chip">Conference&nbsp;<span class="fg-dim" style="font-weight:400">deps: []</span></span>
+      <span class="chip">Engagement&nbsp;<span class="fg-blue" style="font-weight:400">deps: [Conference]</span></span>
+      <span class="chip">Notification&nbsp;<span class="fg-blue" style="font-weight:400">deps: [Identity]</span></span>
+    </div>
+  </div>
+  <div class="flow" style="gap:14px"><div style="flex:1;height:1px;background:var(--line)"></div><span class="fg-blue" style="font-size:15px;font-weight:700">Kahn's topological sort &darr;</span><div style="flex:1;height:1px;background:var(--line)"></div></div>
+  <div class="card bar blue">
+    <h4>Derived order &middot; dependency always first</h4>
+    <div class="flow" style="flex-wrap:wrap;gap:10px">
+      <span class="chip">1 Identity</span><span class="arrow fg-blue">&rarr;</span>
+      <span class="chip">2 Conference</span><span class="arrow fg-blue">&rarr;</span>
+      <span class="chip">3 Engagement</span><span class="arrow fg-blue">&rarr;</span>
+      <span class="chip">4 Notification</span>
+    </div>
+    <div class="small" style="margin-top:8px">then AddApplicationDecorators() wraps them all, last on purpose</div>
+  </div>
+  <div class="card bar purple">
+    <h4 class="plain">Disabled module? It registers nothing.</h4>
+    <div style="font-size:14.5px;line-height:21px">real service &middot; or a remote gRPC client the host wires: the handler never knows which it got. Same code boots as one monolith or a fleet of single-module hosts.</div>
+  </div>
+  <div class="note green">An ordering a human types by hand is <b>an invariant with no check.</b></div>
+</div>
+</hero>

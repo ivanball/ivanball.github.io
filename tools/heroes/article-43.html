@@ -1,0 +1,36 @@
+<hero topic="managed file storage" accent="green" glow="green">
+<div class="left">
+  <div class="kicker">An upload is hostile bytes until re-encoded</div>
+  <h1>Uploads you<br>don't have<br>to trust.</h1>
+  <p class="lede">An avatar is attacker-controlled bytes: GPS baked into EXIF, a payload hiding behind a valid image header. Re-encode to pixels only, and storage becomes the boring half.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-green">256</b><span>px square JPEG,<br>re-encoded server-side</span></div>
+    <div class="stat"><b class="fg-teal">0</b><span>metadata profiles<br>that survive</span></div>
+    <div class="stat"><b class="fg-purple">3</b><span>magic-byte formats:<br>JPEG, PNG, WebP</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">The re-encode is the security boundary<small>ADR-045 / 123</small></div>
+  <div class="card bar red" style="font-size:14.5px; line-height:22px">
+    <h4>&times; Write the blob straight from the controller</h4>
+    <span class="fg-text">EXIF GPS re-served on every profile view &middot; a "JPEG" that is really a script</span><br>
+    <span class="fg-red">you inherited a photo-sharing threat model for a 256px avatar</span>
+  </div>
+  <div class="card bar tint green" style="font-size:14.5px; line-height:22px">
+    <h4><span style="text-transform:none; letter-spacing:0">SkiaSharpImageProcessor</span> &middot; only pixels cross</h4>
+    <div style="display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 10px">
+      <span class="chip c green" style="padding:6px 11px; font-size:14px">decode</span>
+      <span class="chip c green" style="padding:6px 11px; font-size:14px">auto-orient</span>
+      <span class="chip c green" style="padding:6px 11px; font-size:14px">center-crop</span>
+      <span class="chip c green" style="padding:6px 11px; font-size:14px">strip EXIF/XMP/IPTC/ICC</span>
+      <span class="chip c green" style="padding:6px 11px; font-size:14px">re-encode JPEG</span>
+    </div>
+    <div class="small">no Null image processor: there is no safe way to skip the re-encode</div>
+  </div>
+  <div class="card" style="font-size:14.5px; line-height:22px">
+    <h4 style="color:var(--dim); font-weight:500; letter-spacing:0.14em">Storage port, inert by default</h4>
+    <span class="fg-text">IFileStorageService &rarr; NullFileStorageService fails uploads with a clear error; AddAzureBlobFileStorage swaps in the real one. Blob is public-read, random-suffixed; URL is <span class="fg-purple">[Pii]</span>.</span>
+  </div>
+  <div class="note green">Framework legs shipped &middot; <b>ADC wired end-to-end, Store not adopted.</b></div>
+</div>
+</hero>

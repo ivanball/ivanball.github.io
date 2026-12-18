@@ -1,0 +1,35 @@
+<hero topic="feature flags in the pipeline" accent="teal" glow="teal">
+<div class="left">
+  <div class="kicker">Gate the pipeline, not the code</div>
+  <h1>Feature flags in<br>the CQRS<br>pipeline.</h1>
+  <p class="lede">A flag checked inside a handler is a cross-cutting concern you paste by hand into every place a feature is reachable. Put it at the front of the pipeline instead, behind a one-property marker.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-teal">1</b><span>marker property:<br>IFeatureGated</span></div>
+    <div class="stat"><b class="fg-green">0</b><span>work run when a<br>feature is off</span></div>
+    <div class="stat"><b class="fg-pink">404</b><span>disabled, never 403:<br>not a locked door</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Front of the pipeline, rejected first<small>ADR-031</small></div>
+  <div class="card" style="font-size:14.5px; line-height:23px">
+    <h4 style="color:var(--dim); font-weight:500; letter-spacing:0.14em; font-size:13.5px">Listed outermost first = the order a request meets</h4>
+    <div style="margin-top:4px; display:grid; grid-template-columns:78px 1fr"><span class="fg-dim">command</span><span><span class="fg-yellow">ViewAs</span> <span class="fg-dim">&rarr;</span> <b class="fg-teal">FeatureGate</b> <span class="fg-dim">&rarr;</span> <span class="fg-red">Authorization</span> <span class="fg-dim">&rarr;</span> <span class="fg-blue">Logging</span> <span class="fg-dim">&rarr;</span> <span class="fg-blue">Caching</span> <span class="fg-dim">&rarr;</span> <span class="fg-yellow">Validation</span> <span class="fg-dim">&rarr;</span> <span class="fg-orange">Timeout</span> <span class="fg-dim">&rarr;</span> <span class="fg-purple">Transaction</span> <span class="fg-dim">&rarr;</span> <span class="fg-green">Handler</span></span></div>
+    <div style="margin-top:4px; display:grid; grid-template-columns:78px 1fr"><span class="fg-dim">query</span><span><b class="fg-teal">FeatureGate</b> <span class="fg-dim">&rarr;</span> <span class="fg-red">Authorization</span> <span class="fg-dim">&rarr;</span> <span class="fg-blue">Logging</span> <span class="fg-dim">&rarr;</span> <span class="fg-blue">Caching</span> <span class="fg-dim">&rarr;</span> <span class="fg-yellow">Validation</span> <span class="fg-dim">&rarr;</span> <span class="fg-orange">Timeout</span> <span class="fg-dim">&rarr;</span> <span class="fg-green">Handler</span></span></div>
+  </div>
+  <div class="grid2">
+    <div class="card topbar tint green" style="font-size:14.5px; line-height:22px">
+      <h4>Flag on</h4>
+      <span class="fg-text">delegate to the inner handler as normal</span>
+    </div>
+    <div class="card topbar tint pink" style="font-size:14.5px; line-height:22px">
+      <h4>Flag off</h4>
+      <span class="fg-text">typed Result failure (Feature.Disabled), handler never runs</span>
+    </div>
+  </div>
+  <div class="card bar purple" style="font-size:14.5px; line-height:22px">
+    <h4 class="plain fg-text">Two surfaces, one flag name</h4>
+    the pipeline decorator plus [FeatureGate] at the HTTP edge. Names are module constants (SalesFeatures.PaymentVerification), matched to FeatureManagement config keys.
+  </div>
+  <div class="note green">A missing key resolves to disabled, <b>fail-safe for a kill switch.</b></div>
+</div>
+</hero>

@@ -1,0 +1,36 @@
+<hero topic="soft-delete vs erasure" accent="red" glow="red">
+<div class="left">
+  <div class="kicker">The gaps are the roadmap</div>
+  <h1 style="max-width:560px">Soft-delete vs the right to erasure.</h1>
+  <p class="lede">Soft-delete is the right default for lifecycle and audit. By itself it is also illegal for personal data under GDPR. This is scoring that conflict 1/4 in public, then fixing it.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-red">1&rarr;3</b><span>maturity, after<br>ADR-005 shipped</span></div>
+    <div class="stat"><b class="fg-green">2</b><span>concerns, two<br>separate mechanisms</span></div>
+    <div class="stat"><b class="fg-teal">401</b><span>on the deleted user's<br>next request</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Different questions, different mechanisms<small>ADR-005 / 047</small></div>
+  <div class="grid2">
+    <div class="card topbar tint blue" style="padding:14px 16px">
+      <h4>Soft-delete</h4>
+      <div class="t" style="margin-bottom:6px">"is this active?"</div>
+      <div style="font-size:14px;line-height:20px">IsDeleted flag, recoverable. Lifecycle + audit. Not a privacy mechanism.</div>
+    </div>
+    <div class="card topbar tint green" style="padding:14px 16px">
+      <h4>Erasure</h4>
+      <div class="t" style="margin-bottom:6px">"is the person gone?"</div>
+      <div style="font-size:14px;line-height:20px">IAnonymizable: overwrite PII in place, row + audit trail survive. Irreversible.</div>
+    </div>
+  </div>
+  <div class="card bar purple">
+    <h4 class="plain">Executable governance</h4>
+    <div style="font-size:14.5px;line-height:21px">a fitness test fails the build if any [Pii] entity lacks IAnonymizable. You cannot tag a field as personal data and forget to give it an erasure path.</div>
+  </div>
+  <div class="card dashed green">
+    <h4 class="plain">Three doors closed</h4>
+    <div style="font-size:14.5px;line-height:21px">anonymize the aggregate &middot; OutboxCleanupService purges PII-bearing payloads &middot; SoftDeletedUserMiddleware cuts off an already-issued token mid-flight.</div>
+  </div>
+  <div class="note">Framework ships the mechanism; <b>the consumer owns the policy.</b></div>
+</div>
+</hero>

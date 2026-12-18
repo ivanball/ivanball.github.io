@@ -1,0 +1,40 @@
+<hero topic="your first fitness test" accent="green" glow="green">
+<div class="left">
+  <div class="kicker">Inherit a rule library, don't write one</div>
+  <h1>Write your first<br>architecture<br>fitness test.</h1>
+  <p class="lede">Your layering diagram is a hope until something fails the build when it is violated. Add fitness functions to your own solution in under an hour, by supplying a map and subclassing.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-green">218</b><span>test methods across<br>87 abstract bases</span></div>
+    <div class="stat" style="padding:0 30px"><b class="fg-purple">3</b><span>lines per test class:<br>supply the map</span></div>
+    <div class="stat" style="padding:0 0 0 30px"><b class="fg-teal">&lt;1h</b><span>from install to a<br>gated red build</span></div>
+  </div>
+</div>
+<div class="right" style="gap:10px">
+  <div class="label">Rules ship once, you supply the map<small>ADR-015</small></div>
+  <div class="card bar green" style="display:flex; align-items:center; gap:18px; padding:10px 18px">
+    <span class="c" style="font-size:14px; width:22px">01</span>
+    <div><div class="t" style="font-size:15.5px; line-height:22px">Install MMCA.Common.Testing.Architecture</div><div style="font-size:13px; line-height:19px">metadata rule engine, rule library, 87 abstract bases</div></div>
+  </div>
+  <div class="card bar teal" style="display:flex; align-items:center; gap:18px; padding:10px 18px">
+    <span class="c" style="font-size:14px; width:22px">02</span>
+    <div><div class="t" style="font-size:15.5px; line-height:22px">Implement IArchitectureMap</div><div style="font-size:13px; line-height:19px">one anchor type per layer; the type's assembly IS the layer</div></div>
+  </div>
+  <div class="card bar blue" style="display:flex; align-items:center; gap:18px; padding:10px 18px">
+    <span class="c" style="font-size:14px; width:22px">03</span>
+    <div><div class="t" style="font-size:15.5px; line-height:22px">Subclass the test bases</div><div style="font-size:13px; line-height:19px">LayerDependencyTests, DomainPurityTests: 3 lines each</div></div>
+  </div>
+  <div class="card bar purple" style="display:flex; align-items:center; gap:18px; padding:10px 18px">
+    <span class="c" style="font-size:14px; width:22px">04</span>
+    <div><div class="t" style="font-size:15.5px; line-height:22px">Run under Microsoft Testing Platform</div><div style="font-size:13px; line-height:19px">gates CI like any test; --minimum-expected-tests floor</div></div>
+  </div>
+  <div class="card bar purple" style="display:flex; align-items:center; gap:18px; padding:10px 18px">
+    <span class="c" style="font-size:14px; width:22px">05</span>
+    <div><div class="t" style="font-size:15.5px; line-height:22px">Optional: add the compile-time MSBuild guard</div><div style="font-size:13px; line-height:19px">fastest feedback on the most common mistake</div></div>
+  </div>
+  <div class="card dashed" style="padding:13px 18px; font-size:14.5px; line-height:21px">
+    <div class="fg-green" style="font-weight:700; margin-bottom:4px">Layers at different speeds</div>
+    the MSBuild guard catches the bad project reference at compile time; the runtime rule suite catches the transitive using a reference check never sees. Add a new rule in both places.
+  </div>
+  <div class="note green">Introduce a violation on purpose, <b>and feel the payoff.</b></div>
+</div>
+</hero>

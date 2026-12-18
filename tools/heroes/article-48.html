@@ -1,0 +1,33 @@
+<hero topic="observability by default" accent="blue" glow="blue">
+<div class="left">
+  <div class="kicker">Instrument where auto-instrumentation is blind</div>
+  <h1>OpenTelemetry and<br>Azure Monitor, on<br>every host.</h1>
+  <p class="lede">Auto-instrumentation gives HTTP and runtime signals free, but is blind to the two paths that carry your real work: the CQRS pipeline and the outbox. One hosting call wires all three signals, and one adapter call exports them to Azure Monitor in the cloud.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-blue">1</b><span>call: AddServiceDefaults<br>on every host</span></div>
+    <div class="stat"><b class="fg-green">13</b><span>meters, plus 6<br>cost knobs</span></div>
+    <div class="stat"><b class="fg-teal">0</b><span>code change from<br>laptop to cloud</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Useful signal default, fidelity a knob<small>ADR-041</small></div>
+  <div class="card bar tint blue" style="font-size:14.5px; line-height:24px">
+    <h4>13 custom meters where auto is blind</h4>
+    <div><span class="c">MMCA.Common.Cqrs</span> &middot; <span class="fg-text">RED histograms from the logging decorator</span></div>
+    <div><span class="c">MMCA.Common.Outbox</span> &middot; <span class="fg-text">counters, a lag histogram, two gauges</span></div>
+    <div><span class="c">MMCA.Common.Idempotency</span> &middot; <span class="fg-text">replayed, conflict, degraded</span></div>
+    <div><span class="c">MMCA.Common.Scheduler</span> &middot; <span class="fg-text">run, duration and lag instruments</span></div>
+    <div class="small" style="font-size:13.5px">+ 9 more: InternalCommands, Auth, Broker, OriginSigning, ...</div>
+  </div>
+  <div class="card bar tint green" style="font-size:14.5px; line-height:22px">
+    <h4 class="plain">OutboxPollFilterProcessor pays for itself</h4>
+    clears Recorded on idle poll spans before export, so telemetry about nothing happening never becomes the biggest cloud line item. Real per-message work survives.
+  </div>
+  <div class="card">
+    <div class="small" style="letter-spacing:0.12em; margin-bottom:10px">EXPORTERS, EACH GATED BY THE ENVIRONMENT</div>
+    <div class="flow"><span class="chip" style="font-weight:600">OTLP &rarr; Aspire dashboard</span><span class="fg-dim">|</span><span class="chip" style="font-weight:600">Azure Monitor &rarr; cloud</span></div>
+    <div class="small" style="margin-top:10px">same binary; Azure Monitor is one adapter call; both can be active at once</div>
+  </div>
+  <div class="note green">The two ways this fails: <b>a bill you did not expect, a trace that cannot answer.</b></div>
+</div>
+</hero>

@@ -1,0 +1,39 @@
+<hero topic="problem details" accent="purple" glow="purple">
+<div class="left">
+  <div class="kicker">One error model, two transports</div>
+  <h1>Problem Details<br>across HTTP<br>and gRPC.</h1>
+  <p class="lede">Per-endpoint error handling breeds dialects no client can rely on. Map ErrorType to status in one frozen table, fold every exception into RFC 9457, and mirror the table on the wire.</p>
+  <div class="stats">
+    <div class="stat" style="padding:0 30px 0 0"><b class="fg-purple">1</b><span>frozen table per<br>transport</span></div>
+    <div class="stat" style="padding:0 30px"><b class="fg-green">10</b><span>ErrorTypes, mapped<br>once per transport</span></div>
+    <div class="stat" style="padding:0 0 0 30px"><b class="fg-teal">0</b><span>200s carrying an<br>error body, by filter</span></div>
+  </div>
+</div>
+<div class="right" style="gap:12px">
+  <div class="label">The table is the contract<small>RFC 9457</small></div>
+  <div class="card bar purple" style="padding:12px 20px">
+    <h4 class="plain" style="margin-bottom:9px">ErrorHttpMapping &middot; FrozenDictionary</h4>
+    <div style="display:flex; flex-wrap:wrap; gap:7px">
+      <span class="chip" style="padding:5px 10px; font-size:14px; font-weight:500">Validation&nbsp;<b class="fg-yellow">400</b></span>
+      <span class="chip" style="padding:5px 10px; font-size:14px; font-weight:500">Invariant&nbsp;<b class="fg-yellow">400</b></span>
+      <span class="chip" style="padding:5px 10px; font-size:14px; font-weight:500">NotFound&nbsp;<b class="fg-blue">404</b></span>
+      <span class="chip" style="padding:5px 10px; font-size:14px; font-weight:500">Conflict&nbsp;<b class="fg-red">409</b></span>
+      <span class="chip" style="padding:5px 10px; font-size:14px; font-weight:500">Unauthorized&nbsp;<b class="fg-red">401</b></span>
+      <span class="chip" style="padding:5px 10px; font-size:14px; font-weight:500">Forbidden&nbsp;<b class="fg-red">403</b></span>
+      <span class="chip" style="padding:5px 10px; font-size:14px; font-weight:500">UnprocessableEntity&nbsp;<b class="fg-yellow">422</b></span>
+      <span class="chip" style="padding:5px 10px; font-size:14px; font-weight:500">TooManyRequests&nbsp;<b class="fg-orange">429</b></span>
+      <span class="chip" style="padding:5px 10px; font-size:14px; font-weight:500">Unexpected&nbsp;<b class="fg-pink">500</b></span>
+      <span class="chip" style="padding:5px 10px; font-size:14px; font-weight:500">Unavailable&nbsp;<b class="fg-orange">503</b></span>
+    </div>
+  </div>
+  <div class="grid2" style="gap:12px">
+    <div class="card topbar tint green" style="padding:11px 16px; font-size:14px; line-height:20px"><h4 style="font-size:13.5px; text-transform:none">HTTP</h4><div class="t" style="margin-bottom:4px">ApiControllerBase.HandleFailure</div>application/problem+json, status from the most severe error, plus an ordered IExceptionHandler chain</div>
+    <div class="card topbar tint purple" style="padding:11px 16px; font-size:14px; line-height:20px"><h4 style="font-size:13.5px; text-transform:none">gRPC</h4><div class="t" style="margin-bottom:4px">GrpcResultExceptionInterceptor</div>a mirrored table maps ErrorType to StatusCode; trailers carry every error; the client rebuilds the Result</div>
+  </div>
+  <div class="card bar tint yellow" style="padding:11px 20px; font-size:14.5px; line-height:21px">
+    <h4 class="plain" style="margin-bottom:4px">UnhandledResultFailureFilter</h4>
+    Ok(failedResult) would ship a 200 with an error body. The always-run filter catches it, rewrites the status from the same table, and logs. Closed structurally, not by review.
+  </div>
+  <div class="note green" style="font-size:15px; line-height:22px">A NotFound is a 404 over HTTP and NotFound over gRPC <b>because both tables agree.</b></div>
+</div>
+</hero>

@@ -1,0 +1,35 @@
+<hero topic="reusable Blazor UI" accent="purple" glow="purple">
+<div class="left">
+  <div class="kicker">When the fix is in one place, every page gets it</div>
+  <h1 style="max-width:560px">A list page in a few lines.</h1>
+  <p class="lede">The front end is where DRY goes to die: every list screen re-implements paging, sort, filter, loading, and teardown. The same ports-and-base-classes discipline, applied to Blazor.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-purple">1</b><span>base component:<br>DataGridListPageBase</span></div>
+    <div class="stat" style="padding:0 26px"><b class="fg-green">3</b><span>hosts: Server, WASM,<br>MAUI, one codebase</span></div>
+    <div class="stat" style="padding:0 0 0 26px"><b class="fg-teal">&rarr;Shared</b><span>UI depends on Shared<br>only, runs in WASM</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Compose, don't repeat, on the front end<small style="text-transform:none">MMCA.Common.UI</small></div>
+  <div class="card bar purple">
+    <div class="label" style="font-size:13.5px;color:var(--text);font-weight:700;margin-bottom:8px">The base folds in, the page inherits</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px">
+      <span class="chip" style="font-size:13.5px;padding:6px 11px;font-weight:600">server paging</span>
+      <span class="chip" style="font-size:13.5px;padding:6px 11px;font-weight:600">sort + filter</span>
+      <span class="chip" style="font-size:13.5px;padding:6px 11px;font-weight:600">loading flag</span>
+      <span class="chip" style="font-size:13.5px;padding:6px 11px;font-weight:600">token lifecycle</span>
+      <span class="chip" style="font-size:13.5px;padding:6px 11px;font-weight:600">mobile/desktop</span>
+      <span class="chip" style="font-size:13.5px;padding:6px 11px;font-weight:600">async teardown</span>
+    </div>
+  </div>
+  <div class="card bar tint blue">
+    <h4 class="plain">Bind to an interface, never to HttpClient</h4>
+    <div style="font-size:14.5px;line-height:21px">IEntityService &rarr; EntityServiceBase &rarr; AuthenticatedServiceBase: one dispatch chokepoint, Polly retry, JWT stamping, and the server's real Problem Details surfaced, not a generic 500.</div>
+  </div>
+  <div class="card bar tint green">
+    <h4 class="plain">No flash, no double fetch, no per-platform fork</h4>
+    <div style="font-size:14.5px;line-height:21px">PersistentComponentState + URL-as-truth kill the SSR&rarr;WASM flicker. One ITokenRefresher, three impls per host: HttpOnly cookie, server proxy, SecureStorage on MAUI. A BrandColors fitness test guards token drift.</div>
+  </div>
+  <div class="note">Adding a platform is <b>implement these ports,</b> not fork the UI.</div>
+</div>
+</hero>

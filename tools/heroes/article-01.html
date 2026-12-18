@@ -1,0 +1,26 @@
+<hero topic="start here" accent="teal" glow="purple">
+<div class="left">
+  <div class="kicker">Start here &middot; Modular Monolith Clean Architecture</div>
+  <h1>The enterprise .NET plumbing I never want to rewrite.</h1>
+  <p class="lede">A .NET 10 and .NET 11 framework for DDD, Clean Architecture &amp; CQRS, a modular monolith that extracts to microservices without a rewrite, scored in the open.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-purple">30</b><span>NuGet packages,<br>one install line</span></div>
+    <div class="stat"><b class="fg-green">218</b><span>fitness-test methods,<br>87 shared bases</span></div>
+    <div class="stat"><b class="fg-teal">12,000+</b><span>fast tests,<br>no Docker</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Dependencies point inward &darr;<small>strict layering</small></div>
+  <div class="row purple"><span class="k">L5</span><span class="n">API</span><span class="d">presentation &middot; controllers</span></div>
+  <div class="arrow">&darr;</div>
+  <div class="row purple"><span class="k">L4</span><span class="n">Infrastructure</span><span class="d">EF Core &middot; JWT &middot; outbox &middot; bus</span></div>
+  <div class="arrow">&darr;</div>
+  <div class="row blue"><span class="k">L3</span><span class="n">Application</span><span class="d">CQRS handlers &middot; decorators &middot; modules</span></div>
+  <div class="arrow">&darr;</div>
+  <div class="row teal"><span class="k">L2</span><span class="n">Domain</span><span class="d">entities &middot; aggregates &middot; events</span></div>
+  <div class="arrow">&darr;</div>
+  <div class="row green"><span class="k">L1</span><span class="n">Shared</span><span class="d">Result &middot; errors &middot; DTOs &middot; value objects</span></div>
+  <div class="flow" style="margin-top:6px"><span class="chip">UI</span><span class="chip">Grpc</span><span class="small">&rarr; depend on <span class="fg-green">Shared</span> only &middot; WASM-friendly, pure transport</span></div>
+  <div class="card dashed"><div class="note green" style="padding-top:0">Enforced <b>twice</b>: an MSBuild target at compile time, metadata-based fitness rules at runtime. <b>If a rule matters, it's a check, not a comment.</b></div></div>
+</div>
+</hero>

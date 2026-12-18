@@ -1,0 +1,31 @@
+<hero topic="outbound webhooks" accent="pink" glow="pink">
+<div class="left">
+  <div class="kicker">A URL your server dials for a stranger</div>
+  <h1>Webhooks without<br>opening a door.</h1>
+  <p class="lede">Standard Webhooks signatures with a rotation window, every delivery a durable internal command, the address rule enforced as the socket opens, and a lane of its own.</p>
+  <div class="stats">
+    <div class="stat" style="border-left:0"><b class="fg-pink">24h</b><span>old secret keeps<br>signing after rotation</span></div>
+    <div class="stat" style="border-left:0"><b class="fg-purple">1</b><span>durable row per<br>subscriber</span></div>
+    <div class="stat" style="border-left:0"><b class="fg-teal">2</b><span>address checks:<br>at save, at connect</span></div>
+  </div>
+</div>
+<div class="right" style="justify-content:flex-start;padding-top:22px;gap:10px">
+  <div class="label">Four ways "post JSON to it" goes wrong<small>ADR-142</small></div>
+  <div style="display:grid;grid-template-columns:190px 1fr;gap:10px 10px">
+    <div class="card tint pink" style="display:flex;align-items:center;padding:0 12px;height:60px;font-size:14px;white-space:nowrap;color:var(--pink)">trusts the URL</div>
+    <div class="card" style="display:flex;align-items:center;padding:0 14px;height:60px;font-size:13.5px;line-height:20px;color:var(--text)">ConnectCallback resolves, checks, then dials only the addresses it checked</div>
+    <div class="card tint pink" style="display:flex;align-items:center;padding:0 12px;height:60px;font-size:14px;white-space:nowrap;color:var(--pink)">trusts the receiver</div>
+    <div class="card" style="display:flex;align-items:center;padding:0 14px;height:60px;font-size:13.5px;line-height:20px;color:var(--text)">a delivery lane of its own, so a dead receiver delays nothing else</div>
+    <div class="card tint pink" style="display:flex;align-items:center;padding:0 12px;height:60px;font-size:14px;white-space:nowrap;color:var(--pink)">loses deliveries</div>
+    <div class="card" style="display:flex;align-items:center;padding:0 14px;height:60px;font-size:13.5px;line-height:20px;color:var(--text)">DeliverWebhookInternalCommand: lease, backoff, dead letter</div>
+    <div class="card tint pink" style="display:flex;align-items:center;padding:0 12px;height:60px;font-size:14px;white-space:nowrap;color:var(--pink)">proves nothing</div>
+    <div class="card" style="display:flex;align-items:center;padding:0 14px;height:60px;font-size:13.5px;line-height:20px;color:var(--text)">HMAC-SHA256 signature and a deterministic webhook-id to dedupe on</div>
+  </div>
+  <div class="card" style="padding:14px 18px;font-size:14.5px;line-height:24px">
+    <div class="small" style="letter-spacing:0.17em;text-transform:uppercase;font-size:13px;margin-bottom:4px">On the wire</div>
+    <div><span class="fg-pink" style="font-weight:700">webhook-id</span>: <span class="fg-text">sha256(event, subscription)</span></div>
+    <div><span class="fg-pink" style="font-weight:700">webhook-timestamp</span>: <span class="fg-text">unix seconds</span></div>
+    <div><span class="fg-pink" style="font-weight:700">webhook-signature</span>: <span class="fg-text">v1,&lt;new&gt; v1,&lt;previous&gt;</span></div>
+  </div>
+</div>
+</hero>

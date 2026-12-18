@@ -1,0 +1,31 @@
+<hero topic="self-invalidating cache" accent="blue" glow="blue">
+<div class="left">
+  <div class="kicker">Invalidation is a pipeline concern</div>
+  <h1>The cache that<br>invalidates itself.</h1>
+  <p class="lede">A read-through cache is the easy 80%. The hard 20% is the missing eviction in a handler nobody thought to touch. Move both halves into the pipeline and the handler does neither.</p>
+  <div class="stats">
+    <div class="stat" style="padding:0 30px 0 0"><b class="fg-blue">7</b><span>members in the port;<br>RemoveByPrefix earns it</span></div>
+    <div class="stat" style="padding:0 30px"><b class="fg-green">1</b><span>prefix eviction clears<br>the whole read family</span></div>
+    <div class="stat" style="padding:0 0 0 30px"><b class="fg-teal">30s</b><span>default TTL,<br>correctness first</span></div>
+  </div>
+</div>
+<div class="right" style="gap:12px">
+  <div class="label" style="letter-spacing:0.13em">Reads cache &middot; writes evict &middot; handlers do neither<small>ADR-026</small></div>
+  <div class="card bar tint red" style="padding:12px 20px; font-size:15px; line-height:22px">
+    <h4>&times; Evictions sprinkled into handlers</h4>
+    <div class="fg-text">update evicts &middot; bulk-import forgets &middot; price change misses the list</div>
+    <div class="fg-red">correct only where someone remembered</div>
+  </div>
+  <div class="grid2" style="gap:12px">
+    <div class="card topbar tint green" style="padding:12px 16px; font-size:14px; line-height:20px"><h4 style="font-size:13.5px">Read &middot; IQueryCacheable</h4><div class="t" style="margin-bottom:4px">CacheKey + CacheDuration</div>hit: handler never runs. Miss: run, store, but never cache a failure.</div>
+    <div class="card topbar tint blue" style="padding:12px 16px; font-size:14px; line-height:20px"><h4 style="font-size:13.5px">Write &middot; ICacheInvalidating</h4><div class="t" style="margin-bottom:4px">CachePrefix</div>after the commit or rollback, never in-flight; again 5s later. A failed Result skips it.</div>
+  </div>
+  <div class="card bar purple" style="padding:12px 20px; font-size:15px; line-height:22px">
+    <h4 class="plain" style="margin-bottom:4px">RemoveByPrefixAsync("Catalog:Products:")</h4>
+    one call drops the single-product read and every paged, filtered list under the prefix. The handler that changed the price never named a cache key.
+  </div>
+  <div class="card dashed" style="padding:12px 18px; font-size:15px; line-height:22px">
+    <span class="t">Two backends, one contract:</span> in-process MemoryCacheService for a single host, HybridCacheService (L1 + Redis L2) once AddCommonHybridCache() is called. Same code; Redis without that call throws, never falls back.
+  </div>
+</div>
+</hero>

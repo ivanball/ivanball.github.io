@@ -1,0 +1,40 @@
+<hero topic="security headers &amp; CSP" accent="blue" glow="blue">
+<div class="left">
+  <div class="kicker">The one header that blanks the page when wrong</div>
+  <h1>One middleware,<br>every host.</h1>
+  <p class="lede">Every edge host must stamp the same hardened headers, but a Blazor host needs a CSP no static string can express. Centralize the set; resolve the CSP through a pluggable provider.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-blue">1</b><span>middleware, mounted<br>early on every host</span></div>
+    <div class="stat"><b class="fg-green">2</b><span>edges, both apps:<br>gateway + UI</span></div>
+    <div class="stat"><b class="fg-yellow">closed</b><span>bad origin: connect-src<br>narrows, still enforced</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Static headers fixed, CSP pluggable<small>ADR-023</small></div>
+  <div class="card">
+    <div class="small" style="letter-spacing:0.06em; margin-bottom:10px">SecurityHeadersMiddleware &middot; HARDENED SET</div>
+    <div style="display:flex; flex-wrap:wrap; gap:8px">
+      <span class="chip" style="font-weight:500; font-size:13.5px; padding:6px 10px">X-Content-Type-Options: nosniff</span>
+      <span class="chip" style="font-weight:500; font-size:13.5px; padding:6px 10px">X-Frame-Options: DENY</span>
+      <span class="chip" style="font-weight:500; font-size:13.5px; padding:6px 10px">Referrer-Policy</span>
+      <span class="chip" style="font-weight:500; font-size:13.5px; padding:6px 10px">Permissions-Policy</span>
+      <span class="chip" style="font-weight:500; font-size:13.5px; padding:6px 10px">HSTS (prod only)</span>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="card topbar tint blue" style="font-size:14px; line-height:21px">
+      <h4>Static provider</h4>
+      <span class="fg-text">complete hardened baseline with 'wasm-unsafe-eval'; a host that registers nothing still runs</span>
+    </div>
+    <div class="card topbar purple" style="font-size:14px; line-height:21px">
+      <h4>Blazor provider</h4>
+      'wasm-unsafe-eval', MudBlazor inline styles, connect-src pinned to the runtime API origin
+    </div>
+  </div>
+  <div class="card dashed tint yellow" style="font-size:14px; line-height:22px">
+    <h4 class="plain">Fail closed, not permissive</h4>
+    an unparseable API origin narrows connect-src to 'self' and keeps enforcing, so a misconfiguration is a blocked call in the console, never a policy that protects nothing.
+  </div>
+  <div class="note green">The default CSP is complete, <b>at the strength Blazor needs.</b></div>
+</div>
+</hero>

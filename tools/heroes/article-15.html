@@ -1,0 +1,36 @@
+<hero topic="event-schema versioning" accent="purple" glow="purple">
+<div class="left">
+  <div class="kicker">An event on the wire is a published contract</div>
+  <h1>Never silently<br>reshape an event.</h1>
+  <p class="lede">Inside a monolith the compiler spans producer and consumer. After extraction, nothing does. Version every event, add only optional fields in place, and supersede with a new type plus an upcaster for anything breaking.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-purple">1</b><span>SchemaVersion on<br>every event, enforced</span></div>
+    <div class="stat" style="padding:0 26px"><b class="fg-green">0</b><span>in-place breaking<br>changes, ever</span></div>
+    <div class="stat" style="padding:0 0 0 26px"><b class="fg-teal">2</b><span>failure modes covered:<br>lost + misunderstood</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">One signal, one discipline<small>ADR-010 &middot; ADR-090</small></div>
+  <div class="card bar red">
+    <h4>&times; The silent reshape</h4>
+    <div class="fg-text">UserRegistered(UserId, <s class="fg-red">FullName</s> &rarr; FirstName, LastName)</div>
+    <div class="fg-red">deployed consumers deserialize null &middot; no compiler spans the gap</div>
+  </div>
+  <div class="card bar purple">
+    <h4>The signal &middot; on every event</h4>
+    <div class="fg-text" style="font-size:17px;font-weight:600;margin:4px 0 8px">public virtual int <span class="fg-purple">SchemaVersion</span> =&gt; 1;</div>
+    <div class="small" style="line-height:18px">serialized with the payload &middot; EventVersioningConventionTests fails the build if a new event omits it</div>
+  </div>
+  <div class="grid2">
+    <div class="card topbar green tint">
+      <h4>Additive &middot; same version</h4>
+      <div class="fg-text" style="font-size:14.5px;line-height:21px">new optional or nullable field with a safe default. Old payloads still deserialize; unknown fields are ignored.</div>
+    </div>
+    <div class="card topbar purple">
+      <h4>Breaking &middot; new type</h4>
+      <div class="fg-text" style="font-size:14.5px;line-height:21px">UserRegisteredV2, SchemaVersion 2, plus a registered upcaster. Publish in parallel, drain, then retire V1.</div>
+    </div>
+  </div>
+  <div class="note green">The outbox covers "the event was lost." Versioning covers <b>"it arrived but means something else."</b></div>
+</div>
+</hero>

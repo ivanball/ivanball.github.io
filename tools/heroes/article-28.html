@@ -1,0 +1,40 @@
+<hero topic="generic entity controllers" accent="blue" glow="blue">
+<div class="left">
+  <div class="kicker">Write the CRUD surface once</div>
+  <h1>Generic entity<br>controllers.</h1>
+  <p class="lede">Hand-write a list/paged/by-id controller per entity and every author drifts the shape. Put the seven routes on two base classes; a concrete controller closes the type parameters and cannot drift.</p>
+  <div class="stats">
+    <div class="stat"><b class="fg-blue">7</b><span>routes inherited<br>from two bases</span></div>
+    <div class="stat"><b class="fg-green">1000</b><span>row ceiling, even<br>with no pagination</span></div>
+    <div class="stat"><b class="fg-teal">1</b><span>constructor is a whole<br>new controller</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Dynamic over the wire, never open SQL<small>ADR-034</small></div>
+  <div class="card" style="padding:14px 18px">
+    <div class="small" style="letter-spacing:0.12em;text-transform:uppercase;margin-bottom:10px">Seven routes, inherited</div>
+    <div style="display:flex;flex-wrap:wrap;gap:9px">
+      <span class="chip green c" style="padding:7px 11px;font-size:14.5px">GET /</span>
+      <span class="chip green c" style="padding:7px 11px;font-size:14.5px">GET /paged</span>
+      <span class="chip green c" style="padding:7px 11px;font-size:14.5px">GET /export</span>
+      <span class="chip green c" style="padding:7px 11px;font-size:14.5px">GET /lookup</span>
+      <span class="chip green c" style="padding:7px 11px;font-size:14.5px">GET /{id}</span>
+      <span class="chip blue c" style="padding:7px 11px;font-size:14.5px">POST [Idempotent]</span>
+      <span class="chip blue c" style="padding:7px 11px;font-size:14.5px">DELETE /{id}</span>
+    </div>
+    <div class="small" style="margin-top:10px">+ opt-in by marker: GET /cursor &middot; GET /changes</div>
+  </div>
+  <div class="card bar blue" style="padding:14px 20px">
+    <h4 style="font-size:13.5px;margin-bottom:6px;text-transform:none;letter-spacing:0.06em">ODATA-LITE QUERY CONTRACT</h4>
+    <div style="font-size:14.5px;line-height:24px"><span class="c">fields</span> &middot; <span class="fg-text">sparse projection, only those columns leave the DB</span></div>
+    <div style="font-size:14.5px;line-height:24px"><span class="c">filters[]</span> &middot; <span class="fg-text">one IFilterStrategy per CLR type, validated first</span></div>
+    <div style="font-size:14.5px;line-height:24px"><span class="c">sort</span> &middot; <span class="fg-text">DTO name mapped to entity property</span></div>
+    <div style="font-size:14.5px;line-height:24px"><span class="c">page</span> &middot; <span class="fg-text">clamped to MaxPageSize, X-Pagination header</span></div>
+  </div>
+  <div class="card dashed green" style="padding:14px 18px">
+    <h4 class="plain" style="font-size:15px;margin-bottom:6px">Dynamic, but bounded three ways</h4>
+    <div style="font-size:14px;line-height:21px">over 50 filters, an off-contract key or a bad operator is a 400 before the query runs &middot; a closed per-type strategy set, not free-form expressions &middot; MaxUnboundedResultLimit caps rows</div>
+  </div>
+  <div class="note green">A client learns <b>one query dialect,</b> not one per resource.</div>
+</div>
+</hero>

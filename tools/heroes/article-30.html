@@ -1,0 +1,21 @@
+<hero topic="defending the API edge" accent="yellow" glow="orange">
+<div class="left">
+  <div class="kicker">Draw each line where the last key runs out</div>
+  <h1 style="max-width:480px">Three controls that cover the whole edge.</h1>
+  <p class="lede">"Add rate limiting" is not one decision. A browsing-sized window cannot guard credentials, and per-account lockout cannot see one password sprayed across a thousand addresses. Each control is keyed on what the others structurally cannot.</p>
+  <div class="stats">
+    <div class="stat" style="padding-right:26px"><b class="fg-blue">300</b><span>req/min per principal,<br>429 on overage</span></div>
+    <div class="stat" style="padding:0 26px"><b class="fg-red">5</b><span>failed logins &rarr;<br>exponential lockout</span></div>
+    <div class="stat" style="padding:0 0 0 26px"><b class="fg-yellow">30</b><span>credential posts/min<br>per source IP</span></div>
+  </div>
+</div>
+<div class="right">
+  <div class="label">Three keys, three threats<small>ADR-019 / 029</small></div>
+  <div class="card bar blue" style="font-size:15px;line-height:22px;padding:12px 20px"><h4>1 &middot; Global limiter &middot; key: principal or address</h4>exempt infra: /health, /alive, /.well-known, gRPC<br>anonymous: <span class="fg-yellow">300/min per address</span>, sized for browsing<br>cap the principal: 300/min, queue 0</div>
+  <div class="flow" style="gap:10px"><span style="flex:1;border-top:1px solid var(--line)"></span><span class="small fg-yellow" style="font-weight:700">browsing-sized window at login &darr;</span><span style="flex:1;border-top:1px solid var(--line)"></span></div>
+  <div class="card bar yellow" style="font-size:15px;line-height:22px;padding:12px 20px"><h4 style="text-transform:none;letter-spacing:0.04em">2 &middot; "auth-ip" WINDOW &middot; KEY: SOURCE IP</h4>catches password spray no per-account counter sees. Attached by default on seven bases, so an endpoint opts out, never in.</div>
+  <div class="flow" style="gap:10px"><span style="flex:1;border-top:1px solid var(--line)"></span><span class="small fg-red" style="font-weight:700">many guesses at one account &darr;</span><span style="flex:1;border-top:1px solid var(--line)"></span></div>
+  <div class="card bar red" style="font-size:15px;line-height:22px;padding:12px 20px"><h4 style="text-transform:none;letter-spacing:0.04em">3 &middot; ILoginProtectionService &middot; KEY: SUBMITTED IDENTITY</h4>lockout by email + network, 1&lt;&lt;n backoff, 300s cap<br>registration throttle by IP, 10/hr, fails open</div>
+  <div class="note green">Four mechanisms, one edge, each keyed on what the others are not <b>(output caching absorbs anonymous reads).</b></div>
+</div>
+</hero>
