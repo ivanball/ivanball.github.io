@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>MMCA.Store: Architecture Remediation Backlog · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Derived from ArchitectureScorecard.md: Maturity 97.5% (308/316) / Implementation 83.0% (656/790), evidence as of 2026-12-08 at MMCA.Common. v1.341.0…">
+  <meta name="description" content="Derived from ArchitectureScorecard.md: Maturity 97.5% (308/316) / Implementation 82.7% (653/790), evidence as of 2026-12-18 at MMCA.Common. v1.346.0…">
   <link rel="canonical" href="https://ivanball.github.io/docs/governance/store-RemediationBacklog.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="MMCA.Store: Architecture Remediation Backlog">
-  <meta property="og:description" content="Derived from ArchitectureScorecard.md: Maturity 97.5% (308/316) / Implementation 83.0% (656/790), evidence as of 2026-12-08 at MMCA.Common. v1.341.0…">
+  <meta property="og:description" content="Derived from ArchitectureScorecard.md: Maturity 97.5% (308/316) / Implementation 82.7% (653/790), evidence as of 2026-12-18 at MMCA.Common. v1.346.0…">
   <meta property="og:url" content="https://ivanball.github.io/docs/governance/store-RemediationBacklog.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="MMCA.Store: Architecture Remediation Backlog">
-  <meta name="twitter:description" content="Derived from ArchitectureScorecard.md: Maturity 97.5% (308/316) / Implementation 83.0% (656/790), evidence as of 2026-12-08 at MMCA.Common. v1.341.0…">
+  <meta name="twitter:description" content="Derived from ArchitectureScorecard.md: Maturity 97.5% (308/316) / Implementation 82.7% (653/790), evidence as of 2026-12-18 at MMCA.Common. v1.346.0…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Governance","item":"https://ivanball.github.io/docs/governance/index.html"},{"@type":"ListItem","position":4,"name":"Store · MMCA.Store: Architecture Remediation Backlog","item":"https://ivanball.github.io/docs/governance/store-RemediationBacklog.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -115,10 +115,10 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Architecture governance</p>
           <h1 id="mmcastore-architecture-remediation-backlog">MMCA.Store: Architecture Remediation Backlog</h1>
-          <p>Derived from <a href="store-ArchitectureScorecard.html"><code>ArchitectureScorecard.md</code></a>: <strong>Maturity 97.5% (308/316) / Implementation 83.0% (656/790)</strong>, evidence as of 2026-12-08 at MMCA.Common.* v1.341.0 (lockstep, HEAD <code>5457f54d</code>, clean tree). Items are ranked on both scorecard axes, one band per axis. The <strong>maturity band</strong> holds categories scoring <strong>maturity &lt; 4</strong>, ranked by <strong>priority = (4 − maturity) × weight</strong>. The <strong>implementation band</strong> holds categories scoring <strong>implementation &lt;= 8**, ranked by **implPriority = max(0, 9 − implementation) × weight**; the scheduling target is **9, not 10**, because a 10 is recognition earned at re-score time rather than scheduled work, and ranking against 10 would put nearly every strong category in the band and drown the real gaps. Ties break by weight descending, then category number. A category leaves each band independently and reaches the protect list only at **maturity 4 AND implementation &gt;= 9</strong>; the indices keep their <code>× 4</code> and <code>× 10</code> denominators, and the 9-target governs scheduling only.</p>
+          <p>Derived from <a href="store-ArchitectureScorecard.html"><code>ArchitectureScorecard.md</code></a>: <strong>Maturity 97.5% (308/316) / Implementation 82.7% (653/790)</strong>, evidence as of 2026-12-18 at MMCA.Common.* v1.346.0 (lockstep, HEAD <code>fa278d644</code>, clean tree). Items are ranked on both scorecard axes, one band per axis. The <strong>maturity band</strong> holds categories scoring <strong>maturity &lt; 4</strong>, ranked by <strong>priority = (4 − maturity) × weight</strong>. The <strong>implementation band</strong> holds categories scoring <strong>implementation &lt;= 8**, ranked by **implPriority = max(0, 9 − implementation) × weight**; the scheduling target is **9, not 10**, because a 10 is recognition earned at re-score time rather than scheduled work, and ranking against 10 would put nearly every strong category in the band and drown the real gaps. Ties break by weight descending, then category number. A category leaves each band independently and reaches the protect list only at **maturity 4 AND implementation &gt;= 9</strong>; the indices keep their <code>× 4</code> and <code>× 10</code> denominators, and the 9-target governs scheduling only.</p>
           <p>The scorecard is the source of truth for scores, <a href="https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md" target="_blank" rel="noopener"><code>../MMCA.Common/FACTS.md</code></a> for framework-wide facts, and the workspace-internal <code>Docs/Architecture/ArchitectureRemediation.md</code> (not published) for the cross-repo <code>[C→A]</code> roll-up. Tactical deferrals are recorded here as <code>TD</code> sub-items under their category (the single-ledger model). Status: <code>[ ]</code> open, <code>[~]</code> under way, <code>[x]</code> resolved.</p>
           <h2 id="open-work-at-a-glance">Open work at a glance</h2>
-          <p>Two items carry scheduled work, and both need a human. Section 11 also carries the largest implementation gap, with its lever recorded in the implementation band (switch on the staged identity and key-auth flags, and authenticate the Catalog internal gRPC service). Every other band row either has a recorded cap under Deliberate and accepted or a lever not yet identified, which the next re-score names.</p>
+          <p>Two items carry scheduled work, and both need a human. Section 11 also carries the largest implementation gap, with its lever recorded in the implementation band (switch on the staged identity and key-auth flags, and authenticate the Catalog internal gRPC service), and section 8 names three levers that need only repository work. Every other band row either has a recorded cap under Deliberate and accepted or a lever not yet identified, which the next re-score names.</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -149,11 +149,11 @@
           </tbody></table></div>
           <h2 id="open-items">Open items</h2>
           <ul>
-          <li><input disabled="" type="checkbox"> <strong>#11 Security, M4 / I6: rotate or remove the identity seed accounts created before the environment gate.</strong> Kept open because a weak-password admin account in production would be a live defect, and the check is a single query. The framework leaves the choice to the app: <code>IdentityModuleDbSeederBase</code> seeds every account it is given (its <code>ShouldSeed</code> switch was removed in MMCA.Common 1.300.0, <code>CHANGELOG.md:392</code>), under a security notice saying the seed credentials are deliberately weak plaintext values and that deployed environments must disable seeding (<code>IdentityModuleDbSeederBase.cs:45-47</code>). Store gates the seeder in its <code>IModuleSeeder</code> on <code>Seeding:IncludeSampleUsers</code>, default false (<code>IdentityModuleSeeder.cs:28-30</code>; the AppHost opts in at <code>AppHost/Program.cs:190-191</code>, the integration fixture at <code>IdentityIntegrationTestFixture.cs:66,74</code>, <code>infra/main.bicep</code> sets nothing, <code>IdentityModuleSeederTests</code> pins it), the same shape as ADC (<code>MMCA.ADC.Identity.API/IdentityModuleSeeder.cs:29-31</code>). The seeded set is an admin account plus a customer account with weak plaintext passwords, one of them a real personal address (<code>MMCA.Store.Identity.Infrastructure/.../IdentityModuleDbSeeder.cs:22-24,36-37</code>), and the per-account <code>EmailExistsAsync</code> probe (<code>:44-51</code>) skips an account that already exists. <em>Next:</em> check the deployed Store Identity database for accounts seeded by builds that predate the gate (Store PR #124) and rotate or remove them (user-side; not provable from the repo).</li>
+          <li><input disabled="" type="checkbox"> <strong>#11 Security, M4 / I6: rotate or remove the identity seed accounts created before the environment gate.</strong> Kept open because a weak-password admin account in production would be a live defect, and the check is a single query. The framework leaves the choice to the app: <code>IdentityModuleDbSeederBase</code> seeds every account it is given (its <code>ShouldSeed</code> switch was removed in MMCA.Common 1.300.0, <code>CHANGELOG.md:1112</code>), under a security notice saying the seed credentials are deliberately weak plaintext values and that deployed environments must disable seeding (<code>IdentityModuleDbSeederBase.cs:45-47</code>). Store gates the seeder in its <code>IModuleSeeder</code> on <code>Seeding:IncludeSampleUsers</code>, default false (<code>IdentityModuleSeeder.cs:28-30</code>; the AppHost opts in at <code>AppHost/Program.cs:190-191</code>, the integration fixture at <code>IdentityIntegrationTestFixture.cs:59,67</code>, <code>infra/main.bicep</code> sets nothing, <code>IdentityModuleSeederTests</code> pins it), the same shape as ADC (<code>MMCA.ADC.Identity.API/IdentityModuleSeeder.cs:29-31</code>). The seeded set is an admin account plus a customer account with weak plaintext passwords, one of them a real personal address (<code>MMCA.Store.Identity.Infrastructure/.../IdentityModuleDbSeeder.cs:22-24,36-37</code>), and the per-account <code>EmailExistsAsync</code> probe (<code>:44-51</code>) skips an account that already exists. <em>Next:</em> check the deployed Store Identity database for accounts seeded by builds that predate the gate (Store PR #124) and rotate or remove them (user-side; not provable from the repo).</li>
           <li>[~] <strong>#21 Accessibility, M3 / I8: record a dated manual screen-reader pass.</strong> The axe + Playwright suite gates the deploy (<code>e2e-gate</code>, chromium, <code>workflow_call</code> into <code>e2e.yml</code>, in <code>deploy.yml</code>&#39;s <code>needs</code>; UI-scoped and skippable, an accepted trade-off under Deliberate and accepted) with 32 axe scans over the public, shopper, and Catalog/Sales/Identity admin surfaces (<code>AccessibilityTests.cs</code>, dark-palette home scan at <code>:518</code>) plus the cart-drawer keyboard test (<code>CartDrawerKeyboardTests.cs:21</code>, on the shared <code>KeyboardOperabilityTestsBase</code>), which earns Implementation 8. The rubric pairs axe-in-CI with a recorded manual screen-reader pass: the <code>store-ACCESSIBILITY-SCREENREADER-PASS.md</code> runbook (Website <code>docs-src/guides/</code>) exists, but its results log holds only the placeholder row (<code>:70</code>, header <code>:68-69</code>). <em>Next:</em> a dated NVDA/VoiceOver pass against the running Aspire app (needs a human; cannot be done headless).</li>
           </ul>
           <h2 id="implementation-band">Implementation band</h2>
-          <p><strong>21 categories, 55 gap points</strong>, the largest of the three repos. Levers are cited only where this ledger or the scorecard records one; an unnamed lever is named at the next re-score, never invented here. Ties break by priority desc, then weight desc, then category asc. The remaining scheduled work is the #11 seed-account check and the #21 screen-reader pass; every other row is held by a recorded cap (Deliberate and accepted) or carries a lever not yet identified.</p>
+          <p><strong>22 categories, 58 gap points</strong>, the largest of the three repos. Levers are cited only where this ledger or the scorecard records one; an unnamed lever is named at the next re-score, never invented here. Ties break by priority desc, then weight desc, then category asc. The remaining scheduled work is the #11 seed-account check and the #21 screen-reader pass; #8 carries named levers that are not scheduled, and every other row is held by a recorded cap (Deliberate and accepted) or carries a lever not yet identified.</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -171,7 +171,7 @@
           <td>Security</td>
           <td>3</td>
           <td>6</td>
-          <td>switch on the staged identity and key-auth flags in the order at <code>infra/SQL-MANAGED-IDENTITY.md:231-242</code> (per-app identities, Entra Redis and Service Bus with keys off, Entra-only SQL; parameters at <code>infra/main.bicep:29-44</code>, read at <code>deploy.yml:1589-1597</code>, staged at <code>:1758-1810</code>; only <code>USE_MANAGED_IDENTITY_SQL</code> is set), which removes the shared <code>db_owner</code> identity and the SQL password sign-in with public access (<code>infra/main.bicep:1323-1325</code>, AllowAzureServices <code>:1365</code>); and require a service token on Catalog&#39;s anonymous internal <code>ProductVariantsGrpcService</code> (<code>Catalog.Service/Program.cs:124</code>), as Identity does for the Customers edge (<code>Identity.Service/Program.cs:150</code>). Red flags that stay after both: insecure internal ingress (<code>infra/main.bicep:2340,2567,2701</code>) and no threat model (by decision, Deliberate and accepted). The per-app SAS rules carry Send and Listen only (<code>:1706-1736</code>). Seed-account rotation is operational (Open items)</td>
+          <td>switch on the staged identity and key-auth flags in the order at <code>infra/SQL-MANAGED-IDENTITY.md:231-242</code> (per-app identities, Entra Redis and Service Bus with keys off, Entra-only SQL; parameters at <code>infra/main.bicep:29-44</code>, read at <code>deploy.yml:1589-1601</code>, staged at <code>:1758-1824</code>; only <code>USE_MANAGED_IDENTITY_SQL</code> is set), which removes the shared <code>db_owner</code> identity and the SQL password sign-in with public access (<code>infra/main.bicep:1323-1325</code>, AllowAzureServices <code>:1366</code>); and require a service token on Catalog&#39;s anonymous internal <code>ProductVariantsGrpcService</code> (<code>Catalog.Service/Program.cs:125</code>), as Identity does for the Customers edge (<code>Identity.Service/Program.cs:150</code>). Red flags that stay after both: insecure internal ingress (<code>infra/main.bicep:2379,2611,2748</code>) and no threat model (by decision, Deliberate and accepted). The per-app SAS rules carry Send and Listen only (<code>:1711-1742</code>). Seed-account rotation is operational (Open items)</td>
           </tr>
           <tr>
           <td>3</td>
@@ -179,7 +179,7 @@
           <td>SOLID Principles</td>
           <td>3</td>
           <td>8</td>
-          <td>the accepted constructor ceilings cap it: one controller at 8 dependencies, the rubric&#39;s 8+ red flag (<code>ShoppingCartsController.cs:53</code>; controller ceiling 8 at <code>ConstructorDependencyCountTests.cs:54</code>), with <code>AuthenticationService</code> at the service ceiling of 6 (<code>AuthenticationService.cs:26-32</code>, <code>ConstructorDependencyCountTests.cs:36</code>), recorded under Deliberate and accepted; lowering a ceiling means splitting the class that holds it</td>
+          <td>the accepted constructor ceilings cap it: one controller at 8 dependencies, the rubric&#39;s 8+ red flag (<code>ShoppingCartsController.cs:51</code>; controller ceiling 8 at <code>ConstructorDependencyCountTests.cs:54</code>), with <code>AuthenticationService</code> at the service ceiling of 6 (<code>AuthenticationService.cs:27-33</code>, <code>ConstructorDependencyCountTests.cs:36</code>), recorded under Deliberate and accepted; lowering a ceiling means splitting the class that holds it</td>
           </tr>
           <tr>
           <td>3</td>
@@ -187,7 +187,15 @@
           <td>Microservices Readiness</td>
           <td>3</td>
           <td>8</td>
-          <td>the accepted lockstep deploy caps it: one <code>azure/arm-deploy</code> of the whole <code>main.bicep</code> (<code>deploy.yml:1942</code>), all five images pinned by digest from one build (<code>:1619-1630</code>), whole-fleet rollback (<code>:2150-2193</code>), recorded under Deliberate and accepted; no lever scheduled</td>
+          <td>the accepted lockstep deploy caps it: one <code>azure/arm-deploy</code> of the whole <code>main.bicep</code> (<code>deploy.yml:1985</code>), all five images pinned by digest from one build (<code>:1619-1634</code>), whole-fleet rollback (<code>:2188-2245</code>), recorded under Deliberate and accepted; no lever scheduled</td>
+          </tr>
+          <tr>
+          <td>3</td>
+          <td>#8</td>
+          <td>Data Architecture</td>
+          <td>3</td>
+          <td>8</td>
+          <td>three levers, none scheduled: (a) record whether Store has an analytics workload, and group the best-sellers ranking in SQL instead of in memory (<code>GetBestSellingVariantsHandler.cs:35-52</code>; criterion at <code>ArchitectureEvaluationCriteria.md:289</code>); (b) add a stale-version (412) and a missing-version (428) integration test for the Identity customer mutations (<code>CustomersController.cs:178,196,214</code>), as Catalog and Sales have; (c) the shared <code>ConcurrencyConventionTests</code> rule is vacuous here, because Store declares no <code>*UpdateRequest</code> type</td>
           </tr>
           <tr>
           <td>3</td>
@@ -195,7 +203,7 @@
           <td>Messaging &amp; Integration Architecture</td>
           <td>3</td>
           <td>8</td>
-          <td>not yet identified, named at the next re-score (the broker dead-letter alert, runbook and <code>[EventName]</code> rule are in place, <code>infra/main.bicep:554-578</code>, <code>infra/OPERATIONS.md:182</code>, <code>EventConventionTests.cs:3</code>; the real-broker round-trips for <code>CustomerErased</code>/<code>ProductInfoChanged</code> and a <code>ProductVariantChanged</code> ordering declaration are closed under Deliberate and accepted); #10 is also in the maturity band</td>
+          <td>not yet identified, named at the next re-score (the broker dead-letter alert, runbook and <code>[EventName]</code> rule are in place, <code>infra/main.bicep:577-619</code>, <code>infra/OPERATIONS.md:187</code>, <code>EventConventionTests.cs:3</code>; the real-broker round-trips for <code>CustomerErased</code>/<code>ProductInfoChanged</code> and a <code>ProductVariantChanged</code> ordering declaration are closed under Deliberate and accepted); #10 is also in the maturity band</td>
           </tr>
           <tr>
           <td>3</td>
@@ -243,7 +251,7 @@
           <td>CQRS &amp; Event-Driven</td>
           <td>2</td>
           <td>8</td>
-          <td>not yet identified (held at 8: the <code>ProductVariantChanged</code> Added path is transactional, <code>AddVariantCommand.cs:25</code> is <code>ITransactional</code> and the publish is a durable <code>InternalCommands</code> row in the same transaction, <code>AddVariantHandler.cs:79-82,92-98</code>, but a refused schedule is logged at Error and not retried, <code>:99-100</code>)</td>
+          <td>not yet identified (held at 8: the <code>ProductVariantChanged</code> Added path is transactional, <code>AddVariantCommand.cs:28</code> is <code>ITransactional</code> and the publish is a durable <code>InternalCommands</code> row in the same transaction, <code>AddVariantHandler.cs:79-82,92-98</code>, but a refused schedule is logged at Error and not retried, <code>:99-100</code>)</td>
           </tr>
           <tr>
           <td>2</td>
@@ -259,7 +267,7 @@
           <td>Best Practices &amp; Code Quality</td>
           <td>2</td>
           <td>8</td>
-          <td>not yet identified (the MAUI head is in neither solution filter, <code>MMCA.Store.CI.slnf:24-25</code>; its analyzer build is a weekly detection with no per-PR leg, <code>maui-audit.yml:207</code>, Sunday cron <code>:37</code>; the scheduled run passes)</td>
+          <td>not yet identified (the MAUI head is in neither solution filter, <code>MMCA.Store.CI.slnf:24-25</code>; its analyzer build is a weekly detection with no per-PR leg, <code>maui-audit.yml:216</code>, Sunday cron <code>:37</code>; the scheduled run passes)</td>
           </tr>
           <tr>
           <td>2</td>
@@ -267,7 +275,7 @@
           <td>DevOps &amp; Deployment</td>
           <td>2</td>
           <td>8</td>
-          <td>not yet identified (rollback reporting is in place, <code>deploy.yml:2185,2193</code>; the Bicep what-if and probe-only rollback are closed under Deliberate and accepted; the prod-only environment, <code>:55</code>, and SQL public access, <code>infra/main.bicep:1323</code>, are accepted)</td>
+          <td>not yet identified (rollback reporting is in place, <code>deploy.yml:2228,2236</code>; the Bicep what-if and probe-only rollback are closed under Deliberate and accepted; the prod-only environment, <code>:55</code>, and SQL public access, <code>infra/main.bicep:1324</code>, are accepted)</td>
           </tr>
           <tr>
           <td>2</td>
@@ -283,7 +291,7 @@
           <td>Responsive &amp; Cross-Browser</td>
           <td>2</td>
           <td>8</td>
-          <td>not yet identified (the phone-viewport E2E is in place, <code>PhoneViewportTests.cs:36</code>; the density toggle, <code>ListPageShell.razor.cs:112</code>, and touch-target CSS, <code>ProductList.razor:38</code>, are closed under Deliberate and accepted)</td>
+          <td>not yet identified (the phone-viewport E2E is in place, <code>PhoneViewportTests.cs:36</code>; the density toggle, <code>ListPageShell.razor.cs:124</code>, and touch-target CSS, <code>ProductList.razor:38</code>, are closed under Deliberate and accepted)</td>
           </tr>
           <tr>
           <td>2</td>
@@ -307,7 +315,7 @@
           <td>Compliance, Privacy &amp; Governance</td>
           <td>2</td>
           <td>8</td>
-          <td>not yet identified, named at the next re-score (consent capture is the candidate: a lawful basis per <code>[Pii]</code> member is recorded in <code>MMCA.Store/PRIVACY.md:121-125</code>, section 12, and checked by <code>Tests/Architecture/MMCA.Store.Architecture.Tests/Privacy/PiiInventoryTests.cs:13</code>, but no consent capture exists in Source; the data-subject-rights surface has a UI, the Profile &quot;Your data&quot; card with export and self-service delete, <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.UI/Pages/Users/Profile/YourDataCard.razor</code>, mounted at <code>Profile.razor:127</code>)</td>
+          <td>not yet identified, named at the next re-score (consent capture is the candidate: a lawful basis per <code>[Pii]</code> member is recorded in <code>MMCA.Store/PRIVACY.md:123-127</code>, section 12, and checked by <code>Tests/Architecture/MMCA.Store.Architecture.Tests/Privacy/PiiInventoryTests.cs:13</code>, but no consent capture exists in Source; the data-subject-rights surface has a UI, the Profile &quot;Your data&quot; card with export and self-service delete, <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.UI/Pages/Users/Profile/YourDataCard.razor</code>, mounted at <code>Profile.razor:127</code>)</td>
           </tr>
           <tr>
           <td>2</td>
@@ -315,7 +323,7 @@
           <td>Cost Efficiency / FinOps</td>
           <td>2</td>
           <td>8</td>
-          <td>not yet identified (held at 8: the surge guard is read-only, <code>cost-guard.yml:7</code>, the recorded posture under Deliberate and accepted, and the budget is whole-RG with no tag filter, <code>infra/main.bicep:1054</code>; per-service <code>service</code> tags exist on every container app, <code>:1980</code>, <code>:2188</code>, <code>:2321</code>, <code>:2501</code>, <code>:2630</code>)</td>
+          <td>not yet identified (held at 8: the surge guard is read-only, <code>cost-guard.yml:7</code>, the recorded posture under Deliberate and accepted, and the budget is whole-RG with no tag filter, <code>infra/main.bicep:1277</code>; per-service <code>service</code> tags exist on every container app, <code>:2356</code>, <code>:2588</code>, <code>:2725</code>, <code>:2910</code>, <code>:3039</code>)</td>
           </tr>
           <tr>
           <td>2</td>
@@ -331,7 +339,7 @@
           <td>Internationalization (i18n)</td>
           <td>1</td>
           <td>8</td>
-          <td>not yet identified (pluralization and the Spanish accents are in place, <code>ProductReviewsPanel.resx:9-10</code>, <code>SpanishAccentTests.cs:8</code>; held at 8: layout tolerance is proven on three public pages only, <code>PseudoLocalizationTests.cs:41</code>, with no RTL locale)</td>
+          <td>not yet identified (pluralization and the Spanish accents are in place, <code>ProductReviewsPanel.resx:9-10</code>, <code>SpanishAccentTests.cs:8</code>; held at 8: layout tolerance is proven on three public pages only, <code>PseudoLocalizationTests.cs:43</code>, with no RTL locale)</td>
           </tr>
           </tbody></table></div>
           <h2 id="maturity-band">Maturity band</h2>
@@ -353,7 +361,7 @@
           <td>Messaging &amp; Integration Architecture</td>
           <td>3</td>
           <td>3</td>
-          <td>not yet identified, named at the next re-score. The broker dead-letter procedure is in place (alert <code>infra/main.bicep:554-578</code>, runbook <code>infra/OPERATIONS.md:182</code>, <code>[EventName]</code> required by <code>EventConventionTests.cs:3</code>); the real broker round-trip reaches the deploy only through the <code>cross-service-freshness</code> recency check (<code>deploy.yml:1158</code>), the shape ADC&#39;s section 10 is held at M3 on, and #33&#39;s Service Bus emulator entry under Deliberate and accepted records that recency gating</td>
+          <td>not yet identified, named at the next re-score. The broker dead-letter procedure is in place (alert <code>infra/main.bicep:577-619</code>, runbook <code>infra/OPERATIONS.md:187</code>, <code>[EventName]</code> required by <code>EventConventionTests.cs:3</code>); the real broker round-trip reaches the deploy only through the <code>cross-service-freshness</code> recency check (<code>deploy.yml:1158</code>), the shape ADC&#39;s section 10 is held at M3 on, and #33&#39;s Service Bus emulator entry under Deliberate and accepted records that recency gating</td>
           </tr>
           <tr>
           <td>3</td>
@@ -388,32 +396,33 @@
           <li><strong>Consolidating the services onto one host: declined</strong> (owner decision, 2026-10-24). Collapsing Store&#39;s distributed topology into a single host was considered and declined; the per-module services behind the Gateway stay, for the extraction rationale recorded in <a href="../adr/008-service-extraction-topology.html">ADR-008</a>. ADC records the same decision as TD-15 (<a href="adc-RemediationBacklog.html">adc-RemediationBacklog.md</a>, under Deliberate and accepted). Do not re-propose without new evidence.</li>
           <li><strong>§16 AI-Native Application Architecture is N/A</strong> (rubric v2, <a href="../adr/110-rubric-v2-category-realignment.html">ADR-110</a>): no product feature calls a language model, so its weight 2 leaves both denominators until one does.</li>
           <li><strong>#5 layered-by-project hybrid.</strong> Cross-cutting concerns live in the pipeline and module projects keep a layered split; a deliberate design choice that caps §5 at Implementation 8, not a maturity deduction.</li>
-          <li><strong>Chromium-only deploy E2E gate (#22, #21): accepted CI-cost trade-off.</strong> The deploy-gating <code>e2e-gate</code> runs a single engine (job at <code>deploy.yml:1076</code>, <code>browsers: &#39;[&quot;chromium&quot;]&#39;</code> at <code>:1089</code>); firefox and webkit run on the advisory schedule, one alternating engine per week (the <code>browser</code> matrix expression at <code>e2e.yml:149-152</code>, crons <code>:51-52</code>, schedule-scoped <code>continue-on-error</code> at <code>:159</code>). The <code>cross-browser-freshness</code> step bounds each engine&#39;s blind window at 10 days as a hard <code>deploy</code> condition (<code>deploy.yml:1189</code>, <code>:1483</code>, <code>:1514</code>). Revisit if a webkit-only or firefox-only defect reaches production, which is the risk being priced. The UI-scoping of the gate is the separate entry below.</li>
+          <li><strong>Chromium-only deploy E2E gate (#22, #21): accepted CI-cost trade-off.</strong> The deploy-gating <code>e2e-gate</code> runs a single engine (job at <code>deploy.yml:1076</code>, <code>browsers: &#39;[&quot;chromium&quot;]&#39;</code> at <code>:1089</code>); firefox and webkit run on the advisory schedule, one alternating engine per week (the <code>browser</code> matrix expression at <code>e2e.yml:191-194</code>, crons <code>:51-52</code>, schedule-scoped <code>continue-on-error</code> at <code>:201</code>). The <code>cross-browser-freshness</code> step bounds each engine&#39;s blind window at 10 days as a hard <code>deploy</code> condition (<code>deploy.yml:1189</code>, <code>:1483</code>, <code>:1514</code>). Revisit if a webkit-only or firefox-only defect reaches production, which is the risk being priced. The UI-scoping of the gate is the separate entry below.</li>
           <li><strong>UI-scoped <code>e2e-gate</code> (#21, #22, #28): accepted Actions-minute trade-off, next to the chromium-only entry.</strong> The <code>e2e-gate</code> job runs only when <code>needs.changes.outputs.ui == &#39;true&#39;</code> (<code>deploy.yml:1086</code>, job at <code>:1076</code>, chromium-only input at <code>:1089</code>), and the <code>deploy</code> job accepts it as <code>success</code> OR <code>skipped</code> (<code>:1517</code>, with <code>e2e-gate</code> in the deploy <code>needs</code> list at <code>:1483</code>). On a backend-only merge the 32 WCAG 2.1 AA axe scans (<code>Tests/E2E/MMCA.Store.E2E.Tests/Workflows/AccessibilityTests.cs</code>) and the Playwright workflow suite do not run. Backend tests precede every code deploy: the required <code>build-and-test</code> check runs the <code>MMCA.Store.CI.slnf</code> unit + architecture + bUnit tier (<code>deploy.yml:320</code>, test run at <code>:429</code>), branch protection enforces admins with strict up-to-date required checks, so the merged tree is the PR-tested tree, and the post-deploy smoke gate probes Catalog and Sales through the gateway. Revisit if a UI defect reaches production through a backend-only merge.</li>
           <li><strong>TD · #22: the <code>cross-browser-freshness</code> gate proves recency, not this tree, and is break-glass skippable.</strong> The gate proves a green firefox and webkit leg within 10 days (<code>deploy.yml:1189-1205</code>), not that this exact tree passes on those engines, and the <code>skip_freshness_gates</code> <code>workflow_dispatch</code> input (declared at <code>deploy.yml:35</code>) that also skips #12&#39;s <code>load-freshness</code> skips it with a justification. The webkit failure that made the caveat live (scheduled run 44476444492 on 2026-11-19, the guest order-link test) was fixed in Store #301, and the manual run 45279047296 on 2026-11-23 passed all three engines, so the gate again rests on a fresh webkit success. Accepted as priced on the ADC precedent, whose row carries the identical caveat. <em>Blocker:</em> none; a per-change three-engine gate is the Actions-minute cost the chromium-only entry prices. <em>Resolution path:</em> none scheduled, revisit if a single-engine defect reaches production or the break-glass is used outside an incident. <em>Effort:</em> S (denying the skip is one <code>if:</code> change).</li>
           <li><strong>#33 Service Bus emulator tier gates through recency.</strong> <code>Tests/Integration/MMCA.Store.ServiceBusEmulator.IntegrationTests</code> runs MMCA.Common&#39;s native Azure Service Bus transport (<code>ServiceBusEmulatorFixtureBase</code>) against the official Service Bus emulator (pinned 2.0.1, <code>ServiceBusEmulatorFixtureBase.cs:64</code> in Common) with the real <code>ProductVariantChanged</code> contract, and <code>cross-service-freshness</code> requires both it and the RabbitMQ tier to have succeeded in the same nightly run (the <code>cross-service-freshness</code> step of the <code>freshness</code> job, <code>deploy.yml:1158</code>, same-run check <code>:1176</code>, <code>freshness</code> in deploy <code>needs</code> at <code>:1483</code>). This recency gating is also what holds #10 at Maturity 3. The tier needs Docker, so it stays out of both solution filters and reaches the deploy chain through the recency check rather than per PR. Mirrors ADC&#39;s TD-17; ADR-066 records the gated end state in both consumers.</li>
           <li><strong>TD · Product-image derivatives (#12, #23): closed.</strong> Images are full-size DB blobs streamed as-is and rendered as card thumbnails with no <code>srcset</code>/dimensions, so a 12-card browse grid can pull 12 full-size assets. Fixing it is a storage-design decision, not a local change; closed as over-engineering (above).</li>
+          <li><strong>#17, #32 accepted image CVE:</strong> CVE-2026-136270 (libc6 in the .NET base image) is accepted in the deploy image scan until 2027-01-15, because no patched base digest is published (<code>.trivyignore:15</code>). The exception lapses by itself on that date, after which the scan blocks the deploy. <em>Next:</em> bump the Dockerfile base digests once Microsoft publishes the rebuild, then delete the line.</li>
           <li><strong>Single-region deployment</strong>: accepted in <code>infra/DISASTER-RECOVERY.md</code> (real load does not justify multi-region cost).</li>
           <li><strong>All per-service DBs on one physical SQL server</strong>: logical isolation is complete; the shared server is a cost choice (minor §7/§8).</li>
-          <li><strong>#7 lockstep deploy: per-service image parameters are not adopted.</strong> The deploy is one <code>azure/arm-deploy</code> of the whole <code>main.bicep</code> (<code>deploy.yml:1942</code>) with all five images pinned by digest from one build (<code>:1619-1630</code>) and a whole-fleet rollback (<code>:2150-2193</code>). Splitting the image parameters per service would add permanent complexity to the deploy and rollback logic for a five-app, one-developer fleet, so the lockstep deploy is accepted and caps section 7 at Implementation 8. The build half stays per-image incremental (per-image dirty flags in the <code>changes</code> job re-tag unchanged images instead of rebuilding them).</li>
-          <li><strong>#11 per-app identities ship opt-in.</strong> Per-app identities, Entra-only SQL and Entra auth for Redis and Service Bus with keys off ship as parameters that default off (<code>infra/main.bicep:29-44</code>), wired from repository variables (<code>deploy.yml:1589-1597,1758-1810</code>), with per-database users that get no <code>db_owner</code> (<code>infra/SQL-MANAGED-IDENTITY.md:202-216</code>); until they are switched on (the #11 lever), one shared identity is <code>db_owner</code> in all three databases (<code>:81-84</code>). The Service Bus topology half of this entry is closed: every queue, topic and subscription is declared in Bicep (broker topology section at <code>infra/main.bicep:1568</code>), each app runs with <code>MessageBus__ProvisionTopology=false</code>, the three per-app SAS rules carry Send and Listen only (<code>:1706-1736</code>, rationale <code>:1700-1709</code>), and <code>Tests/Services/MMCA.Store.Services.Tests/Messaging/BrokerTopologyBicepTests.cs</code> pins the declared tables to the hosts&#39; consumers and contracts, so SAS Manage is no longer a red flag on the section 11 row.</li>
+          <li><strong>#7 lockstep deploy: per-service image parameters are not adopted.</strong> The deploy is one <code>azure/arm-deploy</code> of the whole <code>main.bicep</code> (<code>deploy.yml:1985</code>) with all five images pinned by digest from one build (<code>:1619-1634</code>) and a whole-fleet rollback (<code>:2188-2245</code>). Splitting the image parameters per service would add permanent complexity to the deploy and rollback logic for a five-app, one-developer fleet, so the lockstep deploy is accepted and caps section 7 at Implementation 8. The build half stays per-image incremental (per-image dirty flags in the <code>changes</code> job re-tag unchanged images instead of rebuilding them).</li>
+          <li><strong>#11 per-app identities ship opt-in.</strong> Per-app identities, Entra-only SQL and Entra auth for Redis and Service Bus with keys off ship as parameters that default off (<code>infra/main.bicep:29-44</code>), wired from repository variables (<code>deploy.yml:1589-1601,1758-1824</code>), with per-database users that get no <code>db_owner</code> (<code>infra/SQL-MANAGED-IDENTITY.md:202-216</code>); until they are switched on (the #11 lever), one shared identity is <code>db_owner</code> in all three databases (<code>:81-84</code>). The Service Bus topology half of this entry is closed: every queue, topic and subscription is declared in Bicep (broker topology section at <code>infra/main.bicep:1568</code>), each app runs with <code>MessageBus__ProvisionTopology=false</code>, the three per-app SAS rules carry Send and Listen only (<code>:1711-1742</code>, rationale <code>:1707-1710</code>), and <code>Tests/Services/MMCA.Store.Services.Tests/Messaging/BrokerTopologyBicepTests.cs</code> pins the declared tables to the hosts&#39; consumers and contracts, so SAS Manage is no longer a red flag on the section 11 row.</li>
           <li><strong>#12 in-band k6 on every deploy, and a shopper script that writes to production: not adopted.</strong> Either would load production on every deploy at a peak of about 67 users. The monthly <code>load-test.yml</code> run (<code>:21</code>, dispatch at <code>:12</code>) plus the 35-day <code>load-freshness</code> deploy gate (<code>deploy.yml:1139</code>, window <code>:1148</code>) is the accepted posture, with the Web Vitals budgets asserted per deploy in the chromium <code>e2e-gate</code>; section 12 stays at Maturity 3 on it.</li>
           <li><strong>#18 code-behind cap lowered to 300: not adopted.</strong> Lowering the cap would force about a dozen extractions at once; the cap stays at 400 (<code>UIArchitectureConventionTests.cs:9</code>), and only the files at or near 400 are candidates for extraction (<code>OrderDetail.razor.cs</code> sits at exactly 400).</li>
           <li><strong>#31 scheduled revert of surge drift: not adopted.</strong> <code>cost-guard</code> stays read-only (<code>cost-guard.yml:7</code>, manual reset printed at <code>:118</code>), because a scheduled revert would act on production unwatched (schedule detection, never action). The guard still blocks the deploy on drift (<code>cost-guard</code> job at <code>deploy.yml:1047</code>) and runs on the Monday cron (<code>cost-guard.yml:21</code>); it caps section 31 at Implementation 8, the same basis as ADC&#39;s.</li>
           <li><strong>SQL public network access (no VNet)</strong>: the documented acceptance behind the §17 cap, the same caveat ADC carries.</li>
-          <li><strong>ADR-042 device capability abstraction: largely adopted; <code>ExternalLink</code> latent.</strong> The core extension point is converged (Store wires browser + MAUI capabilities via <code>UseMauiDeviceCapabilities</code>/<code>AddBrowserDeviceCapabilities</code>, <code>MauiProgram.cs:76</code>, <code>UI.Web.Client/Program.cs:47</code>, and renders the shared <code>OfflineBanner</code> through Common&#39;s <code>MainLayout</code>), and since Store #245 the MAUI head registers its own <code>MauiUIModule</code> with <code>DeepLinkListener</code>, <code>BiometricGate</code> and <code>NativeThemeSync</code> as layout components (<code>Source/Hosts/UI/MMCA.Store.UI/MauiUIModule.cs:38</code>) plus the <code>/settings/device</code> page; the Profile &quot;Your data&quot; card consumes <code>IExternalLinkService</code> (<code>YourDataCard.razor.cs:52</code>). What stays latent: no Store page uses the <code>ExternalLink</code> component and none declares app actions. No Store product page carries an external anchor, so the WebView dead-end risk is latent, not a live defect. Adopt <code>ExternalLink</code> on any Store product page that grows an external anchor. The framework side is complete in Common (18 capability contracts + the <code>MMCA.Common.UI.Maui</code> package), so this is consumer-side only, not <code>[C→A]</code>.</li>
-          <li><strong>ADR-043 adoption (mobile deep links / app association / native OAuth callback): largely adopted since Store #245.</strong> The deep-link leg is adopted. Android declares a verified App Links filter and the <code>casaboutique</code> custom scheme (<code>Platforms/Android/MainActivity.cs:33-44</code>), iOS declares the custom scheme (<code>Platforms/iOS/Info.plist:29-41</code>) and routes Universal Links through <code>AppDelegate</code>, and the UI.Web host serves both association documents through Common&#39;s <code>MapAppAssociationEndpoints</code> (<code>UI.Web/Program.cs:107-114</code>). Two pieces stay unset: the iOS associated-domains entitlement and Apple app id (<code>AppleAppId</code> is a placeholder at <code>UI.Web/Program.cs:112</code>), and the native OAuth callback, which Store has no external sign-in to need (no <code>MauiExternalAuthBroker</code> use in Source).</li>
+          <li><strong>ADR-042 device capability abstraction: largely adopted; <code>ExternalLink</code> latent.</strong> The core extension point is converged (Store wires browser + MAUI capabilities via <code>UseMauiDeviceCapabilities</code>/<code>AddBrowserDeviceCapabilities</code>, <code>MauiProgram.cs:77</code>, <code>UI.Web.Client/Program.cs:43</code>, and renders the shared <code>OfflineBanner</code> through Common&#39;s <code>MainLayout</code>), and the MAUI head registers its own <code>MauiUIModule</code> with <code>DeepLinkListener</code>, <code>BiometricGate</code>, <code>NativeThemeSync</code> and <code>CartDrawerStatusBar</code> as layout components (<code>Source/Hosts/UI/MMCA.Store.UI/MauiUIModule.cs:41</code>) plus the <code>/settings/device</code> page; the Profile &quot;Your data&quot; card saves its export through <code>ISensitiveFileSaver</code> (<code>YourDataCard.razor.cs:41</code>). What stays latent: no Store page uses the <code>ExternalLink</code> component and none declares app actions. No Store product page carries an external anchor, so the WebView dead-end risk is latent, not a live defect. Adopt <code>ExternalLink</code> on any Store product page that grows an external anchor. The framework side is complete in Common (24 capability contracts, <code>common-CAPABILITIES.md:37</code>, + the <code>MMCA.Common.UI.Maui</code> package), so this is consumer-side only, not <code>[C→A]</code>.</li>
+          <li><strong>ADR-043 adoption (mobile deep links / app association / native OAuth callback): largely adopted since Store #245.</strong> The deep-link leg is adopted. Android declares a verified App Links filter and the <code>casaboutique</code> custom scheme (<code>Platforms/Android/MainActivity.cs:33-44</code>), iOS declares the custom scheme (<code>Platforms/iOS/Info.plist:49-61</code>) and handles both the scheme and Universal Links in <code>SceneDelegate</code> (<code>Platforms/iOS/SceneDelegate.cs:13-21</code>), and the UI.Web host serves both association documents through Common&#39;s <code>MapAppAssociationEndpoints</code> (<code>UI.Web/Program.cs:102-108</code>). Two pieces stay unset: the iOS associated-domains entitlement and Apple app id (<code>AppleAppId</code> is a placeholder at <code>UI.Web/Program.cs:106</code>), and the native OAuth callback, which Store has no external sign-in to need (no <code>MauiExternalAuthBroker</code> use in Source).</li>
           <li><strong>ADR-044 adoption (native push, third notification channel): deferred.</strong> Store has no user-notification pipeline (no ADR-024 inbox, no SignalR channel), so adoption means adopting the whole notification stack first: a product decision, not remediation. Schedule only if Store wants user notifications.</li>
           <li><strong>#14 dedicated rate-limit fixtures: skipped.</strong> The WAFs neutralize the limiter and a tight-limit variant is low value for the volume; revisit only if abuse is observed.</li>
           <li><strong>#11 login throttle shared by Blazor Server circuits.</strong> The per-IP anti-spray throttle inherited from Common&#39;s <code>AuthControllerBase</code> counts every Server-circuit user against the UI host&#39;s IP (a 30/min window), because Blazor Server issues the login call server-side. Watch the 429 rate; tune with the <code>RateLimiting:AuthIpPermitLimit</code> setting on the Identity service (default 30, <code>RateLimitingSettings.cs:35</code> in Common), which the shared service host binds through <code>AddCommonRateLimiting(configuration)</code> (<code>ServiceHostBuilderExtensions.cs:110</code>).</li>
-          <li><strong>#1 constructor ceilings (services 6, controllers 8, handlers 7).</strong> Set in <code>ConstructorDependencyCountTests.cs:36,54,72</code>: <code>AuthenticationService</code> holds the service ceiling at 6 (<code>AuthenticationService.cs:26-32</code>), and one controller sits at 8 (<code>ShoppingCartsController.cs:53</code>); <code>ReviewsController</code> (<code>:57</code>) and <code>ProductVariantsController</code> (<code>:39</code>) now take 6 each, though the test&#39;s doc comment (<code>:38-41</code>) still names all three. The controller ceiling sits at the rubric&#39;s 8+ dependency red flag by recorded choice, which caps §1 at Implementation 8 the way the layered hybrid caps §5.</li>
+          <li><strong>#1 constructor ceilings (services 6, controllers 8, handlers 7).</strong> Set in <code>ConstructorDependencyCountTests.cs:36,54,74</code>: <code>AuthenticationService</code> holds the service ceiling at 6 (<code>AuthenticationService.cs:27-33</code>), and one controller sits at 8 (<code>ShoppingCartsController.cs:51</code>); <code>ReviewsController</code> (<code>:55</code>) and <code>ProductVariantsController</code> (<code>:39</code>) now take 6 each, though the test&#39;s doc comment (<code>:38-41</code>) still names all three. The controller ceiling sits at the rubric&#39;s 8+ dependency red flag by recorded choice, which caps §1 at Implementation 8 the way the layered hybrid caps §5.</li>
           <li><strong>#11 threat model: not maintained, by decision.</strong> No threat-model document is kept for Store, matching the Common backlog; §11 is scored on its other red flags, and a re-score does not add a threat-model item.</li>
           <li>[closed] <strong>#23 catalog trade-offs.</strong> Moot since Store #236: price sorts order by the lowest effective price (<code>StorefrontProductsSpecification.cs:104-109</code>), and search matches the name or the description (<code>:73</code>).</li>
           <li><strong>#24 server-only and inline rules</strong>: SKU uniqueness stays server-only (it needs the DB); the Profile-form password fields stay inline by design, in both consumers.</li>
           <li><strong>#24 full FluentValidation parity on the client: not adopted.</strong> All four create forms (<code>CategoryCreate</code>, <code>ProductCreate</code>, <code>CustomerCreate</code>, <code>InventoryItemCreate</code>) source their field rules from a DataAnnotations form model through Common&#39;s <code>ModelValidation</code> bridge, and the existing per-field parity is kept: email format (mirroring <code>CustomerEmailRules</code>&#39; algorithm) on CustomerCreate and CustomerDetail, and NewPassword min-length/128-cap plus confirm-match on the Profile change-password form (localized en + es keys). Full parity would duplicate the server rule set, so it caps section 24 at Implementation 8.</li>
-          <li>[closed] <strong>#19 silent cart initialization.</strong> Moot since Store #190: <code>CartStateService.InitializeAsync</code> is <code>RefreshAsync</code> (<code>CartStateService.cs:90-91</code>), which raises <code>OnChange</code> once the load completes (<code>:264-282</code>, contract at <code>ICartStateService.cs:59-61</code>), so initialization notifies; <code>CartStateServiceTests.cs:135</code> pins the single notification.</li>
+          <li>[closed] <strong>#19 silent cart initialization.</strong> Moot since Store #190: <code>CartStateService.InitializeAsync</code> is <code>RefreshAsync</code> (<code>CartStateService.cs:93-94</code>), which raises <code>OnChange</code> once the load completes (<code>:246-264</code>, contract at <code>ICartStateService.cs:59-61</code>), so initialization notifies; <code>CartStateServiceTests.cs:138</code> pins the single notification.</li>
           <li><strong><code>OrderDetail</code> without <code>[Authorize]</code></strong>: a recorded deliberate choice from the E2E gap review.</li>
-          <li><strong>S-Store-identity-13 guest private-link rotation: accepted risk</strong> (owner decision, 2026-12-04). Asking for a new private link, by order number and the email the order was placed with (<code>GuestOrdersController.cs:196</code>), replaces the guest order&#39;s access token and emails the new link (<code>SendGuestOrderLinkInternalCommandHandler.cs:14</code>), so the old link stops working at once. That is kept on purpose: a leaked link can always be killed. The cost is a nuisance: anyone who knows an order number and its email can force a re-send that retires the link in the owner&#39;s mail. It is bounded by the per-recipient guest mail cap, 3 per recipient per hour by default (<code>CheckoutRedirectSettings.cs:53</code>, checked at <code>GuestCheckoutThrottle.cs:59</code>); the link request consumes that budget before it schedules anything, and a request over the budget leaves the token as it is (<code>RequestGuestOrderLinkHandler.cs:47</code>). Do not re-propose without new evidence (an abuse report or a complaint).</li>
+          <li><strong>S-Store-identity-13 guest private-link rotation: accepted risk</strong> (owner decision, 2026-12-04). Asking for a new private link, by order number and the email the order was placed with (<code>GuestOrdersController.cs:201</code>), replaces the guest order&#39;s access token and emails the new link (<code>SendGuestOrderLinkInternalCommandHandler.cs:14</code>), so the old link stops working at once. That is kept on purpose: a leaked link can always be killed. The cost is a nuisance: anyone who knows an order number and its email can force a re-send that retires the link in the owner&#39;s mail. It is bounded by the per-recipient guest mail cap, 3 per recipient per hour by default (<code>CheckoutRedirectSettings.cs:53</code>, checked at <code>GuestCheckoutThrottle.cs:59</code>); the link request consumes that budget before it schedules anything, and a request over the budget leaves the token as it is (<code>RequestGuestOrderLinkHandler.cs:47</code>). Do not re-propose without new evidence (an abuse report or a complaint).</li>
           </ul>
           <h2 id="resolved">Resolved</h2>
           <div class="table-wrap"><table>
@@ -429,13 +438,13 @@
           <td>#1</td>
           <td>Controllers split by sub-resource</td>
           <td>M4 / I8</td>
-          <td><code>ReviewModerationController.cs:48</code>, <code>ReviewEligibilityController.cs:27</code>, <code>ProductAttributesController.cs:42</code>, <code>OrderFulfillmentController.cs:39</code>: same routes, verbs, authorization, cache, idempotency and <code>If-Match</code> attributes</td>
+          <td><code>ReviewModerationController.cs:48</code>, <code>ReviewEligibilityController.cs:28</code>, <code>ProductAttributesController.cs:43</code>, <code>OrderFulfillmentController.cs:39</code>: same routes, verbs, authorization, cache, idempotency and <code>If-Match</code> attributes</td>
           </tr>
           <tr>
           <td>#2</td>
           <td>Design Patterns</td>
           <td>M4 / I9</td>
-          <td>Factory→Result, state machine, saga, specification (<code>Order.cs:328</code>, transitions <code>:743-835</code>, <code>Orders/Saga/OrderCancelledSagaHandler.cs</code>)</td>
+          <td>Factory→Result, state machine, saga, specification (<code>Order.Lifecycle.cs:38</code>, transitions <code>Order.Payment.cs:41-125</code>, <code>Order.Fulfilment.cs:33-59</code>, <code>Orders/Saga/OrderCancelledSagaHandler.cs</code>)</td>
           </tr>
           <tr>
           <td>#3</td>
@@ -453,19 +462,19 @@
           <td>#7</td>
           <td>Database-per-service</td>
           <td>M4 / I8</td>
-          <td><code>Store_Catalog</code>/<code>Store_Sales</code>/<code>Store_Identity</code>, each with its own outbox (<code>infra/main.bicep:1259-1265</code>); the legacy <code>MMCAStore</code> DB is archived to a bacpac and absent from IaC (<code>:1243-1250</code>)</td>
+          <td><code>Store_Catalog</code>/<code>Store_Sales</code>/<code>Store_Identity</code>, each with its own outbox (<code>infra/main.bicep:1485-1491</code>); the legacy <code>MMCAStore</code> DB is archived to a bacpac and absent from IaC (<code>:1469-1476</code>)</td>
           </tr>
           <tr>
           <td>#8</td>
-          <td>Data Architecture</td>
-          <td>M4 / I9</td>
-          <td>Atomic conditional-UPDATE decrement (<code>InventoryAllocationService.cs:74-77</code>), CHECK backstop (<code>InventoryItemConfiguration.cs:57-59</code>), single-transaction checkout write phase (<code>CheckOutHandler.cs:106</code>), stale-version round trips answering 412 / 428 in Catalog and Sales (<code>StaleRowVersionConflictTests.cs:19,34</code>, <code>OrderTransitionConcurrencyTests.cs:24,46</code>), raw-<code>IQueryable</code> ban with an EMPTY allowlist (<code>RawQueryableConventionTests.cs:14</code> in <code>MMCA.Store.CI.slnf:53</code>); protect by keeping the decrement atomic and the CHECK in place</td>
+          <td>Race-safe stock writes and stale-version round trips</td>
+          <td>M4 / I8</td>
+          <td>Atomic conditional-UPDATE decrement (<code>InventoryAllocationService.cs:70-73</code>), CHECK backstop (<code>InventoryItemConfiguration.cs:57-59</code>), single-transaction checkout write phase (<code>CheckOutHandler.cs:105</code>), stale-version round trips answering 412 / 428 in Catalog and Sales (<code>StaleRowVersionConflictTests.cs:19,34</code>, <code>OrderTransitionConcurrencyTests.cs:24,46</code>), raw-<code>IQueryable</code> ban with an EMPTY allowlist (<code>RawQueryableConventionTests.cs:14</code> in <code>MMCA.Store.CI.slnf:53</code>); protect by keeping the decrement atomic and the CHECK in place</td>
           </tr>
           <tr>
           <td>#8</td>
           <td>Expand/contract migration guard</td>
-          <td>M4 / I9</td>
-          <td>Step in the required <code>build-and-test</code> job (<code>deploy.yml:471-523</code>, fail-closed at <code>:497-502</code>, job at <code>:280</code>), policy at <code>CONTRIBUTING.md:56</code></td>
+          <td>M4 / I8</td>
+          <td>Step in the required <code>build-and-test</code> job (<code>deploy.yml:537-589</code>, fail-closed at <code>:563-577</code>, job at <code>:320</code>), policy at <code>CONTRIBUTING.md:58</code></td>
           </tr>
           <tr>
           <td>#9</td>
@@ -477,7 +486,7 @@
           <td>#11</td>
           <td>Customers gRPC edge requires a user or service token</td>
           <td>M4 / I6</td>
-          <td><code>.RequireAuthorization(ServiceTokenDefaults.InternalCallerPolicy)</code> at <code>Identity.Service/Program.cs:150</code> (scheme <code>:86</code>), Sales <code>AddServiceTokenClient</code> at <code>Sales.Service/Program.cs:148</code>, Key Vault secret <code>Grpc--ServiceToken--SigningKey</code> at <code>infra/main.bicep:2121</code>, deploy fail-fast on a missing <code>GRPC_SERVICE_TOKEN_SIGNING_KEY</code> (<code>deploy.yml:1687-1690</code>), pinned by <code>CustomersGrpcAuthorizationTests.cs:26</code></td>
+          <td><code>.RequireAuthorization(ServiceTokenDefaults.InternalCallerPolicy)</code> at <code>Identity.Service/Program.cs:150</code> (scheme <code>:86</code>), Sales <code>AddServiceTokenClient</code> at <code>Sales.Service/Program.cs:162</code>, Key Vault secret <code>Grpc--ServiceToken--SigningKey</code> at <code>infra/main.bicep:2121</code>, deploy fail-fast on a missing <code>GRPC_SERVICE_TOKEN_SIGNING_KEY</code> (<code>deploy.yml:1687-1690</code>), pinned by <code>CustomersGrpcAuthorizationTests.cs:26</code></td>
           </tr>
           <tr>
           <td>#11</td>
@@ -489,13 +498,13 @@
           <td>#11</td>
           <td>UI host hardening taken from Common</td>
           <td>M4 / I6</td>
-          <td>Common&#39;s <code>AddMmcaBlazorWebHost</code> and <code>UseMmcaBlazorWebPipeline</code> (<code>UI.Web/Program.cs:30,92</code>); host-wiring facts in <code>UiHostHardeningTests.cs:21-22</code> on Common&#39;s <code>UiHostHardeningTestsBase</code> (rate limiter and <code>BoundedCircuitHandler</code>); <code>/hubs</code> exempt by declaration (Common <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:80</code>); ADR-088</td>
+          <td>Common&#39;s <code>AddMmcaBlazorWebHost</code> and <code>UseMmcaBlazorWebPipeline</code> (<code>UI.Web/Program.cs:30,86</code>); host-wiring facts in <code>UiHostHardeningTests.cs:21-22</code> on Common&#39;s <code>UiHostHardeningTestsBase</code> (rate limiter and <code>BoundedCircuitHandler</code>); <code>/hubs</code> exempt by declaration (Common <code>MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:80</code>); ADR-088</td>
           </tr>
           <tr>
           <td>#11</td>
           <td>Stripe signing secret kept off stderr</td>
           <td>M4 / I6</td>
-          <td>The secret goes only to the secret store; the Critical log names the endpoint id (<code>StripeWebhookRegistrationService.cs:249</code>)</td>
+          <td>The secret goes only to the secret store; the Critical log names the endpoint id (<code>StripeWebhookRegistrationService.cs:245</code>)</td>
           </tr>
           <tr>
           <td>#11</td>
@@ -504,16 +513,28 @@
           <td>Common&#39;s per-IP throttle on the inherited <code>AuthControllerBase.LoginAsync</code>/<code>RegisterAsync</code></td>
           </tr>
           <tr>
+          <td>#11</td>
+          <td>Background-hop origin signing</td>
+          <td>M4 / I6</td>
+          <td>The identity restored by broker messages, outbox rows and internal-command rows is signed and enforced (<code>infra/main.bicep:2174-2186</code>), key created once by <code>deploy.yml:1894</code>, pinned by <code>Governance/Deployment/BackgroundHopDeploymentTests.cs:28</code>; enforcement is read from configuration, not observed at runtime</td>
+          </tr>
+          <tr>
+          <td>#11</td>
+          <td>Request and row-scope authorization declarations</td>
+          <td>M4 / I6</td>
+          <td>Every command and query declares a permission or a reasoned opt-out (<code>Api/RequestAuthorizationDeclarationTests.cs:24</code>, floor of 74 requests, 9 reviewed framework requests); every entity controller declares its read scope (<code>Api/EntityReadScopeDeclarationTests.cs:32</code>, floor of 6 controllers, 2 reviewed exceptions)</td>
+          </tr>
+          <tr>
           <td>#12</td>
           <td>Batched bulk-inventory existence check</td>
           <td>M3 / I8</td>
-          <td>One <code>GetExistingIdsAsync</code> round trip (<code>Sales.Application/Inventory/UseCases/BulkSet/BulkSetInventoryHandler.cs:37-40</code>, rationale <code>:32-36</code>); <code>GetUnitPricesAsync</code> is not reusable because it drops variants whose <code>Price</code> is null</td>
+          <td>One <code>GetExistingIdsAsync</code> round trip (<code>Sales.Application/Inventory/UseCases/BulkSet/BulkSetInventoryHandler.cs:50-53</code>, rationale <code>:45-49</code>); <code>GetUnitPricesAsync</code> is not reusable because it drops variants whose <code>Price</code> is null</td>
           </tr>
           <tr>
           <td>#12</td>
           <td>Output cache shared across replicas</td>
           <td>M3 / I8</td>
-          <td>Catalog sets <code>UseRedisOutputCaching = true</code> on its service host (<code>Catalog.Service/Program.cs:53</code>), so Common&#39;s host calls <code>AddRedisOutputCaching</code> (<code>MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:91-93</code>), which registers the Redis output-cache store (<code>MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:103</code>, <code>:111</code>), so tag eviction reaches every replica (ADR-040 amendment)</td>
+          <td>Catalog sets <code>UseRedisOutputCaching = true</code> on its service host (<code>Catalog.Service/Program.cs:54</code>), so Common&#39;s host calls <code>AddRedisOutputCaching</code> (<code>MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:91-93</code>), which registers the Redis output-cache store (<code>MMCA.Common.Aspire/Caching/RedisCachingExtensions.cs:112</code>, <code>:124</code>), so tag eviction reaches every replica (ADR-040 amendment)</td>
           </tr>
           <tr>
           <td>#12</td>
@@ -561,37 +582,43 @@
           <td>#12</td>
           <td>Projected order-line count</td>
           <td>M3 / I8</td>
-          <td><code>Order.LineCount</code> (<code>Order.cs:206</code>, maintained at <code>:427</code>), <code>OrderConfiguration.cs:133</code>, <code>OrderDTO.cs:93</code>, <code>20260831011924_AddOrderLineCount.cs</code>; the grid&#39;s Items column now shows the sibling <code>Order.UnitCount</code> (<code>Order.cs:219</code>, set at <code>:428</code>; <code>OrderList.razor:135</code>, rationale <code>:131</code>)</td>
+          <td><code>Order.LineCount</code> (<code>Order.cs:205</code>, maintained at <code>Order.Lifecycle.cs:138</code>), <code>OrderConfiguration.cs:134</code>, <code>OrderDTO.cs:93</code>, <code>20260831011924_AddOrderLineCount.cs</code>; the grid&#39;s Items column now shows the sibling <code>Order.UnitCount</code> (<code>Order.cs:219</code>, set at <code>Order.Lifecycle.cs:139</code>; <code>OrderList.razor:135</code>, rationale <code>:131</code>)</td>
+          </tr>
+          <tr>
+          <td>#12</td>
+          <td>Cached best sellers and payment-intent index</td>
+          <td>M3 / I8</td>
+          <td>Five-minute Redis-backed output cache (<code>Sales.Service/Program.cs:77,84-85</code>, applied at <code>BestSellersController.cs:38</code>); filtered index on <code>Order.StripePaymentIntentId</code> for the refund and dispute webhooks (<code>OrderConfiguration.cs:254-255</code>, migration <code>20261218010730_AddOrderStripePaymentIntentIndex.cs</code>)</td>
           </tr>
           <tr>
           <td>#13</td>
           <td>Observability &amp; Operability</td>
           <td>M4 / I9</td>
-          <td><code>ObservabilityConventionTests.cs:7,13</code> pairs every <code>sloAlertSpecs</code> key with an <code>infra/OPERATIONS.md</code> section; workbook <code>main.bicep:1033</code></td>
+          <td><code>ObservabilityConventionTests.cs:7,13</code> pairs every <code>sloAlertSpecs</code> key with an <code>infra/OPERATIONS.md</code> section; workbook <code>main.bicep:1257</code></td>
           </tr>
           <tr>
           <td>#14</td>
           <td>Testability &amp; Test Strategy</td>
           <td>M4 / I9</td>
-          <td>Self-filtered line floor 51.6 (<code>deploy.yml:387-416</code>) and Application-layer branch floor 72.8 with a 3-assembly vacuity guard (<code>:418-450</code>, Store #168 <code>af66b959</code>); real-SQL integration tier (money paths, GDPR, refresh rotation, contract guards, <code>[Idempotent]</code> replay) on <code>SqlServerIntegrationTestFixtureBase</code>; <code>cross-service-freshness</code> recency gate</td>
+          <td>Self-filtered line floor 51.6 (<code>deploy.yml:441-470</code>) and Application-layer branch floor 72.8 with a 3-assembly vacuity guard (<code>:472-503</code>, Store #168 <code>af66b959</code>); real-SQL integration tier (money paths, GDPR, refresh rotation, contract guards, <code>[Idempotent]</code> replay) on <code>SqlServerIntegrationTestFixtureBase</code>; <code>cross-service-freshness</code> recency gate</td>
           </tr>
           <tr>
           <td>#15</td>
           <td>Global <code>NoWarn</code> rationale</td>
           <td>M4 / I8</td>
-          <td>Every global code documented (<code>Directory.Build.props:54-68</code>), RMG020 scoped to <code>.Application</code> (<code>:105-113</code>), test-tier group centralized (<code>:95-102</code>, <code>:115-135</code>)</td>
+          <td>Every global code documented (<code>Directory.Build.props:54-68</code>), RMG020 scoped to <code>.Application</code> (<code>:106-114</code>), test-tier group centralized (<code>:96-103</code>, <code>:116-136</code>)</td>
           </tr>
           <tr>
           <td>#15</td>
           <td>Audit suppressions current</td>
           <td>M4 / I8</td>
-          <td><code>NuGetAudit</code> / <code>NuGetAuditMode=all</code> at <code>Directory.Build.props:80-81</code>, the accept-an-advisory procedure at <code>:74-79</code>; no advisory is suppressed today (no <code>NuGetAuditSuppress</code> item, and no ImageSharp package is referenced); MAUI vulnerability audit weekly (<code>maui-audit.yml:37</code>, <code>:118</code>)</td>
+          <td><code>NuGetAudit</code> / <code>NuGetAuditMode=all</code> at <code>Directory.Build.props:81-82</code>, the accept-an-advisory procedure at <code>:75-80</code>; no advisory is suppressed today (no <code>NuGetAuditSuppress</code> item, and no ImageSharp package is referenced); MAUI vulnerability audit weekly (<code>maui-audit.yml:37</code>, <code>:121</code>)</td>
           </tr>
           <tr>
           <td>#15</td>
           <td>Checkout decomposition</td>
           <td>M4 / I8</td>
-          <td><code>CheckOutHandler.HandleAsync</code> is 68 lines (<code>CheckOutHandler.cs:53-120</code>); reads in <code>CheckOutPreflight.cs:33</code>, deadline arming in <code>CheckOutDeadlineScheduler.cs:31</code>; 7 constructor dependencies</td>
+          <td><code>CheckOutHandler.HandleAsync</code> is 66 lines (<code>CheckOutHandler.cs:54-119</code>); reads in <code>CheckOutPreflight.cs:34</code>, deadline arming in <code>CheckOutDeadlineScheduler.cs:31</code>; 7 constructor dependencies</td>
           </tr>
           <tr>
           <td>#15, #17, #34</td>
@@ -621,13 +648,13 @@
           <td>#19</td>
           <td>Drawer state through the notify path</td>
           <td>M4 / I8</td>
-          <td><code>ICartStateService.cs:57</code>, <code>:118-124</code>; <code>CartStateService.cs:83</code>, <code>:377-395</code>; <code>CartDrawer.razor:5</code></td>
+          <td><code>ICartStateService.cs:57</code>, <code>:118-124</code>; <code>CartStateService.cs:86</code>, <code>:347-369</code>; <code>CartDrawer.razor:5</code></td>
           </tr>
           <tr>
           <td>#19</td>
           <td>Superseded-load guard</td>
           <td>M4 / I8</td>
-          <td>All seven detail pages on Common&#39;s <code>DetailPageBase</code> load guard (<code>BeginLoad</code>/<code>CompleteLoad</code>, <code>DetailPageBase.cs:34,48</code>) incl. <code>CategoryDetail.razor.cs:81</code>, <code>CustomerDetail.razor.cs:83</code>, <code>InventoryItemDetail.razor.cs:67</code>, plus <code>UserDetail.razor.cs:80,89</code></td>
+          <td>All eight detail pages on Common&#39;s <code>DetailPageBase</code> load guard (<code>BeginLoad</code>/<code>CompleteLoad</code>, <code>DetailPageBase.cs:34,48</code>) incl. <code>CategoryDetail.razor.cs:81</code>, <code>CustomerDetail.razor.cs:83</code>, <code>InventoryItemDetail.razor.cs:67</code>, plus <code>UserDetail.razor.cs:80,89</code></td>
           </tr>
           <tr>
           <td>#19</td>
@@ -639,7 +666,7 @@
           <td>#20</td>
           <td>Inline-style sweep</td>
           <td>M4 / I8</td>
-          <td>Zero <code>Style=</code>/<code>CellStyle=</code> in razor; global classes in <code>store.css</code> and Common&#39;s <code>MMCA.Common.UI/wwwroot/app.css</code> (<code>.grid-cell-actions</code> at <code>:452</code>; MudBlazor-rendered markup carries no isolation scope); pinned by <code>CategoryListTests.cs:145</code></td>
+          <td>Zero <code>Style=</code>/<code>CellStyle=</code> in razor; global classes in <code>store.css</code> and Common&#39;s <code>MMCA.Common.UI/wwwroot/app.css</code> (<code>.grid-cell-actions</code> at <code>:471</code>; MudBlazor-rendered markup carries no isolation scope); pinned by <code>CategoryListTests.cs:142</code></td>
           </tr>
           <tr>
           <td>#20</td>
@@ -669,7 +696,13 @@
           <td>#23</td>
           <td>Front-End Performance</td>
           <td>M4 / I8</td>
-          <td>Server-paged <code>CatalogBrowse</code> (<code>GetPagedAsync</code> + bounded <code>MobileInfiniteScrollList</code>), batch variant lookup (<code>CartStateService.cs:455-469</code>), hard CWV budgets (<code>WebVitalsTests.cs:73,105,124</code>, asserted by Common <code>WebVitalsCollector.cs:137</code>)</td>
+          <td>Server-paged <code>CatalogBrowse</code> (<code>GetPagedAsync</code> + bounded <code>MobileInfiniteScrollList</code>), batch variant lookup (<code>CartStateService.cs:419-433</code>), hard CWV budgets (<code>WebVitalsTests.cs:73,105,124</code>, asserted by Common <code>WebVitalsCollector.cs:137</code>)</td>
+          </tr>
+          <tr>
+          <td>#23</td>
+          <td>Image cache survives product edits; cart quote runs alongside enrichment</td>
+          <td>M4 / I8</td>
+          <td>Image blobs carry their own cache tag (<code>Catalog.Service/Program.cs:68-71</code>), evicted by image upload and delete (<code>ProductImagesController.cs:133,152</code>) and by product delete (<code>ProductsController.cs:149</code>); the quote request runs alongside the enrichment (<code>CartStateService.Quote.cs:34-38</code>)</td>
           </tr>
           <tr>
           <td>#24</td>
@@ -705,19 +738,19 @@
           <td>#10</td>
           <td>Broker error-queue alert and runbook</td>
           <td>M3 / I8</td>
-          <td>The broker dead-letter alert (<code>infra/main.bicep:554-578</code>), runbook <code>infra/OPERATIONS.md:182</code>, five consumer flows in the outbox runbook (<code>:171</code>, Store #213); <code>[EventName]</code> required by <code>Contracts/EventConventionTests.cs:3</code></td>
+          <td>The broker dead-letter alert (<code>infra/main.bicep:577-619</code>), runbook <code>infra/OPERATIONS.md:187</code>, five consumer flows in the outbox runbook (<code>:176</code>, Store #213); <code>[EventName]</code> required by <code>Contracts/EventConventionTests.cs:3</code></td>
           </tr>
           <tr>
           <td>#15</td>
           <td>MAUI head compiled weekly</td>
           <td>M4 / I8</td>
-          <td><code>.github/workflows/maui-audit.yml:207</code> (Release, analyzers, TWAE; Sunday cron <code>:37</code>; Store #213); detection only, the scheduled run passes</td>
+          <td><code>.github/workflows/maui-audit.yml:216</code> (Release, analyzers, TWAE; Sunday cron <code>:37</code>; Store #213); detection only, the scheduled run passes</td>
           </tr>
           <tr>
           <td>#17</td>
           <td>Rollback reports what it did</td>
           <td>M4 / I8</td>
-          <td>Per-app outcome and counted summary at <code>deploy.yml:2185,2193</code>, comment at <code>:2150-2157</code> (Store #213)</td>
+          <td>Per-app outcome and counted summary at <code>deploy.yml:2228,2236</code>, comment at <code>:2193-2200</code> (Store #213)</td>
           </tr>
           <tr>
           <td>#22</td>
@@ -729,7 +762,7 @@
           <td>#23</td>
           <td>Pinned EFIGS ICU shard</td>
           <td>M4 / I8</td>
-          <td><code>MMCA.Store.UI.Web.Client.csproj:17</code> (<code>BlazorIcuDataFileName</code>; Store #213)</td>
+          <td><code>MMCA.Store.UI.Web.Client.csproj:19</code> (<code>BlazorIcuDataFileName</code>; Store #213)</td>
           </tr>
           <tr>
           <td>#25</td>
@@ -747,19 +780,19 @@
           <td>#27</td>
           <td>Culture-aware money formatting</td>
           <td>M4 / I8</td>
-          <td>Common&#39;s <code>MMCA.Common.UI/Extensions/MoneyExtensions.cs:54,90</code> (<code>CurrentCulture</code>), currency symbol at <code>:71-76</code>, pin at <code>Directory.Packages.props:50</code> (<code>MMCA.Common.UI</code> 1.318.0)</td>
+          <td>Common&#39;s <code>MMCA.Common.UI/Extensions/MoneyExtensions.cs:54,90</code> (<code>CurrentCulture</code>), currency symbol at <code>:71-76</code>, pin at <code>Directory.Packages.props:50</code> (<code>MMCA.Common.UI</code> 1.346.0)</td>
           </tr>
           <tr>
           <td>#27</td>
           <td>Literal sweep and pseudo-localization</td>
           <td>M4 / I8</td>
-          <td><code>LocalizedTextConventionTests.cs:14</code>, <code>TranslationCompletenessTests.cs:13</code>, <code>PseudoLocalizationTests.cs:41</code></td>
+          <td><code>LocalizedTextConventionTests.cs:14</code>, <code>TranslationCompletenessTests.cs:13</code>, <code>PseudoLocalizationTests.cs:43</code></td>
           </tr>
           <tr>
           <td>#28</td>
           <td>Front-End Testing &amp; Quality</td>
           <td>M4 / I8</td>
-          <td>E2E + axe deploy gate; bUnit 364 facts across 47 files</td>
+          <td>E2E + axe deploy gate; bUnit 490 <code>[Fact]</code>s across 77 files</td>
           </tr>
           <tr>
           <td>#29</td>
@@ -771,13 +804,13 @@
           <td>#29</td>
           <td>DR drill targets the live databases</td>
           <td>M4 / I9</td>
-          <td>ISO-week rotation across <code>Store_Catalog</code>/<code>Store_Sales</code>/<code>Store_Identity</code> (<code>MMCAStore</code> by dispatch only), 60-min timeout, <code>skip_freshness_gates</code> break-glass with mandatory justification on the four freshness gates (dr, load, cross-service, cross-browser; <code>deploy.yml:29-39</code>); each live DB dispatch-drilled PASS (3.6 / 2.1 / 1.3 min)</td>
+          <td>ISO-week rotation across <code>Store_Catalog</code>/<code>Store_Sales</code>/<code>Store_Identity</code> (the retired <code>MMCAStore</code> is not a choice, <code>dr-drill.yml:24-26</code>), 60-min timeout, <code>skip_freshness_gates</code> break-glass with mandatory justification on the four freshness gates (dr, load, cross-service, cross-browser; <code>deploy.yml:32-42</code>); each live DB dispatch-drilled PASS (3.6 / 2.1 / 1.3 min)</td>
           </tr>
           <tr>
           <td>#30</td>
           <td>Personal-data inventory with lawful basis</td>
           <td>M4 / I8</td>
-          <td><code>PRIVACY.md:121-125</code> (section 12: purpose, lawful basis and retention per <code>[Pii]</code> member), checked by <code>Privacy/PiiInventoryTests.cs:13</code> in the architecture tier</td>
+          <td><code>PRIVACY.md:123-127</code> (section 12: purpose, lawful basis and retention per <code>[Pii]</code> member), checked by <code>Privacy/PiiInventoryTests.cs:13</code> in the architecture tier</td>
           </tr>
           <tr>
           <td>#31</td>
@@ -801,7 +834,7 @@
           <td>#33</td>
           <td>Service Bus emulator tier authoritative</td>
           <td>M4 / I8</td>
-          <td>No <code>continue-on-error</code> on <code>servicebus-emulator-smoke</code> (<code>cross-service-tests.yml:146</code>, do-not-re-add note <code>:138</code>); same-run check <code>deploy.yml:1176</code> in the <code>cross-service-freshness</code> step (<code>:1158</code>)</td>
+          <td>No <code>continue-on-error</code> on <code>servicebus-emulator-smoke</code> (<code>cross-service-tests.yml:168</code>, do-not-re-add note <code>:160</code>); same-run check <code>deploy.yml:1176</code> in the <code>cross-service-freshness</code> step (<code>:1158</code>)</td>
           </tr>
           <tr>
           <td>#33</td>
@@ -813,7 +846,7 @@
           <td>#34</td>
           <td>Architecture Governance &amp; Docs</td>
           <td>M4 / I9</td>
-          <td>76 fitness-test classes under <code>Tests/Architecture/MMCA.Store.Architecture.Tests/</code> (78 <code>.cs</code> files with the map and <code>GlobalUsings.cs</code>), including <code>Governance/SubstitutabilityTests.cs:14</code>, <code>Privacy/PiiInventoryTests.cs:13</code> and the two <code>Api/</code> navigation contract gates (Store #304); framework-wide fitness figures at <code>MMCA.Common/FACTS.md:97</code>; the single per-repo ledger</td>
+          <td>90 fitness-test classes under <code>Tests/Architecture/MMCA.Store.Architecture.Tests/</code> (92 <code>.cs</code> files with the map and <code>GlobalUsings.cs</code>), including <code>Governance/SubstitutabilityTests.cs:14</code>, <code>Privacy/PiiInventoryTests.cs:13</code> and the two <code>Api/</code> navigation contract gates (Store #304); framework-wide fitness figures at <code>MMCA.Common/FACTS.md:97</code>; the single per-repo ledger</td>
           </tr>
           <tr>
           <td>-</td>
