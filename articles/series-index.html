@@ -206,7 +206,8 @@
           </ul>
           <h2 id="data-and-persistence">Data and persistence</h2>
           <p>How the data layer is built so a module owns its own database, and even its own storage engine, and can
-          become its own service later without a rewrite.</p>
+          become its own service later without a rewrite, plus the stored bytes and columns it guards: managed file
+          storage with untrusted-upload handling, and PII columns encrypted at rest.</p>
           <ul>
           <li>10 · <a href="database-per-service.html">Database-per-service inside a monolith (and why)</a></li>
           <li>11 · <a href="polyglot-persistence.html">One entity model, four databases: polyglot persistence behind a single attribute</a></li>
@@ -214,12 +215,14 @@
           <li>13 · <a href="optimistic-concurrency-rowversion.html">Optimistic concurrency with a required If-Match: RowVersion from the database to a 412</a></li>
           <li>14 · <a href="self-ordering-modules.html">Self-ordering modules: discovered, Kahn-ordered, and extractable</a></li>
           <li>15 · <a href="event-schema-versioning.html">Event-schema versioning: never silently reshape an event</a></li>
+          <li>43 · <a href="managed-file-storage-avatars.html">Managed file storage: uploads you don&#39;t have to trust</a></li>
+          <li>46 · <a href="field-level-encryption-ef-core.html">Field-Level Encryption in EF Core: AES-GCM for PII Columns</a></li>
           </ul>
           <h2 id="auth-the-api-edge-and-cross-cutting">Auth, the API edge, and cross-cutting</h2>
           <p>The concerns that sit across every module: authentication between services, authorization (by role, by
           permission, and by row ownership), password storage, safe retries, caching, error contracts,
           notifications, DTO mapping, browser session auth, the generic REST surface, defending the edge,
-          encrypting PII columns at rest, the hardened response headers every host stamps, the optional
+          provable HTTP API versioning, the hardened response headers every host stamps, the optional
           second factor, email-confirmation gate, stored permission grants, Terms of Service acceptance and
           password reset that complete the identity story, and the borrowed and machine identities: read-only
           view-as support access and OAuth client credentials.</p>
@@ -239,7 +242,7 @@
           <li>28 · <a href="generic-entity-controllers.html">Generic entity controllers and the dynamic query contract (ADR-034)</a></li>
           <li>29 · <a href="resource-ownership-authorization.html">Resource-ownership authorization: which rows you may touch, not just which actions</a></li>
           <li>30 · <a href="rate-limiting-brute-force-protection.html">Defending the API edge: three controls that cover the whole surface</a></li>
-          <li>46 · <a href="field-level-encryption-ef-core.html">Field-Level Encryption in EF Core: AES-GCM for PII Columns</a></li>
+          <li>44 · <a href="http-api-versioning.html">HTTP API versioning, proven not just claimed</a></li>
           <li>47 · <a href="security-headers-csp-blazor.html">Security Headers and CSP for Blazor: One Middleware, Every Host</a></li>
           <li>52 · <a href="identity-completions.html">Finishing Identity: Second Factor, Email Confirmation and Stored Permission Grants</a></li>
           <li>54 · <a href="borrowed-and-machine-identities.html">Borrowed and Machine Identities: Read-Only View-As and OAuth Client Credentials</a></li>
@@ -264,10 +267,8 @@
           <p>The evidence that the patterns hold (fitness functions, the test pyramid, the erasure pathway), the
           reusable Blazor UI framework and the internationalization and theming that ride on it, the hands-on
           path from <code>dotnet new mmca-app</code> to your first module, your first fitness test, and the two real apps
-          that run on all of it, the
-          device-capability layer that lets one Blazor UI run in a browser and inside a native phone app, and two
-          later additions that round out the framework surface: managed file storage with untrusted-upload
-          handling, and provable HTTP API versioning.</p>
+          that run on all of it, and the
+          device-capability layer that lets one Blazor UI run in a browser and inside a native phone app.</p>
           <ul>
           <li>34 · <a href="architecture-fitness-functions.html">Architecture fitness functions: rules that fail the build, not a wiki page</a></li>
           <li>35 · <a href="test-pyramid.html">The test pyramid, not the ice-cream cone: 15,000 fast tests, zero Docker</a></li>
@@ -278,8 +279,6 @@
           <li>40 · <a href="write-your-first-fitness-test.html">Write your first architecture fitness test</a></li>
           <li>41 · <a href="two-real-apps-case-study.html">Two real apps on one framework: a conference platform and a store</a></li>
           <li>42 · <a href="device-capability-abstraction.html">One Blazor UI, two hosts: a device-capability layer that stays resolvable everywhere</a></li>
-          <li>43 · <a href="managed-file-storage-avatars.html">Managed file storage: uploads you don&#39;t have to trust</a></li>
-          <li>44 · <a href="http-api-versioning.html">HTTP API versioning, proven not just claimed</a></li>
           </ul>
           <h2 id="where-to-go-next">Where to go next</h2>
           <p>If you are evaluating the framework, read 01 then 03 then 41: the thesis, the rubric, and the proof. If

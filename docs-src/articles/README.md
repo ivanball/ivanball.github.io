@@ -79,4 +79,4 @@ observability, 49 the appended 2026-07-25 addition: saga compensation and the re
 50-52 the appended 2026-09-19 additions: the governed LLM boundary (ADR-120/111), durable
 internal commands (ADR-114/121), and the identity completions (ADR-116), 53 the appended 2026-10-29 addition: the cloud-neutral core with vendor adapter
 packages (ADR-134), 54-56 the appended 2026-11-25 additions: borrowed and machine identities (ADR-137/140), the
-app as an MCP server (ADR-138), and outbound webhooks (ADR-142), 57 is the index hub; the hub's reading-order groups slot 45-56 back into their logical clusters). Every article's "Next in the series" footer points to the next number.
+app as an MCP server (ADR-138), and outbound webhooks (ADR-142), 57 is the index hub; the hub's reading-order groups slot 43, 44 and 45-56 back into their logical clusters by each file's header Group). Every article's "Next in the series" footer points to the next number.

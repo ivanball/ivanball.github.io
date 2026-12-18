@@ -197,7 +197,7 @@ MMCA.Common is not a toy. Two deployed apps are built on it:
 - **MMCA.Store**, an e-commerce app with Catalog, Sales, and Identity modules and Stripe integration.
 
 Both run on the same framework version, swept in lockstep when the framework releases. The test suite
-is more than **12,000 fast tests** per target framework in a correct pyramid with no Docker or database
+is more than **15,000 fast tests** per target framework in a correct pyramid with no Docker or database
 dependency, held above an 11,250-test zero-discovery floor on each framework leg by CI, so the inner
 loop stays quick and a filter regression that silently drops tests fails the build.
 
@@ -274,14 +274,7 @@ section of `MMCA.Common/AGENTS.md`), `IMessageBus` (`Application/Messaging/IMess
 outbox processor publishes through (`Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:26,107`),
 selected by `MessageBus:Provider` (`Infrastructure/Messaging/BrokerMessageBus.cs:15`), and both
 `InProcessMessageBus` (`Infrastructure/Messaging/InProcessMessageBus.cs:18`) and `BrokerMessageBus` (`:46`) exist.
-The fast-test figure is "more than 12,000 per target framework", and the zero-discovery floor is 11,250 on each
-framework leg (`--minimum-expected-tests 11250`, `MMCA.Common/.github/workflows/ci.yml:193`); the suite size is the
-CI comment's measured 12579 on net10.0 and 25161 across both frameworks (`ci.yml:178-179`, a local measurement
-dated 2026-11-22, not a CI run summary), and `MMCA.Common/.github/workflows/release.yml:150` keeps a 22500 floor for
-its combined two-framework run. The 2026-12-11 audit marked the 12,000 figure UNVERIFIABLE and it stays as written:
-the `ci.yml:178` comment puts the floor about 10 percent under the measured suite (11250 is 89.4 percent of 12579,
-consistent), while the CI section of `MMCA.Common/AGENTS.md:28` says about 5 percent under, which would imply about
-11,850; no CI run summary was read, so re-read before publishing. The lockstep pins read 1.344.0 (below).
+The fast-test figure is "more than 15,000 per target framework" (re-set 2026-12-18 from 12,000), matching Article 35, which owns it: about 15,440 tests per framework leg (15,444 `net11.0` and 15,441 `net10.0`) in the `build-and-test` jobs of Common's CI run 48659996745 (`test-pyramid.md:30,31`; `_ledger.md:31`). The zero-discovery floor is 11,250 on each framework leg (`--minimum-expected-tests 11250`, `MMCA.Common/.github/workflows/ci.yml:193`). The lockstep pins read 1.344.0 (below).
 The two-axis scores are the current indices in the canonical `Website/docs-src/governance/common-ArchitectureScorecard.md`
 (Maturity `:9`, Implementation `:10`), evidence dated 2026-12-08 at v1.341.0 (`:5`). The article keeps its
 deliberate framing (scored against the original committed snapshot, then fixed, then re-scored): category 1 SOLID
