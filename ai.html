@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
+  <title>How I build with AI agents · Ivan Ball-llovera</title>
+  <meta name="description" content="How Ivan Ball-llovera ships enterprise .NET with AI agents under guardrails: hooks that refuse unsafe actions, briefs a subagent can execute, a verification ladder, and real excerpts from the harness.">
+  <link rel="canonical" href="https://ivanball.github.io/ai.html">
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Ivan Ball-llovera">
+  <meta property="og:title" content="How I build with AI agents · Ivan Ball-llovera">
+  <meta property="og:description" content="Agents write most of the code. The architect's job is the system that makes their output trustworthy: hooks, briefs, verifiers, and gates, with real excerpts.">
+  <meta property="og:url" content="https://ivanball.github.io/ai.html">
+  <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
+  <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
+  <meta property="og:locale" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="How I build with AI agents · Ivan Ball-llovera">
+  <meta name="twitter:description" content="Agents write most of the code. The architect's job is the system that makes their output trustworthy: hooks, briefs, verifiers, and gates, with real excerpts.">
+  <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "How I build with AI agents",
+    "url": "https://ivanball.github.io/ai.html",
+    "author": {
+      "@type": "Person",
+      "name": "Ivan Ball-llovera",
+      "jobTitle": "Principal Software Architect",
+      "url": "https://ivanball.github.io/"
+    },
+    "about": ["Agentic AI Engineering", "Claude Code", "AI-assisted software delivery", "Software architecture governance"]
+  }
+  </script>
+  <!-- BEGIN head-assets -->
+  <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
+  <link rel="preload" href="assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/jetbrains-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <script defer src="assets/js/main.js"></script>
+  <script defer src="assets/js/search.js"></script>
+  <script defer src="assets/js/analytics.js"></script>
+  <!-- END head-assets -->
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <!-- BEGIN site-header -->
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="index.html">
+        <span class="brand-mark" aria-hidden="true">IB</span>
+        <span>Ivan Ball-llovera</span>
+      </a>
+      <nav aria-label="Primary">
+        <ul class="nav-links" id="nav-links">
+          <li><a href="index.html">Home</a></li>
+          <li><a href="resume.html">Résumé</a></li>
+          <li><a href="platform.html">Platform</a></li>
+          <li><a href="ai.html" aria-current="page">AI</a></li>
+          <li><a href="docs/index.html">Reference</a></li>
+          <li><a href="writing.html">Writing</a></li>
+          <li><a href="speaking.html">Speaking</a></li>
+          <li><a href="contact.html">Contact</a></li>
+        </ul>
+      </nav>
+      <div class="nav-tools">
+        <button class="icon-btn search-open" type="button" aria-label="Search the site" data-search-open>
+          <span aria-hidden="true">⌕</span>
+        </button>
+        <button class="icon-btn theme-toggle" type="button" aria-label="Switch color theme">
+          <span class="sun" aria-hidden="true">☀</span><span class="moon" aria-hidden="true">☾</span>
+        </button>
+        <button class="icon-btn nav-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="nav-links">☰</button>
+      </div>
+    </div>
+  </header>
+  <dialog class="search-dialog" id="site-search" aria-label="Search this site">
+    <form class="search-box" method="dialog" role="search">
+      <span class="search-icon" aria-hidden="true">⌕</span>
+      <input class="search-input" type="search" id="site-search-input" placeholder="Search ADRs, guides, chapters, articles…"
+             autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+             aria-controls="site-search-results" aria-describedby="site-search-status">
+      <button class="btn btn--ghost search-close" type="button" data-search-close>Esc</button>
+    </form>
+    <p class="search-status" id="site-search-status" role="status" aria-live="polite"></p>
+    <ul class="search-results" id="site-search-results"></ul>
+    <p class="search-foot">
+      <span><kbd>↑</kbd><kbd>↓</kbd> to navigate</span>
+      <span><kbd>Enter</kbd> to open</span>
+      <span><kbd>"…"</kbd> all these words</span>
+      <span><kbd>AND</kbd><kbd>OR</kbd> to combine</span>
+    </p>
+  </dialog>
+  <!-- END site-header -->
+
+  <main id="main">
+    <div class="page-head">
+      <div class="container">
+        <p class="eyebrow">AI delivery</p>
+        <h1>How I build with AI agents</h1>
+        <p class="lede">AI agents write most of my code now. The architect's job did not get smaller; it moved. It is now the system that makes agent output trustworthy: rules the agent cannot talk its way around, briefs it can actually execute, and checks that run before anything ships. This page shows that system, with real excerpts.</p>
+        <div class="btn-row">
+          <a class="btn btn--primary" href="https://cleavestack.com/start/" target="_blank" rel="noopener">Bring this to your team ↗</a>
+          <a class="btn btn--ghost" href="platform.html">See what it governs</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Figures are hand-maintained (they describe the private harness, which the build
+         cannot read). Recount when the harness changes: hooks exclude the shared library
+         and the test runner; workflows count the .js files. As of December 2026. -->
+    <section class="section section--alt" style="padding-top:2.5rem;padding-bottom:2.5rem">
+      <div class="container">
+        <div class="stats">
+          <div class="stat"><div class="num">16</div><div class="label">Enforcement hooks on every agent action</div></div>
+          <div class="stat"><div class="num">139</div><div class="label">Regression tests for those hooks</div></div>
+          <div class="stat"><div class="num">11</div><div class="label">Orchestrated multi-agent workflows</div></div>
+          <div class="stat"><div class="num">15,000+</div><div class="label">Framework tests per CI run</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- The principle -->
+    <section class="section">
+      <div class="container split">
+        <div class="split-head">
+          <div class="section-head">
+            <p class="eyebrow">The principle</p>
+            <h2>Generation is cheap. Belief is expensive.</h2>
+          </div>
+        </div>
+        <div class="prose">
+          <p>An agent produces a plausible diff in seconds. What sets the real wall clock is how long it takes to <em>believe</em> that diff. So every rule in this system exists to lower the cost of trusting agent output, and the first move is to sort every deliverable into one of three classes:</p>
+          <dl class="deflist" style="margin-top:1.25rem">
+            <div class="row"><dt>Self-verifying</dt><dd>A machine settles it with no human in the loop: it compiles, the tests pass, the script re-runs and prints the same number. Cost to trust: about zero.</dd></div>
+            <div class="row"><dt>Cheaply checkable</dt><dd>The output carries its own anchors: a diff, a <code>path:line</code> citation, a verdict paired with the command that produced it. A spot-check takes seconds.</dd></div>
+            <div class="row"><dt>Unfalsifiable prose</dt><dd>"I reviewed the module and it follows the pattern." No anchor, so checking it means redoing the work. <strong>Never accepted.</strong></dd></div>
+          </dl>
+          <p class="mb-0" style="margin-top:1.25rem">The single instruction that converts the third class into the second: <strong>ask for the artifact, not the conclusion.</strong> The command and its exit code, not "tests are green". The citation, not the assessment.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Hooks -->
+    <section class="section section--alt">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Layer 1 · Hooks</p>
+          <h2>Rules an agent cannot talk its way around</h2>
+          <p>A rule written in a prompt is a suggestion. A hook runs before every tool call and returns allow, ask, or deny, so a violation becomes a refusal the agent has to route around correctly, not a surprise found in review. Most of them exist because a prompt rule was broken more than once.</p>
+        </div>
+        <div class="grid grid--3" data-reveal>
+          <div class="card"><h3>No edits on main</h3><p class="mb-0">A tracked file in a protected repo cannot be edited while the branch is <code>main</code>. Branch first, every time, docs included.</p></div>
+          <div class="card"><h3>Generated stays generated</h3><p class="mb-0">Hand edits to rendered documentation are refused, with a pointer to the markdown source and the build command.</p></div>
+          <div class="card"><h3>No thin briefs</h3><p class="mb-0">A subagent dispatch without a return shape and a completion criterion is denied before it spends a token.</p></div>
+          <div class="card"><h3>Clean verifiers</h3><p class="mb-0">A verifier brief that carries the author's rationale or pasted file bodies is refused: a contaminated verifier grades the argument, not the code.</p></div>
+          <div class="card"><h3>Deploys need a person</h3><p class="mb-0">Merging a production app is a deploy, so the merge must name its repository and stops for an explicit human go.</p></div>
+          <div class="card"><h3>Prose and output gates</h3><p class="mb-0">Commit and PR text is checked against the house style, and recursive shell searches and unbounded reads of huge files are refused.</p></div>
+        </div>
+
+        <div class="grid grid--2" style="margin-top:2.5rem">
+          <div>
+            <h3>An excerpt: the branch guard</h3>
+<pre class="code-excerpt" tabindex="0" aria-label="Excerpt from the branch guard hook"><code># Rule 1: never modify a TRACKED file while the repo is on main.
+dir=$(dirname "$path")
+top=$(git -C "$dir" rev-parse --show-toplevel 2&gt;/dev/null)
+[ -n "$top" ] || exit 0
+
+branch=$(git -C "$top" branch --show-current 2&gt;/dev/null)
+case "$branch" in
+  main|master) ;;
+  *) exit 0 ;;
+esac
+
+# Untracked, brand-new files are fine; the rule is about tracked files.
+git -C "$top" ls-files --error-unmatch -- "$path" &gt;/dev/null 2&gt;&amp;1 || exit 0
+
+deny "$name is TRACKED and the repo is on $branch. Branch first,
+      then re-apply the edit."</code></pre>
+            <p class="excerpt-caption">Trimmed from the real hook, which also classifies repositories (some ask instead of deny) and ships with hermetic tests.</p>
+          </div>
+          <div>
+            <h3>A real denial</h3>
+<pre class="code-excerpt" tabindex="0" aria-label="A hook denial message shown to the agent"><code>PreToolUse:Bash hook error: Recursive shell grep.
+Use the Grep tool: it runs ripgrep, honors .gitignore
+(so bin/ and obj/ are skipped), and bounds its own
+output. Measured on this workspace: grep -rn over
+MMCA.ADC/Source walks 27,063 files, 25,874 of them
+build output, and takes 3m33s; the identical
+Grep-tool call returns in about a second.</code></pre>
+            <p class="excerpt-caption">From the session that built this page. The agent reached for a recursive shell search, the hook refused with the reason and the measured cost, and the next call used the right tool. The denial teaches; it does not just block.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Briefs -->
+    <section class="section">
+      <div class="container split">
+        <div class="split-head">
+          <div class="section-head">
+            <p class="eyebrow">Layer 2 · Briefs</p>
+            <h2>A subagent cannot ask a follow-up question</h2>
+          </div>
+        </div>
+        <div class="prose">
+          <p>A subagent is a competent stranger with perfect recall of exactly what you wrote and no channel to ask what you meant. When it hits an ambiguity, it resolves it silently with the most plausible option and does not report that it guessed. Most of what reads as an agent mistake is a gap in the brief filled with a plausible default. So every brief carries six fields:</p>
+          <ol>
+            <li><strong>Goal</strong>: the outcome, in one sentence.</li>
+            <li><strong>Evidence path</strong>: where to look and in what order. Pointers, not pasted files.</li>
+            <li><strong>Negative space</strong>: what not to touch, what is already decided, what is out of scope.</li>
+            <li><strong>Return shape</strong>: the exact structure wanted back, with <code>path:line</code> anchors for every claim.</li>
+            <li><strong>Completion criterion</strong>: how the agent knows it is done.</li>
+            <li><strong>Verification method</strong>: how the result will be confirmed.</li>
+          </ol>
+          <p class="mb-0">Field 5 is the one everybody omits, and it fails in two opposite directions that look unrelated: the agent <em>stops short</em> at the first plausible answer, or <em>expands</em> into work nobody asked for. Same bug. Fields 4 and 5 are mechanically detectable, so a hook enforces them; the other four are reviewed.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Verification -->
+    <section class="section section--alt">
+      <div class="container split">
+        <div class="split-head">
+          <div class="section-head">
+            <p class="eyebrow">Layer 3 · Verification</p>
+            <h2>Cheapest check first, and a PASS authorizes nothing</h2>
+          </div>
+        </div>
+        <div class="prose">
+          <p>Every check is pushed as far down this ladder as it will go:</p>
+          <ol>
+            <li><strong>Compiler and analyzers.</strong> Warnings as errors plus five analyzers at error severity: an enormous, free verifier on every build. Most of what makes agent output trustworthy lives here, not in any prompt.</li>
+            <li><strong>Tests.</strong> Including 219 shared architecture fitness tests that turn conventions into build failures.</li>
+            <li><strong>A script for anything derived.</strong> Models retrieve from a long context reliably; they aggregate over it badly, and fluently. Every count, sum, and index comes from a re-runnable script, never from a second pass of the same model.</li>
+            <li><strong>An independent adversarial agent,</strong> for claims no machine can settle ("this decision record still matches the code"). It sees the claim, never the author's reasoning, is told to disprove rather than review, and re-reads the source itself.</li>
+            <li><strong>A person reading a diff.</strong> The most expensive rung, reserved for intent and design.</li>
+          </ol>
+          <p class="mb-0">Verifiers are tuned for recall: a false alarm costs one look, a miss costs a bad merge. And a verifier's PASS means "I found nothing", which is not "there is nothing". Authorization comes from the self-verifying gates and from the human at the approval gate.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Delegation -->
+    <section class="section">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Layer 4 · Delegation</p>
+          <h2>The lowest rung that removes you from the loop</h2>
+          <p>Each rung up buys parallelism or repeatability and pays in briefing cost and failure surface. Nobody gets this wrong by staying too low. Everybody gets it wrong by climbing.</p>
+        </div>
+        <div style="overflow-x:auto" tabindex="0" role="region" aria-label="Delegation rungs table">
+          <table class="rung-table">
+            <thead><tr><th scope="col">Rung</th><th scope="col">Form</th><th scope="col">Buys</th><th scope="col">Costs</th></tr></thead>
+            <tbody>
+              <tr><td>0</td><td>A script, or doing it yourself</td><td>Certainty, zero variance</td><td>Authoring time</td></tr>
+              <tr><td>1</td><td>One turn, direct instruction</td><td>Speed</td><td>Nothing</td></tr>
+              <tr><td>2</td><td>Multi-turn, a person steering</td><td>Highest quality per token</td><td>Continuous attention</td></tr>
+              <tr><td>3</td><td>Plan, then execute</td><td>Review at the cheapest point</td><td>One extra round trip</td></tr>
+              <tr><td>4</td><td>A skill or command</td><td>Repeatability</td><td>Authoring plus maintenance</td></tr>
+              <tr><td>5</td><td>One subagent</td><td>A clean context window</td><td>Briefing cost, lost tacit context</td></tr>
+              <tr><td>6</td><td>Parallel subagents</td><td>Wall clock</td><td>Briefing per unit, merge tax</td></tr>
+              <tr><td>7</td><td>A workflow</td><td>Determinism, gates, resume</td><td>Real engineering</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Where it runs -->
+    <section class="section section--alt">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">In production</p>
+          <h2>What this system actually runs</h2>
+          <p>Not a demo. It governs a 30-package open-source framework and the apps built on it, and its workflows stop at an approval gate: agents return findings, a person approves, and only then does anything get written, committed, or released.</p>
+        </div>
+        <div class="grid grid--3" data-reveal>
+          <div class="card"><span class="kicker kicker--accent">Architecture audits</span><h3>Decision records vs code</h3><p class="mb-0">One agent per decision record checks it against the current source; anything flagged as drifted gets an independent adversarial second pass before it reaches the report.</p></div>
+          <div class="card"><span class="kicker kicker--accent">Scoring</span><h3>A 34-category rubric</h3><p class="mb-0">Scorer agents grade each repository from evidence; the indices are computed by a script, never summed by a model.</p></div>
+          <div class="card"><span class="kicker kicker--accent">Bug hunts</span><h3>Find, then refute</h3><p class="mb-0">Fast models sweep path-scoped units for defects; a stronger model tries to refute every critical and high finding before it counts.</p></div>
+          <div class="card"><span class="kicker kicker--accent">Documentation</span><h3>Source-grounded writing</h3><p class="mb-0">A 57-article series is refreshed by author agents that cite every type and number as <code>path:line</code>, then checked by verifiers that never saw the author's reasoning.</p></div>
+          <div class="card"><span class="kicker kicker--accent">Releases</span><h3>A read-only preflight</h3><p class="mb-0">Release readiness is a report, not an action: status, version, build and test, a sensitive-file scan, and consumer checks, with a person cutting the tag.</p></div>
+          <div class="card"><span class="kicker kicker--accent">Failure log</span><h3>Fix the layer, not the prompt</h3><p class="mb-0">Every bad agent result is traced to its layer (brief, context, verification, orchestration, model). On the second occurrence the fix becomes structure: a hook, an analyzer rule, or a fitness test.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA -->
+    <section class="section">
+      <div class="container">
+        <div class="feature ink" data-reveal>
+          <div class="feature-grid">
+            <div>
+              <p class="eyebrow">Bring it to your team</p>
+              <h2>Agents that ship, under rules your team owns</h2>
+              <p>I install this way of working in engineering teams: a full-day hands-on workshop, an assessment of where agents can safely take over your delivery, or ongoing advisory while the guardrails settle in. The work runs through Cleavestack, my independent practice.</p>
+              <div class="btn-row">
+                <a class="btn btn--primary" href="https://cleavestack.com/start/" target="_blank" rel="noopener">Book a 30-minute call ↗</a>
+                <a class="btn btn--ghost" href="speaking.html">See the workshop</a>
+                <a class="btn btn--ghost" href="resume.html">Hiring? View résumé</a>
+              </div>
+            </div>
+            <ul class="lead-list">
+              <li><span class="check" aria-hidden="true">▸</span><span><strong>Context files and skills</strong> that tell agents how your codebase works.</span></li>
+              <li><span class="check" aria-hidden="true">▸</span><span><strong>Hooks and deny rules</strong> for the actions that must never happen.</span></li>
+              <li><span class="check" aria-hidden="true">▸</span><span><strong>Fitness tests</strong> that turn your conventions into build failures.</span></li>
+              <li><span class="check" aria-hidden="true">▸</span><span><strong>Scorer and verifier agents</strong> that grade the architecture and try to disprove the grade.</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- BEGIN site-footer -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <p class="footer-meta mb-0"><strong>Ivan Ball-llovera</strong> · Principal Software Architect · Douglasville, GA</p>
+        <ul class="footer-links">
+          <li><a href="resume.html">Résumé</a></li>
+          <li><a href="platform.html">Platform</a></li>
+          <li><a href="ai.html">AI</a></li>
+          <li><a href="docs/index.html">Reference</a></li>
+          <li><a href="writing.html">Writing</a></li>
+          <li><a href="speaking.html">Speaking</a></li>
+          <li><a href="contact.html">Contact</a></li>
+          <li><a href="https://github.com/ivanball" target="_blank" rel="me noopener">GitHub</a></li>
+          <li><a href="https://www.linkedin.com/in/ivan-ball-llovera-6549a911" target="_blank" rel="me noopener">LinkedIn</a></li>
+        </ul>
+      </div>
+      <p class="footer-meta" style="margin-top:1rem">© <span class="js-year">2026</span> Ivan Ball-llovera. Built as a static site.</p>
+    </div>
+  </footer>
+  <!-- END site-footer -->
+</body>
+</html>
