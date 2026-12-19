@@ -153,7 +153,7 @@
           the pattern it teaches underpins almost every other one in the guide. Before you read a command
           handler, a domain factory, a controller action, or a gRPC call in any later chapter, you need the
           <strong>Result pattern</strong> in your head: in this codebase an operation that can fail in an <em>expected</em> way does
-          not throw, it <strong>returns</strong> a value that is either a success or a structured failure. The eighteen types
+          not throw, it <strong>returns</strong> a value that is either a success or a structured failure. The nineteen types
           here are that value (<a href="#result"><code>Result</code></a> and its small combinator surface), the error it carries
           (<a href="#error"><code>Error</code></a>), the classification that drives HTTP and gRPC status codes
           (<a href="#errortype"><code>ErrorType</code></a> plus the <a href="#errortypeseverity"><code>ErrorTypeSeverity</code></a> ranking that picks
@@ -168,7 +168,7 @@
           (<a href="#entitychangetentitydto-tidentifiertype"><code>EntityChange&lt;TEntityDTO, TIdentifierType&gt;</code></a>) and a small
           RFC 4180 reader that turns a malformed upload into a validation failure rather than an exception
           (<a href="#csvreader"><code>CsvReader</code></a>, its <a href="#csvtable"><code>CsvTable</code></a> and <a href="#csvrow"><code>CsvRow</code></a> results, and its
-          private <a href="#parser"><code>Parser</code></a>). The primer introduces the idea in
+          private <a href="#parser"><code>Parser</code></a>), with <a href="#csvwriter"><code>CsvWriter</code></a> as its writing half. The primer introduces the idea in
           <a href="00-primer.html#2-architectural-styles-this-codebase-commits-to">§2</a>; this chapter is where it becomes
           concrete. The governing decision is
           <a href="https://ivanball.github.io/docs/adr/013-result-pattern.html" target="_blank" rel="noopener">ADR-013</a>: expected failures are
@@ -347,8 +347,8 @@
           [Rubric §12, Performance &amp; Scalability] plumbing.</p>
           <h2 id="how-a-failure-becomes-an-http-response">How a failure becomes an HTTP response</h2>
           <p>Follow a typical write through the layers. A domain factory or aggregate method validates its inputs
-          and returns <code>Result.Combine(...)</code>; a command handler in the application layer chains follow-on work
-          with <code>Bind</code> / <code>BindAsync</code> / <code>Map</code>, so any failure short-circuits the rest of the slice; the controller
+          and returns <code>Result.Combine(...)</code>; a command handler in the application layer unwraps each step
+          with an early return through <code>TryGetValue</code>, so any failure ends the slice at that step; the controller
           receives the <code>Result&lt;T&gt;</code> and, on failure, hands the errors to
           <a href="group-12-api-hosting-mapping.html#apicontrollerbase"><code>ApiControllerBase</code></a><code>.HandleFailure</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:50</code>)</span></span>. That method
@@ -513,7 +513,7 @@
           <a href="group-22-engagement-module.html#ticketleaprosterparser"><code>TicketLeapRosterParser</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Tickets/TicketLeap/TicketLeapRosterParser.cs:69</code>)</span></span>.</p>
           <h2 id="where-this-leads">Where this leads</h2>
-          <p>With these eighteen types you have the full error-and-result vocabulary the rest of the guide assumes.
+          <p>With these nineteen types you have the full error-and-result vocabulary the rest of the guide assumes.
           You will see <a href="#result"><code>Result</code></a> returned by the domain building blocks of
           <a href="group-02-domain-building-blocks.html">Chapter 2</a> (factory methods that refuse to construct an invalid
           entity), threaded through the CQRS decorator pipeline of <a href="group-05-cqrs-pipeline.html">Chapter 5</a> and

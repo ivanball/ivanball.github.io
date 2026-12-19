@@ -35,6 +35,11 @@ the exchange honors an optional PKCE verifier, and anchors refreshed.
 Revised 2026-12-08: the Decision now records the protected virtual `HasExternalLoginAsync` hook an
 account-linking app overrides (default false, asked before an account's last passkey is deleted),
 and anchors refreshed after `AuthenticationServiceBase` split into partial files.
+Revised 2026-12-19: a completion whose `code_challenge` is malformed is refused before any account or
+token is created, a native (custom-scheme) completion that sent none is refused with `code_challenge_required` (in
+effect since v1.347.0), both redirects echo the client's opaque `state`, the
+client's flow binding refuses every completion on a host without device-local storage, and a password
+account refused by the link guard has no link-from-profile path.
 ## Context
 The framework's Identity story so far is entirely first-party: a user registers with an email and
 password, the credentials are hashed (ADR-032), and Identity mints its own RS256 JWT pair. Every auth
@@ -83,23 +88,35 @@ a local `User`.
 - **`OAuthControllerBase.CompleteAsync` performs the exchange.** The challenge endpoints redirect to
   the provider and back to `CompleteAsync`, which authenticates the `ExternalLogin` cookie, extracts
   `(provider, providerKey, email, firstName, lastName, emailVerified)` from the standard claims
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:405-416`;
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:405-417`;
   `emailVerified` fails closed, so an absent or unparseable `email_verified` reads as unverified,
   `:413-415`), and calls `IAuthenticationService.ExternalLoginAsync` with all six (`:242-243`). On success it signs the external cookie out immediately,
   so the external principal lives no longer than the exchange.
 - **Tokens never ride the redirect URL.** `CompleteAsync` mints a single-use opaque code, stashes the
-  minted token pair server-side in the cache under a short TTL, and redirects carrying only that code.
+  minted token pair server-side in the cache under a short TTL, and redirects carrying that code and
+  never a token: the web redirect adds the `returnUrl`, and both targets echo the client's opaque
+  `state` when the challenge carried one (`OAuthControllerBase.cs:280-286`).
   The redirect target defaults to `OAuth:UIBaseUrl`, but when the stashed `returnUrl` is an absolute URI
   whose custom scheme is allow-listed in `OAuth:AllowedReturnUrlSchemes` it targets that native-app URL
   instead, so a system-browser `WebAuthenticator` window captures the code and closes (ADR-043); an
   empty allowlist (the default) keeps the web-only behavior exactly, and http/https `returnUrl`s never
-  match, so the allowlist cannot become an open redirect. Completion errors follow the same branch. The
+  match, so the allowlist cannot become an open redirect. Completion errors follow the same branch,
+  except that when the `ExternalLogin` ticket does not authenticate the stashed `returnUrl` is gone
+  and the error always goes to the web login page (`:215-220`). A provider round trip that fails
+  before the completion is redirected with `error=oauth_failed` instead of surfacing as a 500
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/OAuthReturnUrls.cs:63-75`). The
   UI calls `ExchangeAsync` (`POST`) out of band to swap the code for the tokens; the
   code is burned on first use, and a missing, replayed, or expired code yields HTTP 400. A client
   that sent an S256 `code_challenge` with its challenge request (RFC 7636) redeems only with the
-  matching `code_verifier`, and a flow started without one (the web sign-in) redeems with the code
-  alone (`OAuthControllerBase.cs:75-81`, `ExchangeAsync` `:318`, verifier check `:328-338`). Access and
-  refresh tokens therefore never land in the address bar, browser history, the `Referer` header, or
+  matching `code_verifier`, and a web flow started without one redeems with the code alone
+  (`OAuthControllerBase.cs:75-81`, `ExchangeAsync` `:318`, verifier check `:328-338`). A malformed
+  challenge is refused with `invalid_code_challenge` on web and native alike before
+  `ExternalLoginAsync` runs, so no account is created or linked and no token pair is minted
+  (`OAuthControllerBase.cs:229-233`, `OAuthReturnUrls.cs:42-50`). The same helper
+  refuses a native completion that sent no challenge with `code_challenge_required`, because any app
+  can register the same custom scheme and capture the code (`OAuthReturnUrls.cs:49`). Only a web flow
+  can therefore start without one. The framework's MAUI broker sends the challenge. Access and
+  refresh tokens never land in the address bar, browser history, the `Referer` header, or
   upstream access logs.
 - **The exchange resolves to a local `User`, three ways, and guards the by-email link.**
   `ExternalLoginAsync` (app-level,
@@ -134,7 +151,9 @@ a local `User`.
   (`User.HasLocalPassword`, checked at `AuthenticationService.cs:538`) is **rejected** with
   `Auth.ExternalLinkRequiresLocalSignIn` (`:541`), because a provider-verified address proves only
   the provider's side and nothing proves the local row's address was ever confirmed (the reasoning is
-  in the 2026-09-07 revision, item 3). Only
+  in the 2026-09-07 revision, item 3). The refusal message tells the person to sign in with email and
+  password and that the provider's sign-in is not available for this account (`:542`): there is no
+  flow that links a provider from a signed-in profile. Only
   when all three guards pass does it **link** the external provider to that account
   (`User.LinkExternalProvider`, `AuthenticationService.cs:546`). When no account owns the email it
   **creates** a new `Attendee` via `User.CreateExternal` (`AuthenticationService.cs:359-360`; an external
@@ -650,6 +669,69 @@ external-login extension point was missing from the Decision.
    - `AuthenticationServiceBase.AlternateSignIn.cs`: the abstract `ExternalLoginAsync` `:19`
      (`bool emailVerified` `:25`, remarks `:15-18`); `AuthenticationServiceBase.cs`: the class-doc
      sentence `:39-41`.
+
+## Revision (2026-12-19)
+Re-verified against current source. The exchange to a local JWT pair, the code-in-cache handoff, the
+three ordered by-email link guards with their codes, the external create and the existing-account
+gates behave as recorded. The completion now checks the proof-key challenge before the exchange,
+the redirect description was incomplete, and two
+statements in the 2026-09-07 revision (what the flow binding does without storage, and how a password
+account links a provider) no longer describe current source.
+
+1. **A malformed challenge is refused, and so is a missing native one.** `CompleteAsync` asks
+   `ChallengeRefusal` before `ExternalLoginAsync` (`:242`)
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:229-233`, code
+   constant `:83`; helper
+   `MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/OAuthReturnUrls.cs:42-50`). A
+   malformed challenge answers `invalid_code_challenge` on web and native alike, and creates, links and
+   mints nothing. The helper also refuses an allow-listed custom-scheme completion that sent no
+   challenge, with `code_challenge_required` (`OAuthReturnUrls.cs:24`). The check treats null and
+   empty alike (`OAuthReturnUrls.cs:49`), because the challenge stashes a null item when none was sent
+   (`OAuthControllerBase.cs:485`, `:505-508`) and ASP.NET Core's properties serializer reads it back
+   as an empty string. v1.343.0 introduced the refusal and v1.347.0 made it hold after a real provider
+   round trip; the tests now pass the properties through that serializer
+   (`MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Controllers/Auth/OAuthControllerBaseProofKeyTests.cs:270-280`).
+   This supersedes item 3 of the 2026-12-06 revision for native flows: only a web flow that sent no
+   challenge redeems with the code alone.
+   The framework's MAUI broker sends the challenge
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:90-97`),
+   so its flow is bound; any other native client must do the same to sign in. The Decision now says so.
+2. **The redirect carries more than the code, and not every error reaches the native URL.** The web
+   redirect adds `returnUrl` and both targets echo the client's `state`
+   (`OAuthControllerBase.cs:280-286`). When the `ExternalLogin` ticket does not authenticate, the
+   error goes to the web login page whatever the client was (`:215-220`). A round trip that fails
+   before the completion is redirected with `oauth_failed` through `OnRemoteFailure`
+   (`OAuthReturnUrls.cs:63-75`, wired at `ExternalAuthExtensions.cs:137`, `:187`, `:204`, `:234`). The
+   Decision now says so.
+3. **The flow binding fails closed.** On a host with no device-local storage
+   `OAuthFlowStateStore.TryCompleteAsync` refuses every completion
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/OAuth/OAuthFlowStateStore.cs:132`,
+   refusal `:134-139`, `IsEnforced` `:44`), and an absent or empty returned state is refused too
+   (`:143-148`). This supersedes "Enforcement follows the store's availability" in the 2026-09-07
+   revision, item 2. The one key (`:23`) holds up to five concurrent attempts (`:29`), each good for
+   ten minutes (`:35`). `BeginAsync` is at `:56`; the native flow starts with
+   `BeginWithCodeVerifierAsync` (`:70`), which keeps the proof-key verifier beside the state, and the
+   completion page reads it back through `FindCodeVerifierAsync` (`:83`).
+4. **A password account has no link-from-profile path.** The
+   `Auth.ExternalLinkRequiresLocalSignIn` message says to sign in with email and password and that
+   the provider's sign-in is not available for this account
+   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:542`).
+   The only caller of `User.LinkExternalProvider` is the by-email link itself (`:546`), so the last
+   sentence of the 2026-09-07 revision, item 3 (link from the profile after signing in) does not
+   describe current source. The guard and its reasoning are unchanged. The Decision now says so.
+5. **Password login refuses a second account shape the same way.** The refusal for an account with no
+   stored credential is now part of `CanSignInWithPassword`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:180-181`,
+   called at `:70`, cost burned at `:72`, `HasStoredCredential` `:174`), which also refuses a machine
+   client's service account whatever it stores (ADR-140). Both answer as an unknown address does.
+6. Anchors re-verified against current source:
+   - `OAuthControllerBase.cs`: `ExtractClaims` `:405-417` (`email_verified` read `:414`), the
+     `ExternalLoginAsync` call `:242-243`, `ExchangeAsync` `:318`, verifier check `:328-338`.
+   - `ExternalAuthExtensions.cs`: `ClientId` reads `:68-70`, the none-configured check `:77-83`,
+     per-provider branches `:91-104`, Google claim mapping `:191-192`, Apple `:220-233` and `:238`.
+   - ADC's `AuthenticationService.cs`: `TryLinkProviderToExistingAccount` `:498-502`, the one-provider
+     guard `:510` (code `:513`, message `:514`), `!emailVerified` `:523` (code `:526`),
+     `HasLocalPassword` `:538` (code `:541`).
 
 ## Related
 ADR-004 (the RS256/JWKS token this flow exchanges the external identity *for*, and validates

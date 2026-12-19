@@ -276,7 +276,8 @@
           Revised 2026-11-23: anchors refreshed after <code>OutboxProcessor.cs</code>, the Azure Service Bus transport, the resilience defaults and both applications&#39; alert and runbook files moved; <code>ComputeCircuitOpenBackoffSeconds</code> is cited at its <code>Persistence/Polling/</code> path.
           Revised 2026-12-06: amended in place for the native transports (<a href="118-message-transport-library-policy.html">ADR-118</a>): second-level redelivery runs on every transport through the framework receive pipeline (RabbitMQ by per-interval delay queues with no plugin, so the default-off flag and its rationale are gone, and Amazon SQS clamps intervals to its 900-second cap rather than rejecting them), the fault consumer is replaced by the pipeline&#39;s dead-letter Error log and <code>broker.fault.count</code> (tagged <code>event_type</code> and <code>queue</code>), <code>MMCA.Common.Broker</code> now holds four instruments, the monolith breaker case applies only when the host enables the outbox, both applications alert on the Service Bus dead-letter sub-queue, and anchors are refreshed.
           Revised 2026-12-08: anchors refreshed after <code>OutboxProcessor</code> was split into partial files (<code>Dispatch</code>, <code>Retry</code>, <code>Log</code>) and the MMCA.Common <code>DependencyInjection.cs</code>, Aspire <code>Extensions.cs</code> and MMCA.ADC <code>infra/main.bicep</code> lines moved.
-          Revised 2026-12-18: the Trade-off on the duplicated meter name now records the architecture test that holds the two copies equal, the Decision states that messages refused before any handler runs (unknown event, poison body, unverified origin, past the inbox horizon) are dead-lettered without incrementing <code>broker.fault.count</code>, <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> is linked for the unverified-origin case, a new Trade-off records that a refused origin matches both the outbox and the broker dead-letter alerts, and anchors are refreshed.</p>
+          Revised 2026-12-18: the Trade-off on the duplicated meter name now records the architecture test that holds the two copies equal, the Decision states that messages refused before any handler runs (unknown event, poison body, unverified origin, past the inbox horizon) are dead-lettered without incrementing <code>broker.fault.count</code>, <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> is linked for the unverified-origin case, a new Trade-off records that a refused origin matches both the outbox and the broker dead-letter alerts, and anchors are refreshed.
+          Revised 2026-12-19: <code>broker.fault.count</code> counts every message the framework dead-letters, tagged with its <code>reason</code> (v1.347.0), so the Decision no longer says that a message refused before any handler runs is missing from it, and anchors are refreshed.</p>
           <h2 id="context">Context</h2>
           <p>Delivery in this workspace has always been at-least-once with retries on both legs: the outbox
           retries a failed publish with jittered exponential backoff and eventually dead-letters
@@ -317,15 +318,15 @@
           (<code>:210-212</code>). There is no enable flag: every transport applies redelivery (<code>:214-218</code>).</p>
           <p>The policy lives once, in the framework&#39;s receive pipeline, not in the transports.
           <code>BrokerReceivePipeline</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:14-28</code>)
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:14-30</code>)
           runs the subscription&#39;s consumer with in-process exponential retry, up to <code>RetryLimit + 1</code> attempts,
-          each in a fresh DI scope (<code>:238-278</code>, loop at <code>:247</code>; <code>RetryLimit</code> defaults to 5 at <code>MessageBusSettings.cs:95</code>, and
+          each in a fresh DI scope (<code>:249-289</code>, loop at <code>:258</code>; <code>RetryLimit</code> defaults to 5 at <code>MessageBusSettings.cs:95</code>, and
           the delay doubles from <code>RetryMinIntervalSeconds</code> up to <code>RetryMaxIntervalSeconds</code> through
           <code>BrokerTransportPolicies.RetryDelay</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:38</code>).
-          Only when every retry has failed does <code>AfterRetriesExhausted</code> (<code>BrokerReceivePipeline.cs:210-231</code>)
-          ask the transport for the next redelivery while one is left (<code>:216-221</code>), and dead-letter the message
-          once they are spent (<code>:223-230</code>). Immediate retry is therefore innermost and delayed redelivery
+          Only when every retry has failed does <code>AfterRetriesExhausted</code> (<code>BrokerReceivePipeline.cs:216-232</code>)
+          ask the transport for the next redelivery while one is left (<code>:222-227</code>), and dead-letter the message
+          once they are spent (<code>:229-231</code>). Immediate retry is therefore innermost and delayed redelivery
           outside it by construction (<code>:142-150</code>), on every transport alike.</p>
           <p>Each transport only says how it delays a message, and declares any cap through
           <code>IBrokerTransport.MaxRedeliveryDelay</code>
@@ -345,7 +346,7 @@
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:28-30</code>,
           <code>MaxDelaySeconds</code> at <code>:46</code>, declared at <code>:65</code>).</li>
           </ul>
-          <p>The pipeline builds its intervals once (<code>BrokerReceivePipeline.cs:97</code>) through
+          <p>The pipeline builds its intervals once (<code>BrokerReceivePipeline.cs:100</code>) through
           <code>BrokerTransportPolicies.BuildRedeliveryIntervals(settings, maxRedeliveryDelay)</code>
           (<code>BrokerTransportPolicies.cs:76-86</code>), which drops non-positive entries (<code>:83</code>) and shortens every
           interval longer than the transport&#39;s cap to it (<code>:80</code>, <code>:85</code>). On SQS the framework default
@@ -357,11 +358,11 @@
           transport rejects an interval at registration: an over-cap interval is clamped, not refused.</p>
           <h3 id="the-dead-letter-point-makes-an-exhausted-message-visible">The dead-letter point makes an exhausted message visible</h3>
           <p>When the retries and redeliveries are spent, <code>AfterRetriesExhausted</code> does exactly two things before
-          it returns the dead-letter disposition (reason <code>handler-failed</code>, <code>BrokerReceivePipeline.cs:38</code>,
-          <code>:230</code>): it writes one source-generated <strong>Error</strong>-level log line, &quot;Integration event {EventType}
+          it returns the dead-letter disposition (reason <code>handler-failed</code>, <code>BrokerReceivePipeline.cs:40</code>,
+          <code>:231</code>): it writes one source-generated <strong>Error</strong>-level log line, &quot;Integration event {EventType}
           (message {MessageId}) exhausted its retries and redeliveries and was dead-lettered from queue
-          {Queue}: {Reasons}&quot; (<code>:224</code>, template at <code>:376</code>), and it increments <code>broker.fault.count</code> tagged
-          <code>event_type</code> and <code>queue</code> (<code>:225-228</code>). It never replays the failed message. That restraint is the
+          {Queue}: {Reasons}&quot; (<code>:230</code>, template at <code>:387</code>), and it increments <code>broker.fault.count</code> tagged
+          <code>event_type</code>, <code>queue</code> and <code>reason</code> (<code>:231</code>, through the helper at <code>:238-242</code>). It never replays the failed message. That restraint is the
           point: a dead-letter step that tried to recover would be a second, undocumented retry policy layered
           on the two that already exist.</p>
           <p>The observation sits at the one place every delivery passes through, so it needs no registration.
@@ -371,24 +372,28 @@
           covered. The PostgreSQL receiver also logs at Error and counts a message it dead-letters at its
           delivery limit, a row claimed too many times without a decision, which never reaches the pipeline on
           that claim
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:28-29</code>,
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:30-37</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs:253-255</code>,
           <code>:280-295</code>).</p>
-          <p>The pipeline&#39;s own Error log and counter increment report handler exhaustion, not every dead letter.
-          The pipeline also dead-letters a message it refuses before any handler runs, with no retry and
-          without incrementing <code>broker.fault.count</code>: an event the host does not consume (<code>unknown-event</code>,
-          <code>BrokerReceivePipeline.cs:174-182</code>), a body that does not deserialize (<code>poison</code>, <code>:184-200</code>) and an
-          event older than the host&#39;s inbox horizon (<code>past-inbox-horizon</code>, <code>:133-140</code>), each with one Warning
-          (<code>:361-368</code>). A message whose origin does not verify while origin signing is enforced is also
-          dead-lettered there (<code>origin-unverified</code>, <code>:125-131</code>), logged and counted by the signer on its own
-          meter instead; <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> owns when that happens.</p>
+          <p>The counter covers every dead letter, not only handler exhaustion. The pipeline also dead-letters a
+          message it refuses before any handler runs, with no retry: an event the host does not consume
+          (<code>unknown-event</code>, <code>BrokerReceivePipeline.cs:179-188</code>), a body that does not deserialize (<code>poison</code>,
+          <code>:190-206</code>) and an event older than the host&#39;s inbox horizon (<code>past-inbox-horizon</code>, <code>:137-145</code>), each
+          with one Warning (<code>:372-379</code>). A message whose origin does not verify while origin signing is enforced
+          is also dead-lettered there (<code>origin-unverified</code>, <code>:128-135</code>) and logged by the signer, which counts it
+          on its own meter as well; <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a> owns when that
+          happens. One helper creates every one of these dispositions and counts it (<code>:238-242</code>), so a new reason
+          cannot be added without reaching the counter. The <code>event_type</code> tag is the subscribed event&#39;s type name,
+          or <code>unknown</code> when the host does not consume the event: a publisher controls the name in the message
+          header, and using it as a tag value would leave the number of metric series unbounded
+          (<code>BrokerMetrics.cs:27-28</code>, <code>:77-90</code>).</p>
           <h3 id="one-meter-mmcacommonbroker">One meter, <code>MMCA.Common.Broker</code></h3>
           <p><code>BrokerMetrics</code> (<code>BrokerMetrics.cs:20</code>) is an <code>internal static</code> class holding a single meter named
           <code>MMCA.Common.Broker</code> (<code>:23</code>, <code>:25</code>) with four instruments, all in units of <code>messages</code>:
-          <code>broker.fault.count</code> (<code>:32-35</code>, tagged <code>event_type</code> and <code>queue</code>), <code>broker.settle.failure.count</code>
-          (<code>:44-47</code>, a settle that failed after the pipeline decided, tagged <code>transport</code> and <code>queue</code>), the
-          <code>broker.dead_letter.depth</code> gauge (<code>:54-57</code>, recorded by the PostgreSQL transport on each retention
-          sweep, tagged <code>transport</code> and <code>queue</code>) and <code>broker.circuit.open.count</code> (<code>:66-69</code>, tagged
+          <code>broker.fault.count</code> (<code>:38-41</code>, tagged <code>event_type</code>, <code>queue</code> and <code>reason</code>), <code>broker.settle.failure.count</code>
+          (<code>:50-53</code>, a settle that failed after the pipeline decided, tagged <code>transport</code> and <code>queue</code>), the
+          <code>broker.dead_letter.depth</code> gauge (<code>:60-63</code>, recorded by the PostgreSQL transport on each retention
+          sweep, tagged <code>transport</code> and <code>queue</code>) and <code>broker.circuit.open.count</code> (<code>:72-75</code>, tagged
           <code>event_type</code>). It is one of the <code>MMCA.Common.*</code> meters, beside <code>MMCA.Common.Cqrs</code> and
           <code>MMCA.Common.Outbox</code> (<a href="041-observability-and-telemetry.html">ADR-041</a>), and the name is duplicated as
           a literal in <code>MMCA.Common.Aspire</code>
@@ -495,7 +500,7 @@
           <li><strong>Redelivery belongs to the framework pipeline, not to a per-transport switch.</strong> Each transport
           states only how it delays a message and how far ahead it can (<code>IBrokerTransport.MaxRedeliveryDelay</code>),
           while the retry, redelivery and dead-letter order is one piece of code
-          (<code>BrokerReceivePipeline.cs:210-231</code>). The ladder therefore means the same thing on every broker,
+          (<code>BrokerReceivePipeline.cs:216-232</code>). The ladder therefore means the same thing on every broker,
           and because RabbitMQ needs no plugin for it, the development broker runs the same ladder as
           production instead of a default-off variant an operator has to remember to turn on.</li>
           <li><strong>Clamping to a broker&#39;s cap beats refusing to start.</strong> An interval longer than SQS allows is
@@ -960,6 +965,27 @@
           <code>brokerDeadLetterAlert</code> at <code>infra/main.bicep:825</code> with the outbox dead-letter exclusion at
           <code>:708-711</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-19">Revision (2026-12-19)</h2>
+          <p>Re-verified against MMCA.Common v1.347.0. No decision changed: retry, redelivery and dead-lettering run
+          in the same order, and an exhausted message is still never replayed. What changed is what the counter
+          covers.</p>
+          <ol>
+          <li><strong><code>broker.fault.count</code> counts every dead letter, tagged with its <code>reason</code>.</strong> <code>unknown-event</code>,
+          <code>poison</code>, <code>past-inbox-horizon</code> and <code>origin-unverified</code> messages reach it beside <code>handler-failed</code>,
+          and so does the PostgreSQL delivery limit. This supersedes item 2 of the 2026-12-18 revision. The
+          pipeline creates its dead-letter dispositions in one helper
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:238-242</code>),
+          which records through <code>BrokerMetrics.CountDeadLetter</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:85-90</code>), and the
+          counter itself is now private (<code>:38-41</code>).</li>
+          <li><strong>An event the host does not consume is tagged <code>unknown</code>.</strong> The PostgreSQL receiver used to tag its
+          delivery-limit count with the name from the message header; it now resolves the subscription first
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs:285-288</code>).</li>
+          <li><strong>An alert on the counter sees more than before.</strong> A renamed event or a breaking contract now raises
+          it. Neither application alerts on the counter, so the Trade-off that says so stands.</li>
+          <li>Anchors in <code>BrokerReceivePipeline.cs</code> and <code>BrokerMetrics.cs</code> are refreshed in the Decision and
+          Rationale; the dated entries keep the values they recorded.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the outbox publish leg this breaker wraps, and the retry,
           jittered backoff and dead-lettering that real publish failures and failed half-open probes still use; an open circuit re-leases the row without spending a retry),
@@ -1007,6 +1033,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-19">Revision (2026-12-19)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>
