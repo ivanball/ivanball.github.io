@@ -292,7 +292,12 @@
           the exchange honors an optional PKCE verifier, and anchors refreshed.
           Revised 2026-12-08: the Decision now records the protected virtual <code>HasExternalLoginAsync</code> hook an
           account-linking app overrides (default false, asked before an account&#39;s last passkey is deleted),
-          and anchors refreshed after <code>AuthenticationServiceBase</code> split into partial files.</p>
+          and anchors refreshed after <code>AuthenticationServiceBase</code> split into partial files.
+          Revised 2026-12-19: a completion whose <code>code_challenge</code> is malformed is refused before any account or
+          token is created, a native (custom-scheme) completion that sent none is refused with <code>code_challenge_required</code> (in
+          effect since v1.347.0), both redirects echo the client&#39;s opaque <code>state</code>, the
+          client&#39;s flow binding refuses every completion on a host without device-local storage, and a password
+          account refused by the link guard has no link-from-profile path.</p>
           <h2 id="context">Context</h2>
           <p>The framework&#39;s Identity story so far is entirely first-party: a user registers with an email and
           password, the credentials are hashed (ADR-032), and Identity mints its own RS256 JWT pair. Every auth
@@ -339,23 +344,35 @@
           <li><strong><code>OAuthControllerBase.CompleteAsync</code> performs the exchange.</strong> The challenge endpoints redirect to
           the provider and back to <code>CompleteAsync</code>, which authenticates the <code>ExternalLogin</code> cookie, extracts
           <code>(provider, providerKey, email, firstName, lastName, emailVerified)</code> from the standard claims
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:405-416</code>;
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:405-417</code>;
           <code>emailVerified</code> fails closed, so an absent or unparseable <code>email_verified</code> reads as unverified,
           <code>:413-415</code>), and calls <code>IAuthenticationService.ExternalLoginAsync</code> with all six (<code>:242-243</code>). On success it signs the external cookie out immediately,
           so the external principal lives no longer than the exchange.</li>
           <li><strong>Tokens never ride the redirect URL.</strong> <code>CompleteAsync</code> mints a single-use opaque code, stashes the
-          minted token pair server-side in the cache under a short TTL, and redirects carrying only that code.
+          minted token pair server-side in the cache under a short TTL, and redirects carrying that code and
+          never a token: the web redirect adds the <code>returnUrl</code>, and both targets echo the client&#39;s opaque
+          <code>state</code> when the challenge carried one (<code>OAuthControllerBase.cs:280-286</code>).
           The redirect target defaults to <code>OAuth:UIBaseUrl</code>, but when the stashed <code>returnUrl</code> is an absolute URI
           whose custom scheme is allow-listed in <code>OAuth:AllowedReturnUrlSchemes</code> it targets that native-app URL
           instead, so a system-browser <code>WebAuthenticator</code> window captures the code and closes (ADR-043); an
           empty allowlist (the default) keeps the web-only behavior exactly, and http/https <code>returnUrl</code>s never
-          match, so the allowlist cannot become an open redirect. Completion errors follow the same branch. The
+          match, so the allowlist cannot become an open redirect. Completion errors follow the same branch,
+          except that when the <code>ExternalLogin</code> ticket does not authenticate the stashed <code>returnUrl</code> is gone
+          and the error always goes to the web login page (<code>:215-220</code>). A provider round trip that fails
+          before the completion is redirected with <code>error=oauth_failed</code> instead of surfacing as a 500
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/OAuthReturnUrls.cs:63-75</code>). The
           UI calls <code>ExchangeAsync</code> (<code>POST</code>) out of band to swap the code for the tokens; the
           code is burned on first use, and a missing, replayed, or expired code yields HTTP 400. A client
           that sent an S256 <code>code_challenge</code> with its challenge request (RFC 7636) redeems only with the
-          matching <code>code_verifier</code>, and a flow started without one (the web sign-in) redeems with the code
-          alone (<code>OAuthControllerBase.cs:75-81</code>, <code>ExchangeAsync</code> <code>:318</code>, verifier check <code>:328-338</code>). Access and
-          refresh tokens therefore never land in the address bar, browser history, the <code>Referer</code> header, or
+          matching <code>code_verifier</code>, and a web flow started without one redeems with the code alone
+          (<code>OAuthControllerBase.cs:75-81</code>, <code>ExchangeAsync</code> <code>:318</code>, verifier check <code>:328-338</code>). A malformed
+          challenge is refused with <code>invalid_code_challenge</code> on web and native alike before
+          <code>ExternalLoginAsync</code> runs, so no account is created or linked and no token pair is minted
+          (<code>OAuthControllerBase.cs:229-233</code>, <code>OAuthReturnUrls.cs:42-50</code>). The same helper
+          refuses a native completion that sent no challenge with <code>code_challenge_required</code>, because any app
+          can register the same custom scheme and capture the code (<code>OAuthReturnUrls.cs:49</code>). Only a web flow
+          can therefore start without one. The framework&#39;s MAUI broker sends the challenge. Access and
+          refresh tokens never land in the address bar, browser history, the <code>Referer</code> header, or
           upstream access logs.</li>
           <li><strong>The exchange resolves to a local <code>User</code>, three ways, and guards the by-email link.</strong>
           <code>ExternalLoginAsync</code> (app-level,
@@ -390,7 +407,9 @@
           (<code>User.HasLocalPassword</code>, checked at <code>AuthenticationService.cs:538</code>) is <strong>rejected</strong> with
           <code>Auth.ExternalLinkRequiresLocalSignIn</code> (<code>:541</code>), because a provider-verified address proves only
           the provider&#39;s side and nothing proves the local row&#39;s address was ever confirmed (the reasoning is
-          in the 2026-09-07 revision, item 3). Only
+          in the 2026-09-07 revision, item 3). The refusal message tells the person to sign in with email and
+          password and that the provider&#39;s sign-in is not available for this account (<code>:542</code>): there is no
+          flow that links a provider from a signed-in profile. Only
           when all three guards pass does it <strong>link</strong> the external provider to that account
           (<code>User.LinkExternalProvider</code>, <code>AuthenticationService.cs:546</code>). When no account owns the email it
           <strong>creates</strong> a new <code>Attendee</code> via <code>User.CreateExternal</code> (<code>AuthenticationService.cs:359-360</code>; an external
@@ -919,6 +938,71 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-19">Revision (2026-12-19)</h2>
+          <p>Re-verified against current source. The exchange to a local JWT pair, the code-in-cache handoff, the
+          three ordered by-email link guards with their codes, the external create and the existing-account
+          gates behave as recorded. The completion now checks the proof-key challenge before the exchange,
+          the redirect description was incomplete, and two
+          statements in the 2026-09-07 revision (what the flow binding does without storage, and how a password
+          account links a provider) no longer describe current source.</p>
+          <ol>
+          <li><strong>A malformed challenge is refused, and so is a missing native one.</strong> <code>CompleteAsync</code> asks
+          <code>ChallengeRefusal</code> before <code>ExternalLoginAsync</code> (<code>:242</code>)
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:229-233</code>, code
+          constant <code>:83</code>; helper
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/OAuthReturnUrls.cs:42-50</code>). A
+          malformed challenge answers <code>invalid_code_challenge</code> on web and native alike, and creates, links and
+          mints nothing. The helper also refuses an allow-listed custom-scheme completion that sent no
+          challenge, with <code>code_challenge_required</code> (<code>OAuthReturnUrls.cs:24</code>). The check treats null and
+          empty alike (<code>OAuthReturnUrls.cs:49</code>), because the challenge stashes a null item when none was sent
+          (<code>OAuthControllerBase.cs:485</code>, <code>:505-508</code>) and ASP.NET Core&#39;s properties serializer reads it back
+          as an empty string. v1.343.0 introduced the refusal and v1.347.0 made it hold after a real provider
+          round trip; the tests now pass the properties through that serializer
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Controllers/Auth/OAuthControllerBaseProofKeyTests.cs:270-280</code>).
+          This supersedes item 3 of the 2026-12-06 revision for native flows: only a web flow that sent no
+          challenge redeems with the code alone.
+          The framework&#39;s MAUI broker sends the challenge
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:90-97</code>),
+          so its flow is bound; any other native client must do the same to sign in. The Decision now says so.</li>
+          <li><strong>The redirect carries more than the code, and not every error reaches the native URL.</strong> The web
+          redirect adds <code>returnUrl</code> and both targets echo the client&#39;s <code>state</code>
+          (<code>OAuthControllerBase.cs:280-286</code>). When the <code>ExternalLogin</code> ticket does not authenticate, the
+          error goes to the web login page whatever the client was (<code>:215-220</code>). A round trip that fails
+          before the completion is redirected with <code>oauth_failed</code> through <code>OnRemoteFailure</code>
+          (<code>OAuthReturnUrls.cs:63-75</code>, wired at <code>ExternalAuthExtensions.cs:137</code>, <code>:187</code>, <code>:204</code>, <code>:234</code>). The
+          Decision now says so.</li>
+          <li><strong>The flow binding fails closed.</strong> On a host with no device-local storage
+          <code>OAuthFlowStateStore.TryCompleteAsync</code> refuses every completion
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/OAuth/OAuthFlowStateStore.cs:132</code>,
+          refusal <code>:134-139</code>, <code>IsEnforced</code> <code>:44</code>), and an absent or empty returned state is refused too
+          (<code>:143-148</code>). This supersedes &quot;Enforcement follows the store&#39;s availability&quot; in the 2026-09-07
+          revision, item 2. The one key (<code>:23</code>) holds up to five concurrent attempts (<code>:29</code>), each good for
+          ten minutes (<code>:35</code>). <code>BeginAsync</code> is at <code>:56</code>; the native flow starts with
+          <code>BeginWithCodeVerifierAsync</code> (<code>:70</code>), which keeps the proof-key verifier beside the state, and the
+          completion page reads it back through <code>FindCodeVerifierAsync</code> (<code>:83</code>).</li>
+          <li><strong>A password account has no link-from-profile path.</strong> The
+          <code>Auth.ExternalLinkRequiresLocalSignIn</code> message says to sign in with email and password and that
+          the provider&#39;s sign-in is not available for this account
+          (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:542</code>).
+          The only caller of <code>User.LinkExternalProvider</code> is the by-email link itself (<code>:546</code>), so the last
+          sentence of the 2026-09-07 revision, item 3 (link from the profile after signing in) does not
+          describe current source. The guard and its reasoning are unchanged. The Decision now says so.</li>
+          <li><strong>Password login refuses a second account shape the same way.</strong> The refusal for an account with no
+          stored credential is now part of <code>CanSignInWithPassword</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:180-181</code>,
+          called at <code>:70</code>, cost burned at <code>:72</code>, <code>HasStoredCredential</code> <code>:174</code>), which also refuses a machine
+          client&#39;s service account whatever it stores (ADR-140). Both answer as an unknown address does.</li>
+          <li>Anchors re-verified against current source:<ul>
+          <li><code>OAuthControllerBase.cs</code>: <code>ExtractClaims</code> <code>:405-417</code> (<code>email_verified</code> read <code>:414</code>), the
+          <code>ExternalLoginAsync</code> call <code>:242-243</code>, <code>ExchangeAsync</code> <code>:318</code>, verifier check <code>:328-338</code>.</li>
+          <li><code>ExternalAuthExtensions.cs</code>: <code>ClientId</code> reads <code>:68-70</code>, the none-configured check <code>:77-83</code>,
+          per-provider branches <code>:91-104</code>, Google claim mapping <code>:191-192</code>, Apple <code>:220-233</code> and <code>:238</code>.</li>
+          <li>ADC&#39;s <code>AuthenticationService.cs</code>: <code>TryLinkProviderToExistingAccount</code> <code>:498-502</code>, the one-provider
+          guard <code>:510</code> (code <code>:513</code>, message <code>:514</code>), <code>!emailVerified</code> <code>:523</code> (code <code>:526</code>),
+          <code>HasLocalPassword</code> <code>:538</code> (code <code>:541</code>).</li>
+          </ul>
+          </li>
+          </ol>
           <h2 id="related">Related</h2>
           <p>ADR-004 (the RS256/JWKS token this flow exchanges the external identity <em>for</em>, and validates
           everywhere after), ADR-022 (the browser cookies that carry the resulting session), ADR-029 (the
@@ -951,6 +1035,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-19">Revision (2026-12-19)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

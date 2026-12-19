@@ -88,6 +88,9 @@ framework helper and the fragment, the link sets gain `/auth/sign-in-link`, and 
 trade-off counts eight embedded values now guarded by an architecture test; see Revision below.
 Revised 2026-12-08: anchors refreshed after `OAuthComplete.razor` grew and later releases pushed the
 v1.332.0 `CHANGELOG.md` entry down; see Revision below.
+Revised 2026-12-19: a native completion now requires an S256 `code_challenge` (in effect since v1.347.0), so a native
+build that starts the flow without one no longer signs in, and the `OAuthReturnUrls.cs` anchors are
+refreshed; see Revision below.
 ## Context
 Three mobile flows all need a URL to leave the web world and land inside the MAUI app:
 
@@ -115,15 +118,23 @@ single-use code and the UI exchanges it out-of-band via POST.
   instead of `OAuth:UIBaseUrl`, carrying the same single-use code plus the client's round-tripped
   `state` value when one was supplied (both targets get the same suffix:
   `Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:280-286`, the state read
-  back from the challenge properties by `ReadChallengeState` at `:224`, the helper at `:270-271`).
+  back from the challenge properties by `ReadChallengeState` at `:225`, the helper at `:270-271`).
   The allowlist check and the URL building live in
   `Source/Presentation/MMCA.Common.API/Authentication/OAuthReturnUrls.cs` (`GetAllowedMobileReturnUrl`
-  at `:68`, the allowlist read at `:80`). The redirect echoes the
+  at `:100`, the allowlist read at `:112`). The redirect echoes the
   client's `Uri.OriginalString` because URI normalization would append a trailing slash and native
-  callback matching can be exact (`AppendQuery`, `OAuthReturnUrls.cs:88`, the echo at `:94`).
-  `http`/`https` schemes never match even if listed (`:71-72`), so web
+  callback matching can be exact (`AppendQuery`, `OAuthReturnUrls.cs:120`, the echo at `:126`).
+  `http`/`https` schemes never match even if listed (`:103-104`), so web
   destinations always flow through the pinned base URL and the allowlist cannot become an open
   redirect. An empty allowlist reproduces the previous behavior byte for byte.
+- **A native completion requires a proof key.** When the completion targets an allow-listed custom
+  scheme and the challenge carried no `code_challenge`, `CompleteAsync` mints no token pair and
+  redirects to the native callback with `error=code_challenge_required`
+  (`OAuthReturnUrls.ChallengeRefusal`, `OAuthReturnUrls.cs:42-50`, applied at
+  `OAuthControllerBase.cs:229-233`). A web completion to `OAuth:UIBaseUrl` still works without one.
+  A `code_challenge` that was sent but is malformed, or whose `code_challenge_method` is not `S256`
+  (or is missing), is refused on native and web completions alike with `error=invalid_code_challenge`
+  (`OAuthReturnUrls.cs:44-47`, the check at `OAuthControllerBase.cs:504-513`).
 - **Client flow.** The MAUI head calls
   `WebAuthenticator` with
   `{gateway}/auth/oauth/{provider}?returnUrl={scheme}://oauth-complete&state=...&code_challenge=...&code_challenge_method=S256`
@@ -217,7 +228,9 @@ Container Apps environment domain (the comment at
   (`OAuthComplete.razor:93`), and platform app-link verification does not exist for custom schemes
   anywhere. The main mitigation is the proof key: a native flow's token pair is stashed under a
   cache key bound to its S256 challenge (`OAuthControllerBase.cs:258-262`, the key built at
-  `:380-383`), so a captured code redeems nothing without the verifier the app kept.
+  `:380-383`), so a captured code redeems nothing without the verifier the app kept. The proof key is
+  mandatory for a native completion (`:229-233`), so a native build that predates it is refused and
+  has to be updated to sign in through a provider.
 - Completion failures that occur before authentication properties exist cannot know the native
   callback and still land on the web login page; the broker times out and the user retries.
 
@@ -730,3 +743,29 @@ v1.332.0 pushed that entry down in `MMCA.Common/CHANGELOG.md`.
    at `:189` (the breaking `codeVerifier` parameter at `:199`, the proof key at `:207`). The live
    client-flow bullet and the scheme-hijack trade-off now cite these; the dated entries keep the
    values they recorded.
+
+## Revision (2026-12-19)
+Re-verified against current source. The allowlist behavior, the client flow, the two-minute
+single-use code and both link sets are unchanged. The proof key became mandatory for native
+completions in MMCA.Common v1.343.0 (in effect since v1.347.0), which the live text did not say, and the `OAuthReturnUrls.cs`
+anchors moved.
+
+1. **A native completion without an S256 `code_challenge` is refused.**
+   `OAuthReturnUrls.ChallengeRefusal`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/OAuthReturnUrls.cs:42-50`, the
+   error code at `:24`) answers `code_challenge_required` for an allow-listed custom-scheme
+   completion whose challenge carried none, and `CompleteAsync` redirects with it before
+   `ExternalLoginAsync` runs or a token pair is minted
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:229-233`;
+   `MMCA.Common/UPGRADING.md`, "Native OAuth completions require PKCE"). This supersedes item 3 of the 2026-12-04 entry for native builds:
+   one that starts without a challenge no longer signs in. The web sign-in, which sends no
+   challenge, still redeems with the code alone, and `MauiExternalAuthBroker` already sends one
+   (`MauiExternalAuthBroker.cs:95`). A challenge that was sent but is not a well-formed S256 one is
+   refused separately, on native and web completions, with `invalid_code_challenge`
+   (`OAuthReturnUrls.cs:44-47`; `OAuthControllerBase.cs:83`, `:504-513`). The Decision
+   now states both refusals, and the scheme-hijack trade-off the native requirement.
+2. **Anchors re-verified against current source:** `OAuthReturnUrls.cs`:
+   `GetAllowedMobileReturnUrl` `:100`, the http/https rejection `:103-104`, the allowlist read
+   `:112`, `AppendQuery` `:120` with the `OriginalString` echo `:126`; `OAuthControllerBase.cs`:
+   the `ReadChallengeState` call `:225`. Every live citation above is updated; the dated entries keep
+   the values they recorded.

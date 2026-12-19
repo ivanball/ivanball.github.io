@@ -345,7 +345,10 @@
           framework helper and the fragment, the link sets gain <code>/auth/sign-in-link</code>, and the hostname
           trade-off counts eight embedded values now guarded by an architecture test; see Revision below.
           Revised 2026-12-08: anchors refreshed after <code>OAuthComplete.razor</code> grew and later releases pushed the
-          v1.332.0 <code>CHANGELOG.md</code> entry down; see Revision below.</p>
+          v1.332.0 <code>CHANGELOG.md</code> entry down; see Revision below.
+          Revised 2026-12-19: a native completion now requires an S256 <code>code_challenge</code> (in effect since v1.347.0), so a native
+          build that starts the flow without one no longer signs in, and the <code>OAuthReturnUrls.cs</code> anchors are
+          refreshed; see Revision below.</p>
           <h2 id="context">Context</h2>
           <p>Three mobile flows all need a URL to leave the web world and land inside the MAUI app:</p>
           <ol>
@@ -373,15 +376,23 @@
           instead of <code>OAuth:UIBaseUrl</code>, carrying the same single-use code plus the client&#39;s round-tripped
           <code>state</code> value when one was supplied (both targets get the same suffix:
           <code>Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:280-286</code>, the state read
-          back from the challenge properties by <code>ReadChallengeState</code> at <code>:224</code>, the helper at <code>:270-271</code>).
+          back from the challenge properties by <code>ReadChallengeState</code> at <code>:225</code>, the helper at <code>:270-271</code>).
           The allowlist check and the URL building live in
           <code>Source/Presentation/MMCA.Common.API/Authentication/OAuthReturnUrls.cs</code> (<code>GetAllowedMobileReturnUrl</code>
-          at <code>:68</code>, the allowlist read at <code>:80</code>). The redirect echoes the
+          at <code>:100</code>, the allowlist read at <code>:112</code>). The redirect echoes the
           client&#39;s <code>Uri.OriginalString</code> because URI normalization would append a trailing slash and native
-          callback matching can be exact (<code>AppendQuery</code>, <code>OAuthReturnUrls.cs:88</code>, the echo at <code>:94</code>).
-          <code>http</code>/<code>https</code> schemes never match even if listed (<code>:71-72</code>), so web
+          callback matching can be exact (<code>AppendQuery</code>, <code>OAuthReturnUrls.cs:120</code>, the echo at <code>:126</code>).
+          <code>http</code>/<code>https</code> schemes never match even if listed (<code>:103-104</code>), so web
           destinations always flow through the pinned base URL and the allowlist cannot become an open
           redirect. An empty allowlist reproduces the previous behavior byte for byte.</li>
+          <li><strong>A native completion requires a proof key.</strong> When the completion targets an allow-listed custom
+          scheme and the challenge carried no <code>code_challenge</code>, <code>CompleteAsync</code> mints no token pair and
+          redirects to the native callback with <code>error=code_challenge_required</code>
+          (<code>OAuthReturnUrls.ChallengeRefusal</code>, <code>OAuthReturnUrls.cs:42-50</code>, applied at
+          <code>OAuthControllerBase.cs:229-233</code>). A web completion to <code>OAuth:UIBaseUrl</code> still works without one.
+          A <code>code_challenge</code> that was sent but is malformed, or whose <code>code_challenge_method</code> is not <code>S256</code>
+          (or is missing), is refused on native and web completions alike with <code>error=invalid_code_challenge</code>
+          (<code>OAuthReturnUrls.cs:44-47</code>, the check at <code>OAuthControllerBase.cs:504-513</code>).</li>
           <li><strong>Client flow.</strong> The MAUI head calls
           <code>WebAuthenticator</code> with
           <code>{gateway}/auth/oauth/{provider}?returnUrl={scheme}://oauth-complete&amp;state=...&amp;code_challenge=...&amp;code_challenge_method=S256</code>
@@ -477,7 +488,9 @@
           (<code>OAuthComplete.razor:93</code>), and platform app-link verification does not exist for custom schemes
           anywhere. The main mitigation is the proof key: a native flow&#39;s token pair is stashed under a
           cache key bound to its S256 challenge (<code>OAuthControllerBase.cs:258-262</code>, the key built at
-          <code>:380-383</code>), so a captured code redeems nothing without the verifier the app kept.</li>
+          <code>:380-383</code>), so a captured code redeems nothing without the verifier the app kept. The proof key is
+          mandatory for a native completion (<code>:229-233</code>), so a native build that predates it is refused and
+          has to be updated to sign in through a provider.</li>
           <li>Completion failures that occur before authentication properties exist cannot know the native
           callback and still land on the web login page; the broker times out and the user retries.</li>
           </ul>
@@ -983,6 +996,32 @@
           client-flow bullet and the scheme-hijack trade-off now cite these; the dated entries keep the
           values they recorded.</li>
           </ol>
+          <h2 id="revision-2026-12-19">Revision (2026-12-19)</h2>
+          <p>Re-verified against current source. The allowlist behavior, the client flow, the two-minute
+          single-use code and both link sets are unchanged. The proof key became mandatory for native
+          completions in MMCA.Common v1.343.0 (in effect since v1.347.0), which the live text did not say, and the <code>OAuthReturnUrls.cs</code>
+          anchors moved.</p>
+          <ol>
+          <li><strong>A native completion without an S256 <code>code_challenge</code> is refused.</strong>
+          <code>OAuthReturnUrls.ChallengeRefusal</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/OAuthReturnUrls.cs:42-50</code>, the
+          error code at <code>:24</code>) answers <code>code_challenge_required</code> for an allow-listed custom-scheme
+          completion whose challenge carried none, and <code>CompleteAsync</code> redirects with it before
+          <code>ExternalLoginAsync</code> runs or a token pair is minted
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:229-233</code>;
+          <code>MMCA.Common/UPGRADING.md</code>, &quot;Native OAuth completions require PKCE&quot;). This supersedes item 3 of the 2026-12-04 entry for native builds:
+          one that starts without a challenge no longer signs in. The web sign-in, which sends no
+          challenge, still redeems with the code alone, and <code>MauiExternalAuthBroker</code> already sends one
+          (<code>MauiExternalAuthBroker.cs:95</code>). A challenge that was sent but is not a well-formed S256 one is
+          refused separately, on native and web completions, with <code>invalid_code_challenge</code>
+          (<code>OAuthReturnUrls.cs:44-47</code>; <code>OAuthControllerBase.cs:83</code>, <code>:504-513</code>). The Decision
+          now states both refusals, and the scheme-hijack trade-off the native requirement.</li>
+          <li><strong>Anchors re-verified against current source:</strong> <code>OAuthReturnUrls.cs</code>:
+          <code>GetAllowedMobileReturnUrl</code> <code>:100</code>, the http/https rejection <code>:103-104</code>, the allowlist read
+          <code>:112</code>, <code>AppendQuery</code> <code>:120</code> with the <code>OriginalString</code> echo <code>:126</code>; <code>OAuthControllerBase.cs</code>:
+          the <code>ReadChallengeState</code> call <code>:225</code>. Every live citation above is updated; the dated entries keep
+          the values they recorded.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1016,6 +1055,7 @@
             <li><a href="#revision-2026-12-04">Revision (2026-12-04)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-19">Revision (2026-12-19)</a></li>
             </ul>
           </nav>
         </aside>
