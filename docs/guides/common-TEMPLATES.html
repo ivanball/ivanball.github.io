@@ -173,6 +173,11 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx</
           <td>one read-side slice: cacheable query record + handler</td>
           <td>your module&#39;s <code>UseCases</code> folder</td>
           </tr>
+          <tr>
+          <td><code>mmca-page</code></td>
+          <td>one Blazor page for an existing module, in one of five patterns: the page, its resources, its component test</td>
+          <td>your solution root</td>
+          </tr>
           </tbody></table></div>
           <p><code>mmca-app</code> also lays down <code>build/add-module.ps1</code> inside the solution it generates (its own section
           below): it drives <code>mmca-module</code> and then performs every wire-up <code>dotnet new</code> cannot reach.</p>
@@ -245,6 +250,21 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx</
           <td><code>--no-aspire</code></td>
           <td>off</td>
           <td>generate the solution with no Aspire AppHost</td>
+          </tr>
+          <tr>
+          <td><code>--no-webhooks</code></td>
+          <td>off</td>
+          <td>ship outbound webhooks switched off; the wiring and the table stay</td>
+          </tr>
+          <tr>
+          <td><code>--no-spanish</code></td>
+          <td>off</td>
+          <td>generate an English-only app: no Spanish resources and no check that asks for them</td>
+          </tr>
+          <tr>
+          <td><code>--integration-tests</code></td>
+          <td>off</td>
+          <td>add a SQL Server test tier in its own solution, with a CI job (SQL Server scaffolds only)</td>
           </tr>
           <tr>
           <td><code>-f, --framework-version</code></td>
@@ -351,7 +371,7 @@ Tests/
           disappears under <code>--no-aspire</code>, and the migrations project is named for the engine
           (<code>Contoso.Support.Migrations.Sqlite.Orders</code> under <code>--database sqlite</code>).</p>
           <h3 id="shaping-the-solution">Shaping the solution</h3>
-          <p>Two options decide the shape of the <strong>solution</strong> rather than of the module. They compose with each
+          <p>Five options decide the shape of the <strong>solution</strong> rather than of the module. They compose with each
           other and with all six module options, and <code>--database sqlite --no-aspire</code> together are the
           small-app floor that <a href="common-SMALL-APPS.html">Small Apps</a> is written about.</p>
           <div class="table-wrap"><table>
@@ -373,6 +393,9 @@ Tests/
           <td>No orchestration project: no AppHost, no <code>Aspire.Hosting.*</code> pins, and the UI host reaches the API at the fixed dev address <code>https://localhost:60801</code> instead of through service discovery. Both hosts keep <code>AddServiceDefaults()</code> and <code>MapDefaultEndpoints()</code>, so telemetry, <code>/health</code> + <code>/alive</code> and the resilience pipeline are all still there and adding an AppHost later is additive.</td>
           </tr>
           </tbody></table></div>
+          <p>| <code>--no-webhooks</code> | off | Outbound webhooks ship switched <strong>off</strong>: <code>Webhooks:Enabled</code> is <code>false</code> in every settings file of the API host, and the test that pins the setting expects off. Nothing is removed: the registration calls, the subscriptions controller (it answers 404 while the feature is off) and the <code>WebhookSubscriptions</code> table stay, because the design-time factory still maps the table. Switching webhooks on later is therefore a settings change, not a migration and not a rebuild of any module. |
+          | <code>--no-spanish</code> | off | An English-only app: no <code>*.es.resx</code> file anywhere, no culture switcher in the layout, no culture endpoint, and request localization fixed to the default culture instead of following the browser. The two checks that have nothing left to check are not generated (the translation-completeness test and the Spanish accent test); English resources and <code>IStringLocalizer</code> stay, so a second language can be added later. <code>mmca-module</code> takes the same option, and <code>build/add-module.ps1</code> passes it by itself when the solution holds no Spanish resource. |
+          | <code>--integration-tests</code> | off | Adds <code>Tests/Integration/&lt;App&gt;.Integration.Tests</code> on the framework&#39;s SQL Server integration bases: the real API host booted in process against a throwaway database. It holds one test, that two tenants never see, change or remove each other&#39;s rows, which is the proof the tenant query filter needs and no in-memory tier can give. The project is kept out of <code>&lt;App&gt;.slnx</code>, so the default <code>dotnet test</code> still needs no database; it has its own <code>&lt;App&gt;.Integration.slnx</code> and its own workflow, <code>.github/workflows/integration.yml</code>, which starts a SQL Server service container. With <code>--database sqlite</code> or <code>postgresql</code> the option is ignored and <code>dotnet new</code> says so. |</p>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal">-n</span> Contoso.Notes <span class="hljs-literal">--module</span> Notes <span class="hljs-literal">--aggregate</span> Note <span class="hljs-literal">--database</span> sqlite <span class="hljs-literal">--no-aspire</span></code></pre>
           <p>Three properties are worth knowing before you pick:</p>
           <ul>
@@ -766,6 +789,109 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           <p>Map both in your module&#39;s controller: reads generally come from <code>EntityControllerBase</code>, and writes
           inject handlers directly.</p>
           <hr>
+          <h2 id="mmca-page"><code>mmca-page</code></h2>
+          <p>One Blazor page for a module that already exists, in one of five patterns. Each pattern is staged
+          from a real page of the reference application, with the component test that page is held to, so a
+          generated page arrives working and tested rather than as an outline to fill in.</p>
+          <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet new create mmca<span class="hljs-literal">-page</span> <span class="hljs-literal">--pattern</span> edit <span class="hljs-literal">--app</span> Contoso.Support <span class="hljs-literal">--module</span> Shipping <span class="hljs-literal">--aggregate</span> Shipment</code></pre>
+          <p>Run it from the solution root, and keep the <code>create</code> verb: without it <code>dotnet new</code> reads a bare
+          <code>list</code> argument as its own <code>list</code> command (<code>--pattern=list</code> also works).</p>
+          <div class="table-wrap"><table>
+          <thead>
+          <tr>
+          <th>Parameter</th>
+          <th>Default</th>
+          <th>Meaning</th>
+          </tr>
+          </thead>
+          <tbody><tr>
+          <td><code>--pattern</code></td>
+          <td>required</td>
+          <td><code>list</code>, <code>detail</code>, <code>edit</code>, <code>report</code> or <code>task</code></td>
+          </tr>
+          <tr>
+          <td><code>--app</code></td>
+          <td>required</td>
+          <td>the solution&#39;s root namespace; names the UI host and its test project</td>
+          </tr>
+          <tr>
+          <td><code>-m, --module</code></td>
+          <td>required</td>
+          <td>the module the page shows, plural PascalCase</td>
+          </tr>
+          <tr>
+          <td><code>-a, --aggregate</code></td>
+          <td>required</td>
+          <td>that module&#39;s aggregate root, singular PascalCase</td>
+          </tr>
+          <tr>
+          <td><code>-c, --child</code>, <code>--title</code>, <code>--event-verb</code></td>
+          <td>as <code>mmca-app</code></td>
+          <td>the names the module was generated with</td>
+          </tr>
+          <tr>
+          <td><code>--flat</code>, <code>--no-status</code>, <code>--no-description</code>, <code>--no-owner</code></td>
+          <td>off</td>
+          <td>the module&#39;s shape; pass the flags it was generated with</td>
+          </tr>
+          <tr>
+          <td><code>--no-spanish</code></td>
+          <td>off</td>
+          <td>write no Spanish resource file, for an English-only solution</td>
+          </tr>
+          </tbody></table></div>
+          <div class="table-wrap"><table>
+          <thead>
+          <tr>
+          <th>Pattern</th>
+          <th>Page and route</th>
+          <th>What it does</th>
+          </tr>
+          </thead>
+          <tbody><tr>
+          <td><code>list</code></td>
+          <td><code>&lt;Module&gt;</code> at <code>/&lt;module&gt;</code></td>
+          <td>rows paged by cursor with &quot;load more&quot;, a quick create form, and per-row view, status and delete</td>
+          </tr>
+          <tr>
+          <td><code>detail</code></td>
+          <td><code>&lt;Aggregate&gt;Detail</code> at <code>/&lt;module&gt;/{id}</code></td>
+          <td>the details with save, the status, the child list with add, edit and remove, and delete</td>
+          </tr>
+          <tr>
+          <td><code>edit</code></td>
+          <td><code>&lt;Aggregate&gt;Edit</code> at <code>/&lt;module&gt;/new</code> and <code>/&lt;module&gt;/{id}/edit</code></td>
+          <td>create and edit in one form; a refusal lands on its field, and a stale row version tells the user and offers a reload instead of overwriting</td>
+          </tr>
+          <tr>
+          <td><code>report</code></td>
+          <td><code>&lt;Aggregate&gt;History</code> at <code>/&lt;module&gt;/{id}/history</code></td>
+          <td>the change history, oldest first, read through the framework&#39;s audit history endpoint, with &quot;System&quot; where no user made the change</td>
+          </tr>
+          <tr>
+          <td><code>task</code></td>
+          <td><code>&lt;Aggregate&gt;StatusChange</code> at <code>/&lt;module&gt;/{id}/status</code></td>
+          <td>one command on one row (the status change), then back to <code>returnUrl</code>, which is followed only when it is an app-relative path</td>
+          </tr>
+          </tbody></table></div>
+          <p>Three things to know before using it:</p>
+          <ul>
+          <li><strong>It writes new files only.</strong> What belongs in a file you already have is printed after
+          generation, the way <code>mmca-module</code> prints its wire-ups: the API client methods the page calls, cut
+          to the module&#39;s shape; for a module added after the first, the UI host&#39;s reference to its Shared
+          project; and the links into the page. Every client method name carries the aggregate
+          (<code>Get&lt;Aggregate&gt;Async</code>, <code>Change&lt;Aggregate&gt;StatusAsync</code>), so a method that is already there is that
+          module&#39;s own. The <code>report</code> pattern needs none: it reads through <code>IAuditHistoryUIService</code>, which
+          the generated client already implements.</li>
+          <li><strong>The module&#39;s shape flags are yours to repeat.</strong> The template cannot read how the module was
+          generated, so a <code>--no-description</code> module needs <code>--no-description</code> here too, and an English-only
+          solution needs <code>--no-spanish</code>.</li>
+          <li><strong>Two limits.</strong> The <code>task</code> pattern is the status change, so with <code>--no-status</code> it writes nothing
+          and says why. And <code>dotnet new</code> refuses to create a page that already exists (the first module&#39;s
+          five pages come with <code>mmca-app</code>), so it never overwrites one.</li>
+          </ul>
+          <p>Pages share one folder, <code>Components/Pages</code>, and the folder-width rule allows twelve units in it: two
+          modules&#39; five pages fit, and a third module&#39;s pages need a sub-folder.</p>
           <h2 id="how-the-pack-is-built">How the pack is built</h2>
           <p>The template content is the <a href="https://github.com/ivanball/MMCA.Helpdesk" target="_blank" rel="noopener">MMCA.Helpdesk</a> reference
           application itself, staged at pack time. There is no second copy of the solution, so the template
@@ -813,6 +939,7 @@ pwsh build/templates/smoke.ps1        <span class="hljs-comment"># stage, pack, 
             <li><a href="#mmca-module">mmca-module</a></li>
             <li><a href="#buildadd-moduleps1">build/add-module.ps1</a></li>
             <li><a href="#mmca-command-and-mmca-query">mmca-command and mmca-query</a></li>
+            <li><a href="#mmca-page">mmca-page</a></li>
             <li><a href="#how-the-pack-is-built">How the pack is built</a></li>
             </ul>
           </nav>
