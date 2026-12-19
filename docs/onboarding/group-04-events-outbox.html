@@ -262,7 +262,10 @@
           <a href="#outboxmessage"><code>OutboxMessage</code></a> rows are <code>Add</code>ed to the <em>same</em> <code>DbContext</code>, so the outbox row and the
           aggregate change land in <strong>one atomic transaction</strong><span class="cite"><span>
           (<code>MMCA.Common.Infrastructure/Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:294-313</code>)</span></span>.
-          This is the single most important guarantee in the chapter: if the business data committed, the event
+          This is the single most important guarantee in the chapter, and it holds wherever rows are written: on
+          a relational context with the outbox on<span class="cite"><span> (<code>DomainEventSaveChangesInterceptor.cs:283</code>)</span></span>. That is every
+          broker deployment and any monolith that sets <code>MessageBus:EnableOutbox=true</code>; a default in-process host
+          writes no rows at all, as the posture section below explains. Where it holds, if the business data committed, the event
           is durably recorded; if the transaction rolled back, neither exists. There is no window where they
           disagree. <code>[Rubric §8, Data Architecture]</code> (transactional integrity) and <code>[Rubric §6]</code> both hinge on
           this atomicity. Crucially, the rows go to the same physical database as the aggregate: every
@@ -295,7 +298,8 @@
           row while its in-process dispatch is still running<span class="cite"><span> (<code>DomainEventSaveChangesInterceptor.cs:101-103,286,323-334</code>,
           <code>OutboxSettings.cs:89-100</code>)</span></span>; the synchronous path never dispatches in-process, so its rows go in unleased<span class="cite"><span>
           (<code>DomainEventSaveChangesInterceptor.cs:113-116</code>)</span></span>. When the context
-          has no outbox table (Cosmos) <em>or</em> the host turned the outbox off, the interceptor falls back to
+          has no outbox table (Cosmos) <em>or</em> the outbox is off, which is what the in-process transport resolves to
+          unless the host sets <code>MessageBus:EnableOutbox=true</code>, the interceptor writes no rows and falls back to
           dispatching <em>everything</em> in-process, since nothing would carry integration events to a processor
           anyway<span class="cite"><span> (<code>DomainEventSaveChangesInterceptor.cs:69,262,297-303</code>)</span></span>. One more subtlety: when the save runs inside
           a Transactional command&#39;s transaction, all this post-save work is <em>deferred until after commit</em><span class="cite"><span>
@@ -465,7 +469,7 @@
           raises it only to hold rows back deliberately, for example to give a failed in-process local dispatch a
           pause before the processor retries it<span class="cite"><span> (<code>OutboxSettings.cs:41-48</code>)</span></span>. The smart wait means that even
           when the fallback interval is raised in a deployed environment (the default is 2s and the property&#39;s
-          own remarks name 300 as the deployed value to cut idle polling, <span class="cite"><span><code>OutboxSettings.cs:28-36</code></span></span>), a signalled
+          own remarks give 300 as an example of a deployed value that cuts idle polling, <span class="cite"><span><code>OutboxSettings.cs:28-36</code></span></span>), a signalled
           event still goes out promptly and a held-back row goes out as soon as its delay elapses. Batches are 50
           rows<span class="cite"><span> (<code>OutboxSettings.cs:17</code>)</span></span>. One
           unreachable database cannot starve the others: the targets are drained through the shared
@@ -624,16 +628,20 @@
           <a href="#imessagebus"><code>IMessageBus</code></a>, both defined in <code>Application</code>, so neither ever sees a broker client).
           Infrastructure supplies two interchangeable implementations of each, selected by registration:</p>
           <ul>
-          <li><strong>Monolith mode</strong> (the defaults, <span class="cite"><span><code>MMCA.Common.Infrastructure/DependencyInjection.cs:418,424</code></span></span>).
-          <a href="#inprocesseventbus"><code>InProcessEventBus</code></a> writes the events to the outbox in one save under a lease,
+          <li><strong>Monolith mode</strong> (the default registrations, <span class="cite"><span><code>MMCA.Common.Infrastructure/DependencyInjection.cs:418,424</code></span></span>).
+          What <a href="#inprocesseventbus"><code>InProcessEventBus</code></a> does depends on the outbox posture described below. With
+          the outbox off, which is this transport&#39;s default, or on a context with no outbox support, it is a plain
+          in-process dispatch with no rows behind it<span class="cite"><span> (<code>InProcessEventBus.cs:117-128</code>)</span></span>. With the outbox on, it
+          writes the events to the outbox in one save under a lease,
           dispatches them in-process, and marks them processed through the same <a href="#outboxfinalizer"><code>OutboxFinalizer</code></a> path as
           the interceptor<span class="cite"><span> (<code>MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:130-194</code>)</span></span>, settling each event on its own
-          through <a href="#inprocessdispatch"><code>InProcessDispatch</code></a>, and falls back to a plain dispatch when the context
-          has no outbox support or the host disabled the outbox<span class="cite"><span> (<code>InProcessEventBus.cs:117-128</code>)</span></span>. Inside an open
+          through <a href="#inprocessdispatch"><code>InProcessDispatch</code></a>.
+          Inside an open
           transaction both branches defer the dispatch to the same post-commit hook the save interceptor uses, so
           handlers see only committed state and a rollback runs none of them<span class="cite"><span> (<code>InProcessEventBus.cs:98-102,110-123</code>)</span></span>. <a href="#inprocessmessagebus"><code>InProcessMessageBus</code></a> just hands the event
           straight to the dispatcher<span class="cite"><span> (<code>MMCA.Common.Infrastructure/Messaging/InProcessMessageBus.cs:21-32</code>)</span></span>; it is
-          what the <code>OutboxProcessor</code> calls when draining an integration-event row in monolith mode.</li>
+          what the <code>OutboxProcessor</code> calls when draining an integration-event row in a monolith that runs the
+          outbox.</li>
           <li><strong>Broker mode</strong> (<code>AddBrokerMessaging</code>, which <em>replaces</em> both registrations,
           <span class="cite"><span><code>DependencyInjection.Messaging.cs:128,134</code></span></span>). <a href="#brokereventbus"><code>BrokerEventBus</code></a> writes the whole batch to the
           outbox in ONE save and then <strong>signals the processor without dispatching in-process</strong><span class="cite"><span>
@@ -653,12 +661,12 @@
           <p>Whether the outbox exists at all is itself configuration, and it resolves from the transport.
           <a href="group-14-module-system-composition.html#messagebussettings"><code>MessageBusSettings</code></a> exposes
           <code>IsOutboxEnabled</code> and <code>IsInboxEnabled</code>, each defaulting to ON for a broker provider and OFF for
-          <code>InProcess</code><span class="cite"><span> (<code>MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:141,177</code>)</span></span>. A single-process
+          <code>InProcess</code><span class="cite"><span> (<code>MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:149,187</code>)</span></span>. A single-process
           application dispatches every event inside the process that raised it, so store-and-forward buys it two
           background services, a table and a poll loop and nothing else; a broker deployment cannot deliver at all
           without it. An explicit value wins in both directions for the in-process transport, so a monolith that
           wants at-least-once delivery across a crash sets <code>MessageBus:EnableOutbox=true</code><span class="cite"><span>
-          (<code>MessageBusSettings.cs:151</code>)</span></span>, but turning the outbox OFF under a broker is refused at registration with
+          (<code>MessageBusSettings.cs:166-168</code>)</span></span>, but turning the outbox OFF under a broker is refused at registration with
           a startup failure rather than honored, because it would drop every cross-service event silently<span class="cite"><span>
           (<code>DependencyInjection.Messaging.cs:265-268</code>)</span></span>. Neither posture is allowed to be invisible: with the outbox off,
           <a href="#outboxdisablednoticeservice"><code>OutboxDisabledNoticeService</code></a> logs one startup <code>Information</code> line naming
@@ -820,7 +828,7 @@
           and returned in plaintext only once, at create or rotate. After a rotation the previous secret keeps
           signing beside the new one until it expires, so a receiver can switch without dropping deliveries
           (<span class="cite"><span><code>MMCA.Common.Domain/Webhooks/WebhookSubscription.cs:7-20</code></span></span>; the grace is <code>PreviousSecretGraceHours</code>,
-          default 24, <span class="cite"><span><code>WebhookSettings.cs:58-60</code></span></span>). Its tenant is a plain column the store filters explicitly, not
+          default 24, <span class="cite"><span><code>WebhookSettings.cs:59-61</code></span></span>). Its tenant is a plain column the store filters explicitly, not
           an <code>ITenantEntity</code><span class="cite"><span> (<code>WebhookSubscription.cs:21-24</code>)</span></span>.
           <a href="#dataprotectionwebhooksecretprotector"><code>DataProtectionWebhookSecretProtector</code></a> implements
           <a href="#iwebhooksecretprotector"><code>IWebhookSecretProtector</code></a> under the purpose <code>MMCA.Common.Webhooks.Secret.v1</code>;
@@ -832,7 +840,7 @@
           tenant, with refusals such as <code>Webhooks.TargetNotAllowed</code> (400), <code>Webhooks.NotFound</code> (404, also for
           another tenant&#39;s id) and <code>Webhooks.LimitReached</code> (409)<span class="cite"><span>
           (<code>MMCA.Common.API/Controllers/Webhooks/WebhookSubscriptionsControllerBase.cs:12-37</code>)</span></span>; that limit is
-          <code>MaxSubscriptionsPerTenant</code>, 25 by default and soft under concurrent creates<span class="cite"><span> (<code>WebhookSettings.cs:62-67</code>)</span></span>.
+          <code>MaxSubscriptionsPerTenant</code>, 25 by default and soft under concurrent creates<span class="cite"><span> (<code>WebhookSettings.cs:63-68</code>)</span></span>.
           Behind it sit <a href="#iwebhooksubscriptionservice"><code>IWebhookSubscriptionService</code></a> /
           <a href="#webhooksubscriptionservice"><code>WebhookSubscriptionService</code></a> and the EF store
           <a href="#efwebhooksubscriptionstore"><code>EFWebhookSubscriptionStore</code></a>. A target is checked at registration by
@@ -850,7 +858,7 @@
           webhook name<span class="cite"><span> (<code>WebhookFanOutHandler.cs:62-67</code>)</span></span>, lists the enabled subscriptions of the event&#39;s tenant that
           subscribe to that name, skips with one warning an event whose serialized payload exceeds
           <code>MaxPayloadBytes</code> (65536 by default), because redelivering it cannot make it smaller<span class="cite"><span>
-          (<code>WebhookFanOutHandler.cs:69-86</code>, <code>WebhookSettings.cs:51-56</code>)</span></span>, and otherwise schedules one
+          (<code>WebhookFanOutHandler.cs:69-86</code>, <code>WebhookSettings.cs:52-57</code>)</span></span>, and otherwise schedules one
           <a href="#deliverwebhookinternalcommand"><code>DeliverWebhookInternalCommand</code></a> per matching subscription inside ONE
           transaction<span class="cite"><span> (<code>WebhookFanOutHandler.cs:88-115</code>)</span></span>. The <a href="#webhookdeliveryid"><code>WebhookDeliveryId</code></a> is derived
           from the event&#39;s <code>MessageId</code> and the subscription id, so a redelivered event schedules rows with an
@@ -866,7 +874,7 @@
           <code>DeliveryConcurrency</code> (default 4) deliveries at once per replica, starts no delivery after
           <code>TimeoutSeconds</code> (default 10) into a batch, and cools a failed subscription for
           <code>ReceiverCooldownSeconds</code> (default 60), during which each delivery that comes due spends one attempt<span class="cite"><span>
-          (<code>WebhookDeliveryLane.cs:29-48</code>, <code>WebhookSettings.cs:34,41,49</code>)</span></span>. It is registered only when both
+          (<code>WebhookDeliveryLane.cs:29-48</code>, <code>WebhookSettings.cs:34,41,50</code>)</span></span>. It is registered only when both
           <code>Webhooks:Enabled</code> and <code>InternalCommands:Enabled</code> are true<span class="cite"><span> (<code>WebhookDeliveryLane.cs:51-64</code>)</span></span>.
           <a href="#deliverwebhookinternalcommandhandler"><code>DeliverWebhookInternalCommandHandler</code></a> runs each row: it reads
           the subscription under the tenant the processor restored for the row, posts the signed envelope, and maps
@@ -2223,7 +2231,7 @@
           customer, so the off state is made loud exactly once, at startup, where it costs one log line and
           nothing per message. Because the inbox now <strong>defaults to ON for every broker transport</strong>
           (<code>MessageBusSettings.IsInboxEnabled</code>,
-          <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:141</code></span></span>), reaching
+          <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:149</code></span></span>), reaching
           this service means the host set <code>MessageBus:EnableInbox=false</code> deliberately, so the text reads as an
           opt-out record rather than a nudge about a default<span class="cite"><span> (<code>InboxDisabledWarningService.cs:12-17</code>)</span></span>. This is
           the deliberate opposite of the per-message success log in <a href="#outboxprocessor"><code>OutboxProcessor</code></a>,
@@ -2968,7 +2976,7 @@
           framework&#39;s defaults explain themselves. Outbox registration is a <strong>transport</strong> decision, not a
           persistence one: <code>MessageBusSettings.IsOutboxEnabled</code> resolves to <code>false</code> for the in-process
           provider unless <code>MessageBus:EnableOutbox</code> says otherwise<span class="cite"><span>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:177</code>)</span></span>, and in
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:187</code>)</span></span>, and in
           that mode neither <a href="#outboxprocessor"><code>OutboxProcessor</code></a> nor
           <a href="#outboxcleanupservice"><code>OutboxCleanupService</code></a> is registered<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:305-313</code>)</span></span>. The delivery
@@ -4148,7 +4156,8 @@
           above zero (lines 133-146). The processed sweep, <code>PurgeProcessedAsync</code> (lines 202-218), deletes
           processed rows older than the cutoff with
           <a href="group-07-persistence-ef-core.html#batcheddelete"><code>BatchedDelete.DeleteAsync</code></a> ordered by
-          <code>ProcessedOn</code> (lines 209-210), which reads ids and deletes by id at most <code>BatchSize</code> = 1000 rows per
+          <code>ProcessedOn</code> (lines 209-210), which reads ids and deletes by id at most 1000 rows (the helper&#39;s own
+          <code>BatchedDelete.BatchSize</code> constant, unrelated to <code>Outbox:BatchSize</code>) per
           statement, so a first sweep over a long-neglected table is not one enormous delete with one lock
           footprint and one transaction, and observes cancellation between batches<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Retention/BatchedDelete.cs:8-23</code>)</span></span>.
@@ -5876,9 +5885,9 @@
           <code>MessageBusSettings.IsOutboxEnabled</code> resolves an unset <code>EnableOutbox</code> from the provider, ON for a
           broker and OFF for <code>InProcess</code><span class="cite"><span>
           (<code>MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:187</code>,
-          <code>MessageBusSettings.cs:151</code>)</span></span>, on the reasoning that a single-process application dispatches every
+          <code>MessageBusSettings.cs:158-163</code>)</span></span>, on the reasoning that a single-process application dispatches every
           event in the same process anyway. A monolith that wants at-least-once delivery across a crash sets
-          <code>MessageBus:EnableOutbox=true</code> explicitly<span class="cite"><span> (<code>MessageBusSettings.cs:160</code>)</span></span>.
+          <code>MessageBus:EnableOutbox=true</code> explicitly<span class="cite"><span> (<code>MessageBusSettings.cs:166-168</code>)</span></span>.
           <code>[Rubric S31, Cost/FinOps]</code> is the quiet counterpart here: store-and-forward that nothing needs
           still costs a table, a save, and a poller. The third paragraph of the method doc<span class="cite"><span>
           (<code>InProcessEventBus.cs:98-103</code>)</span></span> adds the transactional rule: when the outbox target&#39;s context has an
@@ -6092,7 +6101,7 @@
           <a href="#efinboxstore"><code>EfInboxStore</code></a> when <code>MessageBusSettings.IsInboxEnabled</code> resolves true, which it
           does by default for a broker transport<span class="cite"><span>
           (<code>MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:160-162</code>,
-          <code>MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:143</code>)</span></span>; an explicit
+          <code>MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:149</code>)</span></span>; an explicit
           <code>MessageBus:EnableInbox=false</code> opts down to <a href="#noopinboxstore"><code>NoOpInboxStore</code></a><span class="cite"><span>
           (<code>DependencyInjection.Messaging.cs:157</code>)</span></span>, where the inbox records nothing and every redelivery re-runs the handlers, a posture announced once at startup by
           <a href="#inboxdisabledwarningservice"><code>InboxDisabledWarningService</code></a>.</li>
