@@ -23,6 +23,7 @@ Revised 2026-11-23: redaction also covers every column of an owned value object 
 Revised 2026-12-06: the key fix-up is batched (one `CASE`-valued `UPDATE` per up to 256 rows) and commits with the insert in a transaction the context opens when the caller has none (unless automatic transactions are switched off), the tracked key sync runs once after the last batch, the table is mapped by `AuditTrailModelContributor` (ADR-148) instead of a `ConfigureAuditTrail` method, `AuditTrailWriter` also writes app-defined event rows, and anchors are refreshed.
 Revised 2026-12-08: the Decision now also names the existing ambient `System.Transactions` case in which the context opens no fix-up transaction of its own, and anchors are refreshed after `ApplicationDbContext` was split into partial files by concern.
 Revised 2026-12-18: the origin-signing interceptor ([ADR-150](150-authenticated-origin-on-background-hops.md)) runs between the domain-event interceptor and the trail, absent registration is a no-op only while `AuditTrail:Enabled` is off (`AuditTrail:Enabled=true` without `AddAuditTrail` fails startup), Store's viewer also serves `ProductVariant` and `InventoryItem`, and anchors are refreshed.
+Revised 2026-12-19 (v1.347.0): the reader, the endpoint and the UI service take an order choice (`AuditHistoryOrder`), newest first by default and oldest first on request; see the Revision of that date below.
 ## Context
 The framework already answers "who touched this row last". Every `AuditableBaseEntity` carries
 `CreatedOn/By` and `LastModifiedOn/By`, stamped by `AuditSaveChangesInterceptor` on the way into
@@ -761,6 +762,33 @@ types Store's viewer serves, and the anchors.
    `sqlAuditDiagnostics` `:1410`, `sqlAuditingSettings` `:1426`, `BATCH_COMPLETED_GROUP` `:1436`, the
    two authentication groups `:1437-1438`. The anchors in the dated revisions above are left as
    recorded.
+
+## Revision (2026-12-19): the history can be read oldest first
+Capture, the row shape, redaction and retention are unchanged. What moved is the read.
+
+1. **An order choice.** `AuditHistoryOrder`
+   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auditing/AuditHistoryOrder.cs:9`) has two values,
+   `NewestFirst` (the default, `:12`) and `OldestFirst` (`:15`). `IAuditTrailReader.GetForEntityAsync`
+   takes it (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IAuditTrailReader.cs:51`, the
+   parameter at `:56`), and the reader orders by `ChangedOn` then `Id` in the asked direction before
+   paging
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailReader.cs:86-87`),
+   so page 1 of an oldest-first read holds the earliest changes. An undefined value throws (`:56`).
+2. **The endpoint and the client.** `AuditHistoryControllerBase.GetHistoryAsync` binds `order` from the
+   query string
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/AuditHistoryControllerBase.cs:116`);
+   a missing value means newest first, an unknown name fails model binding, and an undefined number is
+   refused with a 400 carrying `AuditHistory.OrderInvalid` (`:61`, `:139`) before the reader is called.
+   `IAuditHistoryUIService.GetPageAsync` takes the same value and adds `&order=OldestFirst` only for
+   that choice
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auditing/AuditHistoryService.cs:45`), so a
+   newest-first request is the URL it always was. `AuditHistoryPanel` is unchanged: it renders entries
+   in the order its fetcher returns them and appends each further page below.
+3. **Replaced, not overloaded.** The three members each gained the parameter before the cancellation
+   token; no second overload is kept. A caller that passes the token by position, and a Moq setup or
+   verification, adds the order argument (`MMCA.Common/UPGRADING.md`).
+4. **Why.** A history that reads as a story (a ticket from the moment it was opened) needs the earliest
+   change first. Without the choice a consumer had to read every page and sort again in memory.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the same-transaction write this copies wholesale, including the

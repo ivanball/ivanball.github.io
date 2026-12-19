@@ -29,6 +29,7 @@ architecture-fitness rules, with no database needed.
 | `mmca-module` | a business module across all five layers, both test projects, a migrations project | your solution root |
 | `mmca-command` | one write-side slice: command record + validator + handler | your module's `UseCases` folder |
 | `mmca-query` | one read-side slice: cacheable query record + handler | your module's `UseCases` folder |
+| `mmca-page` | one Blazor page for an existing module, in one of five patterns: the page, its resources, its component test | your solution root |
 
 `mmca-app` also lays down `build/add-module.ps1` inside the solution it generates (its own section
 below): it drives `mmca-module` and then performs every wire-up `dotnet new` cannot reach.
@@ -51,6 +52,9 @@ below): it drives `mmca-module` and then performs every wire-up `dotnet new` can
 | `--no-owner` | off | generate the module with no owning-user property (1.4.0) |
 | `--database` | `sqlserver` | relational engine for the sample module: `sqlserver`, `sqlite` or `postgresql` |
 | `--no-aspire` | off | generate the solution with no Aspire AppHost |
+| `--no-webhooks` | off | ship outbound webhooks switched off; the wiring and the table stay |
+| `--no-spanish` | off | generate an English-only app: no Spanish resources and no check that asks for them |
+| `--integration-tests` | off | add a SQL Server test tier in its own solution, with a CI job (SQL Server scaffolds only) |
 | `-f, --framework-version` | the version the pack was cut against | the `MMCA.Common.*` version to pin |
 | `--local-mmca` | off | emit a `local.props` that builds against `../MMCA.Common/Source` instead of the published packages |
 | `--no-restore` | off | skip the restore after generation |
@@ -148,7 +152,7 @@ disappears under `--no-aspire`, and the migrations project is named for the engi
 
 ### Shaping the solution
 
-Two options decide the shape of the **solution** rather than of the module. They compose with each
+Five options decide the shape of the **solution** rather than of the module. They compose with each
 other and with all six module options, and `--database sqlite --no-aspire` together are the
 small-app floor that [Small Apps](common-SMALL-APPS.md) is written about.
 
@@ -157,6 +161,9 @@ small-app floor that [Small Apps](common-SMALL-APPS.md) is written about.
 | `--database sqlserver\|sqlite\|postgresql` | `sqlserver` | The relational engine. Under `sqlite`: entity configurations inherit `EntityTypeConfigurationSqlite`, the migrations project becomes `<App>.Migrations.Sqlite.<Module>` against `Microsoft.EntityFrameworkCore.Sqlite`, the design-time factory becomes `DesignTimeSqliteDbContextFactory` over `SqliteDbContext`, the app is configured single-tenant, and the whole database is one file beside the host. Under `postgresql` ([ADR-113](../adr/113-postgresql-as-a-first-class-engine.md)): the AppHost declares a Postgres container and its databases, entity configurations inherit `EntityTypeConfigurationPostgreSQL`, the migrations project becomes `<App>.Migrations.PostgreSQL.<Module>` against `Npgsql.EntityFrameworkCore.PostgreSQL`, the context is `PostgreSQLDbContext`, and the two-tenant demo is kept, so database-per-tenant is exercised as on SQL Server. |
 | `--no-aspire` | off | No orchestration project: no AppHost, no `Aspire.Hosting.*` pins, and the UI host reaches the API at the fixed dev address `https://localhost:60801` instead of through service discovery. Both hosts keep `AddServiceDefaults()` and `MapDefaultEndpoints()`, so telemetry, `/health` + `/alive` and the resilience pipeline are all still there and adding an AppHost later is additive. |
 
+| `--no-webhooks` | off | Outbound webhooks ship switched **off**: `Webhooks:Enabled` is `false` in every settings file of the API host, and the test that pins the setting expects off. Nothing is removed: the registration calls, the subscriptions controller (it answers 404 while the feature is off) and the `WebhookSubscriptions` table stay, because the design-time factory still maps the table. Switching webhooks on later is therefore a settings change, not a migration and not a rebuild of any module. |
+| `--no-spanish` | off | An English-only app: no `*.es.resx` file anywhere, no culture switcher in the layout, no culture endpoint, and request localization fixed to the default culture instead of following the browser. The two checks that have nothing left to check are not generated (the translation-completeness test and the Spanish accent test); English resources and `IStringLocalizer` stay, so a second language can be added later. `mmca-module` takes the same option, and `build/add-module.ps1` passes it by itself when the solution holds no Spanish resource. |
+| `--integration-tests` | off | Adds `Tests/Integration/<App>.Integration.Tests` on the framework's SQL Server integration bases: the real API host booted in process against a throwaway database. It holds one test, that two tenants never see, change or remove each other's rows, which is the proof the tenant query filter needs and no in-memory tier can give. The project is kept out of `<App>.slnx`, so the default `dotnet test` still needs no database; it has its own `<App>.Integration.slnx` and its own workflow, `.github/workflows/integration.yml`, which starts a SQL Server service container. With `--database sqlite` or `postgresql` the option is ignored and `dotnet new` says so. |
 ```powershell
 dotnet new mmca-app -n Contoso.Notes --module Notes --aggregate Note --database sqlite --no-aspire
 ```
@@ -476,6 +483,56 @@ Map both in your module's controller: reads generally come from `EntityControlle
 inject handlers directly.
 
 ---
+
+## `mmca-page`
+
+One Blazor page for a module that already exists, in one of five patterns. Each pattern is staged
+from a real page of the reference application, with the component test that page is held to, so a
+generated page arrives working and tested rather than as an outline to fill in.
+
+```powershell
+dotnet new create mmca-page --pattern edit --app Contoso.Support --module Shipping --aggregate Shipment
+```
+
+Run it from the solution root, and keep the `create` verb: without it `dotnet new` reads a bare
+`list` argument as its own `list` command (`--pattern=list` also works).
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `--pattern` | required | `list`, `detail`, `edit`, `report` or `task` |
+| `--app` | required | the solution's root namespace; names the UI host and its test project |
+| `-m, --module` | required | the module the page shows, plural PascalCase |
+| `-a, --aggregate` | required | that module's aggregate root, singular PascalCase |
+| `-c, --child`, `--title`, `--event-verb` | as `mmca-app` | the names the module was generated with |
+| `--flat`, `--no-status`, `--no-description`, `--no-owner` | off | the module's shape; pass the flags it was generated with |
+| `--no-spanish` | off | write no Spanish resource file, for an English-only solution |
+
+| Pattern | Page and route | What it does |
+|---|---|---|
+| `list` | `<Module>` at `/<module>` | rows paged by cursor with "load more", a quick create form, and per-row view, status and delete |
+| `detail` | `<Aggregate>Detail` at `/<module>/{id}` | the details with save, the status, the child list with add, edit and remove, and delete |
+| `edit` | `<Aggregate>Edit` at `/<module>/new` and `/<module>/{id}/edit` | create and edit in one form; a refusal lands on its field, and a stale row version tells the user and offers a reload instead of overwriting |
+| `report` | `<Aggregate>History` at `/<module>/{id}/history` | the change history, oldest first, read through the framework's audit history endpoint, with "System" where no user made the change |
+| `task` | `<Aggregate>StatusChange` at `/<module>/{id}/status` | one command on one row (the status change), then back to `returnUrl`, which is followed only when it is an app-relative path |
+
+Three things to know before using it:
+
+- **It writes new files only.** What belongs in a file you already have is printed after
+  generation, the way `mmca-module` prints its wire-ups: the API client methods the page calls, cut
+  to the module's shape; for a module added after the first, the UI host's reference to its Shared
+  project; and the links into the page. Every client method name carries the aggregate
+  (`Get<Aggregate>Async`, `Change<Aggregate>StatusAsync`), so a method that is already there is that
+  module's own. The `report` pattern needs none: it reads through `IAuditHistoryUIService`, which
+  the generated client already implements.
+- **The module's shape flags are yours to repeat.** The template cannot read how the module was
+  generated, so a `--no-description` module needs `--no-description` here too, and an English-only
+  solution needs `--no-spanish`.
+- **Two limits.** The `task` pattern is the status change, so with `--no-status` it writes nothing
+  and says why. And `dotnet new` refuses to create a page that already exists (the first module's
+  five pages come with `mmca-app`), so it never overwrites one.
+
+Pages share one folder, `Components/Pages`, and the folder-width rule allows twelve units in it: two
+modules' five pages fit, and a third module's pages need a sub-folder.
 
 ## How the pack is built
 

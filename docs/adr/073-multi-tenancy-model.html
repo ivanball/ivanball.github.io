@@ -324,7 +324,10 @@
           whose origin is refused no longer restores its tenant
           (<a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>), the Decision names the framework gateway&#39;s
           removal of a client-sent tenant header, and the design-time interceptor pipeline is no longer described
-          as exactly the runtime one; anchors refreshed.</p>
+          as exactly the runtime one; anchors refreshed.
+          Revised 2026-12-19 (v1.347.0): a Blazor Server host can name the tenant on its own API calls from the
+          host name the visitor used (<code>AddTenantFromBrowserHost</code>, MMCA.Common.UI.Web). The API gains no resolution
+          strategy and still reads the header it trusts; see the Revision (2026-12-19) at the end.</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common already partitions data along two axes and neither of them is a tenant. ADR-006 partitions by
           <strong>source name</strong> (every entity resolves to a <code>DataSourceKey(Engine, Name)</code>, each module or service owning
@@ -1112,6 +1115,46 @@
           <code>BrokerMessageBus.cs:143</code>; in <code>MMCA.Common/CHANGELOG.md</code> the <code>[1.330.0]</code> heading is at <code>:378</code>, its
           <code>SoftDeleteEnforcementTestsBase</code> entry at <code>:404</code>, and the <code>[1.324.0]</code> heading at <code>:604</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-19">Revision (2026-12-19)</h2>
+          <p>The isolation model and the two resolution strategies are unchanged. What is added sits outside the API,
+          in the Blazor Server host that calls it.</p>
+          <ol>
+          <li><strong>The need.</strong> A system with no sign-in has no claim to resolve a tenant from, and its API, reachable
+          only from the UI host, never sees the address a visitor typed. The UI host does. <code>Host</code> as an API
+          strategy stays removed (Revision 2026-11-30): behind a server-side client the host name the API sees
+          is the same for every visitor, so a strategy there could not tell two tenants apart.</li>
+          <li><strong>The mechanism.</strong> <code>AddTenantFromBrowserHost(configuration)</code> on the server-side client of the host
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:238</code>) binds
+          <code>BrowserHostTenants</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/BrowserHostTenantSettings.cs:43</code>;
+          <code>HeaderName</code> defaulting to <code>X-Tenant-Id</code> at <code>:46</code>, and <code>Hosts</code>, a list of <code>BrowserHostTenantEntry</code>
+          at <code>:61</code>, each a <code>Host</code> and the <code>Tenant</code> it stands for) and adds <code>BrowserHostTenantHandler</code> to that
+          client&#39;s pipeline. On every call the handler first removes any header of that name
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/BrowserHostTenantHandler.cs:58</code>), so a
+          tenant named anywhere else on the client, default request headers included, never reaches the API. It
+          then reads the host name of the request in scope (the page request during prerender, the connection
+          of the circuit afterwards, the same source <code>BrowserOriginHandler</code> reads) without its port, and sets
+          the header only when that host is listed (<code>:62</code>, against a lookup that ignores case and is built
+          once per handler instance at <code>:47</code>, never per call). An unknown host, or a call with no visitor
+          behind it, sends no tenant, and <code>Tenancy:RequireTenant</code> refuses it. There is no default tenant.</li>
+          <li><strong>A list, not a map keyed by host name.</strong> A host name holds dots, and a map key becomes part of
+          the configuration key, so a host set through an environment variable would put dots into the
+          variable name (<code>BrowserHostTenants__Hosts__acme.example.com</code>). The list keeps every key a plain name
+          (<code>BrowserHostTenants__Hosts__0__Host</code>, <code>BrowserHostTenants__Hosts__0__Tenant</code>), which is how a
+          container platform passes settings.</li>
+          <li><strong>Fail-fast configuration</strong> (<a href="070-fail-fast-configuration-contract.html">ADR-070</a>). The host does not
+          start when <code>Hosts</code> is empty, when an entry has a blank <code>Host</code> or <code>Tenant</code>, when a <code>Host</code> is not a
+          bare host name (it carries a scheme, a port, a path or white space), when two entries name the same
+          host in any case, or when <code>HeaderName</code> is blank; each failure names its key, with the index of the
+          entry (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/BrowserHostTenantSettingsValidator.cs:15</code>,
+          the per-entry rules at <code>:48</code>, registered with <code>ValidateOnStart</code>).</li>
+          <li><strong>What this is and is not.</strong> The API still resolves through the <code>Header</code> strategy with
+          <code>Tenancy:TrustTenantHeader</code> true, which this ADR already allows where the only caller is a
+          server-side client that sets the header itself. The handler makes that client the one writer. It is
+          separation of tenants by address, not authentication: anyone who can reach the address of a tenant
+          reads the data of that tenant, and a request that reaches the UI host under a forged host name is
+          only as trustworthy as the forwarded-headers and ingress configuration of that host. It is safe only
+          while the API is reachable from nothing but that host.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1141,6 +1184,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-19">Revision (2026-12-19)</a></li>
             </ul>
           </nav>
         </aside>

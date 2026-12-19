@@ -68,6 +68,9 @@ whose origin is refused no longer restores its tenant
 ([ADR-150](150-authenticated-origin-on-background-hops.md)), the Decision names the framework gateway's
 removal of a client-sent tenant header, and the design-time interceptor pipeline is no longer described
 as exactly the runtime one; anchors refreshed.
+Revised 2026-12-19 (v1.347.0): a Blazor Server host can name the tenant on its own API calls from the
+host name the visitor used (`AddTenantFromBrowserHost`, MMCA.Common.UI.Web). The API gains no resolution
+strategy and still reads the header it trusts; see the Revision (2026-12-19) at the end.
 
 ## Context
 MMCA.Common already partitions data along two axes and neither of them is a tenant. ADR-006 partitions by
@@ -879,3 +882,43 @@ what the framework gateway does with a client-sent tenant header, and line numbe
    throwing on a mismatched resolved tenant at `:326-332`; `BrokerMessageBus` stamps the tenant header at
    `BrokerMessageBus.cs:143`; in `MMCA.Common/CHANGELOG.md` the `[1.330.0]` heading is at `:378`, its
    `SoftDeleteEnforcementTestsBase` entry at `:404`, and the `[1.324.0]` heading at `:604`.
+
+## Revision (2026-12-19)
+The isolation model and the two resolution strategies are unchanged. What is added sits outside the API,
+in the Blazor Server host that calls it.
+
+1. **The need.** A system with no sign-in has no claim to resolve a tenant from, and its API, reachable
+   only from the UI host, never sees the address a visitor typed. The UI host does. `Host` as an API
+   strategy stays removed (Revision 2026-11-30): behind a server-side client the host name the API sees
+   is the same for every visitor, so a strategy there could not tell two tenants apart.
+2. **The mechanism.** `AddTenantFromBrowserHost(configuration)` on the server-side client of the host
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:238`) binds
+   `BrowserHostTenants` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/BrowserHostTenantSettings.cs:43`;
+   `HeaderName` defaulting to `X-Tenant-Id` at `:46`, and `Hosts`, a list of `BrowserHostTenantEntry`
+   at `:61`, each a `Host` and the `Tenant` it stands for) and adds `BrowserHostTenantHandler` to that
+   client's pipeline. On every call the handler first removes any header of that name
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/BrowserHostTenantHandler.cs:58`), so a
+   tenant named anywhere else on the client, default request headers included, never reaches the API. It
+   then reads the host name of the request in scope (the page request during prerender, the connection
+   of the circuit afterwards, the same source `BrowserOriginHandler` reads) without its port, and sets
+   the header only when that host is listed (`:62`, against a lookup that ignores case and is built
+   once per handler instance at `:47`, never per call). An unknown host, or a call with no visitor
+   behind it, sends no tenant, and `Tenancy:RequireTenant` refuses it. There is no default tenant.
+3. **A list, not a map keyed by host name.** A host name holds dots, and a map key becomes part of
+   the configuration key, so a host set through an environment variable would put dots into the
+   variable name (`BrowserHostTenants__Hosts__acme.example.com`). The list keeps every key a plain name
+   (`BrowserHostTenants__Hosts__0__Host`, `BrowserHostTenants__Hosts__0__Tenant`), which is how a
+   container platform passes settings.
+4. **Fail-fast configuration** ([ADR-070](070-fail-fast-configuration-contract.md)). The host does not
+   start when `Hosts` is empty, when an entry has a blank `Host` or `Tenant`, when a `Host` is not a
+   bare host name (it carries a scheme, a port, a path or white space), when two entries name the same
+   host in any case, or when `HeaderName` is blank; each failure names its key, with the index of the
+   entry (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/BrowserHostTenantSettingsValidator.cs:15`,
+   the per-entry rules at `:48`, registered with `ValidateOnStart`).
+5. **What this is and is not.** The API still resolves through the `Header` strategy with
+   `Tenancy:TrustTenantHeader` true, which this ADR already allows where the only caller is a
+   server-side client that sets the header itself. The handler makes that client the one writer. It is
+   separation of tenants by address, not authentication: anyone who can reach the address of a tenant
+   reads the data of that tenant, and a request that reaches the UI host under a forged host name is
+   only as trustworthy as the forwarded-headers and ingress configuration of that host. It is safe only
+   while the API is reachable from nothing but that host.
