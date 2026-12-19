@@ -65,7 +65,7 @@
     <item>
       <title>Four ways to do work later</title>
       <link>https://ivanball.github.io/articles/durable-internal-commands.html</link>
-      <guid isPermaLink="true">https://ivanball.github.io/articles/durable-internal-commands.html</guid>
+      <guid isPermaLink="true">https://medium.com/@ivanball76/four-ways-to-do-work-later-channels-cron-the-outbox-and-durable-internal-commands-3acf79eb6ea9</guid>
       <pubDate>Thu, 24 Sep 2026 12:00:00 GMT</pubDate>
       <description>Channels, cron, the outbox, and durable internal commands: an ordinary CQRS command written inside your transaction and claimed by a leased worker.</description>
       <category>Core patterns</category>
