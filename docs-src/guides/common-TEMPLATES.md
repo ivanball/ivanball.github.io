@@ -1,6 +1,6 @@
 # Templates: scaffolding an MMCA app
 
-_As of: 2026-10-28 (MMCA.Templates 1.23.0, framework v1.265.1)._
+_As of: 2026-12-19 (MMCA.Templates 1.97.0, framework v1.347.0)._
 
 `MMCA.Templates` is a `dotnet new` pack that scaffolds solutions, modules, and vertical slices on the
 [MMCA.Common](https://www.nuget.org/packages?q=MMCA.Common) framework. It exists because standing up
@@ -66,17 +66,17 @@ strings, and the Blazor pages.
 
 ### Shaping the sample module
 
-Six options decide what the generated aggregate is made of, so you stop deleting or renaming the
+Seven options decide what the generated aggregate is made of, so you stop deleting or renaming the
 sample's shape by hand after the fact. `--child`, `--flat` and `--no-status` arrived in
 `MMCA.Templates` **1.3.0**; `--title`, `--event-verb`, `--no-description` and `--no-owner` in
-**1.4.0**. Four of them are shape decisions and two are renames.
+**1.4.0**. Four of them are shape decisions and three are renames.
 
 **The four shape flags** remove an axis. The code for an axis you turn off is never generated, so
 there is nothing to delete afterwards:
 
 | Option | What it drops |
 |---|---|
-| `--flat` | the child collection entirely: no child entity, DTO, requests, mapper, EF configuration, `Add`/`Edit`/`Remove` slices, controller endpoints, identifier alias, or tests |
+| `--flat` | the child collection entirely: no child entity, DTO, requests, mapper, EF configuration, `Add`/`Edit`/`Remove` slices, controller endpoints, strongly typed child identifier, or tests |
 | `--no-status` | the status axis: no status enum, no `ChangeStatus` slice, request, or endpoint, no `Status` property, no status invariant or tests |
 | `--no-description` | the long-text property: no `Description` property or invariant, no max-length constant, no DTO, request, or command field, no validator rule, no EF max-length configuration, no error-resource entries, no UI field, no tests |
 | `--no-owner` | the owning-user property: no `RequesterUserId` property, no create-request field or validator rule, no member on the creation integration event, no EF index, no UI field or column, no tests |
@@ -86,7 +86,7 @@ suggests: a catalog product, a customer, a price list, a tax rate. Passing all f
 aggregate that is nothing but its own scalar fields, which is the smallest honest starting point the
 pack can generate, and it still arrives with the full five-layer wiring and a green test run.
 
-**The two renames** are plain substring replacements rather than shape decisions. `--child` renames
+**The three renames** are plain substring replacements rather than shape decisions. `--child` renames
 the child concept everywhere; the generated type is `<aggregate><child>`, so:
 
 ```powershell
@@ -95,7 +95,7 @@ dotnet new mmca-app -n Contoso.Shipping --module Shipments --aggregate Shipment 
 
 gives you a `ShipmentLine` entity and DTO, `AddLine` / `EditLine` / `RemoveLine` use-case slices,
 `/lines` routes on the controller, an `AddLineRequest` / `EditLineRequest` pair, and a
-`ShipmentLineIdentifierType` alias. The plural comes from an English pluralizer (`Line` to `Lines`,
+`ShipmentLineId` strongly typed identifier. The plural comes from an English pluralizer (`Line` to `Lines`,
 `Entry` to `Entries`, `Box` to `Boxes`), so an irregular noun is the one case you rename by hand.
 `--child` is ignored under `--flat`, since there is no child left to name.
 
@@ -138,32 +138,38 @@ Source/
 Tests/
   Modules/Orders/             domain + application tests
   Architecture/               the fitness functions, parameterized by SupportArchitectureMap
+  Hosts/UI/Contoso.Support.UI.Web.Tests   the UI host's tests
 ```
 
 The `Order` aggregate arrives fully worked: a `Result`-returning factory, invariants, guarded
 mutations raising domain events, a child entity, soft-delete cascade, the caching pair (a cacheable
 read plus invalidating commands, both keyed through one `*CacheKeys` type), an integration event
-through the outbox, `en-US` and `es` resource pairs, a REST controller, and two Blazor pages. The
+through the outbox, `en-US` and `es` resource pairs, a REST controller, and five Blazor pages. The
 child entity and the status axis are optional: see the shape options above.
 
-That is twelve projects. Two of them are decided by the solution-shape options below: the AppHost
+That is thirteen projects. Two of them are decided by the solution-shape options below: the AppHost
 disappears under `--no-aspire`, and the migrations project is named for the engine
 (`Contoso.Support.Migrations.Sqlite.Orders` under `--database sqlite`).
+
+A SQL Server scaffold also ships an Azure deploy recipe, `infra/` and `.github/workflows/deploy.yml`,
+which deploys the solution to Azure Container Apps with one Azure SQL database per module.
+`--database sqlite` and `--database postgresql` leave it out. `infra/DEPLOYMENT.md` in the generated
+app describes the recipe and what it needs before the first deploy.
 
 ### Shaping the solution
 
 Five options decide the shape of the **solution** rather than of the module. They compose with each
-other and with all six module options, and `--database sqlite --no-aspire` together are the
+other and with all seven module options, and `--database sqlite --no-aspire` together are the
 small-app floor that [Small Apps](common-SMALL-APPS.md) is written about.
 
 | Option | Default | What changes |
 |---|---|---|
 | `--database sqlserver\|sqlite\|postgresql` | `sqlserver` | The relational engine. Under `sqlite`: entity configurations inherit `EntityTypeConfigurationSqlite`, the migrations project becomes `<App>.Migrations.Sqlite.<Module>` against `Microsoft.EntityFrameworkCore.Sqlite`, the design-time factory becomes `DesignTimeSqliteDbContextFactory` over `SqliteDbContext`, the app is configured single-tenant, and the whole database is one file beside the host. Under `postgresql` ([ADR-113](../adr/113-postgresql-as-a-first-class-engine.md)): the AppHost declares a Postgres container and its databases, entity configurations inherit `EntityTypeConfigurationPostgreSQL`, the migrations project becomes `<App>.Migrations.PostgreSQL.<Module>` against `Npgsql.EntityFrameworkCore.PostgreSQL`, the context is `PostgreSQLDbContext`, and the two-tenant demo is kept, so database-per-tenant is exercised as on SQL Server. |
 | `--no-aspire` | off | No orchestration project: no AppHost, no `Aspire.Hosting.*` pins, and the UI host reaches the API at the fixed dev address `https://localhost:60801` instead of through service discovery. Both hosts keep `AddServiceDefaults()` and `MapDefaultEndpoints()`, so telemetry, `/health` + `/alive` and the resilience pipeline are all still there and adding an AppHost later is additive. |
-
 | `--no-webhooks` | off | Outbound webhooks ship switched **off**: `Webhooks:Enabled` is `false` in every settings file of the API host, and the test that pins the setting expects off. Nothing is removed: the registration calls, the subscriptions controller (it answers 404 while the feature is off) and the `WebhookSubscriptions` table stay, because the design-time factory still maps the table. Switching webhooks on later is therefore a settings change, not a migration and not a rebuild of any module. |
 | `--no-spanish` | off | An English-only app: no `*.es.resx` file anywhere, no culture switcher in the layout, no culture endpoint, and request localization fixed to the default culture instead of following the browser. The two checks that have nothing left to check are not generated (the translation-completeness test and the Spanish accent test); English resources and `IStringLocalizer` stay, so a second language can be added later. `mmca-module` takes the same option, and `build/add-module.ps1` passes it by itself when the solution holds no Spanish resource. |
 | `--integration-tests` | off | Adds `Tests/Integration/<App>.Integration.Tests` on the framework's SQL Server integration bases: the real API host booted in process against a throwaway database. It holds one test, that two tenants never see, change or remove each other's rows, which is the proof the tenant query filter needs and no in-memory tier can give. The project is kept out of `<App>.slnx`, so the default `dotnet test` still needs no database; it has its own `<App>.Integration.slnx` and its own workflow, `.github/workflows/integration.yml`, which starts a SQL Server service container. With `--database sqlite` or `postgresql` the option is ignored and `dotnet new` says so. |
+
 ```powershell
 dotnet new mmca-app -n Contoso.Notes --module Notes --aggregate Note --database sqlite --no-aspire
 ```
@@ -198,8 +204,9 @@ There is no `--ui` flag: a conditional big enough to remove a host cannot be exp
 wrong variant. Removing it afterwards is five steps, and **four of them fail loudly while the fifth
 does not**, so do them together:
 
-1. Delete `Source/Hosts/UI/`.
-2. Remove the `<Project Path="Source/Hosts/UI/..." />` line from the `.slnx`.
+1. Delete `Source/Hosts/UI/` and `Tests/Hosts/UI/`, whose test project references the UI host.
+2. Remove the `<Project Path="Source/Hosts/UI/..." />` and `<Project Path="Tests/Hosts/UI/..." />`
+   lines from the `.slnx`.
 3. Remove the UI `ProjectReference` from `<App>.AppHost.csproj`. Aspire generates the
    `Projects.<App>_UI_Web` type from that reference, so the AppHost will not compile until it goes.
 4. Remove the `builder.AddProject<Projects.<App>_UI_Web>("ui")` block from the AppHost `Program.cs`.
@@ -208,29 +215,27 @@ does not**, so do them together:
    `IDE0059` **and** `S1481`, both at error severity, so the build fails on a line you never
    touched.
 
-The API host, the module, the migrations project, and all three test projects are unaffected.
+The API host, the module, the migrations project, and the other three test projects are unaffected.
 
 ### The one-time fixup
 
 One thing the scaffold deliberately does not hand over, because renaming invalidates it and no fixed
 value is right for every name you could pick.
 
-**Using-directive and alias order.** `using Contoso.Support.Orders.Shared;` sorts above
+**Using-directive order.** `using Contoso.Support.Orders.Shared;` sorts above
 `MMCA.Common.*`, but `using Zeta.App.Orders.Shared;` sorts below it. `SA1210` has no notion of
-blank-line-separated groups, so no checked-in order survives both, and `SA1211` is the same story for
-the identifier-alias file, whose aliases sort differently depending on the aggregate and child names
-you asked for. Both ship as suggestions, via a clearly marked `SCAFFOLD DELTA` block at the bottom of
-the generated `.editorconfig`. Sort them with:
+blank-line-separated groups, so no checked-in order survives both. It ships as a suggestion, via a
+clearly marked `SCAFFOLD DELTA` block at the bottom of the generated `.editorconfig`. Sort them with:
 
 ```powershell
-dotnet format analyzers Contoso.Support.slnx --diagnostics SA1210 SA1211 --severity info
+dotnet format analyzers Contoso.Support.slnx --diagnostics SA1210 --severity info
 ```
 
-That block relaxes a **third** rule, `IDE0021`, and it is there for the shape flags rather than the
+That block relaxes a **second** rule, `IDE0021`, and it is there for the shape flags rather than the
 renames: the aggregate's private constructor assigns one property per optional axis, so turning
 several of them off can leave it with a single statement, which the baseline would then require you
 to write as an expression body. Fold it to an expression body by hand (or add your own second
-property) and the line has nothing left to relax. Only those three rules are relaxed; every other
+property) and the line has nothing left to relax. Only those two rules are relaxed; every other
 analyzer stays at error severity throughout. Every `mmca-command` / `mmca-query` slice arrives with
 the same using skew, so either re-run the format command after scaffolding, or leave the block until
 you have stopped scaffolding and then delete the whole thing.
@@ -284,13 +289,14 @@ dotnet new mmca-module -n Billing --app Contoso.Support --aggregate Invoice
 | `--no-description` | off | generate the module with no long-text property (1.4.0) |
 | `--no-owner` | off | generate the module with no owning-user property (1.4.0) |
 | `--database` | `sqlserver` | relational engine for this module: `sqlserver`, `sqlite` (1.7.0) or `postgresql` (1.11.0) |
+| `--no-spanish` | off | generate the module with no Spanish error resources, for an English-only solution |
 
-The six shape options behave exactly as they do for `mmca-app`, and they are per module: a solution
+The seven shape options behave exactly as they do for `mmca-app`, and they are per module: a solution
 can hold a flat, status-less catalog module beside one whose aggregate owns a growing child
 collection and a guarded lifecycle. The one difference is that `--title` here does not reach UI
 resources or the typed API client, because `mmca-module` generates no UI host code.
 
-`--database` is the seventh, and it is not a shape option: it **must match the engine the surrounding
+`--database` is the eighth, and it is not a shape option: it **must match the engine the surrounding
 solution was generated with**, because the engine decides which configuration base the module's EF
 configurations inherit and which provider package its migrations project references, and a module
 built for the other engine does not compile in the solution it was added to. Under
@@ -309,12 +315,12 @@ dotnet new mmca-module -n Orders --app Contoso.Shop --aggregate Order --child It
 ```
 
 That produces an `OrderItem` entity and DTO, `AddItem` / `EditItem` / `RemoveItem` slices, `/items`
-routes, and an `OrderItemIdentifierType` alias, with no post-generation renaming.
+routes, and an `OrderItemId` strongly typed identifier, with no post-generation renaming.
 
 Generates eight projects into the right places: the five layer projects under
 `Source/Modules/<Module>/`, both test projects under `Tests/Modules/<Module>/`, and a migrations
-project under `Source/Hosting/`. The migrations project ships **without** a `Migrations/` folder: you
-create the first one against your own entities.
+project under `Source/Hosting/`. The migrations project ships a `Migrations/` folder holding only its
+`.editorconfig`: you create the first migration against your own entities.
 
 ### The wire-ups it prints
 
@@ -335,10 +341,12 @@ compile.
    Without it the alias is invisible outside its own project.
 4. **Architecture map.** Five lines in your `*ArchitectureMap.cs`, one per layer. **A module missing
    from the map is silently not covered by the layering and isolation rules** (ADR-015).
-5. **Host.** Two edits in the Web host's `Program.cs`. Add `typeof(<Module>Module).Assembly` to the
-   assembly list handed to `ModuleLoader.DiscoverAndRegister`, beside the existing entry: discovery
+5. **Host.** Three edits in the Web host's `Program.cs`. Add `typeof(<Module>Module).Assembly` to the
+   assembly list handed to `builder.AddModuleHost`, beside the existing entry: discovery
    scans only the assemblies the host names, so a module left out of that list registers nothing.
    Then add `services.AddErrorResources<<Module>ErrorResources>();` next to the existing ones.
+   Last, add the module's Shared assembly to the list handed to `AddStronglyTypedIds`: without it EF
+   has no converter for the strongly typed child identifier and a route cannot bind it.
 6. **Database.** An AppHost database resource plus a `DataSources` entry per module in the Web
    host's appsettings, the top-level migrations-assembly pin deleted, and a top-level
    `"Outbox": { "DatabaseName": "<FirstModule>" }` pin (IEventBus writes handler-published
@@ -365,8 +373,9 @@ names a migrations assembly is migrated at startup instead of created outright.
 
 Since **1.4.0** every solution `mmca-app` generates ships this script, and it is the supported way to
 add a second module. It runs `mmca-module` with your shape options passed through, then performs the
-seven printed wire-ups plus an eighth of its own: the new module's integration event is appended to
-`ExpectedContract` in your architecture tests, so the frozen wire contract stays green. The
+seven printed wire-ups plus two of its own: the new module's integration event is appended to
+`ExpectedContract` in your architecture tests, so the frozen wire contract stays green, and when the
+solution has `infra/main.bicepparam` the module joins that deploy recipe's `modules` array. The
 orchestration step is skipped rather than failed when the solution has no AppHost (a `--no-aspire`
 app), where a `DataSources` entry is the whole database wire-up.
 
@@ -410,7 +419,7 @@ Four properties worth knowing before you run it:
   no longer answer for the module you are adding; either way the preflight summary echoes the engine
   and says whether it was read or passed.
 - **It fails fast rather than half-applying.** A `Name` already under `Source/Modules` is refused
-  before anything is generated, and a `.slnx` count other than one, a missing host project, or an
+  before anything is generated, and a `.slnx` count other than one (`<App>.Integration.slnx` is not counted), a missing host project, or an
   ambiguous architecture map all stop the run at preflight.
 - **Every edit is anchored, and a missing anchor throws with the manual edit printed.** The edits are
   anchored text insertions, never a parse-and-reserialize round trip, so `git diff` after the run
@@ -436,11 +445,8 @@ page-level localization resources. It prints both reminders when it finishes. Th
 
 Run these from the module's `UseCases` folder. Each creates a folder named after the slice: the
 query's holds its query record and handler, the command's holds its command record, validator and
-handler. The command slice also writes `<Name>CommandCacheBuilder.cs` into
-`Tests/Modules/<Module>/<App>.<Module>.Application.Tests/<Module>/UseCases/<Name>/`, which the
-module's cache-invalidation test needs for every `ICacheInvalidating` command. That file is placed
-relative to the slice folder, so it only lands in the right project when the slice is generated from
-`<App>.<Module>.Application/<Module>/UseCases`; anywhere else, move it there.
+handler. The command slice writes no cache-invalidation test: the app's shared convention test and
+the module's cache-invalidation tests cover a new command by reflection.
 
 ```powershell
 cd Source/Modules/Billing/Contoso.Support.Billing.Application/Billing/UseCases
@@ -502,7 +508,7 @@ Run it from the solution root, and keep the `create` verb: without it `dotnet ne
 | `--pattern` | required | `list`, `detail`, `edit`, `report` or `task` |
 | `--app` | required | the solution's root namespace; names the UI host and its test project |
 | `-m, --module` | required | the module the page shows, plural PascalCase |
-| `-a, --aggregate` | required | that module's aggregate root, singular PascalCase |
+| `-p:a, --aggregate` | required | that module's aggregate root, singular PascalCase |
 | `-c, --child`, `--title`, `--event-verb` | as `mmca-app` | the names the module was generated with |
 | `--flat`, `--no-status`, `--no-description`, `--no-owner` | off | the module's shape; pass the flags it was generated with |
 | `--no-spanish` | off | write no Spanish resource file, for an English-only solution |
@@ -545,7 +551,8 @@ mode against `MMCA.Common@main`, while a generated app builds in package mode ag
 version, and a source-mode build can pass where package-mode Release fails on an analyzer. A separate
 `template-smoke` job generates **three** solutions whose names share no substring with the seed,
 sweeps each for residual and for missing tokens, builds package-mode and runs the tests. The three
-are shapes rather than names: one with every module axis turned off plus a `--title` rename, one
+are shapes rather than names: one with three of the four module axes turned off plus a `--title` rename (`--no-description` is
+exercised on its added module), one
 fully default (which is what makes the absence sweeps non-vacuous), and one solution shape,
 `--database sqlite --no-aspire`.
 
