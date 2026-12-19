@@ -4,7 +4,7 @@
 the pattern it teaches underpins almost every other one in the guide. Before you read a command
 handler, a domain factory, a controller action, or a gRPC call in any later chapter, you need the
 **Result pattern** in your head: in this codebase an operation that can fail in an *expected* way does
-not throw, it **returns** a value that is either a success or a structured failure. The eighteen types
+not throw, it **returns** a value that is either a success or a structured failure. The nineteen types
 here are that value ([`Result`](#result) and its small combinator surface), the error it carries
 ([`Error`](#error)), the classification that drives HTTP and gRPC status codes
 ([`ErrorType`](#errortype) plus the [`ErrorTypeSeverity`](#errortypeseverity) ranking that picks
@@ -19,7 +19,7 @@ envelopes that successful reads come back in, offset
 ([`EntityChange<TEntityDTO, TIdentifierType>`](#entitychangetentitydto-tidentifiertype)) and a small
 RFC 4180 reader that turns a malformed upload into a validation failure rather than an exception
 ([`CsvReader`](#csvreader), its [`CsvTable`](#csvtable) and [`CsvRow`](#csvrow) results, and its
-private [`Parser`](#parser)). The primer introduces the idea in
+private [`Parser`](#parser)), with [`CsvWriter`](#csvwriter) as its writing half. The primer introduces the idea in
 [§2](00-primer.md#2-architectural-styles-this-codebase-commits-to); this chapter is where it becomes
 concrete. The governing decision is
 [ADR-013](https://ivanball.github.io/docs/adr/013-result-pattern.html): expected failures are
@@ -221,8 +221,8 @@ distributed result cache could not exist, which makes it quiet
 ## How a failure becomes an HTTP response
 
 Follow a typical write through the layers. A domain factory or aggregate method validates its inputs
-and returns `Result.Combine(...)`; a command handler in the application layer chains follow-on work
-with `Bind` / `BindAsync` / `Map`, so any failure short-circuits the rest of the slice; the controller
+and returns `Result.Combine(...)`; a command handler in the application layer unwraps each step
+with an early return through `TryGetValue`, so any failure ends the slice at that step; the controller
 receives the `Result<T>` and, on failure, hands the errors to
 [`ApiControllerBase`](group-12-api-hosting-mapping.md#apicontrollerbase)`.HandleFailure`
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:50`). That method
@@ -402,7 +402,7 @@ callers are the API's
 
 ## Where this leads
 
-With these eighteen types you have the full error-and-result vocabulary the rest of the guide assumes.
+With these nineteen types you have the full error-and-result vocabulary the rest of the guide assumes.
 You will see [`Result`](#result) returned by the domain building blocks of
 [Chapter 2](group-02-domain-building-blocks.md) (factory methods that refuse to construct an invalid
 entity), threaded through the CQRS decorator pipeline of [Chapter 5](group-05-cqrs-pipeline.md) and
