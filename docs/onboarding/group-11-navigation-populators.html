@@ -385,9 +385,9 @@
           no EF leakage upward (<code>[Rubric §3, Clean Architecture]</code>,
           <a href="https://ivanball.github.io/docs/adr/002-navigation-populators.html" target="_blank" rel="noopener">ADR-002</a>). The trade-off ADR-002
           itself names is honest: for a pure single-SQL-database host where <code>Include</code> always works, this is an
-          extra abstraction layer, but it costs nothing at runtime there, because the populator is only invoked
-          when the metadata actually reports an unsupported include, and otherwise the <code>NullNavigationPopulator</code>
-          no-ops.</p>
+          extra abstraction layer, but it costs almost nothing at runtime there: the classification is cached per entity and navigation
+          kind, the populator is only invoked when the metadata actually reports an unsupported include, and
+          otherwise the <code>NullNavigationPopulator</code> no-ops.</p>
           <h3 id="navigationattribute">NavigationAttribute</h3>
           <blockquote>
           <p>MMCA.Common.Domain · <code>MMCA.Common.Domain.Attributes</code> · <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Domain/Attributes/NavigationAttribute.cs:10</code></span></span> · Level 0 · class (sealed attribute)</p>
@@ -426,7 +426,7 @@
           <code>IsCollection</code> boolean is the same FK-versus-collection axis that
           <a href="#navigationtype"><code>NavigationType</code></a> names one level up.</li>
           <li><strong>Where it&#39;s used</strong>: applied on domain entity properties (for example
-          <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:78</code></span></span> and <span class="cite"><span><code>:72</code></span></span>
+          <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:78</code></span></span> and <span class="cite"><span><code>:84</code></span></span>
           tag <code>SpeakerCategoryItems</code> and <code>SpeakerQuestionAnswers</code> with <code>[Navigation(IsCollection = true)]</code>,
           and <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sponsors/Sponsor.cs:48</code></span></span> tags the
           <code>Event</code> reference with a bare <code>[Navigation]</code>). Read by
@@ -554,7 +554,7 @@
           <li><strong>Where it&#39;s used</strong>: built by
           <a href="group-11-navigation-populators.html#navigationmetadataprovider"><code>NavigationMetadataProvider</code></a>,
           threaded through the <a href="group-03-querying-specifications.html#entityquerypipeline"><code>EntityQueryPipeline</code></a>,
-          and passed by value into every
+          and handed, as that same per-request instance, to every
           <a href="#inavigationpopulatorin-tentity"><code>INavigationPopulator&lt;in TEntity&gt;</code></a>&#39;s <code>PopulateAsync</code>.</li>
           <li><strong>Caveats</strong>: the populator contract takes the <strong>concrete</strong> <code>NavigationMetadata</code>, not
           <a href="#inavigationmetadata"><code>INavigationMetadata</code></a><span class="cite"><span>
@@ -573,16 +573,16 @@
           <li><strong>Depends on</strong>: <a href="group-03-querying-specifications.html#queryspecificationtentity-tidentifiertype"><code>QuerySpecification&lt;TEntity, TIdentifierType&gt;</code></a>
           (Level 3, the base whose <code>AddOrderBy</code> and <code>ApplyPaging</code> it calls) and
           <a href="group-02-domain-building-blocks.html#auditablebaseentitytidentifiertype"><code>AuditableBaseEntity&lt;TIdentifierType&gt;</code></a>
-          (the constraint on <code>TChildEntity</code>, line 233). BCL: <code>System.Linq.Expressions</code>.</li>
+          (the constraint on <code>TChildEntity</code>, line 234). BCL: <code>System.Linq.Expressions</code>.</li>
           <li><strong>Concept</strong>: a bounded read expressed as a specification, the pattern taught in the
           <a href="group-03-querying-specifications.html#queryspecificationtentity-tidentifiertype"><code>QuerySpecification&lt;TEntity, TIdentifierType&gt;</code></a>
           section. <code>[Rubric §12, Performance &amp; Scalability]</code> assesses whether reads have an upper bound; this
           type is where the navigation loader&#39;s bound is applied, server-side.</li>
           <li><strong>Walkthrough</strong><ul>
-          <li>Constructor (lines 236-241): stores the caller&#39;s criteria (line 238), orders by the child key
-          with <code>AddOrderBy(child =&gt; child.Id)</code> (line 239), and pages with
-          <code>ApplyPaging(0, MaxChildRowsPerLoad + 1)</code> (line 240), so at most 10,001 rows come back.</li>
-          <li><code>Criteria</code> (line 243): overridden as a get-only property set once in the constructor.</li>
+          <li>Constructor (lines 237-242): stores the caller&#39;s criteria (line 239), orders by the child key
+          with <code>AddOrderBy(child =&gt; child.Id)</code> (line 240), and pages with
+          <code>ApplyPaging(0, MaxChildRowsPerLoad + 1)</code> (line 241), so at most 10,001 rows come back.</li>
+          <li><code>Criteria</code> (line 244): overridden as a get-only property set once in the constructor.</li>
           <li>It never calls <code>WithTracking()</code>, so the read stays untracked: <code>AsTracking</code> defaults to <code>false</code>
           (<span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Domain/Specifications/QuerySpecification.cs:77</code></span></span>, opted in only
           through <code>WithTracking()</code> at line 132).</li>
@@ -621,10 +621,10 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:51</code>)</span></span>. Injected into
           <a href="group-03-querying-specifications.html#entityqueryservicetentity-tentitydto-tidentifiertype"><code>EntityQueryService&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code></a>
           (<span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:38</code></span></span>, null-guarded
-          at line 48), which calls it three times, once per read shape: the by-id fast-path qualifier
-          <code>TryGetFastPathIncludes</code> (line 265), which uses it to decide whether a keyed read can serve the
-          requested includes; the list path in <code>GetAllAsync</code> (line 344); and the shared <code>BuildQueryAsync</code>
-          (line 788). ADC&#39;s per-entity query services (for example
+          at line 49), which calls it three times, once per read shape: the by-id fast-path qualifier
+          <code>TryGetFastPathIncludes</code> (line 266), which uses it to decide whether a keyed read can serve the
+          requested includes; the list path in <code>GetAllAsync</code> (line 345); and the shared <code>BuildQueryAsync</code>
+          (line 780). ADC&#39;s per-entity query services (for example
           <code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/SpeakerEntityQueryService.cs</code>)
           pass it through to that base constructor.</li>
           </ul>
@@ -643,7 +643,7 @@
           this is how the navigation still gets filled, with no cross-database FK). The <code>in TEntity</code>
           <strong>contravariance</strong> annotation means a populator written against a base entity type satisfies a
           request for a derived one.</li>
-          <li><strong>Walkthrough</strong>: one method, <code>PopulateAsync</code> (lines 20-25), taking
+          <li><strong>Walkthrough</strong>: one method, <code>PopulateAsync</code> (lines 22-27), taking
           <code>IReadOnlyCollection&lt;TEntity&gt; entities</code>, a <a href="#navigationmetadata"><code>NavigationMetadata</code></a>, the
           <code>includeFKs</code> / <code>includeChildren</code> pair, and a <code>CancellationToken</code>. Two design choices are load
           bearing. First, the parameter is the <strong>whole page at once</strong>, which is what makes batch loading
@@ -657,11 +657,11 @@
           <li><strong>Where it&#39;s used</strong>: injected into
           <a href="group-03-querying-specifications.html#entityqueryservicetentity-tentitydto-tidentifiertype"><code>EntityQueryService&lt;TEntity, TEntityDTO, TIdentifierType&gt;</code></a>
           (<span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:41</code></span></span>, exposed as the
-          <code>NavigationPopulator</code> property at line 97 with a null guard). The service does not call it directly:
-          it passes the <strong>method group</strong> <code>NavigationPopulator.PopulateAsync</code> into the pipeline (lines 410 and
-          808), which declares the parameter as a plain delegate<span class="cite"><span>
+          <code>NavigationPopulator</code> property at line 98 with a null guard). The service does not call it directly:
+          it passes the <strong>method group</strong> <code>NavigationPopulator.PopulateAsync</code> into the pipeline (lines 411 and
+          800), which declares the parameter as a plain delegate<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryPipeline.cs:45</code>)</span></span> and
-          awaits it on the materialized page (line 199). A module registers a closed
+          awaits it on the materialized page (line 187). A module registers a closed
           <code>INavigationPopulator&lt;TEntity&gt;</code> only for an entity with a cross-data-source navigation; every other
           entity resolves the open-generic default that <code>AddApplication()</code> registers<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:54-60</code>)</span></span>. ADC registers no
@@ -768,7 +768,7 @@
           <li><strong>Where it&#39;s used</strong>: registered once as the <strong>open-generic</strong> default by <code>AddApplication()</code>,
           <code>services.TryAdd(ServiceDescriptor.Scoped(typeof(INavigationPopulator&lt;&gt;), typeof(NullNavigationPopulator&lt;&gt;)))</code>
           (<span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:60</code></span></span>, with the rationale in
-          the comment at lines 52-57). The container prefers any closed <code>INavigationPopulator&lt;TEntity&gt;</code>
+          the comment at lines 54-59). The container prefers any closed <code>INavigationPopulator&lt;TEntity&gt;</code>
           registration over it, so a module registers a populator only for an entity with a cross-source
           navigation. The notification composition relies on that default rather than a closed
           registration: the comment at
@@ -777,7 +777,9 @@
           <a href="group-07-persistence-ef-core.html#navigationpopulatorstartupvalidator"><code>NavigationPopulatorStartupValidator</code></a>,
           whose <code>IsHandled</code> switch<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Navigation/NavigationPopulatorStartupValidator.cs:108-113</code>)</span></span>
-          calls <code>Handles</code> on any populator that implements the coverage contract.</li>
+          calls <code>Handles</code> on any populator that implements the coverage contract and trusts one that does
+          not: a hand-written populator without the contract counts as handling every navigation of its entity<span class="cite"><span>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Navigation/INavigationPopulatorCoverage.cs:9-11</code>)</span></span>.</li>
           <li><strong>Caveats</strong>: because the default handles nothing, a host whose entity has an unsupported
           navigation and no closed populator fails at start with an <code>InvalidOperationException</code> naming each
           <code>{Entity}.{Navigation} -&gt; {Target}</code><span class="cite"><span> (<code>NavigationPopulatorStartupValidator.cs:51-57</code>)</span></span>. The check
@@ -794,7 +796,7 @@
           <li><strong>Depends on</strong>: <a href="group-07-persistence-ef-core.html#iunitofwork"><code>IUnitOfWork</code></a> (Level 7, passed into
           <code>LoadAsync</code> so the descriptor can resolve its own read repository rather than capturing one).</li>
           <li><strong>Concept introduced, the descriptor as a self-contained Strategy.</strong> <code>[Rubric §2, Design Patterns]</code>
-          (Strategy: one descriptor per navigation, interchangeable behind the interface) and <code>[Rubric §12, Performance]</code> (each <code>LoadAsync</code> is one batch query, not one per parent). The <code>in TEntity</code>
+          (Strategy: one descriptor per navigation, interchangeable behind the interface) and <code>[Rubric §12, Performance &amp; Scalability]</code> (each <code>LoadAsync</code> is one batch query, not one per parent). The <code>in TEntity</code>
           contravariance mirrors <a href="#inavigationpopulatorin-tentity"><code>INavigationPopulator&lt;in TEntity&gt;</code></a>&#39;s.</li>
           <li><strong>Walkthrough</strong><ul>
           <li><code>PropertyName</code> (line 13): must match the EF/CLR property name, because
@@ -881,7 +883,7 @@
           wraps it in an <code>Expression.Lambda&lt;Func&lt;TChildEntity, bool&gt;&gt;</code> (lines 195-201), then reads through
           <code>childRepository.ListAsync(new BoundedChildLoad&lt;...&gt;(criteria), ...)</code> (lines 203-205). When more
           than <code>MaxChildRowsPerLoad</code> rows come back it throws <code>InvalidOperationException</code> naming the child
-          type, the key&#39;s member path, the parent count and type, and the two remedies (fewer parents per
+          type, the key&#39;s member path, the number of keys and the parent type, and the two remedies (fewer parents per
           page, or the children&#39;s own paged endpoint) (lines 207-212).</li>
           <li><strong><code>KeyOf</code></strong> (line 218): a pattern <code>switch</code> over the selector&#39;s answer: <code>null</code> is &quot;no key&quot;, a
           <code>TKey</code> is the key, and anything else throws <code>InvalidOperationException</code> naming both types (lines
@@ -948,7 +950,7 @@
           <a href="group-02-domain-building-blocks.html#auditablebaseentitytidentifiertype"><code>AuditableBaseEntity&lt;TIdentifierType&gt;</code></a>
           (Level 3, the constraint on <code>TChild</code>),
           <a href="group-07-persistence-ef-core.html#iunitofwork"><code>IUnitOfWork</code></a> (Level 7, the source of the read
-          repository), and <a href="#navigationloader"><code>NavigationLoader</code></a> (Level 6). BCL:
+          repository), and <a href="#navigationloader"><code>NavigationLoader</code></a> (Level 8). BCL:
           <code>System.Linq.Expressions</code>.</li>
           <li><strong>Concept introduced, configuration objects made total by <code>required</code>.</strong> <code>[Rubric §2, Design Patterns]</code> and <code>[Rubric §15, Best Practices &amp; Code Quality]</code> (assesses whether the language&#39;s own
           guarantees are used instead of runtime checks). All four members are <code>required init</code>, so the
@@ -967,7 +969,7 @@
           rather than a delegate because <a href="#navigationloader"><code>NavigationLoader</code></a> has to translate it into
           the EF <code>Where</code> predicate.</li>
           <li><code>AssignAction</code> (line 34): <code>Action&lt;TEntity, List&lt;TChild&gt;&gt;</code>, the write-back callback that hands
-          each parent its loaded children (the unit tests supply it as a constructor default at
+          each parent its loaded children (the unit-test factory defaults it to a no-op at
           <span class="cite"><span><code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Navigation/ChildNavigationDescriptorTests.cs:30</code></span></span>).</li>
           <li><code>LoadAsync</code> (lines 37-47): a one-expression delegation to
           <code>NavigationLoader.LoadChildrenPropertyAsync</code>, resolving the child repository with
@@ -983,9 +985,10 @@
           EF or the physical split. Making the descriptor a pure data object with a single delegating method
           is what lets a module declare its navigations as a collection literal in a constructor argument.</li>
           <li><strong>Where it&#39;s used</strong>: meant to be constructed inline in a per-entity populator&#39;s descriptor list. No
-          production module in ADC, Store or Helpdesk constructs one today; the only call site is the unit
-          test factory at
-          <span class="cite"><span><code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Navigation/ChildNavigationDescriptorTests.cs:22-31</code></span></span>.
+          production module in ADC, Store or Helpdesk constructs one today; the only call sites are in its unit
+          tests, the factory at
+          <span class="cite"><span><code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Navigation/ChildNavigationDescriptorTests.cs:22-31</code></span></span>
+          and one inline construction at line 140 of the same file.
           Consumed by <a href="#declarativenavigationpopulatortentity"><code>DeclarativeNavigationPopulator&lt;TEntity&gt;</code></a>.</li>
           </ul>
           <h3 id="declarativenavigationpopulatortentity">DeclarativeNavigationPopulator&lt;TEntity&gt;</h3>
@@ -1060,7 +1063,7 @@
           <span class="cite"><span><code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Navigation/NavigationPopulatorStartupValidatorTests.cs:81</code></span></span>.</li>
           <li><strong>Caveats</strong>: unlike the descriptors and
           <a href="#nullnavigationpopulatortentity"><code>NullNavigationPopulator&lt;TEntity&gt;</code></a>, this class is deliberately
-          <strong>not</strong> <code>sealed</code> (line 22), because subclassing is an intended usage pattern. A subclass must now
+          <strong>not</strong> <code>sealed</code> (line 22), because subclassing is an intended usage pattern. A subclass must
           forward an <code>ILogger&lt;DeclarativeNavigationPopulator&lt;TEntity&gt;&gt;</code> to the base constructor. An empty
           descriptor list is legal but yields a populator that handles nothing, so the host-start check treats
           it exactly like the null default.</li>
