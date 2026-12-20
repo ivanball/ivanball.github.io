@@ -203,11 +203,12 @@
           <code>MMCA.ADC.Conference.Contracts</code>, <code>.Engagement.Contracts</code>, <code>.Identity.Contracts</code>,
           <code>.Notification.Contracts</code>), which this package exists to wire up.</p>
           <p><strong>The contract-package convention.</strong> Anything whose project name ends in <code>.Contracts</code> is special:
-          <code>Directory.Build.props</code> in all three consuming repos auto-pulls <code>Grpc.Tools</code>, <code>Google.Protobuf</code>, and
+          the consuming repo&#39;s own <code>Directory.Build.props</code> auto-pulls <code>Grpc.Tools</code>, <code>Google.Protobuf</code>, and
           <code>Grpc.Net.ClientFactory</code>, and compiles every <code>Protos/**/*.proto</code> with <code>GrpcServices=&quot;Both&quot;</code>
-          (<span class="cite"><span><code>MMCA.ADC/Directory.Build.props:114-122</code></span></span>, mirrored at <span class="cite"><span><code>MMCA.Common/Directory.Build.props:150-157</code></span></span>),
-          so a single shared package produces <em>both</em> the server base class and the client stub. The deliberate
-          design choice (<a href="https://ivanball.github.io/docs/adr/007-grpc-extraction.html" target="_blank" rel="noopener">ADR-007</a>) is that each
+          (<span class="cite"><span><code>MMCA.ADC/Directory.Build.props:181-188</code></span></span>; no package ships the block, and <code>MMCA.Common</code>&#39;s own
+          <code>Directory.Build.props</code> carries none), so a single shared package produces <em>both</em> the server base
+          class and the client stub. The deliberate design choice
+          (<a href="https://ivanball.github.io/docs/adr/007-grpc-extraction.html" target="_blank" rel="noopener">ADR-007</a>) is that each
           <code>.Contracts</code> project also ships a <strong>hand-written gRPC adapter</strong> that implements the <em>same C# interface
           the modules already used in-process</em>. Concretely: Conference&#39;s code depends on the interface
           <code>IBookmarkCountService</code> (declared in <code>MMCA.ADC.Engagement.Shared</code> and marked <code>[ServiceContract]</code> at
@@ -219,7 +220,7 @@
           call into a gRPC call and the proto response back into the C# return type<span class="cite"><span>
           (<code>BookmarkCountServiceGrpcAdapter.cs:22-29</code>)</span></span>. Because both the in-process service and the adapter
           satisfy the <em>identical interface</em>, swapping monolith for microservice is a <strong>registration change, not
-          a rewrite</strong>, which is the whole point of the boundary. An adapter carries no deadline of its own: the
+          a rewrite</strong>, which is the whole point of the boundary. An adapter needs no deadline of its own: the
           <a href="#grpcdefaultdeadlineinterceptor"><code>GrpcDefaultDeadlineInterceptor</code></a> that every typed client gets gives
           a unary call with no deadline the five-second <code>HttpResilienceDefaults.GrpcCallDeadline</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Interceptors/GrpcDefaultDeadlineInterceptor.cs:42-47</code>,
@@ -275,24 +276,25 @@
           <a href="group-12-api-hosting-mapping.html#apicontrollerbase"><code>ApiControllerBase</code></a>. Every error is then
           serialized into the trailers as <code>error-{i}-code</code>, <code>-message</code>, <code>-type</code>, and (when non-empty) <code>-source</code>
           and <code>-target</code> entries<span class="cite"><span> (<code>ResultGrpcExtensions.cs:118-133</code>)</span></span>. Because gRPC text metadata is printable
-          ASCII only, the message, source, and target values are percent-encoded as UTF-8 for every character
+          ASCII only, the code, message, source, and target values are percent-encoded as UTF-8 for every character
           outside that range and for <code>%</code> itself<span class="cite"><span> (<code>ResultGrpcExtensions.cs:294-321</code>)</span></span>, so an accented name or a
           newline in a validation message cannot break the trailer at the transport; a value that is already
-          plain printable ASCII goes on the wire unchanged<span class="cite"><span> (<code>ResultGrpcExtensions.cs:296-299</code>)</span></span>.</p>
+          printable ASCII with no <code>%</code> goes on the wire unchanged<span class="cite"><span> (<code>ResultGrpcExtensions.cs:296-299</code>)</span></span>.</p>
           <p><strong><code>Result</code> over the wire, the inbound half.</strong> The same class owns the decoder, so the round trip is
           closed by framework code rather than by hand-rolled parsing in each adapter. <code>Metadata.ToErrors()</code><span class="cite"><span>
           (<code>ResultGrpcExtensions.cs:159</code>)</span></span> walks <code>error-{i}-code</code> from index zero and stops at the first gap,
-          matching the contiguous layout the encoder writes, percent-decodes the message, source, and target<span class="cite"><span>
-          (<code>ResultGrpcExtensions.cs:177-180</code>, <code>:323-324</code>)</span></span>, and an unrecognized <code>error-{i}-type</code> falls back to
-          <code>ErrorType.Unexpected</code> instead of throwing<span class="cite"><span> (<code>ResultGrpcExtensions.cs:285-288</code>)</span></span>, so a newer peer that adds
-          an error type cannot break an older client. On top of that, <code>RpcException.ToResult(cancellationToken)</code>
-          and <code>ToResult&lt;T&gt;(cancellationToken)</code><span class="cite"><span> (<code>ResultGrpcExtensions.cs:212</code> and <code>:238</code>)</span></span> hand the caller a
+          matching the contiguous layout the encoder writes, percent-decodes the code, message, source, and
+          target<span class="cite"><span> (<code>ResultGrpcExtensions.cs:171</code>, <code>:177-180</code>, <code>:324-325</code>)</span></span>, and an unrecognized
+          <code>error-{i}-type</code> falls back to <code>ErrorType.Unexpected</code> instead of throwing<span class="cite"><span>
+          (<code>ResultGrpcExtensions.cs:285-288</code>)</span></span>, so a newer peer that adds an error type cannot break an older
+          client. On top of that, <code>RpcException.ToResult(cancellationToken)</code>
+          and <code>ToResult&lt;T&gt;(cancellationToken)</code><span class="cite"><span> (<code>ResultGrpcExtensions.cs:212</code> and <code>:239</code>)</span></span> hand the caller a
           failed <code>Result</code> directly. The caller&#39;s own cancellation is not a failure: a <code>Cancelled</code> status while
           the passed token is cancelled is rethrown as <code>OperationCanceledException</code><span class="cite"><span>
           (<code>ResultGrpcExtensions.cs:252-255</code>)</span></span>. Otherwise structured trailers win when present, and a pure
           transport fault that carries none (a reset connection, an exceeded deadline, an open breaker) degrades
           to a single error coded <code>Grpc.{StatusCode}</code> and stamped with the calling member&#39;s name via
-          <code>[CallerMemberName]</code><span class="cite"><span> (<code>ResultGrpcExtensions.cs:257-258</code>, <code>:363-372</code>)</span></span>. Its type splits on the status:
+          <code>[CallerMemberName]</code><span class="cite"><span> (<code>ResultGrpcExtensions.cs:257-258</code>, <code>:364-373</code>)</span></span>. Its type splits on the status:
           <code>Unauthenticated</code>, <code>PermissionDenied</code>, and <code>Unimplemented</code> are faults in this service&#39;s own
           credentials, configuration, or deployment that waiting will not cure, so they become
           <code>ErrorType.Unexpected</code> (HTTP 500 at the edge, where the failure alerts watch); every other status
@@ -336,7 +338,7 @@
           <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/UserNotificationExportServiceGrpcAdapter.cs:38</code>)</span></span>.</p>
           <p><strong>Auth and the network shape.</strong> Every typed client wired by <code>AddTypedGrpcClient&lt;TClient&gt;</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:115</code>)</span></span> gets a
-          <a href="#jwtforwardingclientinterceptor"><code>JwtForwardingClientInterceptor</code></a><span class="cite"><span> (<code>DependencyInjection.cs:124</code>, <code>:120</code>)</span></span>
+          <a href="#jwtforwardingclientinterceptor"><code>JwtForwardingClientInterceptor</code></a><span class="cite"><span> (<code>DependencyInjection.cs:124</code>, <code>:131</code>)</span></span>
           that copies the inbound <code>Authorization</code> header off the current <code>HttpContext</code> onto the outgoing call&#39;s
           metadata, so the caller&#39;s JWT rides along to the downstream service and distributed authorization
           works without each handler threading a token by hand. When the inbound request authenticated without
@@ -353,21 +355,22 @@
           (<a href="https://ivanball.github.io/docs/adr/004-authentication-dual-fetch.html" target="_blank" rel="noopener">ADR-004</a>; see
           <a href="group-08-auth.html#rsajwksprovider"><code>RsaJwksProvider</code></a> / <a href="group-08-auth.html#ijwksprovider"><code>IJwksProvider</code></a>).
           The server half also sets <code>EnableDetailedErrors = false</code> and adds server reflection<span class="cite"><span>
-          (<code>DependencyInjection.cs:46</code>, <code>:48</code>)</span></span>, so tools like grpcurl can introspect the schema without exception
-          detail leaking to callers. <code>[Rubric §11, Security]</code> is touched three times over here: federated JWT
+          (<code>MMCA.Common.Grpc/DependencyInjection.cs:46</code>, <code>:54</code>)</span></span>, so tools like grpcurl can introspect the
+          schema without exception detail leaking to callers.
+          <code>[Rubric §11, Security]</code> is touched three times over here: federated JWT
           validation of user tokens rather than a shared secret, token forwarding that never widens the caller&#39;s
           authority, and detailed errors kept off.</p>
           <p><strong>Calls with no user token: service tokens, the calling side.</strong> Forwarding covers a call made inside a
           user&#39;s request; a background processor, or an anonymous request that fans out internally, has no user
           token, and its call would otherwise arrive unauthenticated<span class="cite"><span>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/IServiceTokenProvider.cs:3-8</code>)</span></span>. The
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/IServiceTokenProvider.cs:3-5</code>)</span></span>. The
           answer is a self-minted service token configured by <a href="#servicetokensettings"><code>ServiceTokenSettings</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Authentication/ServiceTokenSettings.cs:18</code>)</span></span>, bound
           from the one <code>Grpc:ServiceToken</code> section<span class="cite"><span> (<code>ServiceTokenSettings.cs:21</code>)</span></span> by both halves, so the key,
           issuer, and audience cannot drift between caller and receiver within a deployment. Its <code>Validate</code>
           fails the host on start unless the Base64 <code>SigningKey</code> decodes to at least 32 bytes, <code>ServiceName</code> is
           set, and <code>LifetimeMinutes</code> lies between 2 and 60, two being the floor because the provider replaces a
-          token in its last 60 seconds and a one-minute token would never be reused<span class="cite"><span> (<code>ServiceTokenSettings.cs:24</code>, <code>:26-33</code>, <code>:65-96</code>)</span></span>;
+          token in its last 60 seconds and a one-minute token would never be reused<span class="cite"><span> (<code>ServiceTokenSettings.cs:24</code>, <code>:26-33</code>, <code>:65-99</code>)</span></span>;
           <code>Issuer</code> defaults to <code>mmca-service</code>, <code>Audience</code> to <code>internal-grpc</code> (which must differ from the user
           tokens&#39; audience, since the audience is what keeps a service token out of the user scheme), and the
           lifetime to 5 minutes<span class="cite"><span> (<code>ServiceTokenSettings.cs:48-57</code>)</span></span>. <code>AddServiceTokenClient(configuration)</code><span class="cite"><span>
@@ -409,7 +412,8 @@
           <code>ServiceCaller</code><span class="cite"><span> (<code>ServiceTokenDefaults.cs:29</code>)</span></span> evaluates the service scheme alone and requires the <code>svc</code>
           claim, so an end-user token is refused outright<span class="cite"><span> (<code>ServiceTokenServiceCollectionExtensions.cs:94-97</code>)</span></span>.
           The service scheme is never made the default, so a service token satisfies only an endpoint that names
-          one of those policies, and a plain <code>[Authorize]</code> endpoint still authenticates users alone. Rather than
+          one of those policies or the scheme itself, and a plain <code>[Authorize]</code> endpoint still authenticates
+          users alone. Rather than
           document the trap, the registration fails the host at startup when the service scheme would end up the
           default, explicitly or as the lone registered scheme ASP.NET Core promotes, through the start-time
           validation of the private <a href="#defaultschemeguard"><code>DefaultSchemeGuard</code></a> marker options type<span class="cite"><span>
@@ -430,15 +434,15 @@
           issuer service to call and a key rotation that is one configuration change on every service<span class="cite"><span>
           (<code>ServiceTokenSettings.cs:12-17</code>)</span></span>, in contrast to the JWKS validation of forwarded user tokens. Both
           consumer apps wire it. In ADC, Engagement registers both halves<span class="cite"><span>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:239</code>, <code>:238</code>)</span></span> and maps
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:239</code>, <code>:245</code>)</span></span> and maps
           <code>TicketInvitationGrpcService</code> under <code>ServiceCaller</code><span class="cite"><span> (<code>Program.cs:286</code>)</span></span>, Identity registers both halves
-          and maps <code>VerifiedUserLookupGrpcService</code> under <code>InternalCaller</code><span class="cite"><span>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:137</code>, <code>:146</code>, <code>:344</code>)</span></span>, and Notification
-          registers the receiving half and maps <code>LiveChannelGrpcService</code> under <code>ServiceCaller</code><span class="cite"><span>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:139</code>, <code>:160</code>)</span></span>; the matching clients
-          opt in with <code>.WithServiceToken()</code><span class="cite"><span>
+          and maps <code>AttendeesGrpcService</code> and <code>VerifiedUserLookupGrpcService</code> under <code>InternalCaller</code><span class="cite"><span>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:137</code>, <code>:143</code>, <code>:314</code>, <code>:326</code>)</span></span>, and
+          Notification registers both halves and maps <code>LiveChannelGrpcService</code> under <code>ServiceCaller</code><span class="cite"><span>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:139</code>, <code>:144</code>, <code>:167</code>)</span></span>; the matching
+          clients opt in with <code>.WithServiceToken()</code><span class="cite"><span>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:103</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:72</code>,
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:43</code>, <code>:72</code>,
           <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs:51</code>)</span></span>. In Store, Sales
           registers the calling half<span class="cite"><span> (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:147</code>)</span></span> and
           opts its <code>CustomerServiceClient</code> in<span class="cite"><span>
@@ -450,47 +454,53 @@
           <code>[Rubric §11, Security]</code> again: a service identity that is minted, scoped by audience, and admitted
           only where an endpoint asks for it.</p>
           <p><strong>The transport is HTTP/2 cleartext (h2c) with prior knowledge.</strong> The client addresses
-          <code>http://{serviceName}</code><span class="cite"><span> (<code>DependencyInjection.cs:118-119</code>)</span></span>, resolved by <strong>Aspire service discovery</strong>,
-          because Aspire&#39;s project-resource discovery does not reliably expose an <code>https</code> key for these peers;
-          the Sonar cleartext warning is suppressed in place with that rationale<span class="cite"><span> (<code>DependencyInjection.cs:117</code>)</span></span>. A
-          deliberate <code>SocketsHttpHandler</code> override<span class="cite"><span> (<code>DependencyInjection.cs:133-141</code>)</span></span> forces
+          <code>http://{serviceName}</code><span class="cite"><span> (<code>MMCA.Common.Grpc/DependencyInjection.cs:129-130</code>)</span></span>, resolved by <strong>Aspire
+          service discovery</strong>, because Aspire&#39;s project-resource discovery does not reliably expose an <code>https</code>
+          key for these peers<span class="cite"><span> (<code>DependencyInjection.cs:62-66</code>)</span></span>; the Sonar cleartext warning is suppressed in
+          place as a deliberate in-cluster h2c transport<span class="cite"><span> (<code>DependencyInjection.cs:128</code>)</span></span>. A
+          deliberate <code>SocketsHttpHandler</code> override<span class="cite"><span> (<code>DependencyInjection.cs:152-160</code>)</span></span> forces
           <code>EnableMultipleHttp2Connections</code> and re-applies the pooled-lifetime and keep-alive values from
-          <a href="group-16-aspire-orchestration.html#httpresiliencedefaults"><code>HttpResilienceDefaults</code></a>, because the global
-          <code>ConfigureHttpClientDefaults</code> from <code>MMCA.Common.Aspire</code> applies to <em>all</em> <code>HttpClient</code>s and its wrapper
-          can defeat HTTP/2 negotiation. On top of that, <code>AddStandardResilienceHandler</code> gives every gRPC client
-          an explicit Polly pipeline sourced entirely from the <code>Grpc</code>-prefixed members of
+          <a href="group-16-aspire-orchestration.html#httpresiliencedefaults"><code>HttpResilienceDefaults</code></a>, so the handler
+          opts into HTTP/2 whether or not the host applied the global <code>ConfigureHttpClientDefaults</code> from
+          <code>MMCA.Common.Aspire</code>, which sets the same values for <em>all</em> <code>HttpClient</code>s<span class="cite"><span>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:130-138</code>)</span></span>.
+          <code>AddStandardResilienceHandler</code> then gives every gRPC client an explicit
+          Polly pipeline, its only one, because the outbound-HTTP pipeline those global defaults add is removed
+          from the client first<span class="cite"><span> (<code>DependencyInjection.cs:162-180</code>)</span></span>. Every value it sets comes from
           <a href="group-16-aspire-orchestration.html#httpresiliencedefaults"><code>HttpResilienceDefaults</code></a><span class="cite"><span>
-          (<code>DependencyInjection.cs:151-181</code>)</span></span>: the attempt and total timeouts are the gRPC path&#39;s own, 8 and 20
+          (<code>DependencyInjection.cs:190-221</code>)</span></span>: the attempt and total timeouts are the gRPC path&#39;s own, 8 and 20
           seconds, sized from measured east-west latency rather than taken from the outbound-HTTP 30s/90s<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:79</code>, <code>:90</code>)</span></span>, while
           the retry budget and the breaker sampling window are shared with the HTTP path<span class="cite"><span>
-          (<code>DependencyInjection.cs:155</code>, <code>:170</code>)</span></span>. The retry is narrowed: every gRPC call is a POST, so only a failure
-          to reach the peer before the request was sent is retried, an <code>HttpRequestException</code> whose
-          <code>HttpRequestError</code> is <code>NameResolutionError</code>, <code>ConnectionError</code>, or <code>SecureConnectionError</code> (DNS, the TCP
-          connect, or the TLS handshake during a replica rollover). A status, an attempt timeout, or an
+          (<code>MMCA.Common.Grpc/DependencyInjection.cs:194</code>, <code>:209</code>)</span></span>. The retry is narrowed: every gRPC call is a
+          POST, so only a failure to reach the peer before the request was sent is retried, an
+          <code>HttpRequestException</code> whose <code>HttpRequestError</code> is <code>NameResolutionError</code>, <code>ConnectionError</code>, or
+          <code>SecureConnectionError</code> (DNS, the TCP connect, or the TLS handshake during a replica rollover).
+          A status, an attempt timeout, or an
           <code>HttpRequestException</code> raised after the request frames were written may already have reached the
-          handler and could run the call twice, so none of those is retried<span class="cite"><span> (<code>DependencyInjection.cs:157-169</code>)</span></span>. The circuit-breaker values are
-          spelled out (<code>FailureRatio</code> 0.5,
+          handler and could run the call twice, so none of those is retried<span class="cite"><span> (<code>DependencyInjection.cs:196-208</code>)</span></span>.
+          The circuit-breaker values are spelled out (<code>FailureRatio</code> 0.5,
           <code>MinimumThroughput</code> 10, <code>BreakDuration</code> 10 seconds, at
           <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:96-108</code></span></span>) precisely
           because an east-west gRPC call bypasses the Gateway&#39;s active health checks
           <code>[Rubric §29, Resilience &amp; Business Continuity]</code>.
           The breaker&#39;s HTTP predicate alone would miss both ways a gRPC peer fails, so
-          <a href="#grpccircuitbreakerpredicate"><code>GrpcCircuitBreakerPredicate</code></a> widens it<span class="cite"><span> (<code>DependencyInjection.cs:177</code>)</span></span>: it
-          also counts a trailers-only response whose <code>grpc-status</code> is <code>Unavailable</code>, <code>Internal</code>, <code>Unknown</code>, or
-          <code>DeadlineExceeded</code> (never a status the peer&#39;s own <code>Result</code> produced, which means the peer is healthy)
-          and a call ended by its own deadline<span class="cite"><span>
+          <a href="#grpccircuitbreakerpredicate"><code>GrpcCircuitBreakerPredicate</code></a> widens it<span class="cite"><span>
+          (<code>MMCA.Common.Grpc/DependencyInjection.cs:216</code>)</span></span>: it also counts a trailers-only response whose
+          <code>grpc-status</code> is <code>Unavailable</code>, <code>Internal</code>, <code>Unknown</code>, or <code>DeadlineExceeded</code> (whoever produced it; the
+          statuses a business-rule <code>Result</code> maps to, such as <code>NotFound</code> or <code>InvalidArgument</code>, never count) and a
+          call ended by its own deadline<span class="cite"><span>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcCircuitBreakerPredicate.cs:39-55</code>)</span></span>.
           The deadline case needs help because the client enforces a deadline by cancelling the request, the
           same signal a caller&#39;s own cancellation sends:
           <a href="#grpcdeadlineobserverhandler"><code>GrpcDeadlineObserverHandler</code></a>, added after the resilience handler so
-          it runs inside it once per attempt<span class="cite"><span> (<code>DependencyInjection.cs:185</code>)</span></span>, reads the <code>grpc-timeout</code> request
-          header and marks a request cancelled within 50 ms of that budget<span class="cite"><span>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcDeadlineObserverHandler.cs:25</code>, <code>:57-72</code>)</span></span>,
+          it runs inside it once per attempt<span class="cite"><span> (<code>MMCA.Common.Grpc/DependencyInjection.cs:227-229</code>)</span></span>, reads the
+          <code>grpc-timeout</code> request header and marks a request cancelled within 50 ms of that budget<span class="cite"><span>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcDeadlineObserverHandler.cs:25</code>, <code>:56-78</code>)</span></span>,
           rethrowing the cancellation unchanged. A failure sent after a response message travels in the HTTP
           trailers and stays invisible to the breaker<span class="cite"><span> (<code>GrpcCircuitBreakerPredicate.cs:28-30</code>)</span></span>. An edge that is
           legitimately slower passes the optional <code>configureResilience</code> callback, which runs after every
-          default above<span class="cite"><span> (<code>DependencyInjection.cs:104-106</code>, <code>:180</code>)</span></span>.</p>
+          default above<span class="cite"><span> (<code>MMCA.Common.Grpc/DependencyInjection.cs:108-113</code>, <code>:223-224</code>)</span></span>.</p>
           <p><strong>Two Kestrel profiles, per endpoint and not per host</strong>
           (<a href="https://ivanball.github.io/docs/adr/012-grpc-host-transport.html" target="_blank" rel="noopener">ADR-012</a>). A host that serves
           inbound gRPC and nothing that needs HTTP/1.1 runs <code>Http2</code>-only on its cleartext endpoint:
@@ -498,17 +508,17 @@
           Identity services<span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:9-12</code>)</span></span>, and
           in Store&#39;s Catalog and Identity. A host that must <em>also</em> speak HTTP/1.1 splits protocols across two
           named endpoints in one process: ADC&#39;s Notification keeps <code>Http1AndHttp2</code> on <code>http</code> (port 8080) for
-          REST, probes, and the SignalR WebSocket upgrade handshake, and declares a second <code>Http2</code>-only <code>grpc</code>
+          REST and the SignalR WebSocket upgrade handshake, and declares a second <code>Http2</code>-only <code>grpc</code>
           endpoint on port 8081<span class="cite"><span>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/appsettings.json:9-19</code>)</span></span>; Store&#39;s Sales host
-          runs that same mixed profile. That second profile is why one client registration names its target
-          <code>&quot;_grpc.notification&quot;</code> rather than <code>&quot;notification&quot;</code><span class="cite"><span>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs:49</code>)</span></span>: Aspire service
-          discovery injects a <code>services__notification__grpc__0</code> key for the named endpoint, and the <code>_grpc.</code>
-          prefix selects it.</p>
-          <p><strong>The live topology in ADC.</strong> There are ten <code>.proto</code> contracts today under
+          runs that same mixed profile. That second profile is why both Notification client registrations
+          default their target to <code>&quot;_grpc.notification&quot;</code> rather than <code>&quot;notification&quot;</code><span class="cite"><span>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs:49</code>, <code>:83</code>)</span></span>: Aspire
+          service discovery resolves the named endpoint from a <code>services__notification__grpc__0</code> key, and the
+          <code>_grpc.</code> prefix selects it<span class="cite"><span> (<code>DependencyInjection.cs:28-33</code>)</span></span>.</p>
+          <p><strong>The live topology in ADC.</strong> There are eleven <code>.proto</code> contracts today under
           <code>MMCA.ADC/Source/Services/*.Contracts/Protos/</code>, each with a generated client, a hand-written adapter, and a
-          server-side service class; event-live validation has two consumers, so the hosts register eleven
+          server-side service class; event-live validation has two consumers, so the hosts register twelve
           client edges. Reading them as consumer to producer: Engagement to Conference for
           <code>ISessionBookmarkValidationService</code> and <code>IEventLiveValidationService</code><span class="cite"><span>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:227-228</code>)</span></span>, Engagement to Notification
@@ -516,8 +526,10 @@
           <a href="group-10-notifications.html#nulllivechannelpublisher"><code>NullLiveChannelPublisher</code></a> behind
           <a href="group-10-notifications.html#ilivechannelpublisher"><code>ILiveChannelPublisher</code></a>), Engagement to Identity
           for verified-user lookup<span class="cite"><span> (<code>Program.cs:230</code>)</span></span>, Conference to Engagement
-          for <code>IBookmarkCountService</code> on the speaker dashboard<span class="cite"><span>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:366</code>)</span></span>, Notification to Identity for
+          for <code>IBookmarkCountService</code> on the speaker dashboard and for
+          <a href="group-22-engagement-module.html#iverifiedparticipantservice"><code>IVerifiedParticipantService</code></a>, the
+          feedback submissions&#39; verified-participant rule<span class="cite"><span>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:366-367</code>)</span></span>, Notification to Identity for
           attendee user ids and Notification to Conference for event-live validation<span class="cite"><span>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:119-120</code>)</span></span>, Identity to Engagement,
           Notification and Conference for the cross-service data-subject export aggregation<span class="cite"><span>
@@ -525,25 +537,28 @@
           for re-issuing an expired ticket invitation<span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:291</code>)</span></span>.
           Server sides get <code>AddGrpcServiceDefaults()</code> from the shared host<span class="cite"><span>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:167</code>)</span></span> and are
-          mapped with <code>MapGrpcService&lt;...&gt;()</code>, mostly behind <code>.RequireAuthorization()</code>; Conference keeps its three
-          mappings in <code>ConferenceGrpcEndpoints</code><span class="cite"><span>
+          mapped with <code>MapGrpcService&lt;...&gt;()</code>: five behind the default <code>.RequireAuthorization()</code>, four behind a
+          service-token policy, and two anonymous. Conference keeps its three mappings in <code>ConferenceGrpcEndpoints</code><span class="cite"><span>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:393</code>,
           <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:20</code>, <code>:28</code>)</span></span>. The
-          exceptions are the two anonymous edges serving public or internal-ingress reads<span class="cite"><span>
+          two anonymous edges serve public or internal-ingress reads<span class="cite"><span>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:270</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:44</code>)</span></span> and the
-          service-token policies from <a href="#servicetokendefaults"><code>ServiceTokenDefaults</code></a><span class="cite"><span>
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceGrpcEndpoints.cs:44</code>)</span></span>, and the
+          service-token policies come from <a href="#servicetokendefaults"><code>ServiceTokenDefaults</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:286</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:326</code>,
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:314</code>, <code>:326</code>,
           <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:167</code>)</span></span>.</p>
           <p><strong>The startup-ordering edge worth knowing.</strong> Conference and Engagement call <em>each other</em>, so the
           AppHost gives Engagement a <code>WithReference(conference).WaitFor(conference)</code> but the reverse Conference
           to Engagement edge only a <code>WithReference</code> with <strong>no <code>WaitFor</code></strong><span class="cite"><span>
-          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:270</code>, <code>:273</code>)</span></span>, because a reciprocal wait would
+          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:270</code>, <code>:279</code>)</span></span>, because a reciprocal wait would
           deadlock startup with each service waiting for the other to be healthy. The same reasoning drops the
-          <code>WaitFor</code> on Engagement to Notification<span class="cite"><span> (<code>Program.cs:287</code>)</span></span> and on both Identity edges<span class="cite"><span>
-          (<code>Program.cs:297-298</code>)</span></span>; only Notification to Identity keeps one<span class="cite"><span> (<code>Program.cs:268</code>)</span></span>. The transient
-          &quot;peer not ready&quot; errors that result self-heal through the resilience pipeline. This is the practical
+          <code>WaitFor</code> on the three Identity export edges<span class="cite"><span> (<code>Program.cs:297-298</code>, <code>:303</code>)</span></span> and on Notification to
+          Conference<span class="cite"><span> (<code>Program.cs:311</code>)</span></span>; Engagement to Notification carries none because the live-channel push
+          is best-effort<span class="cite"><span> (<code>Program.cs:287</code>)</span></span>. Besides Engagement to Conference, only the two edges into
+          Identity, a leaf that waits on no service<span class="cite"><span> (<code>Program.cs:272</code>)</span></span>, keep one: Notification to Identity<span class="cite"><span>
+          (<code>Program.cs:268</code>)</span></span> and Engagement to Identity<span class="cite"><span> (<code>Program.cs:274</code>)</span></span>. The transient &quot;peer not ready&quot;
+          errors that result self-heal through the resilience pipeline. This is the practical
           cost <a href="https://ivanball.github.io/docs/adr/007-grpc-extraction.html" target="_blank" rel="noopener">ADR-007</a> calls out: mutual
           synchronous dependencies need care, and the retry plus circuit breaker is what makes them tolerable.</p>
           <p><strong>Governance: the marker is adopted and enforced.</strong>
@@ -553,10 +568,11 @@
           accepts an interface, class, or struct, but the reference consumers mark the C# service interface
           only, never an integration-event record or DTO<span class="cite"><span> (<code>ServiceContractAttribute.cs:16-18</code>)</span></span>.
           MMCA.Common itself marks no type, so the rule is a ratchet in the framework repo and bites in a
-          consumer the moment its first contract type is marked. In ADC nine interfaces carry it today
+          consumer the moment its first contract type is marked. In ADC ten interfaces carry it today
           (<code>ISessionBookmarkValidationService</code>, <code>IEventLiveValidationService</code>, <code>IBookmarkCountService</code>,
           <code>IUserEngagementExportService</code>, <code>IUserConferenceExportService</code>, <code>IPendingTicketInvitationService</code>,
-          <code>IAttendeeQueryService</code>, <code>IVerifiedUserLookupService</code>, <code>IUserNotificationExportService</code>), and Store
+          <code>IVerifiedParticipantService</code>, <code>IAttendeeQueryService</code>, <code>IVerifiedUserLookupService</code>,
+          <code>IUserNotificationExportService</code>), and Store
           marks its own. Two fitness functions read the attribute by full name<span class="cite"><span>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Contracts.cs:10</code>)</span></span>: the
           <strong>purity</strong> rule, that a contract type must not reach into the producing service&#39;s Domain, Application,
@@ -564,9 +580,14 @@
           <a href="group-29-testing-infrastructure.html#servicecontractpuritytestsbase"><code>ServiceContractPurityTestsBase</code></a>),
           and the <strong>encapsulation</strong> rule, that the class serving a <code>[ServiceContract]</code> interface must not be
           public (<span class="cite"><span><code>ArchitectureRules.Contracts.cs:80</code></span></span>, exposed through
-          <a href="group-29-testing-infrastructure.html#contractimplementationtestsbase"><code>ContractImplementationTestsBase</code></a>),
-          which is why every gRPC adapter above is <code>internal sealed</code>. Alongside them,
-          <a href="group-29-testing-infrastructure.html#microserviceextractiontestsbase"><code>MicroserviceExtractionTestsBase</code></a>
+          <a href="group-29-testing-infrastructure.html#contractimplementationtestsbase"><code>ContractImplementationTestsBase</code></a>).
+          The rule scans the assemblies in the repo&#39;s architecture map, and ADC&#39;s map lists no <code>*.Contracts</code>
+          assembly<span class="cite"><span> (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/AdcArchitectureMap.cs:18</code>)</span></span>, so in ADC
+          it holds the in-process implementations non-public; the gRPC adapters above that serve a marked
+          interface are <code>internal sealed</code> by convention, and the live-channel adapter, which implements the
+          framework&#39;s unmarked <code>ILiveChannelPublisher</code>, is <code>public sealed</code><span class="cite"><span>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/LiveChannelPublisherGrpcAdapter.cs:29</code>)</span></span>.
+          Alongside them, <a href="group-29-testing-infrastructure.html#microserviceextractiontestsbase"><code>MicroserviceExtractionTestsBase</code></a>
           forbids transport types from leaking into Application, Domain, or Shared: the gRPC and Protobuf
           runtime, the broker clients the framework&#39;s own transports run on (RabbitMQ, Azure Service Bus, Amazon
           SQS and SNS), and MassTransit, which is banned outright under ADR-118
@@ -587,7 +608,7 @@
           <li><strong>Depends on</strong>: BCL only.</li>
           <li><strong>Concept reinforced, immutable value published across threads.</strong> Being a record (reference type), the
           provider can publish it with a single <code>Volatile.Write</code> and readers see either the old or the new token,
-          never a torn pair<span class="cite"><span> (<code>ServiceTokenProvider.cs:52-70</code>)</span></span>.</li>
+          never a torn pair<span class="cite"><span> (<code>ServiceTokenProvider.cs:52-74</code>)</span></span>.</li>
           <li><strong>Walkthrough</strong>: <code>IsFresh</code> compares <code>ExpiresAt - now</code> to the 60-second window (line 76); <code>Mint</code> builds it
           from the written token string and the <code>exp</code> actually serialized (line 101).</li>
           <li><strong>Why it&#39;s built this way</strong>: carrying <code>ExpiresAt</code> next to <code>Value</code> lets the cache age a token without
@@ -603,16 +624,16 @@
           <a href="#servicetokenservicecollectionextensions"><code>ServiceTokenServiceCollectionExtensions</code></a><span class="cite"><span>
           (<code>ServiceTokenServiceCollectionExtensions.cs:184</code>)</span></span>, declared <code>private sealed class DefaultSchemeGuard;</code>.
           Its doc comment calls it &quot;marker options whose start-time validation runs the default-scheme guard&quot;
-          (line 164).</li>
+          (line 183).</li>
           <li><strong>Depends on</strong>: nothing; it carries no members.</li>
           <li><strong>Concept reinforced, fail-fast configuration contract.</strong> <a href="https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html" target="_blank" rel="noopener">ADR-070</a>
           <code>[Rubric §11, Security]</code>: the options system runs <code>Validate</code> plus <code>ValidateOnStart</code> against it, so the check
           executes once at host startup<span class="cite"><span> (<code>ServiceTokenServiceCollectionExtensions.cs:84-88</code>)</span></span>.</li>
           <li><strong>Walkthrough</strong>: <code>AddOptions&lt;DefaultSchemeGuard&gt;().Validate&lt;IOptions&lt;AuthenticationOptions&gt;&gt;(...)</code> calls
           <code>ServiceTokenIsNotTheDefaultScheme</code> and, on failure, reports that the <code>ServiceToken</code> scheme must not be the
-          default (lines 78-82).</li>
+          default (lines 84-87).</li>
           <li><strong>Why it&#39;s built this way</strong>: a marker type keeps the validation off <code>AuthenticationOptions</code> itself, so reading
-          those options stays free of side effects (comment, lines 76-77).</li>
+          those options stays free of side effects (comment, lines 82-83).</li>
           <li><strong>Where it&#39;s used</strong>: only in <code>AddServiceTokenAuthentication</code>; exercised by <code>ServiceTokenDefaultSchemeGuardTests</code>.</li>
           </ul>
           <h3 id="grpcwireformat">GrpcWireFormat</h3>
@@ -624,7 +645,7 @@
           for the two values protobuf has no lossless scalar for: UTC timestamps, written as ISO 8601
           round-trip (<code>&quot;O&quot;</code>) strings, and money, written as invariant-culture decimal strings. Both ends of a
           contract call these helpers, so the wire format is defined once (doc summary,
-          <span class="cite"><span><code>GrpcWireFormat.cs:4-8</code></span></span>).</li>
+          <span class="cite"><span><code>GrpcWireFormat.cs:5-9</code></span></span>).</li>
           <li><strong>Depends on</strong>: <code>System.Globalization</code> (<code>CultureInfo</code>, <code>DateTimeStyles</code>, <code>NumberStyles</code>, BCL,
           <span class="cite"><span><code>GrpcWireFormat.cs:1</code></span></span>) only. Nothing first-party and nothing from <code>Grpc.Core</code>: it is pure string
           formatting that happens to live in the transport package.</li>
@@ -634,7 +655,7 @@
           every adapter. <code>[Rubric §29, Resilience &amp; Business Continuity]</code> (assesses tolerance of partial
           failure and mixed-version operation): <code>ParseUtc</code> accepts a timestamp with or without the <code>Z</code> marker
           because a rolling deploy can leave a replica that still emits the marker-less form on the other end
-          (lines 15-16).</li>
+          (lines 15-17).</li>
           <li><strong>Walkthrough</strong>: one private constant, then format/parse pairs.<ul>
           <li><code>UtcStyles</code><span class="cite"><span> (<code>GrpcWireFormat.cs:37</code>)</span></span> is <code>AssumeUniversal | AdjustToUniversal</code>. The comment above it
           (lines 32-36) records why: a suffix-less value would otherwise parse as <code>Unspecified</code>, and
@@ -654,7 +675,7 @@
           variant.</li>
           </ul>
           </li>
-          <li><strong>Why it&#39;s built this way</strong>: the doc remarks (lines 9-28) give three reasons. SQL Server hands
+          <li><strong>Why it&#39;s built this way</strong>: the doc remarks (lines 10-28) give three reasons. SQL Server hands
           <code>DateTime</code> columns back as <code>Unspecified</code>, and <code>&quot;O&quot;</code> omits the <code>Z</code> for that kind, so <code>FormatUtc</code>
           stamps <code>Utc</code> before formatting: the stored values are already UTC, so a value is relabelled, never
           converted. A <code>double</code> would round a price, and the invariant culture on both ends keeps <code>&quot;1234.50&quot;</code>
@@ -662,13 +683,17 @@
           <code>ParseDecimal</code> throw <code>FormatException</code> on a malformed value, treating a corrupt peer payload as a
           fault; an adapter that wants its own answer for bad input uses <code>TryParseDecimal</code> and decides itself.</li>
           <li><strong>Where it&#39;s used</strong>: the ADC export contracts on both sides of the wire. Server side,
+          <a href="group-20-conference-api-grpc.html#userconferenceexportgrpcservice"><code>UserConferenceExportGrpcService</code></a><span class="cite"><span>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/UserConferenceExportGrpcService.cs:53,60</code>)</span></span>,
           <a href="group-22-engagement-module.html#userengagementexportgrpcservice"><code>UserEngagementExportGrpcService</code></a><span class="cite"><span>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Grpc/UserEngagementExportGrpcService.cs:62,69,78</code>)</span></span>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Grpc/UserEngagementExportGrpcService.cs:62,69,78,100,105</code>)</span></span>
           and <a href="group-10-notifications.html#usernotificationexportgrpcservice"><code>UserNotificationExportGrpcService</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Grpc/UserNotificationExportGrpcService.cs:58,60</code>)</span></span>
           call <code>FormatUtc</code> / <code>FormatUtcOrEmpty</code>; client side, the matching adapters
+          <a href="group-20-conference-api-grpc.html#userconferenceexportservicegrpcadapter"><code>UserConferenceExportServiceGrpcAdapter</code></a><span class="cite"><span>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/UserConferenceExportServiceGrpcAdapter.cs:39,46</code>)</span></span>,
           <a href="group-22-engagement-module.html#userengagementexportservicegrpcadapter"><code>UserEngagementExportServiceGrpcAdapter</code></a><span class="cite"><span>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/UserEngagementExportServiceGrpcAdapter.cs:40,47,56</code>)</span></span>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/UserEngagementExportServiceGrpcAdapter.cs:40,47,56,74,79</code>)</span></span>
           and <a href="group-10-notifications.html#usernotificationexportservicegrpcadapter"><code>UserNotificationExportServiceGrpcAdapter</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/UserNotificationExportServiceGrpcAdapter.cs:36,38</code>)</span></span>
           call <code>ParseUtc</code> / <code>ParseUtcOrNull</code>. Covered by <code>GrpcWireFormatTests</code><span class="cite"><span>
@@ -692,8 +717,8 @@
           without keys or clocks (<code>ServiceTokenClientInterceptorTests</code>).</li>
           <li><strong>Where it&#39;s used</strong>: implemented by <a href="#servicetokenprovider"><code>ServiceTokenProvider</code></a>, consumed by
           <a href="#servicetokenclientinterceptor"><code>ServiceTokenClientInterceptor</code></a>, registered by
-          <code>AddServiceTokenClient</code><span class="cite"><span> (<code>ServiceTokenServiceCollectionExtensions.cs:44</code>)</span></span> and referenced in
-          <code>DependencyInjection.cs</code> (the <code>AddTypedGrpcClient</code> doc comment, line 64).</li>
+          <code>AddServiceTokenClient</code><span class="cite"><span> (<code>ServiceTokenServiceCollectionExtensions.cs:44</code>)</span></span> and referenced in the
+          <code>WithServiceToken()</code> doc comment<span class="cite"><span> (<code>ServiceTokenHttpClientBuilderExtensions.cs:24</code>)</span></span>.</li>
           </ul>
           <h3 id="jwtforwardingclientinterceptor">JwtForwardingClientInterceptor</h3>
           <blockquote>
@@ -704,8 +729,9 @@
           from the current <code>HttpContext</code> onto every outgoing gRPC call&#39;s metadata, so the caller&#39;s JWT bearer
           token rides along to downstream services. When the request authenticated without that header (a
           SignalR hub connection passes its token as <code>?access_token=</code>), it forwards the token saved on the
-          authentication ticket instead (class remarks, <span class="cite"><span><code>JwtForwardingClientInterceptor.cs:24-25</code></span></span>). It forwards only the <strong>user&#39;s</strong> token: a call with no user token goes
-          out with no <code>Authorization</code> entry unless its client opted into service tokens with
+          authentication ticket instead (class remarks, <span class="cite"><span><code>JwtForwardingClientInterceptor.cs:21-25</code></span></span>). It
+          forwards only the <strong>user&#39;s</strong> token: a call with no user token goes out with no
+          <code>Authorization</code> entry unless its client opted into service tokens with
           <a href="#servicetokenhttpclientbuilderextensions"><code>ServiceTokenHttpClientBuilderExtensions</code></a>&#39; <code>WithServiceToken()</code>,
           which adds <a href="#servicetokenclientinterceptor"><code>ServiceTokenClientInterceptor</code></a> for that client alone
           (class remarks, lines 27-36). An <code>Authorization</code> entry the caller already set is never overwritten
@@ -731,8 +757,8 @@
           <a href="group-08-auth.html#rsajwksprovider"><code>RsaJwksProvider</code></a>).</li>
           <li><strong>Walkthrough</strong>: members in execution order.<ul>
           <li><code>internal const string AuthorizationHeader = &quot;Authorization&quot;</code><span class="cite"><span>
-          (<code>JwtForwardingClientInterceptor.cs:41</code>)</span></span>, the single header name (internal so
-          <a href="#servicetokenclientinterceptor"><code>ServiceTokenClientInterceptor</code></a> shares it), and
+          (<code>JwtForwardingClientInterceptor.cs:41</code>)</span></span>, the single header name (read by the internal static
+          helpers that <a href="#servicetokenclientinterceptor"><code>ServiceTokenClientInterceptor</code></a> reuses), and
           <code>private const string AccessTokenName = &quot;access_token&quot;</code> (line 43), the name under which
           <code>JwtBearerOptions.SaveToken</code> stores the token on the authentication ticket.</li>
           <li>The five overrides (<code>AsyncUnaryCall</code> line 46, <code>BlockingUnaryCall</code> line 57,
@@ -742,7 +768,7 @@
           <code>WithForwardedAuthorization(context)</code>, then invoke <code>continuation(...)</code>. The two streaming variants
           whose continuation takes no <code>request</code> argument call <code>continuation(newContext)</code> (lines 85 and 95);
           the other three pass <code>(request, newContext)</code>.</li>
-          <li><code>WithForwardedAuthorization&lt;TRequest, TResponse&gt;</code><span class="cite"><span> (<code>JwtForwardingClientInterceptor.cs:162-168</code>)</span></span> is now a
+          <li><code>WithForwardedAuthorization&lt;TRequest, TResponse&gt;</code><span class="cite"><span> (<code>JwtForwardingClientInterceptor.cs:162-168</code>)</span></span> is a
           thin private wrapper: if <code>HasAuthorization(context)</code> is true it returns the context unchanged,
           otherwise it calls <code>WithAuthorization(context, ResolveUserAuthorization(httpContextAccessor.HttpContext))</code>.</li>
           <li><code>WithAuthorization&lt;TRequest, TResponse&gt;(context, authHeader)</code><span class="cite"><span> (<code>JwtForwardingClientInterceptor.cs:108-123</code>)</span></span>
@@ -795,9 +821,10 @@
           <li><strong>Concept introduced, a service-to-service credential kept separate from the user credential.</strong>
           <code>[Rubric §11, Security]</code> (assesses how callers are told apart and how far a credential reaches). The
           doc comment on the scheme states the key rule: it is <strong>never the default scheme</strong>, so a service token
-          only authenticates an endpoint that names the scheme, in practice one under <code>InternalCallerPolicy</code>
-          (lines 11-15). <code>InternalCallerPolicy</code> accepts an authenticated caller from either the user JwtBearer
-          scheme or the service scheme (lines 18-21). <code>ServiceCallerPolicy</code> is the service-only variant: the
+          only authenticates an endpoint that names the scheme (lines 11-15), in practice one under
+          <code>InternalCallerPolicy</code> or <code>ServiceCallerPolicy</code>. <code>InternalCallerPolicy</code> accepts an authenticated
+          caller from either the user JwtBearer scheme or the service scheme (lines 18-21).
+          <code>ServiceCallerPolicy</code> is the service-only variant: the
           caller must be authenticated by the service scheme and carry the <code>svc</code> claim, and the user JwtBearer
           scheme is not evaluated, so an end-user token is refused (lines 24-28). A token without the <code>svc</code>
           claim is not a service token and is refused (lines 31-34).</li>
@@ -813,7 +840,9 @@
           (writes the claim, <span class="cite"><span><code>ServiceTokenProvider.cs:88</code></span></span>), and the ADC service hosts, which map service-only
           gRPC endpoints under <code>ServiceCallerPolicy</code><span class="cite"><span>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:286</code>,
-          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:167</code>)</span></span>. Tests:
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:167</code>)</span></span> and two Identity endpoints
+          under <code>InternalCallerPolicy</code><span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:314</code>,
+          <code>:326</code>)</span></span>. Tests:
           <code>MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/Authentication/ServiceTokenAuthenticationTests.cs</code>
           and <code>ServiceCallerPolicyTests.cs</code> (same folder, pins the <code>&quot;ServiceCaller&quot;</code> name at line 41).</li>
           </ul>
@@ -827,7 +856,7 @@
           by every service in the deployment), <code>ServiceName</code> (line 45, the <code>sub</code> and <code>svc</code> claims), <code>Issuer</code>
           (line 48, default <code>&quot;mmca-service&quot;</code>), <code>Audience</code> (line 54, default <code>&quot;internal-grpc&quot;</code>), and
           <code>LifetimeMinutes</code> (line 57, default 5). It implements <code>IValidatableObject</code>.</li>
-          <li><strong>Depends on</strong>: <code>System.ComponentModel.DataAnnotations</code> (BCL) only.</li>
+          <li><strong>Depends on</strong>: <code>System.ComponentModel.DataAnnotations</code> and <code>System.Globalization</code> (BCL) only.</li>
           <li><strong>Concept introduced, fail-fast configuration contract.</strong> <code>[Rubric §11, Security]</code> (assesses secret
           and key handling) and the project&#39;s fail-fast option pattern
           (<a href="https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html" target="_blank" rel="noopener">ADR-070</a>;
@@ -842,7 +871,7 @@
           <code>Convert.TryFromBase64String</code> (lines 102-106).</li>
           <li><strong>Why it&#39;s built this way</strong>: the audience default differs from the user tokens&#39; audience on purpose,
           because the audience is what keeps a service token out of the user scheme (doc comment, lines 50-53).
-          The five-minute default and 60-minute cap bound the damage of a leaked token. The two-minute floor
+          The five-minute default and 60-minute cap keep a service token short-lived. The two-minute floor
           exists because <a href="#servicetokenprovider"><code>ServiceTokenProvider</code></a> replaces a token in its last 60 seconds,
           so a one-minute token would never be reused and every call would mint (doc comment, lines 26-29).</li>
           <li><strong>Where it&#39;s used</strong>: bound and validated once by <code>AddServiceTokenSettings</code><span class="cite"><span>
@@ -917,7 +946,7 @@
           <span class="cite"><span><code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Grpc/AttendeesGrpcService.cs:81</code></span></span> and
           <span class="cite"><span><code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Grpc/VerifiedUserLookupGrpcService.cs:45</code></span></span>; tested against a
           real endpoint in <code>ServiceCallerPolicyTests</code><span class="cite"><span>
-          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/Authentication/ServiceCallerPolicyTests.cs:164,223</code>)</span></span>.</li>
+          (<code>MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/Authentication/ServiceCallerPolicyTests.cs:124,223</code>)</span></span>.</li>
           </ul>
           <h3 id="servicetokenclientinterceptor">ServiceTokenClientInterceptor</h3>
           <blockquote>
@@ -968,11 +997,11 @@
           <code>Mint</code>s and publishes with <code>Volatile.Write</code>. <code>Mint</code> (line 79) truncates now to whole seconds, because JWT
           times are whole seconds and the cache must age the token by the <code>exp</code> actually written, then adds
           <code>LifetimeMinutes</code>. The claims are <code>sub</code>, <code>svc</code>, a fresh <code>jti</code>, and <code>iat</code> (lines 85-91); the token carries
-          the issuer, audience, <code>notBefore</code> and <code>expires</code> from the settings (lines 93-99), and the result is stored as a
-          <a href="#cachedtoken"><code>CachedToken</code></a> (line 101).</li>
+          the issuer and audience from the settings, <code>notBefore</code> at the truncated now and <code>expires</code> at that plus
+          <code>LifetimeMinutes</code> (lines 93-99), and the result is stored as a <a href="#cachedtoken"><code>CachedToken</code></a> (line 101).</li>
           <li><strong>Why it&#39;s built this way</strong>: registered as a singleton, so one cache per process serves every
-          outgoing call; readers never contend, and only a caller inside the refresh window takes the lock, once
-          for everyone waiting (class remarks, lines 16-22).</li>
+          outgoing call; readers never contend, and only a caller that finds the token inside the refresh
+          window takes the lock and mints, once for everyone waiting (class remarks, lines 16-22).</li>
           <li><strong>Where it&#39;s used</strong>: registered by <code>AddServiceTokenClient</code><span class="cite"><span>
           (<code>ServiceTokenServiceCollectionExtensions.cs:44</code>)</span></span> and consumed by
           <a href="#servicetokenclientinterceptor"><code>ServiceTokenClientInterceptor</code></a>; tested in <code>ServiceTokenProviderTests</code>
@@ -993,7 +1022,7 @@
           onto <code>AddTypedGrpcClient&lt;TClient&gt;</code> (<a href="#dependencyinjection"><code>DependencyInjection</code></a>) only for a client
           whose server validates service tokens (<code>AddServiceTokenAuthentication</code>); leave it off every other
           client, since a server that does not validate them would have to reject the token (doc comment,
-          lines 14-19).</li>
+          lines 15-21).</li>
           <li><strong>Walkthrough</strong>: null-checks the builder (line 30), calls <code>AddHttpContextAccessor()</code> (line 32), registers
           <code>TryAddTransient&lt;ServiceTokenClientInterceptor&gt;()</code> (line 33), and returns
           <code>builder.AddInterceptor&lt;ServiceTokenClientInterceptor&gt;(InterceptorScope.Client)</code> (line 34), so the
@@ -1001,8 +1030,12 @@
           <li><strong>Why it&#39;s built this way</strong>: the interceptor attaches to that client alone (see
           <a href="https://ivanball.github.io/docs/adr/007-grpc-extraction.html" target="_blank" rel="noopener">ADR-007</a>). The host must also call
           <a href="#servicetokenservicecollectionextensions"><code>AddServiceTokenClient</code></a>; without it the client fails to
-          resolve on first use, naming the missing <code>IServiceTokenProvider</code> (remarks, lines 21-24).</li>
-          <li><strong>Where it&#39;s used</strong>: tested in <code>ServiceTokenHttpClientBuilderExtensionsTests</code>
+          resolve on first use, naming the missing <code>IServiceTokenProvider</code> (remarks, lines 22-26).</li>
+          <li><strong>Where it&#39;s used</strong>: chained onto four ADC typed clients in the <code>*.Contracts</code> registrations<span class="cite"><span>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Contracts/DependencyInjection.cs:103</code>,
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Contracts/DependencyInjection.cs:43,72</code>,
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs:51</code>)</span></span>; tested in
+          <code>ServiceTokenHttpClientBuilderExtensionsTests</code>
           (<code>MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/Authentication/ServiceTokenHttpClientBuilderExtensionsTests.cs</code>).</li>
           </ul>
           <h3 id="servicetokenservicecollectionextensions">ServiceTokenServiceCollectionExtensions</h3>
@@ -1032,9 +1065,10 @@
           <code>RequireClaim(&quot;svc&quot;)</code>. The private <code>AddServiceTokenSettings</code> (line 106) returns early when a
           <code>DataAnnotationValidateOptions&lt;ServiceTokenSettings&gt;</code> is already registered (line 108), then binds
           <code>Grpc:ServiceToken</code> with <code>ValidateDataAnnotations().ValidateOnStart()</code> (lines 113-116), so a bad
-          section reports each problem once. <code>ServiceTokenIsNotTheDefaultScheme</code> (line 120) is false if any of
-          the four default-scheme slots is <code>ServiceToken</code>, or if no default is set and <code>ServiceToken</code> is the lone
-          registered scheme (ASP.NET Core promotes a lone scheme to default). <code>ConfigureServiceTokenBearer</code>
+          section reports each problem once. <code>ServiceTokenIsNotTheDefaultScheme</code> (line 120) is false if
+          <code>DefaultScheme</code>, <code>DefaultAuthenticateScheme</code>, <code>DefaultChallengeScheme</code> or <code>DefaultForbidScheme</code> is
+          <code>ServiceToken</code>, or if neither <code>DefaultScheme</code> nor <code>DefaultAuthenticateScheme</code> is set and
+          <code>ServiceToken</code> is the lone registered scheme (ASP.NET Core promotes a lone scheme to default). <code>ConfigureServiceTokenBearer</code>
           (line 141) validates issuer, audience, lifetime and signing key, sets <code>ClockSkew</code> to
           <code>ServiceTokenClockSkew</code> (line 152), pins <code>ValidAlgorithms</code> to HS256 against algorithm-confusion
           (line 159), sets <code>AuthenticationType</code> to the scheme name so
@@ -1054,7 +1088,9 @@
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:245</code>,
           <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:137</code>,
           <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:139</code>)</span></span>, and <code>AddServiceTokenClient</code>
-          by the Engagement and Identity hosts (<span class="cite"><span><code>Program.cs:239</code></span></span> and <span class="cite"><span><code>Program.cs:153</code></span></span> respectively). The tests
+          by the same three hosts<span class="cite"><span> (<code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:239</code>,
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:143</code>,
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:144</code>)</span></span>. The tests
           <code>ServiceTokenAuthenticationTests</code>, <code>ServiceTokenDefaultSchemeGuardTests</code> and <code>ServiceCallerPolicyTests</code>
           (<code>MMCA.Common/Tests/Presentation/MMCA.Common.Grpc.Tests/Authentication/</code>) exercise it.</li>
           </ul>
@@ -1128,7 +1164,7 @@
           <a href="group-20-conference-api-grpc.html#sessionbookmarksgrpcservice"><code>SessionBookmarksGrpcService</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/SessionBookmarksGrpcService.cs:40,65</code>)</span></span> and
           <a href="group-20-conference-api-grpc.html#eventlivevalidationgrpcservice"><code>EventLiveValidationGrpcService</code></a><span class="cite"><span>
-          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/EventLiveValidationGrpcService.cs:46,74,103,131</code>)</span></span>.</li>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/EventLiveValidationGrpcService.cs:46,74,103,131,156</code>)</span></span>.</li>
           </ul>
           <h3 id="resultgrpcextensions">ResultGrpcExtensions</h3>
           <blockquote>
@@ -1162,9 +1198,9 @@
           <code>[Rubric §29, Resilience, Reliability &amp; Business Continuity]</code> follows from that: both halves of the codec live here, so the
           wire shape has exactly one definition.</li>
           <li><strong>Walkthrough</strong>: the class is a set of C# <code>extension(T)</code> blocks (see
-          <a href="00-primer.html#4-c-build-and-code-style-conventions">primer §4</a>), which is why it carries a file-level
-          <code>[SuppressMessage]</code> for CA1708 (lines 31-34): with multiple extension blocks in one static class the
-          analyzer flags the compiler-generated grouping members as case-colliding, a false positive.<ul>
+          <a href="00-primer.html#4-c-build-and-code-style-conventions">primer §4</a>), which is why it carries a
+          <code>[SuppressMessage]</code> for CA1708 on the class (lines 31-34): with multiple extension blocks in one
+          static class the analyzer flags the compiler-generated grouping members as case-colliding, a false positive.<ul>
           <li><code>extension(ErrorType errorType)</code> (line 56) contributes <code>ToGrpcStatusCode()</code> (line 63):
           <code>GetValueOrDefault(errorType, StatusCode.InvalidArgument)</code>, so an unmapped error type still produces
           a valid status.</li>
@@ -1222,11 +1258,13 @@
           answers <code>Unauthenticated</code>. Ranking picks the status only; <strong>all</strong> errors still travel in the
           trailers.</li>
           <li><strong>The decoder degrades rather than throws.</strong> An unrecognized <code>error-{i}-type</code> falls back to
-          <code>ErrorType.Unexpected</code> (line 288) instead of raising, so a newer peer that adds an error type cannot
-          break an older client, and an <code>RpcException</code> with no structured trailers at all (a reset connection,
-          an exceeded deadline) still reaches the caller as a <code>Result</code> failure rather than an exception
-          (lines 333-373). The stand-in is never a 400-family type (remarks, lines 338-363): a fault with no
-          trailers never came from the peer&#39;s own <code>Result</code>, so it says nothing about the end user&#39;s request.
+          <code>ErrorType.Unexpected</code><span class="cite"><span> (<code>ResultGrpcExtensions.cs:288</code>)</span></span> instead of raising, so a newer peer that
+          adds an error type cannot break an older client, and an <code>RpcException</code> with no structured
+          trailers at all (a reset connection, an exceeded deadline) still reaches the caller as a
+          <code>Result</code> failure rather than an exception<span class="cite"><span>
+          (<code>ResultGrpcExtensions.cs:333-373</code>)</span></span>. The stand-in is never a 400-family type
+          (remarks, lines 338-363): a fault with no trailers never came from the peer&#39;s own <code>Result</code>, so it
+          says nothing about the end user&#39;s request.
           Two kinds remain. <code>Unauthenticated</code>, <code>PermissionDenied</code> and <code>Unimplemented</code> are faults in this
           service&#39;s own credentials, configuration or deployment that waiting does not cure, so they become
           <code>ErrorType.Unexpected</code> (HTTP 500 at the edge, which the failure alerts watch). Every other status
@@ -1245,12 +1283,12 @@
           metadata is printable ASCII only, so an accented character or a newline in an error code, message,
           source or target would break the trailer at the transport. Escaping only what needs it means a
           plain-ASCII value without <code>%</code> goes on the wire unchanged, and the decoder&#39;s <code>Unescape</code> restores the
-          original string exactly, so the round trip holds for any text in those four fields. The type is the
+          original string exactly, so the round trip holds for any well-formed text in those four fields. The type is the
           one value written as is, because it is always an <code>ErrorType</code> enum name.</li>
           </ol>
           </li>
-          <li><strong>Where it&#39;s used</strong>: <code>ThrowIfFailure</code> is called by the gRPC service
-          implementations in each service project, for example
+          <li><strong>Where it&#39;s used</strong>: <code>ThrowIfFailure</code> is called by gRPC service
+          implementations in the Conference and Engagement service projects, for example
           <a href="group-20-conference-api-grpc.html#sessionbookmarksgrpcservice"><code>SessionBookmarksGrpcService</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Grpc/SessionBookmarksGrpcService.cs:40</code>)</span></span>;
           <code>ToRpcException</code> is called by <a href="#grpcresultexceptioninterceptor"><code>GrpcResultExceptionInterceptor</code></a><span class="cite"><span>
@@ -1277,7 +1315,10 @@
           <a href="#jwtforwardingclientinterceptor"><code>JwtForwardingClientInterceptor</code></a> (Level 0; it forwards only the user&#39;s
           token, and a client that opts in with <code>WithServiceToken()</code> gets this service&#39;s own token from
           <a href="#servicetokenclientinterceptor"><code>ServiceTokenClientInterceptor</code></a> when there is none, see the doc
-          comment at <span class="cite"><span><code>DependencyInjection.cs:71-74</code></span></span>), and
+          comment at <span class="cite"><span><code>DependencyInjection.cs:71-74</code></span></span>),
+          <a href="#grpcdefaultdeadlineinterceptor"><code>GrpcDefaultDeadlineInterceptor</code></a> (Level 1),
+          <a href="#grpcdeadlineobserverhandler"><code>GrpcDeadlineObserverHandler</code></a> (Level 0),
+          <a href="#grpccircuitbreakerpredicate"><code>GrpcCircuitBreakerPredicate</code></a> (Level 1), and
           <a href="group-16-aspire-orchestration.html#httpresiliencedefaults"><code>HttpResilienceDefaults</code></a> (via
           <code>using MMCA.Common.Shared.Resilience</code>, <span class="cite"><span><code>DependencyInjection.cs:7</code></span></span>), whose <code>Grpc</code>-prefixed members
           carry the east-west values; <code>Grpc.Net.ClientFactory</code>,
@@ -1302,10 +1343,10 @@
           <code>EnableDetailedErrors = false</code>, and set both <code>MaxReceiveMessageSize</code> and <code>MaxSendMessageSize</code> to
           <code>HttpResilienceDefaults.GrpcMaxMessageSize</code> (lines 50-51; 4 MiB,
           <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:135</code></span></span>), then
-          <code>AddGrpcReflection()</code> (line 54) so tools such as <code>grpcurl</code> can introspect the schema. Returns
-          <code>services</code> for chaining.</li>
+          <code>AddGrpcReflection()</code><span class="cite"><span> (<code>DependencyInjection.cs:54</code>)</span></span> so tools such as <code>grpcurl</code> can introspect the
+          schema. Returns <code>services</code> for chaining.</li>
           <li><code>AddTypedGrpcClient&lt;TClient&gt;(string serviceName, Action&lt;HttpStandardResilienceOptions&gt;? configureResilience = null)</code>
-          (lines 115-118) does six things in order. First it
+          (lines 115-118) does seven things in order. First it
           validates the name (<code>ArgumentException.ThrowIfNullOrWhiteSpace</code>, line 120) and registers
           <code>AddHttpContextAccessor()</code>, <code>TryAddSingleton(TimeProvider.System)</code>,
           <code>TryAddTransient&lt;JwtForwardingClientInterceptor&gt;()</code>,
@@ -1322,12 +1363,13 @@
           Fourth it <strong>forces the primary handler</strong> to a <code>SocketsHttpHandler</code> (lines 152-160) with
           <code>EnableMultipleHttp2Connections = true</code> and the connection-hygiene values re-applied from
           <code>HttpResilienceDefaults</code>: <code>PooledConnectionLifetime</code> (10 minutes), <code>PooledConnectionIdleTimeout</code>
-          (5 minutes), <code>KeepAlivePingDelay</code> (60 seconds), <code>KeepAlivePingTimeout</code> (30 seconds), and
-          <code>KeepAlivePingPolicy = WithActiveRequests</code><span class="cite"><span>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:46,49,56,59</code>)</span></span>.
-          Fifth, through <code>ConfigureAdditionalHttpMessageHandlers</code> (lines 171-180), it removes every
-          <code>ResilienceHandler</code> already in the client&#39;s handler list, walking it backwards: those are the
-          outbound-HTTP pipeline <code>AddServiceDefaults()</code> puts on every factory client, and because this action
+          (5 minutes), <code>KeepAlivePingDelay</code> (60 seconds) and <code>KeepAlivePingTimeout</code> (30 seconds)<span class="cite"><span>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:46,49,56,59</code>)</span></span>,
+          plus <code>KeepAlivePingPolicy = WithActiveRequests</code> set inline<span class="cite"><span> (<code>DependencyInjection.cs:159</code>)</span></span>.
+          Fifth, through <code>ConfigureAdditionalHttpMessageHandlers</code><span class="cite"><span> (<code>DependencyInjection.cs:171-180</code>)</span></span>, it
+          removes every <code>ResilienceHandler</code> already in the client&#39;s handler list, walking it backwards:
+          those are the outbound-HTTP pipeline <code>AddServiceDefaults()</code> puts on every factory client, and
+          because this action
           is registered before the gRPC pipeline it never removes that one (comment, lines 162-170).
           Sixth it layers <code>AddStandardResilienceHandler</code> back on (lines 190-225), setting every knob from
           <a href="group-16-aspire-orchestration.html#httpresiliencedefaults"><code>HttpResilienceDefaults</code></a> (lines 192-194,
@@ -1340,18 +1382,19 @@
           <code>QueueLimit = GrpcConcurrentCallQueueLimit</code> (0, so a call over the ceiling is refused at once
           rather than queued)<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:18,32,79,90,96,102,108,117,125</code>)</span></span>.
-          The retry is narrowed by <code>options.Retry.ShouldHandle</code> (lines 203-208) to an <code>HttpRequestException</code>
-          whose <code>HttpRequestError</code> is <code>NameResolutionError</code>, <code>ConnectionError</code>, or <code>SecureConnectionError</code>:
-          only a failure to reach the service before the request was sent is retried. The breaker&#39;s
+          The retry is narrowed by <code>options.Retry.ShouldHandle</code><span class="cite"><span> (<code>DependencyInjection.cs:203-208</code>)</span></span> to an
+          <code>HttpRequestException</code> whose <code>HttpRequestError</code> is <code>NameResolutionError</code>, <code>ConnectionError</code>, or
+          <code>SecureConnectionError</code>: only a failure to reach the service before the request was sent is
+          retried. The breaker&#39;s
           <code>ShouldHandle</code> is widened by
           <a href="#grpccircuitbreakerpredicate"><code>GrpcCircuitBreakerPredicate</code></a><code>.Extend(...)</code> (lines 214-216), because a
           gRPC peer fails as HTTP 200 with a <code>grpc-status</code>, or hangs until the call&#39;s deadline cancels the
-          request, and the HTTP predicate sees neither. Last,
+          request, and the HTTP predicate sees neither. Last inside that callback,
           <code>configureResilience?.Invoke(options)</code> (line 224) runs the caller&#39;s per-client override after every
           default, so it only needs to set what differs (the parameter doc, lines 108-113, gives a longer
           <code>AttemptTimeout</code> for a legitimately slow edge as the example, and warns to keep
           <code>CircuitBreaker.SamplingDuration</code> at least twice the attempt timeout because the resilience library
-          validates it when the client is first resolved). After the resilience handler it adds
+          validates it when the client is first resolved). Seventh, after the resilience handler, it adds
           <code>GrpcDeadlineObserverHandler</code> with <code>AddHttpMessageHandler</code> (lines 227-229), so it runs inside the
           pipeline once per attempt and marks a request whose deadline expired for the breaker predicate. It
           returns the original <code>IHttpClientBuilder</code> (line 230), not the resilience-pipeline builder, so callers
@@ -1369,13 +1412,13 @@
           <code>HTTP_1_1_REQUIRED</code>. The per-host transport choices are
           <a href="https://ivanball.github.io/docs/adr/012-grpc-host-transport.html" target="_blank" rel="noopener">ADR-012</a>.</li>
           <li><strong>The explicit <code>SocketsHttpHandler</code></strong> (comment, lines 143-151). The global <code>ConfigureHttpClientDefaults</code> from
-          <code>MMCA.Common.Aspire</code> applies to <em>all</em> <code>HttpClient</code> instances including this gRPC one, and its
-          standard resilience pipeline can wrap the primary handler in a way that defeats HTTP/2 negotiation.
-          Setting <code>SocketsHttpHandler</code> explicitly bypasses that wrapper for the gRPC client only, which is
-          precisely why the pooled-lifetime and keep-alive values have to be re-applied from the same
-          <code>HttpResilienceDefaults</code> source of truth: the override drops whatever the global default had set.</li>
+          <code>MMCA.Common.Aspire</code> applies to <em>all</em> <code>HttpClient</code> instances including this gRPC one. Setting
+          <code>SocketsHttpHandler</code> explicitly pins the gRPC client&#39;s primary handler to one that opts into
+          HTTP/2 whether or not the host applied those defaults, and it re-applies the pooled-lifetime and
+          keep-alive values from the same <code>HttpResilienceDefaults</code> source of truth, the values the global
+          default sets too<span class="cite"><span> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:130-138</code>)</span></span>.</li>
           <li><strong>The east-west values are stated explicitly, not left at the library defaults</strong> (comment at
-          lines 182-189, values at <span class="cite"><span><code>HttpResilienceDefaults.cs:79-125</code></span></span>). The timeouts are sized from measured
+          <span class="cite"><span><code>DependencyInjection.cs:182-189</code></span></span>, values at <span class="cite"><span><code>HttpResilienceDefaults.cs:79-125</code></span></span>). The timeouts are sized from measured
           gRPC latency: <code>GrpcAttemptTimeout</code> is about ten times the slowest measured east-west p99 (784ms),
           so the outbound-HTTP 30s/90s budget would hold a caller on a hung peer far too long<span class="cite"><span>
           (<code>HttpResilienceDefaults.cs:61-64,74-79</code>)</span></span>. The breaker shape is explicit because an east-west gRPC
@@ -1384,7 +1427,8 @@
           contrast, are shared with the HTTP path so the two cannot drift, and a consumer whose edge is
           legitimately slower overrides per client through <code>configureResilience</code> rather than by changing
           the defaults.</li>
-          <li><strong>The retry predicate is replaced, not left at the default</strong> (comment at lines 196-202). Every gRPC
+          <li><strong>The retry predicate is replaced, not left at the default</strong> (comment at
+          <span class="cite"><span><code>DependencyInjection.cs:196-202</code></span></span>). Every gRPC
           call is an HTTP POST, so the standard handler&#39;s unsafe-method opt-out would switch the retry off
           entirely. Instead only an <code>HttpRequestException</code> whose <code>HttpRequestError</code> is <code>NameResolutionError</code>,
           <code>ConnectionError</code>, or <code>SecureConnectionError</code> (failures before the request was sent, for example
@@ -1405,7 +1449,8 @@
           concurrent calls per client per replica and no queue, because a peer already serving the full
           ceiling is saturated and a queued call would only spend its deadline waiting<span class="cite"><span>
           (<code>HttpResilienceDefaults.cs:110-125</code>)</span></span>.</li>
-          <li><strong>Message-size limits are equal on both sides</strong> (lines 50-51 server, 137-141 client). Both
+          <li><strong>Message-size limits are equal on both sides</strong> (<span class="cite"><span><code>DependencyInjection.cs:50-51</code></span></span> server,
+          137-141 client). Both
           directions use <code>GrpcMaxMessageSize</code>, 4 MiB, the gRPC default receive size stated explicitly, so a
           reply too large for the caller fails as <code>ResourceExhausted</code> at the sender, the server, where it is
           logged, rather than after the bytes crossed the network (comment, lines 48-49;
@@ -1413,9 +1458,10 @@
           bounded by it, and the source&#39;s guidance is to page or stream rather than raise the limit.</li>
           </ol>
           <p>The doc comment is explicit that application code should <strong>not</strong> consume the generated client
-          directly (lines 88-98): register a hand-written adapter implementing the consuming module&#39;s own C#
-          interface contract (the doc comment&#39;s example is <code>IProductVariantService</code>) that delegates to the typed
-          gRPC client. That adapter <em>is</em> the module&#39;s Anti-Corruption Layer: the one place where the peer&#39;s
+          directly<span class="cite"><span> (<code>DependencyInjection.cs:88-98</code>)</span></span>: register a hand-written adapter implementing the
+          consuming module&#39;s own C# interface contract (the doc comment&#39;s example is
+          <code>IProductVariantService</code>) that delegates to the typed gRPC client. That adapter <em>is</em> the module&#39;s
+          Anti-Corruption Layer: the one place where the peer&#39;s
           wire model (the generated protobuf types) is translated into the module&#39;s own interface contract and
           domain types, so the peer&#39;s contract never leaks inward past it. The source names the pattern and
           cites <a href="https://ivanball.github.io/docs/adr/007-grpc-extraction.html" target="_blank" rel="noopener">ADR-007</a> (lines 96-97). Extraction
@@ -1424,16 +1470,18 @@
           host is stood up beside the modular monolith, the typed client and its Anti-Corruption Layer adapter
           move traffic to it, and the in-process path is retired last.</p>
           </li>
-          <li><p><strong>Where it&#39;s used</strong>: each extracted service host calls <code>AddGrpcServiceDefaults()</code> server-side (ADC&#39;s
-          Conference, Engagement, Identity, and Notification <code>Program.cs</code>, and Store&#39;s Catalog, Identity, and
+          <li><p><strong>Where it&#39;s used</strong>: each extracted service host registers <code>AddGrpcServiceDefaults()</code> server-side
+          (ADC&#39;s Conference, Engagement, Identity, and Notification <code>Program.cs</code> through <code>AddMmcaServiceHost</code>,
+          which calls it at <span class="cite"><span><code>MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:167</code></span></span>,
+          and Store&#39;s Catalog, Identity, and
           Sales <code>Program.cs</code>); each consumer wires <code>AddTypedGrpcClient&lt;TClient&gt;(&quot;&lt;servicename&gt;&quot;)</code> indirectly
           through the per-contract DI helper in the matching <code>*.Contracts</code> project, for example
           <span class="cite"><span><code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Contracts/DependencyInjection.cs:39,66,93</code></span></span>.</p>
           </li>
           <li><p><strong>Caveats / not-in-source</strong>: many classes across the framework and the modules are named
           <code>DependencyInjection</code> (one per package or module); this section is specifically the
-          <code>MMCA.Common.Grpc</code> one. The <code>_typemap.tsv</code> anchor for the bare name is owned by another group, so
-          link to this one as <code>#dependencyinjection</code> from within this chapter only.</p>
+          <code>MMCA.Common.Grpc</code> one. Other chapters carry a <code>DependencyInjection</code> section under the same anchor
+          in their own files, so the bare <code>#dependencyinjection</code> reaches this one from within this chapter only.</p>
           </li>
           </ul>
           <h3 id="grpcdeadlineobserverhandler">GrpcDeadlineObserverHandler</h3>
@@ -1534,8 +1582,9 @@
           service&#39;s Domain, Application, or Infrastructure namespaces. A second rule,
           <code>ServiceContractImplementationsAreNotPublic</code><span class="cite"><span> (<code>ArchitectureRules.Contracts.cs:80</code>)</span></span>, walks the same
           marker in the other direction (through the private <code>CarriesServiceContractAttribute</code>, line 135): a
-          type implementing a <code>[ServiceContract]</code> interface must not itself be public, because the interface is
-          the published surface, not the implementation.</li>
+          concrete class implementing a <code>[ServiceContract]</code> interface must not itself be public unless the
+          repo&#39;s allow-list names it (abstract classes are exempt), because the interface is the published
+          surface, not the implementation.</li>
           <li><strong>Walkthrough</strong>: <code>[AttributeUsage(AttributeTargets.Interface | AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]</code><span class="cite"><span> (<code>ServiceContractAttribute.cs:22</code>)</span></span> constrains where it
           can be applied and keeps it off derived types. The body is a single parameterless constructor
           (line 28): the attribute carries no data at all, it is a pure marker.</li>
@@ -1554,9 +1603,10 @@
           complements, and does not replace, the transport- and layer-purity rules
           (<a href="https://ivanball.github.io/docs/adr/015-architecture-fitness-functions.html" target="_blank" rel="noopener">ADR-015</a>) that guard the
           same boundary from the layer side.</li>
-          <li><strong>Where it&#39;s used</strong>: the marker is <strong>applied in the consumer repos, not in MMCA.Common</strong>, and only
-          to interfaces (no integration-event record or DTO carries it, <span class="cite"><span><code>ServiceContractAttribute.cs:16-18</code></span></span>).
-          Thirteen interfaces carry it today. In ADC (nine):
+          <li><strong>Where it&#39;s used</strong>: the marker is <strong>applied in the consumer repos, not in shipped MMCA.Common
+          code</strong> (two fixture interfaces in Common&#39;s architecture tests carry it), and only to interfaces (no
+          integration-event record or DTO carries it, <span class="cite"><span><code>ServiceContractAttribute.cs:16-18</code></span></span>).
+          Fourteen interfaces carry it today. In ADC (ten):
           <a href="group-24-identity-module.html#iattendeequeryservice"><code>IAttendeeQueryService</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Shared/Users/IAttendeeQueryService.cs:16</code>)</span></span>,
           <a href="group-24-identity-module.html#iverifieduserlookupservice"><code>IVerifiedUserLookupService</code></a><span class="cite"><span>
@@ -1567,6 +1617,8 @@
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Tickets/Invitations/IPendingTicketInvitationService.cs:13</code>)</span></span>,
           <a href="group-22-engagement-module.html#iuserengagementexportservice"><code>IUserEngagementExportService</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Exports/IUserEngagementExportService.cs:14</code>)</span></span>,
+          <a href="group-22-engagement-module.html#iverifiedparticipantservice"><code>IVerifiedParticipantService</code></a><span class="cite"><span>
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Participants/IVerifiedParticipantService.cs:11</code>)</span></span>,
           <a href="group-17-conference-domain.html#isessionbookmarkvalidationservice"><code>ISessionBookmarkValidationService</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Shared/Sessions/ISessionBookmarkValidationService.cs:10</code>)</span></span>,
           <a href="group-17-conference-domain.html#ieventlivevalidationservice"><code>IEventLiveValidationService</code></a><span class="cite"><span>
@@ -1590,10 +1642,10 @@
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ContractImplementationTestsBase.cs:20,34</code>)</span></span>,
           which Common, ADC, Store, and Helpdesk each subclass in their architecture-test project.</li>
           <li><strong>Caveats / not-in-source</strong>: generated gRPC client and server classes are <strong>not</strong> marked; the doc
-          comment<span class="cite"><span> (<code>ServiceContractAttribute.cs:18-19</code>)</span></span> states they are part of the contract surface by virtue of
-          being declared in a <code>.proto</code> file, so the attribute is not needed on them. The attribute carries no
-          version: contract versioning is not expressed through it, and nothing in this group negotiates a
-          wire-level contract version.</li>
+          comment<span class="cite"><span> (<code>ServiceContractAttribute.cs:18-19</code>)</span></span> states that generated client classes are part of the
+          contract surface by virtue of being declared in a <code>.proto</code> file, so the attribute is not needed on
+          them. The attribute carries no version: contract versioning is not expressed through it, and
+          nothing in this group negotiates a wire-level contract version.</li>
           </ul>
           <h3 id="grpccircuitbreakerpredicate">GrpcCircuitBreakerPredicate</h3>
           <blockquote>
@@ -1611,23 +1663,24 @@
           timeout and a 5xx, 408 or 429 response<span class="cite"><span> (<code>GrpcCircuitBreakerPredicate.cs:9-11</code>)</span></span>. A gRPC peer slips past
           all of those: a failed unary call answers <strong>HTTP 200</strong> with the status in the response headers (a
           trailers-only response), and a hung peer is cut by the call&#39;s own deadline, which reaches the HTTP
-          layer as a plain cancellation (lines 13-22). Without this widening a peer that is down or hanging
-          would never open the breaker. The rule for what counts is &quot;is the peer itself unwell&quot;: only
-          <code>Unavailable</code>, <code>Internal</code>, <code>Unknown</code> and <code>DeadlineExceeded</code> count, while statuses the peer&#39;s own
-          <a href="group-01-result-error-handling.html#result"><code>Result</code></a> produced (NotFound, InvalidArgument,
-          PermissionDenied, Aborted, FailedPrecondition, ResourceExhausted) mean a healthy peer and never count
-          (lines 15-19).</li>
+          layer as a plain cancellation (lines 13-14 and 24-26). Without this widening a peer that is down or
+          hanging would never open the breaker. The rule for what counts is &quot;is the peer itself unwell&quot;: only
+          <code>Unavailable</code>, <code>Internal</code>, <code>Unknown</code> and <code>DeadlineExceeded</code> count, whoever produced them, the peer&#39;s
+          own <a href="group-01-result-error-handling.html#result"><code>Result</code></a> included (an <code>ErrorType.Unexpected</code> failure
+          arrives as Internal, an <code>ErrorType.Unavailable</code> one as Unavailable), while the statuses a
+          business-rule <code>Result</code> maps to (NotFound, InvalidArgument, PermissionDenied, Unauthenticated,
+          Aborted, FailedPrecondition, ResourceExhausted) mean a healthy peer and never count (lines 15-23).</li>
           <li><strong>Walkthrough</strong>:<ul>
-          <li><code>StatusHeader</code> (line 30) is the literal <code>&quot;grpc-status&quot;</code>.</li>
-          <li><code>Extend(httpPredicate)</code> (line 35) returns a new predicate: when <code>IsPeerFailure</code> holds it answers
-          <code>true</code>, otherwise it defers to the breaker&#39;s existing HTTP predicate (lines 37-39), so nothing the
+          <li><code>StatusHeader</code> (line 34) is the literal <code>&quot;grpc-status&quot;</code>.</li>
+          <li><code>Extend(httpPredicate)</code> (line 39) returns a new predicate: when <code>IsPeerFailure</code> holds it answers
+          <code>true</code>, otherwise it defers to the breaker&#39;s existing HTTP predicate (lines 41-43), so nothing the
           HTTP default counts is lost.</li>
-          <li><code>IsPeerFailure(Outcome, ResilienceContext)</code> (line 42) is true for a failing status, or for an
+          <li><code>IsPeerFailure(Outcome, ResilienceContext)</code> (line 46) is true for a failing status, or for an
           <code>OperationCanceledException</code> whose request
           <a href="#grpcdeadlineobserverhandler"><code>GrpcDeadlineObserverHandler</code></a> marked as deadline-expired, fetched
-          through <code>context.GetRequestMessage()</code> (lines 43-45).</li>
-          <li><code>IsFailingStatus</code> (line 47) reads the first <code>grpc-status</code> header value, parses it with
-          <code>NumberStyles.None</code> and invariant culture, and matches the four peer-failure codes (line 51).</li>
+          through <code>context.GetRequestMessage()</code> (lines 47-49).</li>
+          <li><code>IsFailingStatus</code> (line 51) reads the first <code>grpc-status</code> header value, parses it with
+          <code>NumberStyles.None</code> and invariant culture, and matches the four peer-failure codes (line 55).</li>
           </ul>
           </li>
           <li><strong>Why it&#39;s built this way</strong>: wrapping the existing predicate instead of replacing it keeps every HTTP
@@ -1638,11 +1691,11 @@
           <li><strong>Where it&#39;s used</strong>: <code>AddTypedGrpcClient&lt;TClient&gt;</code> in the Grpc
           <a href="#dependencyinjection"><code>DependencyInjection</code></a> assigns
           <code>options.CircuitBreaker.ShouldHandle = GrpcCircuitBreakerPredicate.Extend(options.CircuitBreaker.ShouldHandle)</code><span class="cite"><span>
-          (<code>DependencyInjection.cs:216</code>)</span></span>, after setting the gRPC breaker values from <code>HttpResilienceDefaults</code>
-          (lines 170-173).</li>
+          (<code>DependencyInjection.cs:216</code>)</span></span>, after setting the gRPC breaker values from <code>HttpResilienceDefaults</code><span class="cite"><span>
+          (<code>DependencyInjection.cs:209-212</code>)</span></span>.</li>
           <li><strong>Caveats / not-in-source</strong>: a status sent after a response message (a mid-stream failure) travels
           in the HTTP trailers, which arrive after the pipeline has returned, so the breaker cannot see it; a
-          unary failure never takes that shape (lines 24-26).</li>
+          unary failure never takes that shape<span class="cite"><span> (<code>GrpcCircuitBreakerPredicate.cs:28-30</code>)</span></span>.</li>
           </ul>
           <h3 id="resultfailureexception">ResultFailureException</h3>
           <blockquote>
@@ -1660,7 +1713,7 @@
           travel as <code>RpcException</code> plus a status code. So the
           <a href="group-01-result-error-handling.html#result"><code>Result</code></a> pattern (taught in
           <a href="00-primer.html#2-architectural-styles-this-codebase-commits-to">primer §2</a> and G01) is adapted to the
-          wire by smuggling the failure through a single exception type, internal to the transport edge, whose
+          wire by smuggling the failure through a single exception type, used only at the transport edge, whose
           payload is the original <code>Error</code> list, so the interceptor can rebuild the exact same
           <code>Code</code>/<code>Message</code>/<code>Type</code>/<code>Source</code>/<code>Target</code> fields a consumer would have seen over HTTP. This mirrors the
           HTTP side: where REST maps <code>Result</code> failures to RFC 9457 Problem Details in
@@ -1679,9 +1732,9 @@
           code should <strong>not</strong> <code>throw</code> this directly, it should call <code>result.ThrowIfFailure()</code> from
           <a href="#resultgrpcextensions"><code>ResultGrpcExtensions</code></a>, which keeps the throw site uniform and guarantees the
           <code>Errors</code>-carrying constructor is the one used.</li>
-          <li><strong>Where it&#39;s used</strong>: thrown by <code>ThrowIfFailure()</code> and <code>UnwrapOrThrow&lt;T&gt;()</code> in
+          <li><strong>Where it&#39;s used</strong>: thrown by <code>ThrowIfFailure()</code> in
           <a href="#resultgrpcextensions"><code>ResultGrpcExtensions</code></a><span class="cite"><span>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:81,81</code>)</span></span>; caught by
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:81</code>)</span></span>; caught by
           <a href="#grpcresultexceptioninterceptor"><code>GrpcResultExceptionInterceptor</code></a> in all four server-handler shapes.</li>
           <li><strong>Caveats / not-in-source</strong>: the three CA1032 constructors produce an instance with <strong>no</strong> errors, and
           that case is not free downstream. The interceptor treats it specially (see
