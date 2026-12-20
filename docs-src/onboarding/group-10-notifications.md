@@ -85,7 +85,8 @@ raises no domain event: nothing consumes one, and the id is not known until the 
 Both aggregates are `[IdValueGenerated]`, so the database assigns their ids
 (`MMCA.Common/Source/Core/MMCA.Common.Domain/Notifications/PushNotifications/PushNotification.cs:14`,
 `MMCA.Common/Source/Core/MMCA.Common.Domain/Notifications/UserNotifications/UserNotification.cs:11`).
-The **Application** layer defines the four transport contracts, the CQRS use cases, and
+The **Application** layer defines the group's four contracts (three transports and the recipient
+rule), the CQRS use cases, and
 [`NotificationSettings`](#notificationsettings), the optional `Notifications` configuration section
 whose every property has a default: 500 recipients per delivery page, the retention sweep on, rows
 kept 90 days, a sweep every 24 hours
@@ -117,9 +118,10 @@ guard pattern,
 three controllers ([`NotificationsController`](#notificationscontroller),
 [`InboxController`](#inboxcontroller), [`DevicesController`](#devicescontroller)).
 
-The critical placement decision is that the four transport interfaces live in **Application**
+The critical placement decision is that those four interfaces live in **Application**
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/IPushNotificationSender.cs:8`,
-`ILiveChannelPublisher.cs:9`, `INotificationRecipientProvider.cs:25`, `IEmailSender.cs:6`), not
+`ILiveChannelPublisher.cs:9`, `INotificationRecipientProvider.cs:25`, and, one folder over,
+`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Mail/IEmailSender.cs:6`), not
 Infrastructure. That keeps the send handler and the Engagement live layer depending on an
 abstraction the way `IMessageBus` and the gRPC service interfaces do (the microservices-extraction
 discipline in [ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html) and
@@ -719,9 +721,9 @@ without any of the four ever taking the others down, and without a retried reque
   `PageSize` at "max 500" (`GetMyNotificationsQuery.cs:8`) and
   [GetMyNotificationsHandler](#getmynotificationshandler) enforces that ceiling as a `const`, so a client
   cannot request an unbounded page.
-- **Walkthrough**: four positional members, `UserId` (the authenticated user, line 12), `PageNumber`
-  defaulting to 1 (line 13), `PageSize` defaulting to 20 (line 14), and the nullable `ScopeKey`
-  (line 15). No factory, no validation here: it is a plain carrier, and the page ceiling, the
+- **Walkthrough**: four positional members, `UserId` (the authenticated user, line 15), `PageNumber`
+  defaulting to 1 (line 16), `PageSize` defaulting to 20 (line 17), and the nullable `ScopeKey`
+  (line 18). No factory, no validation here: it is a plain carrier, and the page ceiling, the
   negative-offset guard and the scope join are all applied downstream in the handler.
 - **Why it's built this way**: a positional record gives value equality and immutability for free, which
   is exactly what a query message wants (it is data in flight, never mutated). The default page size
@@ -742,7 +744,7 @@ without any of the four ever taking the others down, and without a retried reque
   explicit recipient, one to a default/system recipient (admin notifications). Infrastructure supplies
   the concrete transport.
 - **Depends on**: BCL only (`Task`, `CancellationToken`). Implemented by [SmtpEmailSender](#smtpemailsender)
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Mail/SmtpEmailSender.cs:12`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Mail/SmtpEmailSender.cs:15`).
 - **Concept introduced**: **the port/adapter split for outbound side effects.** Application code that
   needs to send mail depends on this interface, never on an SMTP client; the XML doc names SMTP or
   SendGrid as interchangeable backings (`IEmailSender.cs:4`). `[Rubric §3, Clean Architecture]` assesses
@@ -757,13 +759,18 @@ without any of the four ever taking the others down, and without a retried reque
   (line 23): the same message routed to the implementation's configured default/system recipient, so
   callers that always mail the operators do not repeat the address. In the SMTP implementation that
   address is `SmtpSettings.To`, reached through a settings field captured once from `IOptions`
-  (`SmtpEmailSender.cs:14`) and forwarded to the explicit-recipient overload (`SmtpEmailSender.cs:65`).
+  (`SmtpEmailSender.cs:17,35`) and forwarded to the explicit-recipient overload (`SmtpEmailSender.cs:65`).
 - **Why it's built this way**: keeping the interface in Application (and the SMTP dependency in
   Infrastructure) is what lets a test host register a no-op sender and production register
   [SmtpEmailSender](#smtpemailsender). Registration is `TryAddTransient<IEmailSender, SmtpEmailSender>()`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:427`), so the `TryAdd` lets
   a host pre-register its own sender and win.
-- **Where it's used**: the framework's own consumer is the password-reset flow:
+- **Where it's used**: the framework's own consumers are three Identity flows: password reset, email
+  confirmation
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/SendEmailConfirmationHandlerBase.cs:67`)
+  and sign-in links
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:66`).
+  For password reset,
   [ForgotPasswordHandlerBase<TUser, TCommand>](group-14-module-system-composition.md#forgotpasswordhandlerbasetuser-tcommand)
   takes it as a primary-constructor dependency
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:66`),
@@ -791,7 +798,7 @@ without any of the four ever taking the others down, and without a retried reque
   (line 5). Implemented by [SignalRLiveChannelPublisher](#signalrlivechannelpublisher), the
   [NullLiveChannelPublisher](#nulllivechannelpublisher) no-op, and in MMCA.ADC by the out-of-process
   [LiveChannelPublisherGrpcAdapter](#livechannelpublishergrpcadapter)
-  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/LiveChannelPublisherGrpcAdapter.cs:22`).
+  (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/LiveChannelPublisherGrpcAdapter.cs:29`).
 - **Concept introduced**: **ephemeral fan-out versus durable notification.** This is the distinction that
   splits the whole group in two: live channel events (poll-results-changed, a new session question) are
   fire-and-forget to whoever is watching *right now*, while push notifications are durable and land in an
@@ -825,10 +832,10 @@ without any of the four ever taking the others down, and without a retried reque
   (`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Infrastructure/Live/LiveChannelPublishProcessor.cs:138-144`).
   `[Rubric §29, Resilience & Business Continuity]` assesses whether a degraded dependency stays contained:
   the drain wraps each publish in [BestEffort](group-03-querying-specifications.md#besteffort)
-  (`LiveChannelPublishProcessor.cs:47-60`), which turns any non-cancellation failure into one Warning log
+  (`LiveChannelPublishProcessor.cs:132-146`), which turns any non-cancellation failure into one Warning log
   plus one metric increment instead of an exception
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Resilience/BestEffort.cs:66-73`), and it returns quietly
-  when host shutdown is the reason a publish stopped (`LiveChannelPublishProcessor.cs:62-66`, the
+  when host shutdown is the reason a publish stopped (`LiveChannelPublishProcessor.cs:102-107`, the
   rethrow-on-cancellation half of `BestEffort` at `BestEffort.cs:59-64`). A down Notification peer can
   therefore never fail an Engagement command. The other consumer is the Notification host's gRPC ingress,
   which forwards a wire call onto the local SignalR publisher.
@@ -899,15 +906,17 @@ without any of the four ever taking the others down, and without a retried reque
 > MMCA.Common.Application · `MMCA.Common.Application.Interfaces.Infrastructure.Notifications` · `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/IPushNotificationSender.cs:8` · Level 0 · interface
 
 - **What it is**: the Application-layer port for real-time push delivery, with three targeting shapes:
-  one user, a set of users, or a broadcast to everyone connected. The XML doc names SignalR or Firebase
-  Cloud Messaging as interchangeable backings (`IPushNotificationSender.cs:4-5`).
+  one user, a set of users, or a broadcast to everyone connected. The XML doc names SignalR as the
+  framework implementation and sends OS-level device push (Firebase Cloud Messaging, APNs) through
+  [INativePushSender](group-07-persistence-ef-core.md#inativepushsender) instead
+  (`IPushNotificationSender.cs:4-6`).
 - **Depends on**: the `UserIdentifierType` alias; BCL `Dictionary` for the optional metadata. Implemented
   by [SignalRPushNotificationSender](#signalrpushnotificationsender) (real delivery) and
   [NullPushNotificationSender](#nullpushnotificationsender) (the inert default). Paired with
   [INotificationRecipientProvider](#inotificationrecipientprovider) for audience resolution.
 - **Concept introduced**: **the metadata dictionary as an open payload.** All three methods share
-  `title`, `body`, and an optional `Dictionary<string, string>? metadata` (lines 16, 25, 33). That
-  dictionary carries typed extras (a deep-link URL, a notification type, per the XML doc on line 13)
+  `title`, `body`, and an optional `Dictionary<string, string>? metadata` (lines 17, 26, 34). That
+  dictionary carries typed extras (a deep-link URL, a notification type, per the XML doc on line 14)
   without a bespoke strongly-typed payload per notification kind, so a new notification variety needs no
   interface change. `[Rubric §6, CQRS & Event-Driven Design]` assesses whether a capability like push is
   factored once and reused broadly, and this single port serves every push-emitting feature. This is the
@@ -915,12 +924,12 @@ without any of the four ever taking the others down, and without a retried reque
   ([ADR-024](https://ivanball.github.io/docs/adr/024-push-notifications.html)).
 - **Walkthrough**:
   `SendToUserAsync(UserIdentifierType userId, string title, string body, Dictionary<string, string>? metadata = null, CancellationToken cancellationToken = default)`
-  (line 16): one user. `SendToUsersAsync(IEnumerable<UserIdentifierType> userIds, ...)` (line 25): an
-  explicit set. `BroadcastAsync(string title, string body, ...)` (line 33): all connected clients. The
+  (line 17): one user. `SendToUsersAsync(IEnumerable<UserIdentifierType> userIds, ...)` (line 26): an
+  explicit set. `BroadcastAsync(string title, string body, ...)` (line 34): all connected clients. The
   three methods differ only in targeting; body and metadata are identical.
 - **Why it's built this way**: three targeting methods rather than one "audience" parameter keeps each
-  call site's intent explicit and lets the SignalR implementation map user-targeting to hub groups
-  directly. The default registration is the no-op
+  call site's intent explicit and lets the SignalR implementation map each one onto SignalR's own targets
+  (`Clients.User`, `Clients.Users` in batches of 100, `Clients.All`) directly. The default registration is the no-op
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:428`) so a host with no
   real-time transport still resolves the port; the SignalR wiring replaces it with `AddTransient`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:97`), a
@@ -984,7 +993,7 @@ without any of the four ever taking the others down, and without a retried reque
 > MMCA.ADC.Notification.Shared · `MMCA.ADC.Notification.Shared.UserNotifications` · `MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Shared/UserNotifications/UserNotificationExportItemDTO.cs:8` · Level 0 · record
 
 - **What it is**: one notification-inbox row inside a user's *personal-data export* (the data-subject
-  access artifact the XML doc ties to PRIVACY.md §7, `UserNotificationExportItemDTO.cs:4`): the
+  access artifact the XML doc ties to PRIVACY.md section 12, `UserNotificationExportItemDTO.cs:4`): the
   notification id, title, sent/read timestamps, and the scope it was sent under. This is an
   MMCA.ADC-specific contract, not a framework type.
 - **Depends on**: the ADC `UserNotificationIdentifierType` alias; BCL `string` and `DateTime`. Returned by
@@ -1020,15 +1029,18 @@ without any of the four ever taking the others down, and without a retried reque
 
 - **What it is**: the tiniest read in the group, "how many unread notifications does this user have?". A
   two-member `sealed record` wrapping `UserId` plus the same optional `ScopeKey` the inbox read takes.
-  Its XML doc (`GetUnreadNotificationCountQuery.cs:5`) names the unread badge as the reason it exists.
+  Its handler's XML doc
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/UserNotifications/UseCases/GetUnreadCount/GetUnreadNotificationCountHandler.cs:11`)
+  names the notification bell badge as its consumer.
 - **Depends on**: the `UserIdentifierType` alias; BCL only otherwise. Handled by
   [GetUnreadNotificationCountHandler](#getunreadnotificationcounthandler).
 - **Concept introduced**: none new; a purpose-built count query rather than fetching a page and counting
-  client-side. The scope member exists for one reason, stated in its XML doc
-  (`GetUnreadNotificationCountQuery.cs:7-10`): the badge must count exactly what the list will show, so
-  both reads narrow by the same rule. `[Rubric §12, Performance & Scalability]`: a dedicated `COUNT`
+  client-side. The scope member exists for one reason, stated on the controller action that passes it
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Notifications/NotificationInboxController.cs:64`):
+  the badge must count exactly what the list will show, so both reads narrow by the same rule (the
+  query's own XML doc states that rule, `GetUnreadNotificationCountQuery.cs:7-10`). `[Rubric §12, Performance & Scalability]`: a dedicated `COUNT`
   query avoids materializing rows just to size a badge, so the bell can poll cheaply.
-- **Walkthrough**: two positional members, `UserId` (line 10) and the nullable `ScopeKey` (line 11). No
+- **Walkthrough**: two positional members, `UserId` (line 13) and the nullable `ScopeKey` (line 14). No
   paging: the answer is a single integer.
 - **Where it's used**: constructed by [InboxController](#inboxcontroller)'s unread-count action
   (`NotificationInboxController.cs:79`, scope bound at `NotificationInboxController.cs:70`) behind the
@@ -1057,7 +1069,7 @@ without any of the four ever taking the others down, and without a retried reque
   calls out that this mirrors Engagement's
   [IUserEngagementExportService](group-22-engagement-module.md#iuserengagementexportservice): a single
   interface the caller depends on, satisfied by an in-process implementation when the module is co-hosted
-  (`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Application/DependencyInjection.cs:25`)
+  (`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Application/DependencyInjection.cs:26`)
   and by a gRPC adapter that `Replace`s that registration when it is not
   (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs:88`). The
   `[ServiceContract]` attribute is the machine-readable half of the same idea: it marks the interface as
@@ -1083,7 +1095,7 @@ without any of the four ever taking the others down, and without a retried reque
   which takes it as its single constructor dependency
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ExportUserData/NotificationUserDataExportSection.cs:18`),
   calls it (`NotificationUserDataExportSection.cs:29-31`) and projects the rows into the export document
-  (`NotificationUserDataExportSection.cs:33-44`), unaware of which of the three implementations it
+  (`NotificationUserDataExportSection.cs:33-44`), unaware of which of the two implementations it
   received. `[Rubric §29, Resilience & Business Continuity]`: that section deliberately does **not** catch
   transport failures (`NotificationUserDataExportSection.cs:11-15`), because the export handler wraps
   every section and degrades an unreachable peer to one unavailable section rather than failing the whole
@@ -1167,7 +1179,7 @@ without any of the four ever taking the others down, and without a retried reque
   provider, so the check builds no scoped provider at startup and runs none of its constructor
   dependencies. `internal` keeps it out of the public surface: a consumer only ever meets it through the
   error message.
-- **Where it's used**: registered by the Application-layer [DependencyInjection](#dependencyinjection-1)
+- **Where it's used**: registered by the Application-layer [DependencyInjection](#dependencyinjection)
   as a singleton through `TryAddEnumerable`, right after `AddOptions<NotificationSettings>().ValidateOnStart()`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:98-99`), so a
   second call adds no second validator.
@@ -1220,7 +1232,7 @@ without any of the four ever taking the others down, and without a retried reque
     `NotificationScopeKey.SessionPrefix` it awaits `GetSessionLiveInfoAsync` and returns the same
     `TryGetValue` shape (lines 116-124); the comment at lines 118-119 notes this single check already
     covers "no such session", "service session" (BR-91), and a status that keeps a session off the
-    public agenda (BR-49), because the published flag covers the owning event. `TryGetValue` binds the
+    public agenda (BR-49), while the published flag covers the owning event. `TryGetValue` binds the
     value only on success, so there is no null-forgiving `Value!` read. Any other scope prefix returns
     `false` (line 127).
   - `TryParseChannelKey(string? channelKey, out string scope, out int id)` (line 135): a null or empty
@@ -1280,7 +1292,7 @@ without any of the four ever taking the others down, and without a retried reque
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/PageWindow.cs:23`); the comment above
   it (lines 28-31) records why: the offset is computed in 64-bit because a 32-bit
   `(PageNumber - 1) * PageSize` wraps negative near `int.MaxValue`, and SQL Server rejects a negative
-  `OFFSET` outright (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/PagingMath.cs:34-47`). Then: grab the
+  `OFFSET` outright (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/PagingMath.cs:8-12,34-47`). Then: grab the
   two read-only repositories from the unit of work via `GetReadRepository`, each typed by entity and
   identifier alias (lines 33-34); build
   the push-notification source, which is `TableNoTracking` unchanged for an unscoped read and gains a
@@ -1356,7 +1368,7 @@ without any of the four ever taking the others down, and without a retried reque
 > MMCA.Common.Application · `MMCA.Common.Application.Notifications` · `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:29` · Level 10 · class (static)
 
 *(Application-layer notification DI. Distinct from the API-layer `DependencyInjection` documented
-earlier in this group; both keep the raw type name as their heading.)*
+later in this group; both keep the raw type name as their heading.)*
 
 - **What it is**: the Application-layer composition helper for the notification subsystem. Its single
   `extension(IServiceCollection)` member, `AddNotificationApplicationServices`, registers every
@@ -1428,7 +1440,7 @@ earlier in this group; both keep the raw type name as their heading.)*
   - Three query handlers: [GetNotificationHistoryHandler](#getnotificationhistoryhandler) (lines 76-77),
     [GetMyNotificationsHandler](#getmynotificationshandler) (lines 78-79), and
     [GetUnreadNotificationCountHandler](#getunreadnotificationcounthandler) (lines 80-81). These six
-    registrations are exactly the closures the two controllers above inject.
+    registrations are exactly the closures the two controllers documented later in this group inject.
   - Every FluentValidation validator in the
     [SendPushNotificationRequestValidator](#sendpushnotificationrequestvalidator) assembly, internal
     types included, through `includeInternalTypes: true` (line 84; the comment at line 83 says so).
@@ -1567,10 +1579,12 @@ earlier in this group; both keep the raw type name as their heading.)*
 - **What it is**: the CQRS command to mark a single inbox notification as read for the current user. A
   two-parameter positional record: the `NotificationId` to mark and the `UserId` that must own it
   (`MarkNotificationReadCommand.cs:9-11`).
-- **Depends on**: nothing first-party. It uses the `UserNotificationIdentifierType` and
-  `UserIdentifierType` aliases (`MarkNotificationReadCommand.cs:10-11`), which are solution-wide
-  `global using ... = int;` aliases linked via `Directory.Build.props`, so there is no first-party type
-  edge here.
+- **Depends on**: the
+  [AuthorizationNotRequiredAttribute](group-05-cqrs-pipeline.md#authorizationnotrequiredattribute)
+  marker (`MarkNotificationReadCommand.cs:8`) and nothing else first-party. It uses the
+  `UserNotificationIdentifierType` and `UserIdentifierType` aliases
+  (`MarkNotificationReadCommand.cs:10-11`), which are solution-wide `global using ... = int;` aliases
+  linked via `Directory.Build.props`, so the aliases add no first-party type edge.
 - **Concept, a command carrying its own authorization key.** Unlike a request DTO, a command is the
   input to a [handler](#marknotificationreadhandler) in the CQRS pipeline (see
   [primer §2](00-primer.md#2-architectural-styles-this-codebase-commits-to)). The load-bearing detail
@@ -1579,22 +1593,26 @@ earlier in this group; both keep the raw type name as their heading.)*
   explicit command messages; this is the minimal shape of one.
 - **Walkthrough**: two positional parameters (`MarkNotificationReadCommand.cs:9-11`). No decorator
   marker interfaces are declared on the type (no `ITransactional`, no cache-invalidation marker), so it
-  rides the default command pipeline unadorned.
+  rides the default command pipeline unadorned. Its one annotation, `[AuthorizationNotRequired]`
+  (`MarkNotificationReadCommand.cs:8`), records why it implements no `IRequiresPermission` and changes
+  nothing at run time.
 - **Where it's used**: handled by [MarkNotificationReadHandler](#marknotificationreadhandler); the
   authenticated `UserId` is supplied by the inbox controller from the token claim, never by the client
   body.
 
 ### MarkAllNotificationsReadCommand
-> MMCA.Common.Application · `MMCA.Common.Application.Notifications.UserNotifications.UseCases.MarkAllRead` · `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/UserNotifications/UseCases/MarkAllRead/MarkAllNotificationsReadCommand.cs:13` · Level 0 · record
+> MMCA.Common.Application · `MMCA.Common.Application.Notifications.UserNotifications.UseCases.MarkAllRead` · `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/UserNotifications/UseCases/MarkAllRead/MarkAllNotificationsReadCommand.cs:13` · Level 0 · record (sealed)
 
 - **What it is**: the only bulk write in the inbox, "clear my unread badge". A two-member `sealed record`
   wrapping the authenticated `UserId` and the same optional `ScopeKey` the two inbox reads accept.
-- **Depends on**: the `UserIdentifierType` alias; BCL only otherwise. Handled by
+- **Depends on**: the `UserIdentifierType` alias and the
+  [AuthorizationNotRequiredAttribute](group-05-cqrs-pipeline.md#authorizationnotrequiredattribute)
+  marker (line 12); BCL only otherwise. Handled by
   [MarkAllNotificationsReadHandler](#markallnotificationsreadhandler) via
   [ICommandHandler<in TCommand, TResult>](group-05-cqrs-pipeline.md#icommandhandlerin-tcommand-tresult).
   Its single-row sibling is [MarkNotificationReadCommand](#marknotificationreadcommand).
 - **Concept introduced**: **commands opt into pipeline behavior through marker interfaces.** This record
-  declares no base list at all (line 10), and neither does its single-row sibling
+  declares no base list at all (lines 13-15), and neither does its single-row sibling
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/UserNotifications/UseCases/MarkRead/MarkNotificationReadCommand.cs:9-11`).
   That is a decision, not an omission: the Transactional decorator only opens a transaction for a command
   that implements [ITransactional](group-05-cqrs-pipeline.md#itransactional) and otherwise passes it
@@ -1604,7 +1622,7 @@ earlier in this group; both keep the raw type name as their heading.)*
   ambient transaction. `[Rubric §6, CQRS & Event-Driven]` assesses whether the write path is modeled as
   explicit messages with explicit cross-cutting opt-ins; the decorator pipeline is described in
   [Group 05](group-05-cqrs-pipeline.md).
-- **Walkthrough**: two positional members, `UserId` (line 11) and the nullable `ScopeKey` (line 12). The
+- **Walkthrough**: two positional members, `UserId` (line 14) and the nullable `ScopeKey` (line 15). The
   scope of the write is entirely implied by those two values; there is no id list to validate. The XML
   doc (`MarkAllNotificationsReadCommand.cs:7-11`) states the rule that motivates the second member: a
   scoped caller marks only the notifications it could see, "so a scoped client never silently clears rows
@@ -1626,8 +1644,8 @@ earlier in this group; both keep the raw type name as their heading.)*
   `[FeatureFlag(FeatureFlagLifetime.Permanent, Owner = "MMCA.Common")]` (`NotificationFeatures.cs:11`).
 - **Depends on**: `MMCA.Common.Shared.FeatureFlags.FeatureFlagAttribute` and `FeatureFlagLifetime`
   (`Level 0` types this one now sits above).
-- **Concept, feature flags as named constants with a declared lifecycle.** `[Rubric §6, CQRS &
-  Event-Driven Design]` assesses whether cross-cutting configuration lives in one place rather than
+- **Concept, feature flags as named constants with a declared lifecycle.** `[Rubric §15, Best
+  Practices & Code Quality]` assesses whether cross-cutting configuration lives in one place rather than
   as copy-pasted string literals. Defining the flag key once as a `const string` keeps every gate
   that references it typo-free; the value is resolved at runtime by the feature-management layer
   that the feature-gate decorators and the `[FeatureGate]` attribute consult (see
@@ -1642,9 +1660,9 @@ earlier in this group; both keep the raw type name as their heading.)*
   on all three notification controllers,
   [NotificationsController](#notificationscontroller)
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Notifications/NotificationsController.cs:28`),
-  `NotificationInboxController`
+  [InboxController](#inboxcontroller)
   (`.../NotificationInboxController.cs:27`), and
-  [DevicesController](#devicescontroller) (`.../DevicesController.cs:23`), so turning the flag off
+  [DevicesController](#devicescontroller) (`.../DevicesController.cs:25`), so turning the flag off
   removes the whole push surface at once. The `[FeatureFlag]` declaration itself is asserted by
   `FeatureFlagLifecycleTests` and inventoried by `FeatureFlagRegistryTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Shared.Tests/FeatureFlags/FeatureFlagRegistryTests.cs`).
@@ -1671,8 +1689,8 @@ earlier in this group; both keep the raw type name as their heading.)*
 - **Walkthrough**: one `public const string` on a `static` class (`NotificationPermissions.cs:7-11`).
 - **Where it's used**: granted to [RoleNames](group-24-identity-module.md#rolenames)`.Organizer` and to no other
   role by ADC's Notification module wiring
-  (`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/DependencyInjection.cs:37`, see
-  [DependencyInjection](#dependencyinjection)); enforced on the framework's
+  (`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/DependencyInjection.cs:45`, see
+  [DependencyInjection](#dependencyinjection-3)); enforced on the framework's
   [NotificationsController](#notificationscontroller).
 
 ### NotificationScopeKey
@@ -1708,8 +1726,8 @@ earlier in this group; both keep the raw type name as their heading.)*
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageInternalCommandHandler.cs:237-240`)
   and an unscoped send carries no metadata at all. Then two factories,
   `ForEvent(long)` (lines 48-49) and `ForSession(long)` (lines 54-55), both built with
-  `string.Create(CultureInfo.InvariantCulture, $"...")`, which formats into a stack buffer without an
-  intermediate allocation. `IsValid(string?)` (lines 62-63) short-circuits on null or empty before
+  `string.Create(CultureInfo.InvariantCulture, $"...")`, which formats through the interpolated-string handler's pooled buffer without an
+  intermediate string. `IsValid(string?)` (lines 62-63) short-circuits on null or empty before
   running the generated matcher. The matcher itself is the private partial property `ScopeKeyRegex`
   (lines 68-69), declared `[GeneratedRegex(Pattern, RegexOptions.ExplicitCapture,
   matchTimeoutMilliseconds: 1000)]`; the comment above it (lines 65-67) records why `ExplicitCapture` is
@@ -1736,8 +1754,10 @@ earlier in this group; both keep the raw type name as their heading.)*
 - **Depends on**: nothing first-party.
 - **Concept**: a domain lifecycle enum owned by the [PushNotification](#pushnotification) aggregate.
   Its members are unnumbered (`PushNotificationStatus.cs:9-15`), so the ordinal is implicit
-  (`Pending` = 0); the value is written and read within a single store, so a pinned numeric contract is
-  not required here. `[Rubric §4, DDD]` assesses whether state is modeled explicitly rather than as
+  (`Pending` = 0), and it is never persisted: the EF configuration stores the member name
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeConfiguration/Notifications/PushNotificationConfiguration.cs:41-44`,
+  `HasConversion<string>()`), so a reorder is harmless, a rename is the breaking change, and a pinned
+  numeric contract is not required here. `[Rubric §4, DDD]` assesses whether state is modeled explicitly rather than as
   loose booleans; a three-state enum captures the send outcome precisely.
 - **Walkthrough**: three members with the obvious transition, `Pending` moves to either `Sent` or
   `Failed`, driven by the aggregate's `MarkAsSent`/`MarkAsFailed` methods
@@ -1921,7 +1941,9 @@ earlier in this group; both keep the raw type name as their heading.)*
   The accumulation also does not deduplicate: a page whose outcome is recorded twice is counted
   twice, and nothing in the aggregate guards against that.
 - **Where it's used**: created by [SendPushNotificationHandler](#sendpushnotificationhandler) (one per
-  broadcast), which then fans out a [UserNotification](#usernotification) per recipient; its native
+  broadcast), which schedules the first delivery page;
+  [DeliverPushNotificationPageInternalCommandHandler](#deliverpushnotificationpageinternalcommandhandler)
+  then creates a [UserNotification](#usernotification) per recipient, page by page; its native
   outcome is added page by page by
   [DeliverPushNotificationPageInternalCommandHandler](#deliverpushnotificationpageinternalcommandhandler); read back
   through [PushNotificationDTO](#pushnotificationdto) and joined for the privacy export by
@@ -1961,7 +1983,7 @@ earlier in this group; both keep the raw type name as their heading.)*
   user id supplied server-side.
 
 ### MarkAllNotificationsReadHandler
-> MMCA.Common.Application · `MMCA.Common.Application.Notifications.UserNotifications.UseCases.MarkAllRead` · `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/UserNotifications/UseCases/MarkAllRead/MarkAllNotificationsReadHandler.cs:18` · Level 8 · class
+> MMCA.Common.Application · `MMCA.Common.Application.Notifications.UserNotifications.UseCases.MarkAllRead` · `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/UserNotifications/UseCases/MarkAllRead/MarkAllNotificationsReadHandler.cs:18` · Level 8 · class (sealed)
 
 - **What it is**: the command handler that clears a user's unread notifications (all of them, or just the
   ones in a scope) with one set-based `UPDATE`: it builds a predicate over the user's unread rows and
@@ -2043,8 +2065,8 @@ earlier in this group; both keep the raw type name as their heading.)*
   `publisher.PublishAsync(request.ChannelKey, request.EventName, request.PayloadJson, context.CancellationToken)`
   (`LiveChannelGrpcService.cs:58-60`) and returns an empty `PushToChannelResponse`
   (`LiveChannelGrpcService.cs:62`). The transport still relays the event rather than modeling it, but it
-  no longer accepts arbitrary strings: the class doc (`LiveChannelGrpcService.cs:24-29`) calls this the
-  "bounded payloads" compensating control for an unauthenticated ingress.
+  no longer accepts arbitrary strings: the class doc (`LiveChannelGrpcService.cs:24-29`) calls these the
+  "bounded-payload checks", enforced for every admitted caller.
   - Three caps (`LiveChannelGrpcService.cs:34-36`): `MaxChannelKeyLength` = **200**,
     `MaxEventNameLength` = **100**, `MaxPayloadBytes` = **64 KiB** (`64 * 1024`).
   - `AllowedChars` (`LiveChannelGrpcService.cs:43-44`), a `SearchValues<char>` over
@@ -2059,7 +2081,7 @@ earlier in this group; both keep the raw type name as their heading.)*
   - Every refusal is an `RpcException` with `StatusCode.InvalidArgument` built by `InvalidArgument`
     (`LiveChannelGrpcService.cs:91-92`), thrown before the publisher is reached, with messages formatted
     under `CultureInfo.InvariantCulture`. `[Rubric §11, Security]`: input bounding is what limits the
-    blast radius of a surface that cannot authenticate its caller.
+    blast radius of every call the `ServiceCaller` policy admits.
 - **Why it's built this way (security posture)**: the class carries no `[Authorize]` attribute; the
   host applies the policy at the mapping instead, with
   `.RequireAuthorization(ServiceTokenDefaults.ServiceCallerPolicy)`
@@ -2072,8 +2094,8 @@ earlier in this group; both keep the raw type name as their heading.)*
   live-channel client always presents its own service token (`Grpc:ServiceToken`) instead. Because no
   caller forwards a user token, the edge takes the ServiceCaller policy and a signed-in user's bearer is
   refused, while the bounded-payload checks above still run on every admitted call. (The class doc
-  comment, `LiveChannelGrpcService.cs:16-22`, describes the same posture but names the policy
-  `InternalCaller`; the mapping in `Program.cs:167` is what applies.)
+  comment, `LiveChannelGrpcService.cs:16-22`, describes the same posture and names the same
+  `ServiceCaller` policy the mapping in `Program.cs:167` applies.)
   Transport-wise it rides the [ADR-012](https://ivanball.github.io/docs/adr/012-grpc-host-transport.html)
   mixed-endpoint profile: Notification keeps its default endpoint `Http1AndHttp2` for SignalR WebSockets
   (`Program.cs:79`) and serves this h2c gRPC ingress on a dedicated `Http2`-only endpoint named `grpc`
@@ -2270,7 +2292,7 @@ earlier in this group; both keep the raw type name as their heading.)*
   for each delivery page.
 
 ### GetNotificationHistoryQuery
-> MMCA.Common.Application · `MMCA.Common.Application.Notifications.PushNotifications.UseCases.GetHistory` · `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/GetHistory/GetNotificationHistoryQuery.cs:9` · Level 1 · record
+> MMCA.Common.Application · `MMCA.Common.Application.Notifications.PushNotifications.UseCases.GetHistory` · `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/GetHistory/GetNotificationHistoryQuery.cs:9` · Level 1 · record (sealed)
 
 - **What it is**: the read request for the push-notification *sent history* (the admin-facing "what did
   we broadcast" list), as opposed to a single user's inbox. A `sealed record` of paging arguments plus
@@ -2301,7 +2323,7 @@ earlier in this group; both keep the raw type name as their heading.)*
 ### UserNotificationExportService
 > MMCA.ADC.Notification.Application · `MMCA.ADC.Notification.Application` · `MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Application/UserNotificationExportService.cs:15` · Level 8 · class (internal sealed)
 
-- **What it is**: the Notification half of ADC's cross-service data-subject export (PRIVACY.md §7). It
+- **What it is**: the Notification half of ADC's cross-service data-subject export (PRIVACY.md section 12). It
   returns every notification row for one user, joined to its push content, unpaged and newest first, so
   Identity's export aggregator can include a person's inbox in their downloadable data.
 - **Depends on**: [IUserNotificationExportService](#iusernotificationexportservice) (implements it, the
@@ -2339,7 +2361,7 @@ earlier in this group; both keep the raw type name as their heading.)*
   (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs:88`).
 
 ### GetNotificationHistoryHandler
-> MMCA.Common.Application · `MMCA.Common.Application.Notifications.PushNotifications.UseCases.GetHistory` · `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/GetHistory/GetNotificationHistoryHandler.cs:15` · Level 9 · class
+> MMCA.Common.Application · `MMCA.Common.Application.Notifications.PushNotifications.UseCases.GetHistory` · `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/GetHistory/GetNotificationHistoryHandler.cs:15` · Level 9 · class (sealed)
 
 - **What it is**: the query handler for the push *sent history*: a reverse-chronological page of
   [PushNotification](#pushnotification) rows (no per-user join), mapped to
@@ -2357,9 +2379,10 @@ earlier in this group; both keep the raw type name as their heading.)*
   projection, which means it materializes whole entities before mapping. `[Rubric §6, CQRS &
   Event-Driven]`: a separate read model and handler for the admin history view, sharing nothing with the
   inbox read but the underlying table. `[Rubric §15, Best Practices & Code Quality]`: the paging
-  arithmetic that both this handler and the inbox handler once open-coded now lives once in
-  [PagingMath](group-03-querying-specifications.md#pagingmath), whose own remarks record that duplication
-  as the reason it was extracted (`PagingMath.cs:14-19`).
+  arithmetic that both this handler and the inbox handler need lives once in
+  [PagingMath](group-03-querying-specifications.md#pagingmath), whose own remarks name both notification
+  reads among its callers and tell every caller to route through it rather than open-code the multiply
+  (`PagingMath.cs:14-19`).
 - **Walkthrough**: `const int MaxPageSize = 500` (line 21) then
   `PagingMath.Clamp(query.PageNumber, query.PageSize, MaxPageSize)` (line 30), which yields a
   [PageWindow](group-03-querying-specifications.md#pagewindow) named `window`; get the
@@ -2382,7 +2405,7 @@ earlier in this group; both keep the raw type name as their heading.)*
   centralizing that mapping keeps the shape consistent (see
   [ADR-001](https://ivanball.github.io/docs/adr/001-manual-dto-mapping.html) on manual/Mapperly mapping).
 - **Where it's used**: injected into [NotificationsController](#notificationscontroller)'s history
-  endpoint (`NotificationsController.cs:32`), which builds the query from its route arguments
+  endpoint (`NotificationsController.cs:32`), which builds the query from its query-string arguments
   (`NotificationsController.cs:85`).
 
 ### DependencyInjection
@@ -2396,8 +2419,8 @@ earlier in this group; both keep the raw type name as their heading.)*
   [IUserNotificationExportService](#iusernotificationexportservice) plus
   [UserNotificationExportService](#usernotificationexportservice), and the framework's
   `AddNotificationApplicationServices()` registration.
-- **Concept, the `extension(IServiceCollection)` registration block.** DI wiring here uses the C#
-  preview extension-member syntax (`DependencyInjection.cs:14`), which lets a library add methods
+- **Concept, the `extension(IServiceCollection)` registration block.** DI wiring here uses the C# 14
+  extension-member syntax (`DependencyInjection.cs:14`), which lets a library add methods
   directly to `IServiceCollection` (taught in the
   [primer](00-primer.md#2-architectural-styles-this-codebase-commits-to)).
   `[Rubric §3, Clean Architecture]` is visible in the split of responsibility: this method registers the
@@ -2416,7 +2439,7 @@ earlier in this group; both keep the raw type name as their heading.)*
   (a host override or a test double) wins, and calling the method twice does not stack a second
   descriptor.
 - **Where it's used**: called first thing by the API-layer
-  [DependencyInjection](#dependencyinjection-1)`.AddNotificationModule`
+  [DependencyInjection](#dependencyinjection-3)`.AddNotificationModule`
   (`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.API/DependencyInjection.cs:32`), which is
   itself driven by [NotificationModule](#notificationmodule)`.Register`.
 
@@ -2701,7 +2724,8 @@ earlier in this group; both keep the raw type name as their heading.)*
 - **Walkthrough** (teaching order)
   1. **null guard and deduplication gate** (`SendPushNotificationHandler.cs:59-76`): the command's
      [DedupKey](#sendpushnotificationcommand) is normalized so whitespace counts as absent
-     (`SendPushNotificationHandler.cs:65-67`, "a blank header cannot claim the single empty key"), and a
+     (`SendPushNotificationHandler.cs:61-67`, whose comment says a blank header cannot claim the single
+     "empty" key), and a
      present key is replaced by its sender-scoped hash (see `SenderScopedDedupKey` below), so another
      caller reusing the same client key can neither suppress this send nor be handed this sender's
      notification (comment `SendPushNotificationHandler.cs:61-64`); when a key is present,
@@ -2761,8 +2785,9 @@ earlier in this group; both keep the raw type name as their heading.)*
   handing the fan-out to the durable internal-command queue keeps the request time independent of the
   audience size and makes delivery survive a host restart. The dedup key plus the filtered unique index
   gives the retry safety a broadcast needs: the index is declared with `IsUnique()` and a
-  soft-delete-aware `[DedupKey] IS NOT NULL` filter in the EF configuration
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeConfiguration/Notifications/PushNotificationConfiguration.cs:78-80`),
+  soft-delete-aware `DedupKey IS NOT NULL` filter (the column quoted for the configured engine) in the
+  EF configuration
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeConfiguration/Notifications/PushNotificationConfiguration.cs:79-83`),
   so the database, not the application, is the arbiter of "already sent". The real-time sends do
   **not** go through the outbox: they run in the page handler, carried by the durable
   internal-command queue.
@@ -2955,8 +2980,8 @@ heading.)*
   (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Contracts/DependencyInjection.cs:55` and `:88`), and
   each carries an inline comment saying what it is overwriting: the framework's
   [NullLiveChannelPublisher](#nulllivechannelpublisher) in the first case (`:53-54`), and in the
-  second any registration made before the call (`:87`). Call order matters for the first method only,
-  and its doc says so: `AddNotificationLiveChannelClient` must run after `AddInfrastructure(...)`, the
+  second any registration made before the call (`:87`). Only the first method's doc states an ordering
+  rule: `AddNotificationLiveChannelClient` is to be called after `AddInfrastructure(...)`, the
   call that registers the default it overwrites (`:36-38`). The second method carries no ordering
   rule: the Identity host names only its own module, so no in-process export service exists there and
   `Replace` simply adds the scoped adapter, whatever the registration order (`:76-78`).
@@ -3005,7 +3030,7 @@ heading.)*
   (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:287`) and
   `identityService.WithReference(notificationService)` (`Program.cs:298`), both deliberately without a
   `WaitFor` so neither consumer blocks on Notification at startup (comments at `Program.cs:280-286` and
-  `:282-290`).
+  `:288-296`).
 
 ### NullPushNotificationSender
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Notifications.Push` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/NullPushNotificationSender.cs:10` · Level 1 · class (sealed)
@@ -3027,7 +3052,9 @@ heading.)*
   (single user, batch, broadcast) so the interface is satisfied without behavior.
 - **Why it's built this way**: the doc comment (`NullPushNotificationSender.cs:5-9`) notes downstream
   apps override this with [SignalRPushNotificationSender](#signalrpushnotificationsender) via
-  `AddPushNotifications()`. The send handler always calls the port; whether anything reaches a browser is
+  `AddPushNotifications()`. The paged delivery handler
+  ([DeliverPushNotificationPageInternalCommandHandler](#deliverpushnotificationpageinternalcommandhandler),
+  which the send handler schedules) always calls the port; whether anything reaches a browser is
   a composition-root decision.
 - **Where it's used**: registered as the default `IPushNotificationSender` by `AddInfrastructure`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:428`); superseded by the
@@ -3081,19 +3108,20 @@ heading.)*
 
 - **What it is**: the [IModule](group-14-module-system-composition.md#imodule) entry point for the
   Notification bounded context. It is discovered at startup, declares its dependency on Identity, and
-  hands registration off to the module's [DependencyInjection](#dependencyinjection-4).
+  hands registration off to the module's [DependencyInjection](#dependencyinjection-3).
 - **Depends on**: [IModule](group-14-module-system-composition.md#imodule) (implements it),
   [ApplicationSettings](group-14-module-system-composition.md#applicationsettings) (part of the
   `Register` signature the interface fixes; this module accepts it and does not pass it on),
   `IServiceCollection` / `IConfigurationBuilder`, and the API-layer
-  [DependencyInjection](#dependencyinjection-4).
+  [DependencyInjection](#dependencyinjection-3).
 - **Concept, the module manifest.** The module system is taught in
   [Group 14](group-14-module-system-composition.md); what this class shows is how thin a real module
   manifest is. Three properties describe the module to
   [ModuleLoader](group-14-module-system-composition.md#moduleloader), which registers modules in
   topological (Kahn) order, and one method registers it. `RequiresDependencies => true` (line 23) is the
-  strict setting: Notification cannot come up without Identity, because its recipient provider needs the
-  attendee roster. `[Rubric §7, Microservices Readiness]` assesses whether a module's boundary is explicit
+  strict setting: Notification cannot come up unless Identity is enabled in the same host or declared
+  remote in the module's `RemoteDependencies` setting (the standalone Notification host does the latter),
+  because its recipient provider needs the attendee roster. `[Rubric §7, Microservices Readiness]` assesses whether a module's boundary is explicit
   enough to extract: `Dependencies => ["Identity"]` (line 20) is that boundary stated as data, which is
   also what lets ADC run Notification as its own service host. The one cross-module service the module
   publishes, the Notification half of the PRIVACY.md section 12 data-subject export, is reached by
@@ -3115,7 +3143,7 @@ heading.)*
   [008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html), and
   [059](https://ivanball.github.io/docs/adr/059-module-contract-and-composition.html). Keeping the
   manifest to properties plus one forwarding call leaves every registration decision in the module's
-  [DependencyInjection](#dependencyinjection-4), where it reads as one ordered sequence.
+  [DependencyInjection](#dependencyinjection-3), where it reads as one ordered sequence.
 - **Where it's used**: discovered by [ModuleLoader](group-14-module-system-composition.md#moduleloader);
   the standalone Notification service host names this type's assembly as its only module assembly
   (`MMCA.ADC/Source/Services/MMCA.ADC.Notification.Service/Program.cs:64-65`). Covered by
@@ -3200,8 +3228,8 @@ heading.)*
   push/inbox send flow.
 - **Caveats / not-in-source**: `IOptions<T>` (not `IOptionsMonitor<T>`) plus the read-once fields mean a
   configuration change after startup is not picked up by an already-constructed instance. The registration
-  is transient, so a new instance per resolve re-reads `.Value`, but the semantics of a live reload are
-  not exercised anywhere in this file.
+  is transient, yet `IOptions<T>` hands every instance the same value for the life of the container, and
+  the semantics of a live reload are not exercised anywhere in this file.
 
 ---
 
@@ -3404,14 +3432,14 @@ heading.)*
   `[Rubric §11, Security]` assesses whether a role-to-permission binding has one source of truth: a
   second caller of the same map is exactly the case this guards against, an accidental second grant that
   disagrees with the first.
-- **Walkthrough**: `Apply` (line 33) null-guards `permissions` with `ArgumentNullException.ThrowIfNull`
-  (line 35), then calls `permissions.Grant(RoleNames.Organizer, NotificationPermissions.Manage)`
-  (line 37). There is no other member.
+- **Walkthrough**: `Apply` (line 34) null-guards `permissions` with `ArgumentNullException.ThrowIfNull`
+  (line 36), then calls `permissions.Grant(RoleNames.Organizer, NotificationPermissions.Manage)`
+  (line 38). There is no other member.
 - **Why it's built this way**: a static class with one method keeps the grant a pure function of the
   registry builder, so calling it twice from two different hosts is safe and cannot pick up ambient
   state.
 - **Where it's used**: called from the ADC Notification module's
-  [DependencyInjection](#dependencyinjection-4)`.AddNotificationModule` and from
+  [DependencyInjection](#dependencyinjection-3)`.AddNotificationModule` and from
   `MMCA.ADC.Identity.Service`'s `TokenPermissionGrants`, so the capability the Identity host encodes into
   a minted token matches the one the Notification host enforces.
 
@@ -3425,16 +3453,16 @@ heading.)*
   [NotificationHub](#notificationhub), and chunks large audiences so one send does not overwhelm the
   SignalR connection manager.
 - **Depends on**: [IPushNotificationSender](#ipushnotificationsender) (Level 0);
-  [NotificationHub](#notificationhub) (Level 2). Externals: `Microsoft.AspNetCore.SignalR`
+  [NotificationHub](#notificationhub) (Level 3). Externals: `Microsoft.AspNetCore.SignalR`
   (`IHubContext<THub>`), `System.Globalization` (invariant `ToString`).
 - **Concept**: cross-reference out-of-band delivery via `IHubContext` taught on
   [SignalRLiveChannelPublisher](#signalrlivechannelpublisher). `[Rubric §12, Performance &
   Scalability]` here is about **batching**: a private `const int BatchSize = 100`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/SignalRPushNotificationSender.cs:14`)
-  caps how many user ids ride a single `Clients.Users(batch)` call, so broadcasting to a large attendee
-  list is split into bounded sends rather than one giant fan-out. `[Rubric §27, i18n]` in miniature: user
+  caps how many user ids ride a single `Clients.Users(batch)` call, so a `SendToUsersAsync` to a large
+  attendee list is split into bounded sends rather than one giant fan-out. `[Rubric §27, i18n]` in miniature: user
   ids are stringified with `CultureInfo.InvariantCulture` (`SignalRPushNotificationSender.cs:19` and
-  `:47`) so the SignalR user-id keys are locale-stable.
+  `:44`) so the SignalR user-id keys are locale-stable.
 - **Walkthrough**
   - `SendToUserAsync(userId, title, body, metadata, cancellationToken)`
     (`SignalRPushNotificationSender.cs:17`): addresses
@@ -3452,12 +3480,14 @@ heading.)*
     `BatchSize`, flushing the remainder at the end (`SignalRPushNotificationSender.cs:41-55`).
 - **Why it's built this way**: all three delivery shapes route through the one hub context and the one
   shared method-name constant, so the client listens on a single event regardless of how it was targeted.
-  Batching keeps a broadcast to thousands of recipients from constructing one oversized argument list for
+  Batching keeps a `SendToUsersAsync` to thousands of recipients from constructing one oversized argument list for
   the connection manager.
 - **Where it's used**: registered over [NullPushNotificationSender](#nullpushnotificationsender) by
   `AddPushNotifications`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:97`); called by
-  [SendPushNotificationHandler](#sendpushnotificationhandler) after the inbox rows are persisted, inside
+  [DeliverPushNotificationPageInternalCommandHandler](#deliverpushnotificationpageinternalcommandhandler)
+  (the paged delivery [SendPushNotificationHandler](#sendpushnotificationhandler) schedules) after each
+  page's inbox rows are persisted, inside
   a swallow-everything `try/catch` so a transport hiccup is recorded as a status rather than thrown.
 
 ---
@@ -3469,7 +3499,7 @@ heading.)*
   fans an ephemeral channel event out to every connection subscribed to a channel by doing a SignalR
   **group send** through [NotificationHub](#notificationhub).
 - **Depends on**: [ILiveChannelPublisher](#ilivechannelpublisher) (Level 0);
-  [NotificationHub](#notificationhub) (Level 2, referenced for its group send and method-name constant).
+  [NotificationHub](#notificationhub) (Level 3, referenced for its group send and method-name constant).
   External: `Microsoft.AspNetCore.SignalR` (`IHubContext<THub>`).
 - **Concept introduced, out-of-band delivery via `IHubContext<THub>`.** `[Rubric §12, Performance &
   Scalability]` assesses horizontal scale-out: because the publisher addresses the hub through
@@ -3519,7 +3549,9 @@ heading.)*
 - **Concept**: the fan-out-on-send inbox row. One [PushNotification](#pushnotification) produces N
   `UserNotification` rows, one per recipient, so read state is tracked per user. `[Rubric §4,
   Domain-Driven Design]` assesses whether behavior and invariants live inside the aggregate: state
-  changes flow only through the factory and `MarkAsRead`, never through public setters (every property
+  changes flow through the factory and `MarkAsRead` (mark-all instead runs a set-based update in
+  [MarkAllNotificationsReadHandler](#markallnotificationsreadhandler) that bypasses the entity), never
+  through public setters (every property
   has a `private set`, `UserNotification.cs:15-24`). `[Rubric §14, Testability]` assesses whether time is
   injectable: `MarkAsRead` takes the read instant as a parameter rather than reading an ambient clock, so
   behavior is deterministic under test.
@@ -3543,8 +3575,9 @@ heading.)*
   the first read time, and passing the clock in keeps the entity pure. Database-generated ids
   (`[IdValueGenerated]`) suit a high-volume fan-out table where a factory-assigned sequence would be
   extra coordination.
-- **Where it's used**: created by [SendPushNotificationHandler](#sendpushnotificationhandler) for each
-  recipient; read by [GetMyNotificationsQuery](#getmynotificationsquery)'s handler for the inbox; flipped
+- **Where it's used**: created by
+  [DeliverPushNotificationPageInternalCommandHandler](#deliverpushnotificationpageinternalcommandhandler),
+  one page of recipients at a time, for each recipient; read by [GetMyNotificationsQuery](#getmynotificationsquery)'s handler for the inbox; flipped
   by [MarkNotificationReadHandler](#marknotificationreadhandler) and its mark-all sibling behind
   [InboxController](#inboxcontroller). Its rows are also the data
   [UserNotificationExportService](#usernotificationexportservice) projects into the data-subject export.
@@ -3654,8 +3687,8 @@ heading.)*
   per-property override where a straight copy would be wrong (the enum-to-string case). Rendering the
   status as its name rather than its ordinal means adding an enum member cannot renumber an existing
   contract value.
-- **Where it's used**: registered twice by the Application-layer [DependencyInjection](#dependencyinjection-4)
-  below (as itself and as the `IEntityDTOMapper<...>` interface,
+- **Where it's used**: registered twice by the Application-layer [DependencyInjection](#dependencyinjection)
+  earlier in this chapter (as itself and as the `IEntityDTOMapper<...>` interface,
   `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:54-56`), and
   consumed through it by [SendPushNotificationHandler](#sendpushnotificationhandler) and
   [GetNotificationHistoryHandler](#getnotificationhistoryhandler) to shape what
@@ -3672,15 +3705,17 @@ heading.)*
 - **What it is**: the Mapperly-generated **projection** from [PushNotification](#pushnotification) to
   [PushNotificationDTO](#pushnotificationdto), and at the same time the framework's projection contract
   [`IEntityDTOProjector<TEntity, TEntityDTO, TIdentifierType>`](group-05-cqrs-pipeline.md#ientitydtoprojectortentity-tentitydto-tidentifiertype)
-  closed over `PushNotification` / `PushNotificationDTO` / `PushNotificationIdentifierType` (line 25).
+  closed over `PushNotification` / `PushNotificationDTO` / `PushNotificationIdentifierType` (line 28).
   Where the mapper above converts an already-materialized entity, this converts an
   `IQueryable<PushNotification>` into an `IQueryable<PushNotificationDTO>`, so the database returns only
   the DTO's columns instead of whole notification rows that are mapped afterwards (documented at
   `MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/DTOs/PushNotificationDTOProjector.cs:8-17`).
-  Registering it is what switches notification list reads onto the server-side projection path.
+  Registering it is what switches `PushNotification` list reads that go through
+  `IEntityQueryService.GetAllAsync` onto the server-side projection path; the shipped history read does
+  not use it.
 - **Depends on**: [`IEntityDTOProjector<TEntity, TEntityDTO, TIdentifierType>`](group-05-cqrs-pipeline.md#ientitydtoprojectortentity-tentitydto-tidentifiertype),
   [PushNotification](#pushnotification), [PushNotificationDTO](#pushnotificationdto); externals
-  `Riok.Mapperly.Abstractions` (`[Mapper]`, line 23) and `System.Linq` (`IQueryable<T>`). It has no
+  `Riok.Mapperly.Abstractions` (`[Mapper]`, line 26) and `System.Linq` (`IQueryable<T>`). It has no
   constructor and no state, so it is safe to resolve at any lifetime.
 - **Concept introduced, mapping an expression tree instead of an object, and opting one aggregate into
   projection pushdown.** A normal mapper is compiled code that runs after rows arrive. A projection has
@@ -3690,7 +3725,7 @@ heading.)*
   (`Use = nameof(MapStatusToString)`), and a projection cannot call a method the provider has never
   heard of. Mapperly's enum-to-string mapping *is* expressible, so it is inlined as a conditional over the
   known members, which the provider emits as a SQL `CASE`, producing exactly the strings
-  `PushNotificationStatus.ToString()` would (explained at lines 15-22).
+  `PushNotificationStatus.ToString()` would (explained at lines 18-25).
   The opt-in is a registration, not a code change in any handler.
   [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#entityqueryservicetentity-tentitydto-tidentifiertype)
   declares a five-argument constructor and a six-argument one that additionally takes an
@@ -3701,7 +3736,8 @@ heading.)*
   second constructor rather than an optional parameter, since
   `Microsoft.Extensions.DependencyInjection` has no notion of an optional dependency
   (`EntityQueryService.cs:58-64`). So registering **this** class in
-  [DependencyInjection](#dependencyinjection-4) below is the entire opt-in gesture.
+  [DependencyInjection](#dependencyinjection) (the Application-layer one, earlier in this chapter) is the
+  entire opt-in gesture.
   The projection path is not taken unconditionally. The decision is taken per read at
   `EntityQueryService.cs:347`, and `CanProject` requires three things
   (`EntityQueryService.cs:709-712`): a projector is registered, the caller did not ask for tracking
@@ -3718,9 +3754,9 @@ heading.)*
   `[Rubric §8, Data Architecture]` assesses how the query layer shapes data at the source: pushing the
   shape into SQL is the difference between shaping at the database and shaping in the process.
 - **Walkthrough**
-  - `[Mapper]` (line 23) marks the class for the Mapperly source generator; `public sealed partial class`
-    (line 24) lets the generator supply the member body in the other half of the partial type.
-  - `ProjectTo(IQueryable<PushNotification> source)` (line 28) is the one member, declared
+  - `[Mapper]` (line 26) marks the class for the Mapperly source generator; `public sealed partial class`
+    (line 27) lets the generator supply the member body in the other half of the partial type.
+  - `ProjectTo(IQueryable<PushNotification> source)` (line 31) is the one member, declared
     `public partial` and implementing the interface member directly. Mapperly writes the body: a
     `source.Select(x => new PushNotificationDTO { ... })` whose initializer includes the inlined status
     conditional. Nothing is enumerated here: the returned queryable is still open for the pipeline's
@@ -3736,11 +3772,13 @@ heading.)*
   defines projection pushdown as an optional capability of the read contract and records the trade-off:
   nothing tells a caller which path ran, so a projector that stops being registered loses the
   optimization with no signal beyond query latency.
-- **Where it's used**: registered twice by the Application-layer [DependencyInjection](#dependencyinjection-4)
-  below (as itself and as the interface, `DependencyInjection.cs:63-65`), then resolved by
+- **Where it's used**: registered twice by the Application-layer [DependencyInjection](#dependencyinjection)
+  earlier in this chapter (as itself and as the interface, `DependencyInjection.cs:63-65`), then resolved by
   [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#entityqueryservicetentity-tentitydto-tidentifiertype)
   closed over the notification triple, which serves
-  [GetNotificationHistoryHandler](#getnotificationhistoryhandler)'s paged reads. Its output is pinned
+  `IEntityQueryService.GetAllAsync` list reads of `PushNotification` (the shipped
+  [GetNotificationHistoryHandler](#getnotificationhistoryhandler) maps materialized rows through the
+  mapper and does not use it). Its output is pinned
   equal to the mapper's by `PushNotificationDTOProjectorTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Notifications/PushNotificationDTOProjectorTests.cs:16`;
   a `[Theory]` over every `PushNotificationStatus` member at lines 51-63), which also asserts that
@@ -3822,9 +3860,9 @@ heading.)*
   dead endpoints. Routing all storage through
   [IPushDeviceRegistrar](group-07-persistence-ef-core.md#ipushdeviceregistrar) keeps the controller free
   of any push-provider detail, which is what lets the default implementation stay a no-op until a
-  notification hub is configured
+  native push adapter is configured (Azure Notification Hubs, Amazon SNS or Firebase Cloud Messaging)
   ([ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html)).
-- **Where it's used**: made routable by the API-layer [DependencyInjection](#dependencyinjection-3) helper
+- **Where it's used**: made routable by the API-layer [DependencyInjection](#dependencyinjection-4) helper
   below (`AddNotificationControllers`); called by a native client's login and logout flows. Covered by
   `DevicesControllerTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Controllers/Notifications/DevicesControllerTests.cs:18`).
@@ -3907,7 +3945,7 @@ heading.)*
   makes the whole inbox surface disappear when the flag is off, so a host that has not opted into
   notifications does not advertise endpoints it cannot serve.
 - **Where it's used**: registered into MVC application parts by `AddNotificationControllers`
-  ([DependencyInjection](#dependencyinjection-3), API layer, below); consumed by the in-app inbox UI (the
+  ([DependencyInjection](#dependencyinjection-4), API layer, below); consumed by the in-app inbox UI (the
   unread badge plus the notification list). Covered by `NotificationInboxControllerTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Controllers/Notifications/NotificationInboxControllerTests.cs:17`).
 
@@ -3987,7 +4025,7 @@ heading.)*
   send gate by accident. Both stay behind
   `[FeatureGate(NotificationFeatures.PushNotifications)]` (line 28).
 - **Where it's used**: registered via `AddNotificationControllers`
-  ([DependencyInjection](#dependencyinjection-3), API layer, below); consumed by the organizer
+  ([DependencyInjection](#dependencyinjection-4), API layer, below); consumed by the organizer
   push-notification UI. Covered by `NotificationsControllerTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Controllers/Notifications/NotificationsControllerTests.cs:16`).
 
@@ -4009,14 +4047,15 @@ heading.)*
   (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:97`),
   `AddPermissions(...)` plus [NotificationPermissionGrants](#notificationpermissiongrants), and
   `AddControllers().AddNotificationControllers()` (the API-layer
-  [DependencyInjection](#dependencyinjection-3)).
+  [DependencyInjection](#dependencyinjection-4)).
 - **Concept, the module composition root as a single ordered method.** Where the application-layer
   [DependencyInjection](#dependencyinjection-1) registers only ADC's policy choices, this one composes
   every layer of the module in one readable sequence, so a reader can see the module's entire surface
   without opening five files. `[Rubric §3, Clean Architecture]` assesses layer separation: the calls
   descend from application to infrastructure to presentation in that order, and the framework pieces
   (`AddPushNotifications`, `AddAzureNotificationHubsPush`, `AddNotificationControllers`) come from
-  `MMCA.Common` packages while only the permission grant is app-specific. The native-push vendor is
+  `MMCA.Common` packages while the application registration (`AddModuleNotificationApplication`) and the
+  permission grant are app-specific. The native-push vendor is
   chosen here, at the module edge, by calling the Azure Notification Hubs adapter from the separate
   `MMCA.Common.Azure` package (comment lines 36-38), rather than inside the framework's core
   infrastructure. `[Rubric §11, Security]` shows in that grant: the doc comment
@@ -4052,8 +4091,8 @@ heading.)*
 ### DependencyInjection
 > MMCA.Common.API · `MMCA.Common.API.Notifications` · `MMCA.Common/Source/Presentation/MMCA.Common.API/Notifications/DependencyInjection.cs:9` · Level 10 · class (static)
 
-*(API-layer notification DI. A second `DependencyInjection`, the ADC Notification module's one, follows
-below; both keep the raw type name as their heading.)*
+*(API-layer notification DI. It is the last of five `DependencyInjection` entries in this group; the ADC
+Notification module's one sits just before it, and all keep the raw type name as their heading.)*
 
 - **What it is**: the API-layer DI helper for the notification subsystem. Its one member,
   `AddNotificationControllers`, adds this package's assembly to the MVC application parts, which makes
@@ -4087,7 +4126,7 @@ below; both keep the raw type name as their heading.)*
   a host's composition root declarative and reads as
   `AddControllers().AddNotificationControllers()` (see
   [primer §4](00-primer.md#c-extensiont-types-read-this-once)). This is the API counterpart to the
-  Application-layer `AddNotificationApplicationServices` below: one call wires the handlers, the other
+  Application-layer `AddNotificationApplicationServices` (its entry is earlier in this group): one call wires the handlers, the other
   exposes them over HTTP, and only the handler registration is load-bearing for serving requests.
 - **Where it's used**: called from a consuming host's MVC setup, alongside the Application-layer
   registration (for example
