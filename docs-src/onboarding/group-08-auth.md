@@ -58,7 +58,8 @@ API** ([`IUserAdministrationService<TUserDto>`](#iuseradministrationservicetuser
 [`ILegalAcceptanceService`](#ilegalacceptanceservice),
 [`ILegalAcceptingUser`](#ilegalacceptinguser)). Each of
 those five is a set of contracts plus an abstract or concrete base behind its own `Add*` call, never a
-framework feature with a framework table, so a host that does not opt in pays nothing.
+feature that turns itself on, so a host that does not opt in pays nothing. Only the stored permission
+grants bring a table of their own, mapped only for the host that makes that call.
 
 Four newer opt-in capabilities extend the same spine: **sign-in links and invitations**
 ([`ISignInLinkTokenService`](#isigninlinktokenservice) /
@@ -289,10 +290,12 @@ on the `MMCA.Common.BestEffort` meter under the `password-rehash` operation name
 `ILoggerFactory` under the fixed `MMCA.Common.Application.Auth.AuthenticationService` category and
 carried on that dependency bundle rather than as another constructor parameter
 (`AuthenticationValidators.cs:22`, `AuthenticationValidators.cs:41`). The throwaway
-derivation above is the hasher's own `BurnVerificationCost`, which costs what verifying the most
-expensive record the hasher can have stored costs (for the shipped hasher, the larger of its current
-and legacy work factors), so an unknown address costs the same as an account still on an older record
-(`AuthenticationServiceBase.Login.cs:188-196`, `AuthenticationServiceBase.Login.cs:204`).
+derivation above is the hasher's own `BurnVerificationCost`, which costs what verifying a record at
+the hasher's current parameters costs (for the shipped hasher, the current work factor rather than
+the higher legacy one), so an unknown address costs the same as every new, changed, reset or rehashed
+account, and an account still on an older record answers slower until its first sign-in re-derives it
+(`AuthenticationServiceBase.Login.cs:188-196`, `AuthenticationServiceBase.Login.cs:204`,
+`PasswordHasher.cs:60-67`).
 
 `RegisterAsync` (`AuthenticationServiceBase.Registration.cs:20`) first refuses a request that did not accept the
 Terms of Service when the host configures a current terms version (`AuthenticationServiceBase.Registration.cs:35-38`,
@@ -570,7 +573,10 @@ device list, the sign-in history and the administrator's view so the three canno
 
 ## What the app's User aggregate must expose
 
-The shared workflows never see an app's `User` class. They see four small Domain-layer contracts, each
+The shared workflows never see an app's `User` class. They see small Domain-layer contracts: the four
+core ones described here, plus one per opt-in feature covered later in this chapter
+([`ITwoFactorUserState`](#itwofactoruserstate), [`IEmailConfirmableUser`](#iemailconfirmableuser),
+[`ILegalAcceptingUser`](#ilegalacceptinguser), [`IPasswordClearableUser`](#ipasswordclearableuser)), each
 sized to one workflow, which is the [Rubric §1, SOLID] interface-segregation story in miniature.
 [`IAuthUser`](#iauthuser)
 (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IAuthUser.cs:15`) is now the *password* surface and
@@ -638,7 +644,10 @@ algorithm derives and verifies every stored credential (`PasswordHasher.cs:8-12`
 work factor, so every hash the type writes carries its own: a 69-byte record of a `0x01` version byte, a
 4-byte big-endian iteration count and the 64-byte PBKDF2 output (`PasswordHasher.cs:14-15`,
 `PasswordHasher.cs:70-83`). A bare 64-byte hash is the earlier header-less format, always derived at
-600,000 iterations, and it still verifies (`PasswordHasher.cs:15-17`, `PasswordHasher.cs:36-37`).
+600,000 iterations, and it still verifies (`PasswordHasher.cs:15-17`, `PasswordHasher.cs:36-37`). The
+two counts are OWASP's figures for two different hashes, 210,000 for PBKDF2-HMAC-SHA512 and 600,000 for
+PBKDF2-HMAC-SHA256 (`PasswordHasher.cs:9-11`), so re-deriving a legacy record moves it to the current,
+lower count: what the record gains is the self-describing format, not more iterations.
 Verification accepts exactly those two shapes and nothing else: a salt of the wrong size, a hash of any
 other length, or a versioned hash whose stored count falls outside 100,000 to 2,000,000 verifies
 nothing (`PasswordHasher.cs:99-102`, `PasswordHasher.cs:143-159`). That closes two holes at once: an
@@ -650,7 +659,7 @@ in one small type, all behind the [`IPasswordHasher`](#ipasswordhasher) port
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/IPasswordHasher.cs:6`) so
 the algorithm can be strengthened without touching an Application handler.
 
-Strengthening it does not strand existing records, because the port also answers whether a hash that
+Changing the work factor does not strand existing records, because the port also answers whether a hash that
 has just verified should be re-derived. `NeedsRehash` (`IPasswordHasher.cs:20-28`) is a default
 interface member that answers `false`, so a custom hasher keeps compiling and never triggers a rehash;
 the shipped hasher answers `true` for a legacy 64-byte hash and for a versioned hash whose stored count
@@ -810,9 +819,10 @@ codes: `Authentication.TwoFactorRequired` when a code was needed and none arrive
 (`TwoFactorAuthenticator.cs:74`, `TwoFactorAuthenticator.cs:83`,
 `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/TwoFactorErrors.cs:18`,
 `TwoFactorErrors.cs:21`). Which method satisfied the challenge is what the issued token records:
-[`AuthClaimTypes`](#authclaimtypes) names the `mfa` claim and its two values, `otp` and `recovery`
-(`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:64`, `AuthClaimTypes.cs:67`,
-`AuthClaimTypes.cs:70`), read back through
+[`AuthClaimTypes`](#authclaimtypes) names the `mfa` claim and the two values this challenge writes,
+`otp` and `recovery` (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:64`,
+`AuthClaimTypes.cs:67`, `AuthClaimTypes.cs:70`), beside a third, `passkey`, that a passkey sign-in
+records (`AuthClaimTypes.cs:77`), read back through
 [`ClaimsPrincipalExtensions`](#claimsprincipalextensions)`.HasMultiFactor` and `FindMultiFactorMethod`
 (`ClaimsPrincipalExtensions.cs:191`, `ClaimsPrincipalExtensions.cs:210`), which is how a presence check
 stays out of [`ICurrentUserService`](#icurrentuserservice). The wire shapes are
@@ -905,8 +915,9 @@ around the complexity policy. The endpoints are
 both actions are `[AllowAnonymous]` and rate-limited per IP exactly as login and register are
 (`PasswordResetAuthControllerBase.cs:82-83`, `PasswordResetAuthControllerBase.cs:106-107`),
 `forgot-password` answers 202 for any well-formed request (`PasswordResetAuthControllerBase.cs:84`,
-`PasswordResetAuthControllerBase.cs:97`), and `reset-password` collapses every rejection into a single
-401 (`PasswordResetAuthControllerBase.cs:110`).
+`PasswordResetAuthControllerBase.cs:97`), and `reset-password` collapses every token rejection into a
+single 401 (`PasswordResetAuthControllerBase.cs:110`), leaving 400 for a request that fails validation
+(`PasswordResetAuthControllerBase.cs:109`).
 
 ## Email confirmation: the same token shape, a different prefix
 
@@ -1059,11 +1070,16 @@ handler maps it onto (`ClaimsPrincipalExtensions.cs:27-29`), `GetUserId` parses 
 editing any reader (`ClaimsPrincipalExtensions.cs:41-45`), and `FindSessionId` reads the `sid` claim,
 treating absence as an ordinary "the caller's own device is unknown" rather than an error
 (`ClaimsPrincipalExtensions.cs:172-176`). [`AuthClaimTypes`](#authclaimtypes)
-(`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:9`) names the three claim types
-this group cares about: the framework-custom `"permission"` (`AuthClaimTypes.cs:24`) used by the
-authorization model below, plus the standard `sub` (`AuthClaimTypes.cs:34`) and `sid`
-(`AuthClaimTypes.cs:47`), each documented with the pipeline caveat that motivates reading it through
-the extensions.
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:9`) collects the claim names this
+chapter's features rely on. Three carry identity: the framework-custom `"permission"`
+(`AuthClaimTypes.cs:24`) used by the authorization model below, plus the standard `sub`
+(`AuthClaimTypes.cs:34`) and `sid` (`AuthClaimTypes.cs:47`), each documented with the pipeline caveat
+that motivates reading it through the extensions. The rest belong to features covered elsewhere in
+this chapter: `mfa` and its method values (`AuthClaimTypes.cs:64-77`), the two markers the step-up
+rule leaves on a principal (`AuthClaimTypes.cs:90`, `AuthClaimTypes.cs:97`), `auth_time`
+(`AuthClaimTypes.cs:112`), the view-as pair `act_sub` and `vag` (`AuthClaimTypes.cs:123`,
+`AuthClaimTypes.cs:129`), and the machine-client pair `client_id` and `token_use`
+(`AuthClaimTypes.cs:135`, `AuthClaimTypes.cs:141`).
 
 [`CurrentUserService`](#currentuserservice)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/CurrentUserService.cs:17`) is the scoped
@@ -1186,8 +1202,11 @@ require the application site to name the guard that replaces the check
 parameter) is configurable through
 [`OwnerOrAdminFilterOptions`](#owneroradminfilteroptions)
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/OwnerOrAdminFilterOptions.cs:13`) whose
-defaults preserve the original `customer_id` / `Admin` / `id` behavior
-(`OwnerOrAdminFilterOptions.cs:16-31`,
+claim and route parameter keep the conventional `customer_id` and `id` defaults
+(`OwnerOrAdminFilterOptions.cs:16`, `OwnerOrAdminFilterOptions.cs:31`) while the bypass role has none:
+`BypassRole` is `[Required]` and empty until the host names its own role, because the framework knows
+no role names, so a host that applies the filter without one fails on first resolve instead of
+silently bypassing for nobody (`OwnerOrAdminFilterOptions.cs:6-11`, `OwnerOrAdminFilterOptions.cs:19-24`,
 [ADR-033](https://ivanball.github.io/docs/adr/033-resource-ownership-authorization.html)), with
 [`OwnershipHelper`](#ownershiphelper)
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/OwnershipHelper.cs:11`) supplying both
@@ -1199,7 +1218,7 @@ Compiled grants are the baseline, not the ceiling. A host that needs an operator
 between roles without a redeploy calls `AddStoredPermissionGrants(configuration)`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:185`), which binds
 [`PermissionGrantSettings`](#permissiongrantsettings)
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Permissions/PermissionGrantSettings.cs:12`,
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Permissions/PermissionGrantSettings.cs:9`,
 bound at `DependencyInjection.Auth.cs:187-190`), registers the EF-backed
 [`IPermissionGrantStore`](#ipermissiongrantstore) (`DependencyInjection.Auth.cs:196`), and decorates the
 compiled registry with [`LayeredPermissionRegistry`](#layeredpermissionregistry)
@@ -1214,7 +1233,7 @@ boundary over an in-memory snapshot, refreshed on demand (`IPermissionGrantCache
 `IPermissionGrantCache.cs:11-19`), and
 [`IPermissionGrantCacheInvalidator`](#ipermissiongrantcacheinvalidator) (`IPermissionGrantCache.cs:53`,
 `IPermissionGrantCache.cs:61`) is what an edit calls. The consequence a host accepts is that a grant
-edit reaches other replicas within `CacheSeconds` (default 300, `PermissionGrantSettings.cs:25`), with
+edit reaches other replicas within `CacheSeconds` (default 30, `PermissionGrantSettings.cs:34`), with
 `DataSourceName` naming the one database that carries the rows (`PermissionGrantSettings.cs:42`),
 exactly as [`RefreshSessionSettings`](#refreshsessionsettings) does. The row itself,
 [`PermissionGrant`](#permissiongrant)
@@ -1244,21 +1263,25 @@ take the lock answers `PermissionGrant.RoleBusy` (`PermissionRoleEditUnit.cs:25`
 [`SetRequest`](#setrequest) record (the role as named and its canonical spelling, the desired
 permissions, the caller's privilege ceiling and the audit label)
 (`StoredPermissionRoleAdministrationService.cs:162`, `StoredPermissionRoleAdministrationService.cs:379`).
-The user half cannot be:
+The user half cannot be filled in the same way:
 [`IUserAdministrationService<TUserDto>`](#iuseradministrationservicetuserdto)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IUserAdministrationService.cs:25`)
-is generic in the app's own DTO, and each app implements reading, locking and role assignment over its
-own `User` (`IUserAdministrationService.cs:33`, `IUserAdministrationService.cs:62`,
-`IUserAdministrationService.cs:71`). Listing is not on it: the roster comes from the app's generic paged
+is generic in the app's own DTO, so reading, locking and role assignment run over the app's own `User`
+(`IUserAdministrationService.cs:33`, `IUserAdministrationService.cs:62`,
+`IUserAdministrationService.cs:71`). What the framework ships for it is an abstract base,
+[`UserAdministrationServiceBase<TUser, TUserDto>`](#useradministrationservicebasetuser-tuserdto),
+described under User administration below, which an app derives rather than implementing the contract
+by hand (`IUserAdministrationService.cs:48-57`). Listing is not on the contract: the roster comes from the app's generic paged
 entity endpoint (`IUserAdministrationService.cs:6-8`), and the DTO that endpoint serves implements
 [`IUserAdminDTO`](#iuseradmindto)
 (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Administration/IUserAdminDTO.cs:25`), an
 `IBaseDTO<UserIdentifierType>` adding only the `Email`, `Role` and `IsLocked` values the shared list
 component renders itself (`IUserAdminDTO.cs:28`, `IUserAdminDTO.cs:31`, `IUserAdminDTO.cs:37`), so an app
 can map its own lock spelling through an explicit implementation instead of renaming its wire contract
-(`IUserAdminDTO.cs:19-23`). A lock should also revoke the account's live sessions through
-[`RefreshSessionRevocation`](#refreshsessionrevocation), or it waits for the access token to expire
-(`IUserAdministrationService.cs:48-57`). The device view of another account is framework-owned again:
+(`IUserAdminDTO.cs:19-23`). A lock has two jobs, or it only takes effect when the current
+access token expires: refuse the account's already-issued access tokens (the soft-deleted user marker)
+and revoke its live sessions through [`RefreshSessionRevocation`](#refreshsessionrevocation)
+(`IUserAdministrationService.cs:48-57`); the shipped base does both. The device view of another account is framework-owned again:
 [`IUserSessionsAdministrationService`](#iusersessionsadministrationservice)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IUserSessionsAdministrationService.cs:13`)
 is read-only (it never revokes) and offers a user's live sessions newest first, a user's recent
@@ -1274,10 +1297,14 @@ rows in memory, marks every row `IsCurrent: false` because an administrator is n
 user's device, makes no user lookup so an unknown id is an empty list rather than a 404, and answers an
 empty count request without touching the store (`UserSessionsAdministrationService.cs:41-65`,
 `UserSessionsAdministrationService.cs:35-40`, `UserSessionsAdministrationService.cs:128-132`). The two
-capabilities that gate the whole surface are named once in
+capabilities that gate this surface, `users:manage` and `roles:manage`
+(`AdministrationPermissions.cs:18`, `AdministrationPermissions.cs:21`), are named once in
 [`AdministrationPermissions`](#administrationpermissions)
-(`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/AdministrationPermissions.cs:15`):
-`users:manage` and `roles:manage` (`AdministrationPermissions.cs:18`, `AdministrationPermissions.cs:21`).
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/AdministrationPermissions.cs:15`), which
+also names the framework's other administration capabilities: `users:view-as`
+(`AdministrationPermissions.cs:27`), `features:manage` (`AdministrationPermissions.cs:33`),
+`clients:manage` (`AdministrationPermissions.cs:40`), `audit:view` (`AdministrationPermissions.cs:46`)
+and `webhooks:manage` (`AdministrationPermissions.cs:54`).
 The wire shapes are [`SetUserRolesRequest`](#setuserrolesrequest),
 [`SetRolePermissionsRequest`](#setrolepermissionsrequest),
 [`RolePermissionsResponse`](#rolepermissionsresponse) and
@@ -1533,17 +1560,25 @@ wire shapes are [`CreateMachineClientRequest`](#createmachineclientrequest),
 is the shipped workflow behind
 [`IUserAdministrationService<TUserDto>`](#iuseradministrationservicetuserdto) for an aggregate that
 stores exactly one role: a request with zero or two roles is a validation failure, re-assigning the held
-role is a no-op success that saves and revokes nothing, and a real change revokes the live refresh
-sessions because the role travels in the access token. Locking an account also writes the
-deleted-or-locked marker that blocks its already-issued access tokens, through
+role is a no-op success that saves nothing, and a real change is saved and nothing else. The live
+refresh sessions stay, because the refresh path re-reads the account and mints the next access token
+from the role stored now, while a token already issued keeps its role claim until it expires
+(`UserAdministrationServiceBase.cs:36-49`). A change that must take effect at once is a lock. Locking
+an account saves it, writes the deleted-or-locked marker that blocks its already-issued access tokens
+and then revokes its live refresh sessions (`UserAdministrationServiceBase.cs:16-24`); the marker goes
+through
 [`ISoftDeletedUserMarkerWriter`](#isoftdeletedusermarkerwriter) and
 [`SoftDeletedUserMarkerWriter`](#softdeletedusermarkerwriter)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/ISoftDeletedUserMarkerWriter.cs:10`,
 `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/SoftDeletedUserMarkerWriter.cs:13`),
 which sizes the marker from the host's access-token lifetime through
-[`SoftDeletedUserCache`](#softdeletedusercache)`.MarkerDurationFor` and removes it on unlock. The write
-and the clear are best effort: the account change is already saved, so a cache fault is logged as a
-warning and the call still succeeds.
+[`SoftDeletedUserCache`](#softdeletedusercache)`.MarkerDurationFor` and removes it on unlock. The two
+directions are not symmetric (`UserAdministrationServiceBase.cs:27-33`). A failed marker write is
+surfaced: the lock stays saved and the sessions are still revoked, but the call answers an
+`Unavailable` failure (503, `UserAdministrationServiceBase.cs:278-288`) so the administrator retries,
+because the account's issued access tokens keep working until they expire. A failed clear on an unlock
+is best effort: it is logged and the call still succeeds, since it only keeps the unlocked account's
+tokens refused until the marker expires (`UserAdministrationServiceBase.cs:305-316`).
 
 A few Shared wire contracts sit beside this surface. [`AuditHistoryEntryDTO`](#audithistoryentrydto)
 (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auditing/AuditHistoryEntryDTO.cs:13`) is one recorded change
@@ -1570,7 +1605,7 @@ lists one (`OidcReservedProviderNames.cs:14-17`, `OidcReservedProviderNames.cs:2
 
 ## Session cookies: keeping SSR authenticated
 
-The final cluster solves a Blazor-specific problem: an interactive Blazor app keeps its access token in
+This cluster solves a Blazor-specific problem: an interactive Blazor app keeps its access token in
 browser memory, but a *cold* server-side render (a new tab, an F5, an external deep link) has no memory
 to read, so an `[Authorize]` page would bounce to `/login` before the interactive phase starts. The fix
 is a pair of HttpOnly cookies (`mmca_auth_access`, `mmca_auth_refresh`,

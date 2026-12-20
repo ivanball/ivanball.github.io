@@ -207,7 +207,8 @@
           <a href="#ilegalacceptanceservice"><code>ILegalAcceptanceService</code></a>,
           <a href="#ilegalacceptinguser"><code>ILegalAcceptingUser</code></a>). Each of
           those five is a set of contracts plus an abstract or concrete base behind its own <code>Add*</code> call, never a
-          framework feature with a framework table, so a host that does not opt in pays nothing.</p>
+          feature that turns itself on, so a host that does not opt in pays nothing. Only the stored permission
+          grants bring a table of their own, mapped only for the host that makes that call.</p>
           <p>Four newer opt-in capabilities extend the same spine: <strong>sign-in links and invitations</strong>
           (<a href="#isigninlinktokenservice"><code>ISignInLinkTokenService</code></a> /
           <a href="#signinlinktokenservice"><code>SignInLinkTokenService</code></a>), cache-backed like email confirmation;
@@ -428,10 +429,12 @@
           <code>ILoggerFactory</code> under the fixed <code>MMCA.Common.Application.Auth.AuthenticationService</code> category and
           carried on that dependency bundle rather than as another constructor parameter<span class="cite"><span>
           (<code>AuthenticationValidators.cs:22</code>, <code>AuthenticationValidators.cs:41</code>)</span></span>. The throwaway
-          derivation above is the hasher&#39;s own <code>BurnVerificationCost</code>, which costs what verifying the most
-          expensive record the hasher can have stored costs (for the shipped hasher, the larger of its current
-          and legacy work factors), so an unknown address costs the same as an account still on an older record<span class="cite"><span>
-          (<code>AuthenticationServiceBase.Login.cs:188-196</code>, <code>AuthenticationServiceBase.Login.cs:204</code>)</span></span>.</p>
+          derivation above is the hasher&#39;s own <code>BurnVerificationCost</code>, which costs what verifying a record at
+          the hasher&#39;s current parameters costs (for the shipped hasher, the current work factor rather than
+          the higher legacy one), so an unknown address costs the same as every new, changed, reset or rehashed
+          account, and an account still on an older record answers slower until its first sign-in re-derives it<span class="cite"><span>
+          (<code>AuthenticationServiceBase.Login.cs:188-196</code>, <code>AuthenticationServiceBase.Login.cs:204</code>,
+          <code>PasswordHasher.cs:60-67</code>)</span></span>.</p>
           <p><code>RegisterAsync</code><span class="cite"><span> (<code>AuthenticationServiceBase.Registration.cs:20</code>)</span></span> first refuses a request that did not accept the
           Terms of Service when the host configures a current terms version (<span class="cite"><span><code>AuthenticationServiceBase.Registration.cs:35-38</code></span></span>,
           covered in the Terms of Service section below), then rate-limits by source IP, rejects a duplicate
@@ -696,7 +699,10 @@
           place a session&#39;s device columns are shaped into <a href="#devicemetadata"><code>DeviceMetadata</code></a>, shared by the
           device list, the sign-in history and the administrator&#39;s view so the three cannot drift.</p>
           <h2 id="what-the-apps-user-aggregate-must-expose">What the app&#39;s User aggregate must expose</h2>
-          <p>The shared workflows never see an app&#39;s <code>User</code> class. They see four small Domain-layer contracts, each
+          <p>The shared workflows never see an app&#39;s <code>User</code> class. They see small Domain-layer contracts: the four
+          core ones described here, plus one per opt-in feature covered later in this chapter
+          (<a href="#itwofactoruserstate"><code>ITwoFactorUserState</code></a>, <a href="#iemailconfirmableuser"><code>IEmailConfirmableUser</code></a>,
+          <a href="#ilegalacceptinguser"><code>ILegalAcceptingUser</code></a>, <a href="#ipasswordclearableuser"><code>IPasswordClearableUser</code></a>), each
           sized to one workflow, which is the [Rubric §1, SOLID] interface-segregation story in miniature.
           <a href="#iauthuser"><code>IAuthUser</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/IAuthUser.cs:15</code>)</span></span> is now the <em>password</em> surface and
@@ -761,7 +767,10 @@
           work factor, so every hash the type writes carries its own: a 69-byte record of a <code>0x01</code> version byte, a
           4-byte big-endian iteration count and the 64-byte PBKDF2 output<span class="cite"><span> (<code>PasswordHasher.cs:14-15</code>,
           <code>PasswordHasher.cs:70-83</code>)</span></span>. A bare 64-byte hash is the earlier header-less format, always derived at
-          600,000 iterations, and it still verifies<span class="cite"><span> (<code>PasswordHasher.cs:15-17</code>, <code>PasswordHasher.cs:36-37</code>)</span></span>.
+          600,000 iterations, and it still verifies<span class="cite"><span> (<code>PasswordHasher.cs:15-17</code>, <code>PasswordHasher.cs:36-37</code>)</span></span>. The
+          two counts are OWASP&#39;s figures for two different hashes, 210,000 for PBKDF2-HMAC-SHA512 and 600,000 for
+          PBKDF2-HMAC-SHA256<span class="cite"><span> (<code>PasswordHasher.cs:9-11</code>)</span></span>, so re-deriving a legacy record moves it to the current,
+          lower count: what the record gains is the self-describing format, not more iterations.
           Verification accepts exactly those two shapes and nothing else: a salt of the wrong size, a hash of any
           other length, or a versioned hash whose stored count falls outside 100,000 to 2,000,000 verifies
           nothing<span class="cite"><span> (<code>PasswordHasher.cs:99-102</code>, <code>PasswordHasher.cs:143-159</code>)</span></span>. That closes two holes at once: an
@@ -772,7 +781,7 @@
           in one small type, all behind the <a href="#ipasswordhasher"><code>IPasswordHasher</code></a> port<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/IPasswordHasher.cs:6</code>)</span></span> so
           the algorithm can be strengthened without touching an Application handler.</p>
-          <p>Strengthening it does not strand existing records, because the port also answers whether a hash that
+          <p>Changing the work factor does not strand existing records, because the port also answers whether a hash that
           has just verified should be re-derived. <code>NeedsRehash</code><span class="cite"><span> (<code>IPasswordHasher.cs:20-28</code>)</span></span> is a default
           interface member that answers <code>false</code>, so a custom hasher keeps compiling and never triggers a rehash;
           the shipped hasher answers <code>true</code> for a legacy 64-byte hash and for a versioned hash whose stored count
@@ -926,9 +935,10 @@
           (<code>TwoFactorAuthenticator.cs:74</code>, <code>TwoFactorAuthenticator.cs:83</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/TwoFactorErrors.cs:18</code>,
           <code>TwoFactorErrors.cs:21</code>)</span></span>. Which method satisfied the challenge is what the issued token records:
-          <a href="#authclaimtypes"><code>AuthClaimTypes</code></a> names the <code>mfa</code> claim and its two values, <code>otp</code> and <code>recovery</code><span class="cite"><span>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:64</code>, <code>AuthClaimTypes.cs:67</code>,
-          <code>AuthClaimTypes.cs:70</code>)</span></span>, read back through
+          <a href="#authclaimtypes"><code>AuthClaimTypes</code></a> names the <code>mfa</code> claim and the two values this challenge writes,
+          <code>otp</code> and <code>recovery</code><span class="cite"><span> (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:64</code>,
+          <code>AuthClaimTypes.cs:67</code>, <code>AuthClaimTypes.cs:70</code>)</span></span>, beside a third, <code>passkey</code>, that a passkey sign-in
+          records<span class="cite"><span> (<code>AuthClaimTypes.cs:77</code>)</span></span>, read back through
           <a href="#claimsprincipalextensions"><code>ClaimsPrincipalExtensions</code></a><code>.HasMultiFactor</code> and <code>FindMultiFactorMethod</code><span class="cite"><span>
           (<code>ClaimsPrincipalExtensions.cs:191</code>, <code>ClaimsPrincipalExtensions.cs:210</code>)</span></span>, which is how a presence check
           stays out of <a href="#icurrentuserservice"><code>ICurrentUserService</code></a>. The wire shapes are
@@ -1018,8 +1028,9 @@
           both actions are <code>[AllowAnonymous]</code> and rate-limited per IP exactly as login and register are<span class="cite"><span>
           (<code>PasswordResetAuthControllerBase.cs:82-83</code>, <code>PasswordResetAuthControllerBase.cs:106-107</code>)</span></span>,
           <code>forgot-password</code> answers 202 for any well-formed request<span class="cite"><span> (<code>PasswordResetAuthControllerBase.cs:84</code>,
-          <code>PasswordResetAuthControllerBase.cs:97</code>)</span></span>, and <code>reset-password</code> collapses every rejection into a single
-          401<span class="cite"><span> (<code>PasswordResetAuthControllerBase.cs:110</code>)</span></span>.</p>
+          <code>PasswordResetAuthControllerBase.cs:97</code>)</span></span>, and <code>reset-password</code> collapses every token rejection into a
+          single 401<span class="cite"><span> (<code>PasswordResetAuthControllerBase.cs:110</code>)</span></span>, leaving 400 for a request that fails validation<span class="cite"><span>
+          (<code>PasswordResetAuthControllerBase.cs:109</code>)</span></span>.</p>
           <h2 id="email-confirmation-the-same-token-shape-a-different-prefix">Email confirmation: the same token shape, a different prefix</h2>
           <p>Confirming an address is the forgot-password flow&#39;s twin, and it is built that way on purpose: member
           for member, <a href="#iemailconfirmationtokenservice"><code>IEmailConfirmationTokenService</code></a><span class="cite"><span>
@@ -1162,11 +1173,16 @@
           editing any reader<span class="cite"><span> (<code>ClaimsPrincipalExtensions.cs:41-45</code>)</span></span>, and <code>FindSessionId</code> reads the <code>sid</code> claim,
           treating absence as an ordinary &quot;the caller&#39;s own device is unknown&quot; rather than an error<span class="cite"><span>
           (<code>ClaimsPrincipalExtensions.cs:172-176</code>)</span></span>. <a href="#authclaimtypes"><code>AuthClaimTypes</code></a><span class="cite"><span>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:9</code>)</span></span> names the three claim types
-          this group cares about: the framework-custom <code>&quot;permission&quot;</code><span class="cite"><span> (<code>AuthClaimTypes.cs:24</code>)</span></span> used by the
-          authorization model below, plus the standard <code>sub</code><span class="cite"><span> (<code>AuthClaimTypes.cs:34</code>)</span></span> and <code>sid</code><span class="cite"><span>
-          (<code>AuthClaimTypes.cs:47</code>)</span></span>, each documented with the pipeline caveat that motivates reading it through
-          the extensions.</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:9</code>)</span></span> collects the claim names this
+          chapter&#39;s features rely on. Three carry identity: the framework-custom <code>&quot;permission&quot;</code><span class="cite"><span>
+          (<code>AuthClaimTypes.cs:24</code>)</span></span> used by the authorization model below, plus the standard <code>sub</code><span class="cite"><span>
+          (<code>AuthClaimTypes.cs:34</code>)</span></span> and <code>sid</code><span class="cite"><span> (<code>AuthClaimTypes.cs:47</code>)</span></span>, each documented with the pipeline caveat
+          that motivates reading it through the extensions. The rest belong to features covered elsewhere in
+          this chapter: <code>mfa</code> and its method values<span class="cite"><span> (<code>AuthClaimTypes.cs:64-77</code>)</span></span>, the two markers the step-up
+          rule leaves on a principal<span class="cite"><span> (<code>AuthClaimTypes.cs:90</code>, <code>AuthClaimTypes.cs:97</code>)</span></span>, <code>auth_time</code><span class="cite"><span>
+          (<code>AuthClaimTypes.cs:112</code>)</span></span>, the view-as pair <code>act_sub</code> and <code>vag</code><span class="cite"><span> (<code>AuthClaimTypes.cs:123</code>,
+          <code>AuthClaimTypes.cs:129</code>)</span></span>, and the machine-client pair <code>client_id</code> and <code>token_use</code><span class="cite"><span>
+          (<code>AuthClaimTypes.cs:135</code>, <code>AuthClaimTypes.cs:141</code>)</span></span>.</p>
           <p><a href="#currentuserservice"><code>CurrentUserService</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/CurrentUserService.cs:17</code>)</span></span> is the scoped
           adapter over <code>IHttpContextAccessor</code>: it exposes the <code>ClaimsPrincipal</code>, the parsed user id, and the
@@ -1283,8 +1299,11 @@
           parameter) is configurable through
           <a href="#owneroradminfilteroptions"><code>OwnerOrAdminFilterOptions</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/OwnerOrAdminFilterOptions.cs:13</code>)</span></span> whose
-          defaults preserve the original <code>customer_id</code> / <code>Admin</code> / <code>id</code> behavior
-          (<span class="cite"><span><code>OwnerOrAdminFilterOptions.cs:16-31</code></span></span>,
+          claim and route parameter keep the conventional <code>customer_id</code> and <code>id</code> defaults<span class="cite"><span>
+          (<code>OwnerOrAdminFilterOptions.cs:16</code>, <code>OwnerOrAdminFilterOptions.cs:31</code>)</span></span> while the bypass role has none:
+          <code>BypassRole</code> is <code>[Required]</code> and empty until the host names its own role, because the framework knows
+          no role names, so a host that applies the filter without one fails on first resolve instead of
+          silently bypassing for nobody (<span class="cite"><span><code>OwnerOrAdminFilterOptions.cs:6-11</code></span></span>, <span class="cite"><span><code>OwnerOrAdminFilterOptions.cs:19-24</code></span></span>,
           <a href="https://ivanball.github.io/docs/adr/033-resource-ownership-authorization.html" target="_blank" rel="noopener">ADR-033</a>), with
           <a href="#ownershiphelper"><code>OwnershipHelper</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/OwnershipHelper.cs:11</code>)</span></span> supplying both
@@ -1295,7 +1314,7 @@
           between roles without a redeploy calls <code>AddStoredPermissionGrants(configuration)</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:185</code>)</span></span>, which binds
           <a href="#permissiongrantsettings"><code>PermissionGrantSettings</code></a>
-          (<span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Permissions/PermissionGrantSettings.cs:12</code></span></span>,
+          (<span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Permissions/PermissionGrantSettings.cs:9</code></span></span>,
           bound at <span class="cite"><span><code>DependencyInjection.Auth.cs:187-190</code></span></span>), registers the EF-backed
           <a href="#ipermissiongrantstore"><code>IPermissionGrantStore</code></a><span class="cite"><span> (<code>DependencyInjection.Auth.cs:196</code>)</span></span>, and decorates the
           compiled registry with <a href="#layeredpermissionregistry"><code>LayeredPermissionRegistry</code></a><span class="cite"><span>
@@ -1310,7 +1329,7 @@
           <code>IPermissionGrantCache.cs:11-19</code>)</span></span>, and
           <a href="#ipermissiongrantcacheinvalidator"><code>IPermissionGrantCacheInvalidator</code></a><span class="cite"><span> (<code>IPermissionGrantCache.cs:53</code>,
           <code>IPermissionGrantCache.cs:61</code>)</span></span> is what an edit calls. The consequence a host accepts is that a grant
-          edit reaches other replicas within <code>CacheSeconds</code> (default 300, <span class="cite"><span><code>PermissionGrantSettings.cs:25</code></span></span>), with
+          edit reaches other replicas within <code>CacheSeconds</code> (default 30, <span class="cite"><span><code>PermissionGrantSettings.cs:34</code></span></span>), with
           <code>DataSourceName</code> naming the one database that carries the rows<span class="cite"><span> (<code>PermissionGrantSettings.cs:42</code>)</span></span>,
           exactly as <a href="#refreshsessionsettings"><code>RefreshSessionSettings</code></a> does. The row itself,
           <a href="#permissiongrant"><code>PermissionGrant</code></a><span class="cite"><span>
@@ -1339,21 +1358,25 @@
           <a href="#setrequest"><code>SetRequest</code></a> record (the role as named and its canonical spelling, the desired
           permissions, the caller&#39;s privilege ceiling and the audit label)<span class="cite"><span>
           (<code>StoredPermissionRoleAdministrationService.cs:162</code>, <code>StoredPermissionRoleAdministrationService.cs:379</code>)</span></span>.
-          The user half cannot be:
+          The user half cannot be filled in the same way:
           <a href="#iuseradministrationservicetuserdto"><code>IUserAdministrationService&lt;TUserDto&gt;</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IUserAdministrationService.cs:25</code>)</span></span>
-          is generic in the app&#39;s own DTO, and each app implements reading, locking and role assignment over its
-          own <code>User</code><span class="cite"><span> (<code>IUserAdministrationService.cs:33</code>, <code>IUserAdministrationService.cs:62</code>,
-          <code>IUserAdministrationService.cs:71</code>)</span></span>. Listing is not on it: the roster comes from the app&#39;s generic paged
+          is generic in the app&#39;s own DTO, so reading, locking and role assignment run over the app&#39;s own <code>User</code><span class="cite"><span>
+          (<code>IUserAdministrationService.cs:33</code>, <code>IUserAdministrationService.cs:62</code>,
+          <code>IUserAdministrationService.cs:71</code>)</span></span>. What the framework ships for it is an abstract base,
+          <a href="#useradministrationservicebasetuser-tuserdto"><code>UserAdministrationServiceBase&lt;TUser, TUserDto&gt;</code></a>,
+          described under User administration below, which an app derives rather than implementing the contract
+          by hand<span class="cite"><span> (<code>IUserAdministrationService.cs:48-57</code>)</span></span>. Listing is not on the contract: the roster comes from the app&#39;s generic paged
           entity endpoint<span class="cite"><span> (<code>IUserAdministrationService.cs:6-8</code>)</span></span>, and the DTO that endpoint serves implements
           <a href="#iuseradmindto"><code>IUserAdminDTO</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Administration/IUserAdminDTO.cs:25</code>)</span></span>, an
           <code>IBaseDTO&lt;UserIdentifierType&gt;</code> adding only the <code>Email</code>, <code>Role</code> and <code>IsLocked</code> values the shared list
           component renders itself<span class="cite"><span> (<code>IUserAdminDTO.cs:28</code>, <code>IUserAdminDTO.cs:31</code>, <code>IUserAdminDTO.cs:37</code>)</span></span>, so an app
           can map its own lock spelling through an explicit implementation instead of renaming its wire contract<span class="cite"><span>
-          (<code>IUserAdminDTO.cs:19-23</code>)</span></span>. A lock should also revoke the account&#39;s live sessions through
-          <a href="#refreshsessionrevocation"><code>RefreshSessionRevocation</code></a>, or it waits for the access token to expire<span class="cite"><span>
-          (<code>IUserAdministrationService.cs:48-57</code>)</span></span>. The device view of another account is framework-owned again:
+          (<code>IUserAdminDTO.cs:19-23</code>)</span></span>. A lock has two jobs, or it only takes effect when the current
+          access token expires: refuse the account&#39;s already-issued access tokens (the soft-deleted user marker)
+          and revoke its live sessions through <a href="#refreshsessionrevocation"><code>RefreshSessionRevocation</code></a><span class="cite"><span>
+          (<code>IUserAdministrationService.cs:48-57</code>)</span></span>; the shipped base does both. The device view of another account is framework-owned again:
           <a href="#iusersessionsadministrationservice"><code>IUserSessionsAdministrationService</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/IUserSessionsAdministrationService.cs:13</code>)</span></span>
           is read-only (it never revokes) and offers a user&#39;s live sessions newest first, a user&#39;s recent
@@ -1369,10 +1392,14 @@
           user&#39;s device, makes no user lookup so an unknown id is an empty list rather than a 404, and answers an
           empty count request without touching the store<span class="cite"><span> (<code>UserSessionsAdministrationService.cs:41-65</code>,
           <code>UserSessionsAdministrationService.cs:35-40</code>, <code>UserSessionsAdministrationService.cs:128-132</code>)</span></span>. The two
-          capabilities that gate the whole surface are named once in
+          capabilities that gate this surface, <code>users:manage</code> and <code>roles:manage</code><span class="cite"><span>
+          (<code>AdministrationPermissions.cs:18</code>, <code>AdministrationPermissions.cs:21</code>)</span></span>, are named once in
           <a href="#administrationpermissions"><code>AdministrationPermissions</code></a><span class="cite"><span>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/AdministrationPermissions.cs:15</code>)</span></span>:
-          <code>users:manage</code> and <code>roles:manage</code><span class="cite"><span> (<code>AdministrationPermissions.cs:18</code>, <code>AdministrationPermissions.cs:21</code>)</span></span>.
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/AdministrationPermissions.cs:15</code>)</span></span>, which
+          also names the framework&#39;s other administration capabilities: <code>users:view-as</code><span class="cite"><span>
+          (<code>AdministrationPermissions.cs:27</code>)</span></span>, <code>features:manage</code><span class="cite"><span> (<code>AdministrationPermissions.cs:33</code>)</span></span>,
+          <code>clients:manage</code><span class="cite"><span> (<code>AdministrationPermissions.cs:40</code>)</span></span>, <code>audit:view</code><span class="cite"><span> (<code>AdministrationPermissions.cs:46</code>)</span></span>
+          and <code>webhooks:manage</code><span class="cite"><span> (<code>AdministrationPermissions.cs:54</code>)</span></span>.
           The wire shapes are <a href="#setuserrolesrequest"><code>SetUserRolesRequest</code></a>,
           <a href="#setrolepermissionsrequest"><code>SetRolePermissionsRequest</code></a>,
           <a href="#rolepermissionsresponse"><code>RolePermissionsResponse</code></a> and
@@ -1613,17 +1640,25 @@
           is the shipped workflow behind
           <a href="#iuseradministrationservicetuserdto"><code>IUserAdministrationService&lt;TUserDto&gt;</code></a> for an aggregate that
           stores exactly one role: a request with zero or two roles is a validation failure, re-assigning the held
-          role is a no-op success that saves and revokes nothing, and a real change revokes the live refresh
-          sessions because the role travels in the access token. Locking an account also writes the
-          deleted-or-locked marker that blocks its already-issued access tokens, through
+          role is a no-op success that saves nothing, and a real change is saved and nothing else. The live
+          refresh sessions stay, because the refresh path re-reads the account and mints the next access token
+          from the role stored now, while a token already issued keeps its role claim until it expires<span class="cite"><span>
+          (<code>UserAdministrationServiceBase.cs:36-49</code>)</span></span>. A change that must take effect at once is a lock. Locking
+          an account saves it, writes the deleted-or-locked marker that blocks its already-issued access tokens
+          and then revokes its live refresh sessions<span class="cite"><span> (<code>UserAdministrationServiceBase.cs:16-24</code>)</span></span>; the marker goes
+          through
           <a href="#isoftdeletedusermarkerwriter"><code>ISoftDeletedUserMarkerWriter</code></a> and
           <a href="#softdeletedusermarkerwriter"><code>SoftDeletedUserMarkerWriter</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/ISoftDeletedUserMarkerWriter.cs:10</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/SoftDeletedUserMarkerWriter.cs:13</code>)</span></span>,
           which sizes the marker from the host&#39;s access-token lifetime through
-          <a href="#softdeletedusercache"><code>SoftDeletedUserCache</code></a><code>.MarkerDurationFor</code> and removes it on unlock. The write
-          and the clear are best effort: the account change is already saved, so a cache fault is logged as a
-          warning and the call still succeeds.</p>
+          <a href="#softdeletedusercache"><code>SoftDeletedUserCache</code></a><code>.MarkerDurationFor</code> and removes it on unlock. The two
+          directions are not symmetric<span class="cite"><span> (<code>UserAdministrationServiceBase.cs:27-33</code>)</span></span>. A failed marker write is
+          surfaced: the lock stays saved and the sessions are still revoked, but the call answers an
+          <code>Unavailable</code> failure (503, <span class="cite"><span><code>UserAdministrationServiceBase.cs:278-288</code></span></span>) so the administrator retries,
+          because the account&#39;s issued access tokens keep working until they expire. A failed clear on an unlock
+          is best effort: it is logged and the call still succeeds, since it only keeps the unlocked account&#39;s
+          tokens refused until the marker expires<span class="cite"><span> (<code>UserAdministrationServiceBase.cs:305-316</code>)</span></span>.</p>
           <p>A few Shared wire contracts sit beside this surface. <a href="#audithistoryentrydto"><code>AuditHistoryEntryDTO</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auditing/AuditHistoryEntryDTO.cs:13</code>)</span></span> is one recorded change
           as the audit-history endpoint serves it, deliberately minimal, with values in their invariant string
@@ -1647,7 +1682,7 @@
           shadow the provider&#39;s challenge route; the API refuses such a section at startup and the UI never
           lists one<span class="cite"><span> (<code>OidcReservedProviderNames.cs:14-17</code>, <code>OidcReservedProviderNames.cs:22</code>)</span></span>.</p>
           <h2 id="session-cookies-keeping-ssr-authenticated">Session cookies: keeping SSR authenticated</h2>
-          <p>The final cluster solves a Blazor-specific problem: an interactive Blazor app keeps its access token in
+          <p>This cluster solves a Blazor-specific problem: an interactive Blazor app keeps its access token in
           browser memory, but a <em>cold</em> server-side render (a new tab, an F5, an external deep link) has no memory
           to read, so an <code>[Authorize]</code> page would bounce to <code>/login</code> before the interactive phase starts. The fix
           is a pair of HttpOnly cookies (<code>mmca_auth_access</code>, <code>mmca_auth_refresh</code>,
