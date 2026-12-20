@@ -2,9 +2,9 @@
 
 **What this chapter covers.** `MMCA.Common.UI` is the Blazor presentation package, and it is one of
 the two layers (with `Grpc`) allowed to reference **`Shared` only**: its single `ProjectReference` is
-`MMCA.Common.Shared` (`MMCA.Common.UI/MMCA.Common.UI.csproj:42`), and every other dependency is a
-NuGet package (MudBlazor, Polly, the SignalR client, Scrutor, QRCoder, FeatureManagement,
-`System.IdentityModel.Tokens.Jwt`, `MMCA.Common.UI.csproj:19-37`). It touches no Application, Domain
+`MMCA.Common.Shared` (`MMCA.Common.UI/MMCA.Common.UI.csproj:59`), and every other dependency is a
+NuGet package (MudBlazor, Polly, the SignalR client, QRCoder, FeatureManagement,
+`System.IdentityModel.Tokens.Jwt`, `MMCA.Common.UI.csproj:39-54`). It touches no Application, Domain
 or Infrastructure type, which is exactly what lets it compile into a Blazor WebAssembly bundle and
 into a .NET MAUI hybrid head (see [primer §1](00-primer.md#1-the-big-picture)). What it ships is the
 set of reusable parts every consumer UI assembles pages from: a **server-paged data-grid list-page
@@ -123,7 +123,7 @@ would otherwise be copy-pasted onto each page: server-side paging against `MudDa
 renders an inline retry instead of a misleading "no records" empty state
 (`DataGridListPageBase.cs:52`, set at `DataGridListPageBase.Fetch.cs:176` and `:197`), **viewport-driven mobile versus desktop
 rendering** (it implements `IBrowserViewportObserver` and flips `IsMobile` through
-[`BreakpointConstants`](#breakpointconstants) at the 960 px sidebar-collapse boundary,
+[`BreakpointConstants`](#breakpointconstants) at the 960 px mobile boundary (MudBlazor's Xs and Sm; the layout's sidebar collapses separately, below 1024 px),
 `DataGridListPageBase.cs:24`, `:339`, and
 `MMCA.Common.UI/Common/BreakpointConstants.cs:16-17`; until the first viewport notification arrives
 `IsLayoutKnown` stays false, and the base exposes it through the internal
@@ -200,7 +200,7 @@ of attaching an observer nobody would detach (`:46-54`).
 **State preservation across navigation.** Paging, sort, filters and density live in the URL query
 string as the source of truth, encoded and decoded by
 [`ListPageQueryStateService`](#listpagequerystateservice) under deliberately short reserved keys (`p`,
-`ps`, `mp`, `s`, `sd`, `d`, `q`, `f:<name>`) with defaults omitted so a pristine list page has a clean
+`ps`, `mp`, `s`, `sd`, `d`, `q`, `f:<name>`, and `c:<property>` for a grid column filter) with defaults omitted so a pristine list page has a clean
 URL (`MMCA.Common.UI/Services/ListPageQueryStateService.cs:15-43`), so deep links and browser
 back/forward replay correctly. The noisier scroll offset lives in
 [`ListPageStateService`](#listpagestateservice)
@@ -334,12 +334,12 @@ is the private three-value [`ConfirmationState`](#confirmationstate) enum, `Work
 `Confirmed` (`ConfirmEmail.razor.cs:50-60`).
 
 The refresh is the interesting part: one [`ITokenRefresher`](#itokenrefresher) abstraction
-(`MMCA.Common.UI/Services/Auth/Tokens/ITokenRefresher.cs:17`) has two implementations picked per host,
+(`MMCA.Common.UI/Services/Auth/Tokens/ITokenRefresher.cs:17`) has two implementations in this package, picked per host,
 [`SameOriginProxyTokenRefresher`](#sameoriginproxytokenrefresher) for the browser (the refresh token
 lives in an HttpOnly cookie and rotation happens server-side behind a same-origin
 `/auth/session/token` proxy, so JS never sees it) and
 [`DirectApiTokenRefresher`](#directapitokenrefresher) for MAUI (the refresh token sits in OS
-SecureStorage and is exchanged directly against `auth/refresh`). Storage is host-polymorphic in the
+SecureStorage and is exchanged directly against `auth/refresh`). A Blazor Server host that enables the same-origin proxy swaps in a third, [`HandoffTokenRefresher`](#handofftokenrefresher) from `MMCA.Common.UI.Web`, which opens a protected handoff on the server so the token exists only in circuit memory (`MMCA.Common.UI.Web/SameOriginProxy/HandoffSessionServices.cs:9-16`). Storage is host-polymorphic in the
 same way: [`WasmTokenStorageService`](#wasmtokenstorageservice) holds the access token in memory only
 and single-flights its re-acquisition behind a lock, since an unguarded `??=` lets two callers each
 start a hydrate and the later one overwrite the other's token
@@ -580,11 +580,11 @@ request to it, while every page load there opens an interactive Server circuit i
 typically sized at 0.25 vCPU and 0.5 GiB
 (`MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:11-15`). `MMCA.Common.UI.Web` therefore
 ships a limiter of its own. [`UiRateLimitingSettings`](#uiratelimitingsettings)
-(`UiRateLimitingSettings.cs:33`) binds the `UiRateLimiting` section with an `Enabled` switch that
+(`UiRateLimitingSettings.cs:34`) binds the `UiRateLimiting` section with an `Enabled` switch that
 defaults on, a per-IP `PermitLimit` of 300 over a 60-second `WindowSeconds`, and a replica-wide
-`GlobalConcurrencyLimit` of 200 (`:36`, `:43`, `:58`, `:62`, `:76`). The 300 sits well above any single
+`GlobalConcurrencyLimit` of 200 (`:37`, `:44`, `:59`, `:63`, `:77`). The 300 sits well above any single
 visitor on purpose, because an office or carrier NAT presents many visitors as one address, and a
-host whose audience shares one egress (a venue's wifi) is told to raise it (`:49-55`).
+host whose audience shares one egress (a venue's wifi) is told to raise it (`:50-56`).
 [`UiRateLimitingExtensions`](#uiratelimitingextensions)
 (`MMCA.Common.UI.Web/Hardening/UiRateLimitingExtensions.cs:27`) turns that into a **chained** global
 limiter, so a request must pass both a fixed window keyed by client IP and one concurrency bucket for
@@ -597,7 +597,7 @@ segment carries a file extension counts as a static asset unless it sits under t
 inside the per-IP window because its negotiate is exactly what opens a circuit (`:66-78`, `:86-98`, `:104-116`). It is, however, kept out of the concurrency ceiling: the same prefix carries the circuit WebSocket, whose lease would otherwise be held for the circuit's whole lifetime and starve page loads, so circuits are bounded by `BlazorCircuitLimits` instead (`:37-43`, `:158-162`, `:178`). An
 unresolvable client IP fails open instead of collapsing every such request into one shared bucket
 (`:140-146`), and both counts are per replica and in memory, the same trade the Gateway kit makes so the
-limiter never puts a network round trip in front of the site (`UiRateLimitingSettings.cs:27-30`).
+limiter never puts a network round trip in front of the site (`UiRateLimitingSettings.cs:28-31`).
 `AddUiRateLimiting(configuration)` registers it and `UseUiRateLimiting()` adds the middleware
 (`UiRateLimitingExtensions.cs:197`, `:251`).
 
@@ -727,7 +727,7 @@ work can fail must guard it (`IToastService.cs:74-101`); severity itself is the 
 [`ToastSeverity`](#toastseverity) enum (`IToastService.cs:8`).
 [`MudToastService`](#mudtoastservice) (`MMCA.Common.UI/Services/MudToastService.cs:35`) and
 [`MudAppDialogService`](#mudappdialogservice) (`MMCA.Common.UI/Services/MudAppDialogService.cs:15`)
-are the **only two types in the framework that name MudBlazor's `ISnackbar` and `IDialogService`**,
+are, apart from the `ConfirmationDialog` they open and the [`StaleToastSweeper`](#staletoastsweeper) that removes toasts a navigation left behind, the **only types in the framework that name MudBlazor's `ISnackbar` or `IDialogService`** (`MMCA.Common.UI/DependencyInjection.cs:292-295`),
 and even the severity projection is written out as a switch rather than cast, because the two enums
 agreeing numerically today is not a dependency worth taking silently
 (`MudToastService.cs:92-104`). Announcement is deliberately not this service's job: the shared
@@ -751,8 +751,8 @@ component test records toasts instead of driving a rendered snackbar host.
 
 **Design system and theming.** Visual consistency is centralized in one static
 [`MMCATheme`](#mmcatheme) `MudTheme` instance (`MMCA.Common.UI/Theme/MMCATheme.cs:9`, `:11`) holding a
-light palette (`:13-55`), a full dark palette (`:56-111`), an Inter-first typography scale (`:112-190`)
-and a 6 px default border radius (`:191-194`). It is applied through the shared `MmcaThemeProviders`
+light palette (`:13-55`), a full dark palette (`:56-140`), an Inter-first typography scale (`:141-219`)
+and a 6 px default border radius (`:220-223`). It is applied through the shared `MmcaThemeProviders`
 component, which renders the four Mud providers every root layout needs exactly once and takes the
 theme as a parameter defaulting to `MMCATheme.Instance`, so an app with its own brand passes a derived
 `MudTheme` instead of duplicating the provider block
@@ -768,7 +768,7 @@ Material amber `#F57F17`, which measures only about 2.65:1 on white and so fails
 everywhere the palette colour is used as text or as a border rather than as a fill, with
 `WarningContrastText` moved to white in the same edit because the two values have to move together
 (`MMCATheme.cs:28-36`). The dark palette makes the mirror-image choice, keeping `rgba(0,0,0,0.87)` on
-`#FFA726`, where white would be about 2.0:1 and dark text is about 10.8:1 (`MMCATheme.cs:83-85`).
+`#FFA726`, where white would be about 2.0:1 and dark text is about 10.8:1 (`MMCATheme.cs:88-90`).
 `[Rubric §20, Design System, Theming & Consistency]` is the home category (one token source, dark
 mode, consistent typography) and `[Rubric §21, Accessibility]` is woven into the palette itself and
 into the chrome, down to the skip-to-content link the shared layout renders first
@@ -937,9 +937,9 @@ failed-request alert rule.
 exposes its navigation entries as [`NavItem`](#navitem) values, the `Assembly` holding its Razor pages
 so the host can add it to `AdditionalAssemblies` for route discovery, and five defaulted collections of
 component types to render: in the app bar for a signed-in user, in the app bar for every visitor (a site search box, or a cart a signed-out shopper also uses), at the root layout, at the top of the main content region, and in the layout footer (`IUIModule.cs:5-40`, the footer collection documented from `:41`). The
-registration prologue is shared too: `AddUIModule<TModule>()` runs one Scrutor scan that picks up
+registration prologue is shared too: `AddUIModule<TModule>()` runs one assembly scan (the framework's own `AddAssignableTypes` helper) that picks up
 every `IEntityService<,>` implementation in the module's assembly as scoped, then registers the
-descriptor as a singleton (`MMCA.Common.UI/DependencyInjection.cs:521-530`), so a module's own
+descriptor as a singleton (`MMCA.Common.UI/DependencyInjection.cs:525-535`), so a module's own
 `Add{Module}UI()` no longer carries its own copy of that scan and can still register services that
 must win afterwards. [`UIModuleConfiguration`](#uimoduleconfiguration) lets a host switch a module off
 through `Modules:{name}:Enabled`, defaulting to enabled when the section is absent
@@ -1148,7 +1148,7 @@ and `[Rubric §18, UI Architecture]`.
 
 **Writes made offline, and a log the app can show.** [`IOfflineWriteQueue`](#iofflinewritequeue)
 (`MMCA.Common.UI/Services/Offline/IOfflineWriteQueue.cs:11`), registered scoped by
-`AddOfflineWriteQueue` (`MMCA.Common.UI/DependencyInjection.cs:451`), is a durable queue in the
+`AddOfflineWriteQueue` (`MMCA.Common.UI/DependencyInjection.cs:455`), is a durable queue in the
 device's local store: each entry belongs to the user signed in when it was queued and is replayed
 through the [`IOfflineWriteHandler`](#iofflinewritehandler) registered for its kind, matched ordinally
 (`IOfflineWriteQueue.cs:5-10`, `MMCA.Common.UI/Services/Offline/IOfflineWriteHandler.cs:5-9`).
@@ -1275,7 +1275,7 @@ cannot reach, while the handler itself stays narrow, stamping the secret only on
 scheme, host and port match the gateway origin and replacing rather than appending the header, because
 the gateway compares one single-valued header in constant time (`TrustedCallerHandler.cs:9-27`,
 `:67-79`). [`UISharedAssemblyReference`](#uisharedassemblyreference)
-(`MMCA.Common.UI/DependencyInjection.cs:536`) is the marker other assemblies scan against.
+(`MMCA.Common.UI/DependencyInjection.cs:540`) is the marker other assemblies scan against.
 
 **How a WebAssembly client learns its API address.** The WASM bundle is static, so the API base
 address is fetched at runtime rather than baked in. On the server side,
@@ -1372,7 +1372,7 @@ domain value object, exactly where Clean Architecture wants it.
 Read the per-type sections that follow for the mechanics. The consumer-side module UIs live in the ADC
 module-UI chapter ([chapter 21](group-21-conference-ui.md)), and the bUnit component tests plus the
 Playwright/axe-core E2E suite that exercise this package are covered in the testing chapter
-([chapter 27](group-29-testing-infrastructure.md)), which is where `[Rubric §28, Front-End Testing]`
+([chapter 29](group-29-testing-infrastructure.md)), which is where `[Rubric §28, Front-End Testing]`
 lives.
 
 ### PagePermissionPolicy
@@ -1409,7 +1409,7 @@ lives.
 - **What it is**: an empty marker class whose only job is to give code a compile-checked `typeof(...).Assembly` handle on the shared UI assembly.
 - **Depends on**: nothing.
 - **Concept introduced, the assembly-marker type.** Reflection over an assembly needs an `Assembly` instance, and there are two ways to get one: a string (`Assembly.Load("MMCA.Common.UI")`, which fails at run time when someone renames the project) or a type reference (`typeof(UISharedAssemblyReference).Assembly`, which fails at compile time and is carried along by a rename refactoring). Every layer of the framework ships an equivalent marker; this is the UI layer's. `[Rubric §15, Best Practices & Code Quality]` assesses exactly this kind of refactor-safety over stringly-typed lookups.
-- **Walkthrough**: a single declaration using the semicolon type body, `public class UISharedAssemblyReference;` (`DependencyInjection.cs:540`), with its doc comment on line 513. It shares a file with [DependencyInjection](#dependencyinjection) but is declared at namespace scope **beneath** it, outside that static class, because a type nested inside a static class could not serve as a public marker the same way. It carries no members, so nothing can accidentally depend on state it does not have.
+- **Walkthrough**: a single declaration using the semicolon type body, `public class UISharedAssemblyReference;` (`DependencyInjection.cs:540`), with its doc comment on line 539. It shares a file with [DependencyInjection](#dependencyinjection) but is declared at namespace scope **beneath** it, outside that static class, because a type nested inside a static class could not serve as a public marker the same way. It carries no members, so nothing can accidentally depend on state it does not have.
 - **Why it's built this way**: type-only, public and empty is the whole point. It is the assembly's identity expressed as a symbol the compiler tracks.
 - **Where it's used**: the architecture fitness suite is the real consumer. `CommonArchitectureMap` registers the assembly as the framework's UI layer with `Framework(Layer.Ui, typeof(Common.UI.UISharedAssemblyReference).Assembly)` (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/CommonArchitectureMap.cs:27`), which is what lets the shared layer-dependency rules know which assembly *is* the UI layer; `AnonymousEndpointTests` includes it in the assemblies it scans (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Api/AnonymousEndpointTests.cs:19`); and `NavigationContractTests` enumerates its types with `typeof(UI.UISharedAssemblyReference).Assembly.GetTypes()` (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Ui/NavigationContractTests.cs:105`). `[Rubric §34, Architecture Governance & Documentation]` applies: this one-line type is what makes a layer boundary machine-checkable.
 - **Caveats / not-in-source**: the doc comment (`DependencyInjection.cs:539`) offers "e.g., for assembly scanning" as the motivating case, but no assembly-scanning registration in this file takes its scan root from this marker. `AddUIModule<TModule>()` passes `typeof(TModule).Assembly` to `AddAssignableTypes` (`DependencyInjection.cs:528-532`), taking the root from the module descriptor's own assembly instead. Trust the call sites: the current consumers are the architecture tests.
@@ -1702,7 +1702,7 @@ lives.
 
 - **What it is**: the framework's modal-confirmation contract, one `ConfirmAsync` method in three overloads (plain, with a `destructive` flag, and with a `destructive` flag plus a caller-chosen test id) that asks a yes/no question and resolves once the user answers. It exists so page code never names the component library that draws the dialog.
 - **Depends on**: nothing first-party (the file carries no `using` directives at all). Implemented by [MudAppDialogService](#mudappdialogservice) over MudBlazor's `IDialogService`.
-- **Concept introduced, the vendor-neutral UI facade.** `[Rubric §32, Dependency & Supply-Chain]` assesses whether a third-party dependency is contained behind your own contract or spread across call sites; `[Rubric §14, Testability]` assesses whether a unit of behavior can be exercised without its infrastructure; `[Rubric §1, SOLID]` covers the dependency-inversion half of the same idea. The framework applies all three the same way twice: this interface and its sibling [IToastService](#itoastservice) are the only shapes pages depend on, and their two implementations are the only types in the framework that name MudBlazor's `IDialogService` / `ISnackbar` ([MudAppDialogService](#mudappdialogservice) at `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/MudAppDialogService.cs:15`, doc comment at `:7-12`). The payoff is concrete: a bUnit test answers a confirmation prompt with a stub instead of rendering, driving and dismissing a real dialog. The doc comment (`IAppDialogService.cs:3-17`) also states the deliberate scope limit (`:4-7`): only the yes/no shape is abstracted, and the localized delete prompt `DeleteConfirmation` is built on top of it rather than growing this contract (it injects the service at `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/DeleteConfirmation.razor:2` and calls `ConfirmAsync` at `:27`). It also states a safety default every prompt shares (`:8-10`): Cancel is rendered first and focused, so a stray Enter declines rather than confirms, and Escape declines too.
+- **Concept introduced, the vendor-neutral UI facade.** `[Rubric §32, Dependency & Supply-Chain]` assesses whether a third-party dependency is contained behind your own contract or spread across call sites; `[Rubric §14, Testability]` assesses whether a unit of behavior can be exercised without its infrastructure; `[Rubric §1, SOLID]` covers the dependency-inversion half of the same idea. The framework applies all three the same way twice: this interface and its sibling [IToastService](#itoastservice) are the only shapes pages depend on, and their two implementations are, apart from the `ConfirmationDialog` they open and the [StaleToastSweeper](#staletoastsweeper), the only types in the framework that name MudBlazor's `IDialogService` / `ISnackbar` ([MudAppDialogService](#mudappdialogservice) at `MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/MudAppDialogService.cs:15`, doc comment at `:7-12`). The payoff is concrete: a bUnit test answers a confirmation prompt with a stub instead of rendering, driving and dismissing a real dialog. The doc comment (`IAppDialogService.cs:3-17`) also states the deliberate scope limit (`:4-7`): only the yes/no shape is abstracted, and the localized delete prompt `DeleteConfirmation` is built on top of it rather than growing this contract (it injects the service at `MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Forms/DeleteConfirmation.razor:2` and calls `ConfirmAsync` at `:27`). It also states a safety default every prompt shares (`:8-10`): Cancel is rendered first and focused, so a stray Enter declines rather than confirms, and Escape declines too.
 - **Walkthrough**: three overloads of one member, all returning `Task<bool>`.
   - `ConfirmAsync(string title, string message, string confirmText, string cancelText)` (`IAppDialogService.cs:30`) is documented for a non-destructive action (`:21-23`).
   - `ConfirmAsync(string title, string message, string confirmText, string cancelText, bool destructive)` (`:45`) adds the flag the doc defines at `:40-43`: `true` when confirming destroys or ends something (a delete, a lock, a sign-out), which draws the confirming button in the error color instead of the primary one.
@@ -2404,7 +2404,7 @@ lives.
   - `LayoutComponentTypes` (line 25) is `[typeof(NotificationListener)]`, mounted once per layout so the SignalR callback wiring has exactly one owner.
   - `Assembly` (line 27) returns `typeof(NotificationUIModule).Assembly`, which the host adds to the Blazor router's additional assemblies so the pages in this package become routable in the consumer app.
 - **Why it's built this way**: expressing contributions as data (collections of records and `Type`s) keeps the shell open for extension and closed for modification, and it is what allows a package to ship a complete feature (routes, nav, app-bar widget, background listener) that a host enables with one DI call. The class is `sealed` and every member is a get-only auto-property initialized inline, so the descriptor is safely shared as a singleton.
-- **Where it's used**: registered as a singleton [IUIModule](#iuimodule) by `AddNotificationUI()` in the notifications [DependencyInjection](#dependencyinjection-2) (`Notifications/DependencyInjection.cs:39`); enumerated by the host shell at startup to build navigation and to discover this package's routable components.
+- **Where it's used**: registered as a singleton [IUIModule](#iuimodule) by `AddNotificationUI()` in the notifications [DependencyInjection](#dependencyinjection-1) (`Notifications/DependencyInjection.cs:39`); enumerated by the host shell at startup to build navigation and to discover this package's routable components.
 
 ### NotificationPageGate
 
@@ -4001,17 +4001,17 @@ lives.
   flags from: one `Sources` list of API route prefixes, in display order (line 12, default empty).
 - **Depends on**: nothing first-party; bound through the BCL options pattern (`IOptions<T>`).
 - **Concept**: no new concept. It is the plain options class the registration call fills, so a
-  multi-service host lists every service's flags in one table (`DependencyInjection.cs:472-474`).
+  multi-service host lists every service's flags in one table (`DependencyInjection.cs:489-491`).
 - **Walkthrough**: `Sources` (line 12) is a settable `IReadOnlyList<string>` initialised to `[]`.
   `AddFeatureFlagAdministrationUI(params string[] sources)` appends to it rather than replacing it
-  (`options.Sources = [.. options.Sources, .. sources]`, `DependencyInjection.cs:484-485`), so two calls
+  (`options.Sources = [.. options.Sources, .. sources]`, `DependencyInjection.cs:501-502`), so two calls
   accumulate their prefixes.
 - **Why it's built this way**: the page reads it as a fallback only: `EffectiveSources` is the page's own
   `Sources` parameter when supplied, else this options value
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/FeatureFlagAdmin.razor.cs:76`),
   and the page shows a source column only when more than one source is in play (line 79).
-- **Where it's used**: configured by [DependencyInjection](#dependencyinjection-2)
-  (`DependencyInjection.cs:484`); injected into [FeatureFlagAdmin](#featureflagadmin)
+- **Where it's used**: configured by [DependencyInjection](#dependencyinjection)
+  (`DependencyInjection.cs:501`); injected into [FeatureFlagAdmin](#featureflagadmin)
   (`FeatureFlagAdmin.razor.cs:74`); ADC's Conference UI module registers its sources
   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/DependencyInjection.cs:58`); pinned by
   `FeatureFlagAdminTests.cs`.
@@ -4041,7 +4041,7 @@ lives.
   ([ADR-031](https://ivanball.github.io/docs/adr/031-feature-flag-management.html)); an app that calls
   no `AddFeatureFlagAdministrationUI` registers nothing (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:483-505`).
 - **Where it's used**: registered with [FeatureFlagAdminService](#featureflagadminservice) by
-  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:500`); injected into
+  [DependencyInjection](#dependencyinjection) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:500`); injected into
   [FeatureFlagAdmin](#featureflagadmin) (`FeatureFlagAdmin.razor.cs:70`); mocked in
   `FeatureFlagAdminTests.cs`.
 
@@ -4068,7 +4068,7 @@ lives.
   ([ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)),
   registered only by `AddMachineClientAdministrationUI` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:392-405`).
 - **Where it's used**: registered with [MachineClientAdminService](#machineclientadminservice) by
-  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:402`); injected into
+  [DependencyInjection](#dependencyinjection) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:402`); injected into
   [MachineClientAdmin](#machineclientadmin)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/MachineClientAdmin.razor.cs:50`);
   mocked in `MachineClientAdminTests.cs`.
@@ -4102,7 +4102,7 @@ lives.
   can wire role management by registering [RoleAdminService](#roleadminservice) against this contract
   without the framework hard-wiring an admin UI into every consumer.
 - **Where it's used**: implemented by [RoleAdminService](#roleadminservice) and registered against it in
-  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`);
+  [DependencyInjection](#dependencyinjection) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`);
   consumed by `RoleAdminEdit.razor.cs` and `RoleAdminList.razor.cs`; its ADC identity pages carry the
   behavior-pinning tests
   (`MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.UI.Tests/Pages/Roles/RoleEditTests.cs`,
@@ -4160,7 +4160,7 @@ lives.
 - **Why it's built this way**: opt-in through `AddSupportAccessLogUI`; an app that serves no support
   access log registers nothing (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:407-423`).
 - **Where it's used**: registered with [ViewAsGrantsService](#viewasgrantsservice) by
-  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:420`); injected into
+  [DependencyInjection](#dependencyinjection) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:420`); injected into
   [SupportAccessLog](#supportaccesslog)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/SupportAccessLog.razor.cs:67`);
   ADC's Identity UI module opts in
@@ -4203,7 +4203,7 @@ lives.
   single-read plumbing in the framework while each consumer app supplies its own admin row DTO; the
   roster reuses the generic entity paging instead of a parallel admin-only listing.
 - **Where it's used**: implemented by [UserAdminService<TUserDto>](#useradminservicetuserdto),
-  registered against it by [DependencyInjection](#dependencyinjection-2); consumed by
+  registered against it by [DependencyInjection](#dependencyinjection); consumed by
   `UserAdminList.razor.cs` and ADC's `UserDetail.razor.cs`
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/UserDetail/UserDetail.razor.cs`),
   and pinned by `UserAdminListTests.cs` (Common) and `UserDetailTests.cs` (ADC). ADC's `UserDetail`
@@ -4239,7 +4239,7 @@ lives.
   [FeatureFlagAdminUIOptions](#featureflagadminuioptions)
   ([ADR-031](https://ivanball.github.io/docs/adr/031-feature-flag-management.html)).
 - **Where it's used**: registered against [IFeatureFlagAdminUIService](#ifeatureflagadminuiservice) by
-  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:500`), and reached by
+  [DependencyInjection](#dependencyinjection) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:500`), and reached by
   [FeatureFlagAdmin](#featureflagadmin) through that interface.
 
 ### MachineClientAdminService
@@ -4270,7 +4270,7 @@ lives.
   ([ADR-140](https://ivanball.github.io/docs/adr/140-machine-clients-oauth-client-credentials.html)).
 - **Where it's used**: registered against
   [IMachineClientAdminUIService](#imachineclientadminuiservice) by
-  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:402`); ADC's Identity UI module
+  [DependencyInjection](#dependencyinjection) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:402`); ADC's Identity UI module
   opts in (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/DependencyInjection.cs:46`).
 - **Caveats / not-in-source**: unlike `UserAdminService<TUserDto>`, no source comment states why the
   POSTs skip retry; the reasoning above is read from the call shape.
@@ -4316,7 +4316,7 @@ lives.
   one because roles are not a CRUD resource with create/delete: only read and one full-replace write
   exist.
 - **Where it's used**: registered against [IRoleAdminUIService](#iroleadminuiservice) by
-  [DependencyInjection](#dependencyinjection-2)
+  [DependencyInjection](#dependencyinjection)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`). See
   [ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html).
 
@@ -4348,7 +4348,7 @@ lives.
   ([ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html)), so the
   client has one GET and nothing else.
 - **Where it's used**: registered against [IViewAsGrantsUIService](#iviewasgrantsuiservice) by
-  [DependencyInjection](#dependencyinjection-2) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:420`); `BuildUrl` is pinned by
+  [DependencyInjection](#dependencyinjection) (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:420`); `BuildUrl` is pinned by
   `MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Services/Administration/ViewAsGrantsServiceTests.cs`.
 
 ### UserAdminService<TUserDto>
@@ -4397,7 +4397,7 @@ lives.
   the two POST actions is the one place this service diverges from the pattern, and it is a documented
   choice rather than an oversight.
 - **Where it's used**: registered against [IUserAdminUIService<TUserDto>](#iuseradminuiservicetuserdto)
-  by [DependencyInjection](#dependencyinjection-2)
+  by [DependencyInjection](#dependencyinjection)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs`); consumed by ADC's
   `UserDetail.razor.cs`.
 
@@ -6977,7 +6977,9 @@ lives.
   fact that each host holds its refresh credential somewhere completely different.
 - **Depends on**: nothing first-party. Implemented by
   [`SameOriginProxyTokenRefresher`](#sameoriginproxytokenrefresher) on the browser heads and
-  [`DirectApiTokenRefresher`](#directapitokenrefresher) on MAUI; consumed by
+  [`DirectApiTokenRefresher`](#directapitokenrefresher) on MAUI, and by `MMCA.Common.UI.Web`'s internal
+  [`HandoffTokenRefresher`](#handofftokenrefresher) on a Blazor Server host that enables the same-origin
+  proxy; consumed by
   [`WasmTokenStorageService`](#wasmtokenstorageservice),
   [`ServerTokenStorageService`](#servertokenstorageservice),
   [`SecureStoreTokenStorageService`](#securestoretokenstorageservice) and
@@ -7843,7 +7845,7 @@ lives.
 - **Why it's built this way**: [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)
   makes multi-locale a whole-stack concern. Registering the behavior as a message handler means the
   culture travels on calls made by code that has never heard of localization. It is registered
-  transient in [DependencyInjection](#dependencyinjection-2)
+  transient in [DependencyInjection](#dependencyinjection)
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:161`) and appended to the
   `"APIClient"` pipeline after the auth handler (`DependencyInjection.cs:192-193`).
 - **Where it's used**: every request through the `"APIClient"` named client, which is every call made
@@ -8887,7 +8889,7 @@ lives.
   that re-join.
   - `[Rubric §14, Testability]` shows in the visibility choice: the type is `internal` with an
     `InternalsVisibleTo` for the test project, and the project file records exactly why
-    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/MMCA.Common.UI.csproj:11-16`): the ref-count
+    (`MMCA.Common/Source/Presentation/MMCA.Common.UI/MMCA.Common.UI.csproj:19-22`): the ref-count
     semantics cannot be reached through the public API, since `JoinChannelAsync` starts a real
     `HubConnection`, so a join-based test would need a live server and a multi-second backoff.
 - **Walkthrough**: three fields, the `Lock` (`ChannelReferenceCounter.cs:27`), the outstanding-join
@@ -9866,7 +9868,7 @@ lives.
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:455-464`). See ADR-144.
 - **Where it's used**: injected as `IOptions<OfflineWriteQueueOptions>` into
   [OfflineWriteQueue](#offlinewritequeue) (`OfflineWriteQueue.cs:98`); configured by
-  [DependencyInjection](#dependencyinjection-2).
+  [DependencyInjection](#dependencyinjection).
 
 ---
 
@@ -10349,7 +10351,7 @@ lives.
   runtime channel and this write a roaming extra. Storing the rejected token rather than setting a
   boolean latch is the deliberate detail (`ApiUserPreferenceWriter.cs:38-43`): a fresh sign-in produces
   a different token, so writing resumes with no reset step and no staleness of its own.
-- **Where it's used**: registered with `TryAddScoped` in [DependencyInjection](#dependencyinjection-2)
+- **Where it's used**: registered with `TryAddScoped` in [DependencyInjection](#dependencyinjection)
   (`MMCA.Common.UI/DependencyInjection.cs:265`); resolved optionally by the theme toggle
   (`ThemeToggle.razor:23-27`) and the culture switcher (`CultureSwitcher.razor:38-42`). Pinned by
   `ApiUserPreferenceWriterTests`, including the ordering and the bounded wait
@@ -11196,14 +11198,14 @@ lives.
 > MMCA.Common.UI.Web · `MMCA.Common.UI.Web.Hardening` · `MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/UiRateLimitingSettings.cs:34` · Level 0 · class (sealed)
 
 - **What it is**: the bound options type for a Blazor Web host's own edge rate limiting, under the `UiRateLimiting` configuration section: an on/off switch, a per-client-IP request budget and window, and a replica-wide concurrency ceiling.
-- **Depends on**: nothing first-party; `RangeAttribute` on `PermitLimit`, `WindowSeconds`, and `GlobalConcurrencyLimit` (`UiRateLimitingSettings.cs:58`, `:61`, `:75`).
-- **Concept introduced, a Blazor host's own edge limiter because it is a separate origin from the Gateway.** The class doc (`:9-32`) states why a UI host needs one at all: the Blazor UI is a separate externally reachable origin from the Gateway (its own FQDN), so the ADR-088 Gateway edge limiter never sees a request to it, and every page load on this origin opens an interactive Server circuit against a typically 0.25 vCPU / 0.5 GiB container. It is shaped like the Gateway's limiter (same per-IP-plus-global-concurrency pairing, anonymous traffic included) but shipped as a distinct kit rather than referenced from `MMCA.Common.Gateway`, because a Blazor host is not a reverse proxy and its exemptions differ (it serves `/_framework` and `/_content` itself). Both counts are per replica, in memory, the same deliberate trade the Gateway kit makes: an edge limiter answers in microseconds on every request, and a shared counter would put a network round trip in front of the whole site. [Rubric §29, Resilience & Business Continuity] and [Rubric §11, Validation] apply as with [BlazorCircuitLimitSettings](#blazorcircuitlimitsettings): a documented, traffic-shape-derived number behind `[Range]` validation.
+- **Depends on**: nothing first-party; `RangeAttribute` on `PermitLimit`, `WindowSeconds`, and `GlobalConcurrencyLimit` (`UiRateLimitingSettings.cs:58`, `:62`, `:76`).
+- **Concept introduced, a Blazor host's own edge limiter because it is a separate origin from the Gateway.** The class doc (`:9-33`) states why a UI host needs one at all: the Blazor UI is a separate externally reachable origin from the Gateway (its own FQDN), so the ADR-088 Gateway edge limiter never sees a request to it, and every page load on this origin opens an interactive Server circuit against a typically 0.25 vCPU / 0.5 GiB container. It is shaped like the Gateway's limiter (same per-IP-plus-global-concurrency pairing, anonymous traffic included) but shipped as a distinct kit rather than referenced from `MMCA.Common.Gateway`, because a Blazor host is not a reverse proxy and its exemptions differ (it serves `/_framework` and `/_content` itself). Both counts are per replica, in memory, the same deliberate trade the Gateway kit makes: an edge limiter answers in microseconds on every request, and a shared counter would put a network round trip in front of the whole site. [Rubric §29, Resilience & Business Continuity] and [Rubric §11, Validation] apply as with [BlazorCircuitLimitSettings](#blazorcircuitlimitsettings): a documented, traffic-shape-derived number behind `[Range]` validation.
 - **Walkthrough**
-  - `SectionName => "UiRateLimiting"` (`:36`).
-  - `Enabled` (`:43`), default `true`; the doc comment (`:39-42`) calls out its escape hatch use, a load or capacity proof driven from one runner IP that the per-IP window cannot tell from a flood.
-  - `PermitLimit` (`:57-58`), `[Range(1, 1_000_000)]`, default `300`, which no real visitor approaches (a page load costs a handful of requests once static assets are exempt, and Interactive Auto hands the session to WebAssembly after the first render). The doc comment (`:48-56`) sets it well above a single visitor on purpose because an office or mobile-carrier NAT presents many visitors as one IP, and tells a host whose audience sits behind one address (a venue's wifi, a single corporate egress) to raise it, since the whole crowd arrives as a single partition key. Its "static assets are exempt" claim points at the `IsExempt(HttpContext, PathString)` overload of [UiRateLimitingExtensions](#uiratelimitingextensions) (`:51`), the one that exempts a request whose matched endpoint is a real static asset rather than any path with a file extension.
-  - `WindowSeconds` (`:61-62`), `[Range(1, 3600)]`, default `60`.
-  - `GlobalConcurrencyLimit` (`:75-76`), `[Range(1, 1_000_000)]`, default `200`: a ceiling rather than a rate, guarding against a slow downstream backing up threads on this replica; excess requests are rejected with 429 immediately rather than queued (`:64-74`), and unlike the per-IP window it needs no widening for a shared-address audience because in-flight concurrency is bounded by what the container can render, not by how many people share an address. The doc comment (`:71-73`) also records that the Blazor circuit transport (`/_blazor`) is excluded from this ceiling: a circuit WebSocket would hold one permit for its whole lifetime, so open circuits are bounded by `BlazorCircuitLimits:MaxActiveCircuits` ([BlazorCircuitLimitSettings](#blazorcircuitlimitsettings)) instead.
+  - `SectionName => "UiRateLimiting"` (`:37`).
+  - `Enabled` (`:44`), default `true`; the doc comment (`:39-43`) calls out its escape hatch use, a load or capacity proof driven from one runner IP that the per-IP window cannot tell from a flood.
+  - `PermitLimit` (`:58-59`), `[Range(1, 1_000_000)]`, default `300`, which no real visitor approaches (a page load costs a handful of requests once static assets are exempt, and Interactive Auto hands the session to WebAssembly after the first render). The doc comment (`:49-57`) sets it well above a single visitor on purpose because an office or mobile-carrier NAT presents many visitors as one IP, and tells a host whose audience sits behind one address (a venue's wifi, a single corporate egress) to raise it, since the whole crowd arrives as a single partition key. Its "static assets are exempt" claim points at the `IsExempt(HttpContext, PathString)` overload of [UiRateLimitingExtensions](#uiratelimitingextensions) (`:52`), the one that exempts a request whose matched endpoint is a real static asset rather than any path with a file extension.
+  - `WindowSeconds` (`:62-63`), `[Range(1, 3600)]`, default `60`.
+  - `GlobalConcurrencyLimit` (`:76-77`), `[Range(1, 1_000_000)]`, default `200`: a ceiling rather than a rate, guarding against a slow downstream backing up threads on this replica; excess requests are rejected with 429 immediately rather than queued (`:65-75`), and unlike the per-IP window it needs no widening for a shared-address audience because in-flight concurrency is bounded by what the container can render, not by how many people share an address. The doc comment (`:72-74`) also records that the Blazor circuit transport (`/_blazor`) is excluded from this ceiling: a circuit WebSocket would hold one permit for its whole lifetime, so open circuits are bounded by `BlazorCircuitLimits:MaxActiveCircuits` ([BlazorCircuitLimitSettings](#blazorcircuitlimitsettings)) instead.
 - **Why it's built this way**: same rationale as [BlazorCircuitLimitSettings](#blazorcircuitlimitsettings), a bound, validated, environment-tunable options type rather than inline literals in [UiRateLimitingExtensions](#uiratelimitingextensions). See [ADR-088](https://ivanball.github.io/docs/adr/088-gateway-edge-responsibilities.html) and [ADR-124](https://ivanball.github.io/docs/adr/124-blazor-circuit-ceiling-ui-edge.html) for the split between the request concurrency ceiling and the circuit ceiling.
 - **Where it's used**: bound and read by [UiRateLimitingExtensions](#uiratelimitingextensions)'s `AddUiRateLimiting()`, which closes over a resolved instance rather than `IOptions<T>` per request (see that section).
 
@@ -11637,7 +11639,7 @@ lives.
   without every call site having to remember to add the header itself, and gating on origin means the
   same registered handler is safe to reuse on a client that also talks to other hosts.
 - **Where it's used**: registered in `MMCA.Common.UI.Web`'s
-  [DependencyInjection](#dependencyinjection-1) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs`);
+  [DependencyInjection](#dependencyinjection-4) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs`);
   its behavior is pinned by `TrustedCallerHandlerTests`
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Security/TrustedCallerHandlerTests.cs`).
 
@@ -11651,7 +11653,7 @@ lives.
   - The doc comment (lines 33-40) states the origin shape a configured entry must satisfy: an absolute `https` origin with no path, query, fragment, user info, wildcard, quote, semicolon, comma or whitespace, so the field carries the contract [BlazorCspSettingsValidator](#blazorcspsettingsvalidator) enforces rather than leaving it implicit.
 - **Walkthrough**: two members: `SectionName` (line 28, a `public const string`) and `FrameSources` (line 42, `public IList<string>` initialized to `[]`).
 - **Why it's built this way**: a settings class bound through `IOptions<BlazorCspSettings>` fits the same registration and validation pipeline every other options type in the host uses, so adding `frame-src` support did not need a new configuration mechanism, only a new section.
-- **Where it's used**: bound and validated in `MMCA.Common.UI.Web`'s [DependencyInjection](#dependencyinjection-1) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs`), consumed by [BlazorCspPolicyProvider](#blazorcsppolicyprovider)'s constructor as `IOptions<BlazorCspSettings>`.
+- **Where it's used**: bound and validated in `MMCA.Common.UI.Web`'s [DependencyInjection](#dependencyinjection-4) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs`), consumed by [BlazorCspPolicyProvider](#blazorcsppolicyprovider)'s constructor as `IOptions<BlazorCspSettings>`.
 
 ### BrowserOriginHandler
 
@@ -11665,7 +11667,7 @@ lives.
   - `SendAsync` (lines 41-55) null-guards the request, reads `httpContextAccessor.HttpContext` (line 47) and, only when a request is in scope, calls `Replace` for the connection's remote address (line 50) and the request's `User-Agent` (line 51), then calls `base.SendAsync` unconditionally (line 54). With no visitor behind the call (a background job) nothing is sent.
   - `Replace` (lines 57-68) returns early on a null or blank value (lines 59-62), so a blank user-agent is not forwarded; otherwise it removes any existing header (line 66) and adds exactly one value via `TryAddWithoutValidation` (line 67). The comment (lines 64-65) gives the reason for skipping validation: a real browser user-agent does not always parse as a strict product-token list, and neither value needs parsing on this side.
 - **Why it's built this way**: a `DelegatingHandler` composes into the named client's pipeline without any call site remembering to add the headers, and replace-not-append keeps each header single-valued so a caller cannot smuggle a second value in. It is the same shape as [TrustedCallerHandler](#trustedcallerhandler), but unconditional on origin because the target is always this app's own API.
-- **Where it's used**: registered transient and attached to the `"APIClient"` named client by `AddCommonServerTokenStorage()` in the `MMCA.Common.UI.Web` [DependencyInjection](#dependencyinjection-1) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:46-47`); only a Blazor Server host calls that, because the WebAssembly client reaches the API through the same-origin proxy, which forwards the browser's own headers (`BrowserOriginHandler.cs:23-29`). Pinned by `BrowserOriginHandlerTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/BrowserOriginHandlerTests.cs`).
+- **Where it's used**: registered transient and attached to the `"APIClient"` named client by `AddCommonServerTokenStorage()` in the `MMCA.Common.UI.Web` [DependencyInjection](#dependencyinjection-4) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:46-47`); only a Blazor Server host calls that, because the WebAssembly client reaches the API through the same-origin proxy, which forwards the browser's own headers (`BrowserOriginHandler.cs:23-29`). Pinned by `BrowserOriginHandlerTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/BrowserOriginHandlerTests.cs`).
 
 ### CircuitServicesAccessor
 
@@ -11693,7 +11695,7 @@ lives.
   - `IsValidOrigin(string? source)` (lines 34-49), `internal static`: rejects null, whitespace-only, any entry containing whitespace, anything matching `ForbiddenCharacters`, or anything `Uri.TryCreate` cannot parse as absolute (lines 36-41). What remains must be `https` (ordinal case-insensitive), have a non-empty host, and have `PathAndQuery` equal to exactly `"/"` (lines 46-48); the comment (lines 44-45) notes the forbidden set already rules out user info, a query, and a fragment, so a root-only path is the last thing separating an origin from a full URL.
   - `ToOrigin(string source)` (lines 55-56), `internal static`: `new Uri(source, UriKind.Absolute).GetLeftPart(UriPartial.Authority)`, the canonical `scheme://host[:port]` form used to splice a validated entry into the CSP header, lower-cased host, default port dropped, no trailing slash.
 - **Why it's built this way**: an explicit character denylist checked before parsing is stricter than trusting `Uri` alone, because `Uri` will happily parse strings a CSP source expression cannot safely contain; failing every bad entry at once (rather than the first) gives a deployment the whole list of what to fix in one pass.
-- **Where it's used**: registered alongside [BlazorCspSettings](#blazorcspsettings) in `MMCA.Common.UI.Web`'s [DependencyInjection](#dependencyinjection-1) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs`); `ToOrigin` is reused by [BlazorCspPolicyProvider](#blazorcsppolicyprovider)'s `BuildFrameSrc` to canonicalize an already-validated entry.
+- **Where it's used**: registered alongside [BlazorCspSettings](#blazorcspsettings) in `MMCA.Common.UI.Web`'s [DependencyInjection](#dependencyinjection-4) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs`); `ToOrigin` is reused by [BlazorCspPolicyProvider](#blazorcsppolicyprovider)'s `BuildFrameSrc` to canonicalize an already-validated entry.
 
 ### HttpContextForbiddenReExecutionDetector
 
@@ -11720,7 +11722,7 @@ lives.
   - The primary constructor (line 11) takes `IServiceProvider services`; because the handler is registered scoped, that provider is the circuit's own scope (parameter doc, line 10).
   - `CreateInboundActivityHandler(next)` (lines 14-27) returns an async delegate that sets `CircuitServicesAccessor.Current = services` (line 18), awaits `next(context)` (line 21), and in a `finally` resets `Current` to `null` (line 25), so the provider is visible only while the activity runs, even when it throws.
 - **Why it's built this way**: setting the value inside the activity delegate, rather than once at circuit open, means the `AsyncLocal` is captured by exactly the async flows that activity starts; the `finally` guarantees no flow outside an activity inherits a stale provider. Registering it with `TryAddEnumerable` lets it coexist with other circuit handlers (such as [BoundedCircuitHandler](#boundedcircuithandler)) and keeps a repeated registration call idempotent. See [ADR-051](https://ivanball.github.io/docs/adr/051-client-auth-token-lifecycle.html).
-- **Where it's used**: registered by `AddCommonServerTokenStorage()` in the `MMCA.Common.UI.Web` [DependencyInjection](#dependencyinjection-1) with `services.TryAddEnumerable(ServiceDescriptor.Scoped<CircuitHandler, CircuitServicesAccessorHandler>())` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:56`); the value it publishes is read by [CircuitRoutedTokenStorage](#circuitroutedtokenstorage). Pinned by `AccessorHandler_PublishesTheCircuitServicesOnlyForTheActivity` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/CircuitRoutedTokenStorageTests.cs:123`) and the registration test in `WebRegistrationExtensionsTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/WebRegistrationExtensionsTests.cs:16`).
+- **Where it's used**: registered by `AddCommonServerTokenStorage()` in the `MMCA.Common.UI.Web` [DependencyInjection](#dependencyinjection-4) with `services.TryAddEnumerable(ServiceDescriptor.Scoped<CircuitHandler, CircuitServicesAccessorHandler>())` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:56`); the value it publishes is read by [CircuitRoutedTokenStorage](#circuitroutedtokenstorage). Pinned by `AccessorHandler_PublishesTheCircuitServicesOnlyForTheActivity` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/CircuitRoutedTokenStorageTests.cs:123`) and the registration test in `WebRegistrationExtensionsTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/WebRegistrationExtensionsTests.cs:16`).
 
 ### BlazorCspPolicyProvider
 
@@ -11740,7 +11742,7 @@ lives.
   - `BuildFrameSrc(BlazorCspSettings settings)` (lines 82-94) returns `null` on an empty `FrameSources` (lines 84-87), so the directive is omitted entirely rather than emitted empty; otherwise it maps every entry through [BlazorCspSettingsValidator](#blazorcspsettingsvalidator)`.ToOrigin`, de-duplicates with `StringComparer.OrdinalIgnoreCase` (lines 89-91), and joins the result into `"frame-src 'self' {origins}"` (line 93). The comment (lines 79-81) notes every entry already passed the startup validator, so canonicalization here cannot fail.
   - `BuildPolicy` (lines 100-110) takes `frameSrc` as a parameter and assembles the directive list: `default-src 'self'`, the `script-src` above plus `'unsafe-inline'` **in Development only** (line 102, for the injected Hot Reload bootstrap), `style-src 'self' 'unsafe-inline'`, `img-src 'self' data: https:` (line 104, deliberately open because profile pictures and content images come from arbitrary external hosts, per the comment on lines 96-99), `font-src 'self'`, the computed `connect-src`, the `frame-src` directive when non-null (line 107, spliced in with its own trailing `"; "` so a null value leaves the rest of the policy unchanged), `base-uri 'self'`, `form-action 'self'`, and `frame-ancestors 'none'` (line 110, clickjacking protection).
 - **Why it's built this way**: computing once and caching keeps the hot path free, and returning a [CspPolicy](group-16-aspire-orchestration.md#csppolicy) record rather than writing a header directly keeps the provider testable and lets one middleware own header emission. Registering it with `AddSingleton` (not `TryAdd`) is what makes it *replace* the default static provider, which is why the ordering rule in the class doc (lines 25-26) matters: call `AddCommonBlazorCsp()` before `AddCommonSecurityHeaders`. `frame-src` is threaded through as a plain `string?` parameter rather than read a second time inside `BuildPolicy`, so the policy string is built from one pass over its inputs. Delegating the endpoint test to [ApiEndpointUrl](#apiendpointurl) means the CSP cannot accept a value the host registration or `/client-config` would refuse.
-- **Where it's used**: registered by `AddCommonBlazorCsp()` in the `MMCA.Common.UI.Web` [DependencyInjection](#dependencyinjection-1) with `AddSingleton<ICspPolicyProvider, BlazorCspPolicyProvider>` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:75-85`, whose XML doc, lines 53-58, describes the enforced `connect-src 'self'` fallback); the policy it returns is emitted by [SecurityHeadersMiddleware](group-16-aspire-orchestration.md#securityheadersmiddleware). The class doc notes it was hoisted out of the app Blazor Web hosts where it had been byte-identical (line 25). Pinned by `BlazorCspPolicyProviderTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Security/BlazorCspPolicyProviderTests.cs`).
+- **Where it's used**: registered by `AddCommonBlazorCsp()` in the `MMCA.Common.UI.Web` [DependencyInjection](#dependencyinjection-4) with `AddSingleton<ICspPolicyProvider, BlazorCspPolicyProvider>` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:75-85`, whose XML doc, lines 53-58, describes the enforced `connect-src 'self'` fallback); the policy it returns is emitted by [SecurityHeadersMiddleware](group-16-aspire-orchestration.md#securityheadersmiddleware). The class doc notes it was hoisted out of the app Blazor Web hosts where it had been byte-identical (line 25). Pinned by `BlazorCspPolicyProviderTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Security/BlazorCspPolicyProviderTests.cs`).
 
 ### IForcedRefreshTokenRefresher
 
@@ -11782,7 +11784,7 @@ lives.
   - `AcquireAsync(bool forceRefresh)` (lines 259-271): one acquisition, returned as an `(Acquired, Unavailable, DefinitiveNoSession)` tuple. A refresher that is not an `ISessionAwareTokenRefresher` calls `AcquireAccessTokenAsync()` and reports both flags `false` (lines 261-264); otherwise `forceRefresh` with an `IForcedRefreshTokenRefresher` calls `TryRefreshAccessTokenAsync()` and anything else calls `TryAcquireAccessTokenAsync()` (lines 266-268), and a null token that is not unavailable is the definitive "no session" (line 270).
   - `HydrateAsync(bool forceRefresh = false)` (lines 273-318): snapshots `_tokenVersion` (line 283) and calls `AcquireAsync(forceRefresh)` (line 284). If the version moved while the acquisition was in flight (a login or logout landed), the stale answer and its grace are discarded and the current `_accessToken` is returned (lines 286-289). Otherwise the token is cached (line 291); an answer that is not unavailable marks memory authoritative and, when null, starts the grace (lines 296-303); and the session-held bookkeeping runs (lines 305-315): a token marks the session held, a definitive "no session" for a held session raises `SessionEnded`. Every await on the hydrate path uses `ConfigureAwait(false)` (lines 124, 241, 263, 267-268, 284), the library posture the cookie-write awaits do not take.
 - **Why it's built this way**: Blazor Server's split lifecycle breaks the naive "read a token from storage" store, which would either fail during prerender (no JS) or leak the refresh token to script if it used `localStorage`. Branching on `HttpContext` presence and keeping the refresh token cookie-only resolves both. The locked single-flight is the correction of a real concurrency defect in the simpler `??=` version, and it is worth reading as a small case study in why "good enough" atomicity on a circuit is not good enough; the 401 renewal reuses that same single-flight rather than opening a second refresh path, and forces the refresh because only the identity endpoint can tell a locked or revoked account from a transient refusal while the cookie still holds an unexpired token. Surfacing a failed cookie write at login, while tolerating one at logout, puts the failure where the user can still act on it. The 15-second anonymous grace trades a short staleness window for not paying a token round trip on every API call of a signed-out visitor, and it never remembers a transient failure. `SessionEnded` exists so a session that ended on the server does not leave the circuit rendering as signed in; only a definitive answer for a session the circuit actually held raises it, so neither an anonymous visitor nor a transient outage signs anyone out. See [ADR-022](https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html).
-- **Where it's used**: registered scoped as itself by `AddCommonServerTokenStorage()` in the `MMCA.Common.UI.Web` [DependencyInjection](#dependencyinjection-1) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:57`), behind the scoped [ITokenStorageService](#itokenstorageservice), which is [CircuitRoutedTokenStorage](#circuitroutedtokenstorage) (line 58), with [CircuitServicesAccessorHandler](#circuitservicesaccessorhandler) registered as a scoped `CircuitHandler` beside it (line 56); consumer hosts call that method instead of shipping their own copy, and [BlazorWebHostExtensions](#blazorwebhostextensions) calls it for every host built with `AddMmcaBlazorWebHost` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:134`). The same call registers [BrowserOriginHandler](#browseroriginhandler) on the `"APIClient"` pipeline (`AddHttpClient("APIClient").AddBrowserOriginForwarding()`, line 51). [JwtAuthenticationStateProvider](#jwtauthenticationstateprovider) subscribes to `SessionEnded` when the registered storage is session-aware (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:73`, handler `OnSessionEnded` at line 175) to sign the circuit out. Pinned by `ServerTokenStorageServiceTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/ServerTokenStorageServiceTests.cs`, the forced-refresh renewal cases at lines 229, 243 and 258).
+- **Where it's used**: registered scoped as itself by `AddCommonServerTokenStorage()` in the `MMCA.Common.UI.Web` [DependencyInjection](#dependencyinjection-4) (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:57`), behind the scoped [ITokenStorageService](#itokenstorageservice), which is [CircuitRoutedTokenStorage](#circuitroutedtokenstorage) (line 58), with [CircuitServicesAccessorHandler](#circuitservicesaccessorhandler) registered as a scoped `CircuitHandler` beside it (line 56); consumer hosts call that method instead of shipping their own copy, and [BlazorWebHostExtensions](#blazorwebhostextensions) calls it for every host built with `AddMmcaBlazorWebHost` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:134`). The same call registers [BrowserOriginHandler](#browseroriginhandler) on the `"APIClient"` pipeline (`AddHttpClient("APIClient").AddBrowserOriginForwarding()`, line 51). [JwtAuthenticationStateProvider](#jwtauthenticationstateprovider) subscribes to `SessionEnded` when the registered storage is session-aware (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/JwtAuthenticationStateProvider.cs:73`, handler `OnSessionEnded` at line 175) to sign the circuit out. Pinned by `ServerTokenStorageServiceTests` (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Web.Tests/Services/ServerTokenStorageServiceTests.cs`, the forced-refresh renewal cases at lines 229, 243 and 258).
 - **Caveats / not-in-source**: the cookie names, lifetimes, and the `/auth/session/token` and `/auth/session/handoff` endpoints themselves are not in this file; they live in the `MMCA.Common.API` session-cookie plumbing and the same-origin proxy referenced by the doc comment (lines 9-52).
 
 ### CircuitRoutedTokenStorage
