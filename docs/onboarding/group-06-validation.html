@@ -151,13 +151,13 @@
           <p><strong>What this group covers.</strong> This is the framework-level <strong>validation kit</strong> that
           <code>MMCA.Common.Application</code> ships so every module validates input the same way. It has four parts:
           (1) a set of composable <strong>FluentValidation rule sets</strong>, ten general-purpose ones in
-          <code>CommonValidationRules.cs</code> (<a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>RequiredStringRules&lt;T&gt;</code></a>,
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>OptionalStringRules&lt;T&gt;</code></a>, <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>EmailRules&lt;T&gt;</code></a>,
-          <a href="#absoluteurlrulest"><code>AbsoluteUrlRules&lt;T&gt;</code></a>, <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>PositiveIntRules&lt;T&gt;</code></a>,
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>PositiveDecimalRules&lt;T&gt;</code></a>, <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>NonNegativeIntRules&lt;T&gt;</code></a>,
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>RequiredIdRules&lt;T, TId&gt;</code></a>,
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>OptionalPositiveIdRules&lt;T, TId&gt;</code></a>,
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a>) plus the
+          <code>CommonValidationRules.cs</code> (<a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>RequiredStringRules&lt;T&gt;</code></a>,
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>OptionalStringRules&lt;T&gt;</code></a>, <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>EmailRules&lt;T&gt;</code></a>,
+          <a href="#absoluteurlrulest"><code>AbsoluteUrlRules&lt;T&gt;</code></a>, <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>PositiveIntRules&lt;T&gt;</code></a>,
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>PositiveDecimalRules&lt;T&gt;</code></a>, <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>NonNegativeIntRules&lt;T&gt;</code></a>,
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>RequiredIdRules&lt;T, TId&gt;</code></a>,
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>OptionalPositiveIdRules&lt;T, TId&gt;</code></a>,
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a>) plus the
           six address-field rules (<a href="#addressline1rulest-addressline2rulest-cityrulest-countryrulest"><code>AddressLine1Rules&lt;T&gt;</code></a>,
           <a href="#addressline1rulest-addressline2rulest-cityrulest-countryrulest"><code>AddressLine2Rules&lt;T&gt;</code></a>, <a href="#addressline1rulest-addressline2rulest-cityrulest-countryrulest"><code>CityRules&lt;T&gt;</code></a>,
           <a href="#staterulest"><code>StateRules&lt;T&gt;</code></a>, <a href="#zipcoderulest"><code>ZipCodeRules&lt;T&gt;</code></a>,
@@ -185,8 +185,10 @@
           cross-cutting stage of the CQRS pipeline
           (<a href="00-primer.html#2-architectural-styles-this-codebase-commits-to">primer §2</a>), governed by
           <a href="https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html" target="_blank" rel="noopener">ADR-014</a>. The shipped command
-          chain runs FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; <strong>Validating</strong> -&gt; Timeout -&gt;
-          Transactional -&gt; handler, and the query chain is the same minus the transaction. Two decorators feed
+          chain runs ViewAs -&gt; FeatureGate -&gt; Authorization -&gt; Logging -&gt; Caching -&gt; <strong>Validating</strong> -&gt; Timeout -&gt;
+          Transactional -&gt; handler, and the query chain is the same minus the ViewAs stage and the transaction;
+          the Caching stage is present only in a host that opts into query caching<span class="cite"><span>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:172-193</code>)</span></span>. Two decorators feed
           on this chapter&#39;s types: <a href="group-05-cqrs-pipeline.html#validatingcommanddecoratortcommand-tresult"><code>ValidatingCommandDecorator&lt;TCommand, TResult&gt;</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidatingCommandDecorator.cs:33</code>)</span></span>
           and <a href="group-05-cqrs-pipeline.html#validatingquerydecoratortquery-tresult"><code>ValidatingQueryDecorator&lt;TQuery, TResult&gt;</code></a><span class="cite"><span>
@@ -256,16 +258,16 @@
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs</code> is a tiny
           <code>AbstractValidator&lt;T&gt;</code> generic over the <em>parent</em> type, taking an <code>Expression&lt;Func&lt;T, ...&gt;&gt;</code> selector
           in its constructor and declaring its rules in an expression-bodied constructor. Because they are
-          generic-plus-selector, the same <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>EmailRules&lt;T&gt;</code></a><span class="cite"><span>
+          generic-plus-selector, the same <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>EmailRules&lt;T&gt;</code></a><span class="cite"><span>
           (<code>CommonValidationRules.cs:115</code>)</span></span> validates a value object, a request DTO, or a command; a module
           composes it with FluentValidation&#39;s <code>Include(...)</code> instead of rewriting &quot;non-empty, valid format, max
           length&quot; each time. The bounds are parameters, never literals in the rule: the framework&#39;s own
           registration validator passes its <code>EmailMaxLength</code> constant into <code>EmailRules&lt;RegisterRequest&gt;</code> and pairs it with
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a> and two
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>RequiredStringRules&lt;T&gt;</code></a>
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a> and two
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>RequiredStringRules&lt;T&gt;</code></a>
           (<span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/RegisterRequestValidator.cs:31-34</code></span></span>,
           the constant at <span class="cite"><span><code>:23</code></span></span>).
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a>
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a>
           takes its bounds from <code>PasswordComplexity</code> rather than from the caller: <code>MinimumLength</code> (8) and
           <code>MaximumLength</code> (128) (<span class="cite"><span><code>CommonValidationRules.cs:263-264</code></span></span>, the constants at
           <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/PasswordComplexity.cs:21</code></span></span>, <span class="cite"><span><code>:24</code></span></span>), plus four
@@ -278,7 +280,8 @@
           <code>[Rubric §1, SOLID]</code> (one rule set, one responsibility; the composite assembles rather than
           duplicates) and <code>[Rubric §15, Best Practices and Code Quality]</code> (no copy-pasted limits or messages)
           are what the whole file is optimizing for.</p>
-          <p><strong>One field, one error code.</strong> Every rule class takes an optional trailing <code>errorCode</code>, and
+          <p><strong>One field, one error code.</strong> Every rule class in <code>CommonValidationRules.cs</code> takes an optional
+          trailing <code>errorCode</code>, and
           <a href="#optionalerrorcodeextensions"><code>OptionalErrorCodeExtensions.WithOptionalErrorCode</code></a>
           (<span class="cite"><span><code>CommonValidationRules.cs:22</code></span></span>, the method at <span class="cite"><span><code>:65-67</code></span></span>) is the internal helper that applies it:
           it returns the rule unchanged when the code is <code>null</code>, so every existing call site that omits it
@@ -291,16 +294,16 @@
           <code>WithRuleCode</code> at <span class="cite"><span><code>:35-37</code></span></span>); a class given both an <code>errorCode</code> and a <code>codePrefix</code> throws an
           <code>ArgumentException</code> (<code>EnsureOneCodeShape</code> at <span class="cite"><span><code>:46-54</code></span></span>). This is what lets modules subclass a framework rule instead of
           bypassing it: ADC&#39;s <code>SessionEventIdRules&lt;T&gt;</code> derives from
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>RequiredIdRules&lt;T, TId&gt;</code></a> and passes <code>&quot;Session.EventId.Required&quot;</code><span class="cite"><span>
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>RequiredIdRules&lt;T, TId&gt;</code></a> and passes <code>&quot;Session.EventId.Required&quot;</code><span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/Validation/SessionValidationRules.cs:24-29</code>)</span></span>,
           and Store&#39;s <code>ProductCategoryIdRules&lt;T&gt;</code> derives from
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>OptionalPositiveIdRules&lt;T, TId&gt;</code></a> with
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>OptionalPositiveIdRules&lt;T, TId&gt;</code></a> with
           <code>&quot;Product.CategoryId.Invalid&quot;</code><span class="cite"><span>
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Products/Validation/ProductValidationRules.cs:47-51</code>)</span></span>.
           The two id rules also encode a deliberate difference in what &quot;missing&quot; means:
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>RequiredIdRules&lt;T, TId&gt;</code></a> uses <code>NotEmpty</code>, which rejects both <code>0</code> for an
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>RequiredIdRules&lt;T, TId&gt;</code></a> uses <code>NotEmpty</code>, which rejects both <code>0</code> for an
           integer key and <code>Guid.Empty</code> for a GUID key (<span class="cite"><span><code>CommonValidationRules.cs:219-224</code></span></span>, the
-          remarks at <span class="cite"><span><code>:210-216</code></span></span>), while <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>OptionalPositiveIdRules&lt;T, TId&gt;</code></a> uses
+          remarks at <span class="cite"><span><code>:210-216</code></span></span>), while <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>OptionalPositiveIdRules&lt;T, TId&gt;</code></a> uses
           <code>GreaterThan(default(TId))</code> on a nullable and relies on FluentValidation skipping a comparison rule
           when the property is <code>null</code>, so &quot;positive when provided&quot; needs no <code>When</code> clause and no per-pass
           recompiled selector (<span class="cite"><span><code>CommonValidationRules.cs:238-243</code></span></span>, the remarks at <span class="cite"><span><code>:231-235</code></span></span>).</p>
@@ -318,11 +321,11 @@
           fields are optional<span class="cite"><span> (<code>CommonInvariants.cs:364</code>)</span></span>. ADC applies it to every stored external link:
           sponsor logo, website, and LinkedIn URLs<span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sponsors/Validation/SponsorValidationRules.cs:35</code>,
-          <code>:64</code>, <code>:82</code>)</span></span>, speaker LinkedIn and GitHub URLs<span class="cite"><span>
+          <code>:65</code>, <code>:83</code>)</span></span>, speaker LinkedIn and GitHub URLs<span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/Validation/SpeakerValidationRules.cs:80</code>,
-          <code>:84</code>)</span></span>, and the event sponsorship-packet and ticketing URLs<span class="cite"><span>
+          <code>:99</code>)</span></span>, and the event sponsorship-packet and ticketing URLs<span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Events/Validation/EventValidationRules.cs:143</code>,
-          <code>:105</code>)</span></span>. <code>[Rubric §11, Security]</code> assesses whether untrusted input is constrained at the boundary
+          <code>:163</code>)</span></span>. <code>[Rubric §11, Security]</code> assesses whether untrusted input is constrained at the boundary
           before it reaches a rendering surface; this rule is where that happens for URLs.</p>
           <p><strong>The address family, a worked example of composition.</strong> The six rules in
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/AddressValidationRules.cs</code> follow the
@@ -355,7 +358,7 @@
           by an app that takes United States addresses, on top of the length rules every address gets from the
           plain <a href="#addressvalidator"><code>AddressValidator</code></a> and under whatever country condition the app applies<span class="cite"><span>
           (<code>UsAddressValidationRules.cs:12-14</code>)</span></span>. There is no US city rule: a required city is a plain
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>RequiredStringRules&lt;T&gt;</code></a>,
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>RequiredStringRules&lt;T&gt;</code></a>,
           which also bounds the length<span class="cite"><span> (<code>UsAddressValidationRules.cs:14-15</code>)</span></span>. <a href="#usstaterulest"><code>UsStateRules&lt;T&gt;</code></a><span class="cite"><span>
           (<code>UsAddressValidationRules.cs:18</code>)</span></span> requires the state and then checks it with
           <code>Must(UsPostalRegions.IsKnownCode)</code><span class="cite"><span> (<code>UsAddressValidationRules.cs:25</code>)</span></span>, and
@@ -390,10 +393,10 @@
           reflective and lives in the module scan: <code>ScanModuleApplicationServices</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:49</code>)</span></span> first calls
           FluentValidation&#39;s <code>AddValidatorsFromAssembly</code> to pick up every hand-written validator by convention<span class="cite"><span>
-          (<code>DependencyInjection.ModuleScanning.cs:83</code>)</span></span>, then walks the assembly for types implementing
+          (<code>DependencyInjection.ModuleScanning.cs:84</code>)</span></span>, then walks the assembly for types implementing
           <code>ICommandWithRequest&lt;&gt;</code>, constructs the closed <code>CommandRequestValidator&lt;TCommand, TRequest&gt;</code>, and
           registers it as <code>IValidator&lt;TCommand&gt;</code> with <strong><code>TryAddTransient</code></strong>, so an explicitly authored command
-          validator always wins<span class="cite"><span> (<code>DependencyInjection.ModuleScanning.cs:85-100</code>)</span></span>. Common&#39;s own validators are registered
+          validator always wins<span class="cite"><span> (<code>DependencyInjection.ModuleScanning.cs:86-102</code>)</span></span>. Common&#39;s own validators are registered
           separately in <code>AddApplication</code> via <code>AddValidatorsFromAssemblyContaining&lt;ClassReference&gt;()</code>, because
           the per-module scan only sees the module&#39;s own assembly<span class="cite"><span> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:69-72</code>)</span></span>; that call
           is what puts <a href="#addressvalidator"><code>AddressValidator</code></a> in the container. For a command the reflective
@@ -412,18 +415,21 @@
           <a href="group-08-auth.html#icurrentuserservice"><code>ICurrentUserService</code></a>, returning
           <code>Result&lt;UserIdentifierType&gt;</code> and defaulting to <code>ErrorType.Forbidden</code> with the shared
           <code>&quot;Access denied.&quot;</code> message<span class="cite"><span> (<code>CurrentUserServiceExtensions.cs:12</code>, <code>:35-46</code>)</span></span>. The error <em>code</em> stays a
-          parameter because it names the module, which the framework cannot know. ADC&#39;s Engagement handlers use
-          it as their first statement (<code>&quot;CheckIns.Forbidden&quot;</code> in the five check-in handlers, for example
+          parameter because it names the module, which the framework cannot know. ADC&#39;s Engagement module uses
+          it as the opening guard of its per-user operations (<code>&quot;CheckIns.Forbidden&quot;</code> in the seven check-in and
+          badge handlers, for example
           <span class="cite"><span><code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/CheckIns/UseCases/CheckInAttendee/CheckInAttendeeHandler.cs:36</code></span></span>,
-          and <code>&quot;Points.Forbidden&quot;</code> in the two points handlers, for example
-          <span class="cite"><span><code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Points/UseCases/GetMyPoints/GetMyPointsHandler.cs:41</code></span></span>).
+          <code>&quot;Points.Forbidden&quot;</code> in the two points handlers, for example
+          <span class="cite"><span><code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Points/UseCases/GetMyPoints/GetMyPointsHandler.cs:41</code></span></span>,
+          <code>&quot;Ticket.Forbidden&quot;</code> in the two ticket handlers, and <code>&quot;LivePolls.Forbidden&quot;</code> and
+          <code>&quot;SessionQuestions.Forbidden&quot;</code> in two controllers).
           Adopting it moved those codes out of the modules and into framework arguments, which is visible in
           governance: ADC&#39;s error-catalog fitness test records lowering its scanned-code floor from 66 to 57
           when those codes stopped being module literals the scanner could see<span class="cite"><span>
           (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/ErrorCatalogTests.cs:120-128</code>)</span></span>,
           and raising it again as later MMCA.Common scans learned to read framework code arguments back, to
-          the current floor of 238<span class="cite"><span>
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/ErrorCatalogTests.cs:131-144</code>, <code>:134</code>)</span></span>. That is
+          the current floor of 271
+          (<span class="cite"><span><code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/ErrorCatalogTests.cs:131-158</code></span></span>, the constant at <span class="cite"><span><code>:160</code></span></span>). That is
           <code>[Rubric §34, Architecture Governance and Documentation]</code> at work: a shared abstraction is not
           adopted until the tests that measure the codebase are updated to match.</p>
           <p><strong>End to end, concretely.</strong> A request arrives at a controller or endpoint, is mapped to a command, and
@@ -431,8 +437,8 @@
           the container holds: hand-written ones found by the assembly scan, plus the auto-registered
           <code>CommandRequestValidator</code> that forwards to the request&#39;s validators. Those validators run the composed
           rule sets: ADC&#39;s session rules, for instance, derive <code>SessionTitleRules&lt;T&gt;</code> from
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>RequiredStringRules&lt;T&gt;</code></a> and <code>SessionEventIdRules&lt;T&gt;</code> from
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>RequiredIdRules&lt;T, TId&gt;</code></a><span class="cite"><span>
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>RequiredStringRules&lt;T&gt;</code></a> and <code>SessionEventIdRules&lt;T&gt;</code> from
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>RequiredIdRules&lt;T, TId&gt;</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Sessions/Validation/SessionValidationRules.cs:13-14</code>,
           <code>:24-25</code>)</span></span>. If every validator passes, the Timeout and Transactional
           decorators run and the handler executes inside a transaction. If any fails, the gate&#39;s
@@ -451,14 +457,14 @@
           </blockquote>
           <ul>
           <li><p><strong>What it is</strong>: a three-member internal helper that lets every reusable rule fragment in
-          <code>CommonValidationRules.cs</code> and <code>UsAddressValidationRules.cs</code> accept an <em>optional</em> machine-readable
+          <code>CommonValidationRules.cs</code>, <code>AddressValidationRules.cs</code> and <code>UsAddressValidationRules.cs</code> accept an <em>optional</em> machine-readable
           error code without any of them branching on it. It supports two code shapes: one <code>errorCode</code> for
           every rule of a field, or a <code>codePrefix</code> that gives each rule its own <code>{codePrefix}.{Rule}</code> code.
           Given neither, it hands the rule straight back untouched.</p>
           </li>
           <li><p><strong>Depends on</strong>: FluentValidation&#39;s <code>IRuleBuilderOptions&lt;T, TProperty&gt;</code> (NuGet, imported at
           <span class="cite"><span><code>CommonValidationRules.cs:3</code></span></span>). No first-party dependencies: this is the lowest primitive in the
-          validation kit. Every rule class in the same assembly&#39;s two rule files calls it, and its output feeds
+          validation kit. Every rule class in the same assembly&#39;s three rule files calls it, and its output feeds
           <a href="#validationfailureextensions"><code>ValidationFailureExtensions</code></a>, which copies the failure&#39;s
           <code>ErrorCode</code> onto the domain <a href="group-01-result-error-handling.html#error"><code>Error</code></a>.</p>
           </li>
@@ -503,19 +509,20 @@
           </li>
           <li><p><strong>Why it&#39;s built this way</strong>: the alternative (an <code>if</code> inside each rule constructor) would have
           repeated the null check and the prefix formatting in every fragment. Making the resolution an
-          extension keeps every rule chain a single fluent expression while giving both files a uniform code
+          extension keeps every rule chain a single fluent expression while giving all three rule files a uniform code
           behavior, and the guard makes the invalid combination fail at construction rather than at the first
           failed validation.</p>
           </li>
           <li><p><strong>Where it&#39;s used</strong>: only inside <code>MMCA.Common.Application</code>. <code>WithOptionalErrorCode</code> directly in the
           single-code fragments<span class="cite"><span> (<code>CommonValidationRules.cs:96</code>, <code>:181</code>, <code>:192</code>, <code>:203</code>, <code>:224</code>, <code>:243</code>)</span></span>;
           <code>WithRuleCode</code> in the prefix-capable ones<span class="cite"><span> (<code>:83-84</code>, <code>:133</code>, <code>:135</code>, <code>:165-166</code>, <code>:262-268</code>)</span></span> and in
-          the two US address fragments, which pass <code>null</code> for the single code<span class="cite"><span>
-          (<code>UsAddressValidationRules.cs:24-25</code>, <code>:39-40</code>)</span></span>; <code>EnsureOneCodeShape</code> at the top of the four
+          the address and US address fragments, which pass <code>null</code> for the single code<span class="cite"><span>
+          (<code>AddressValidationRules.cs:41-42</code>, <code>:55</code>, <code>:68</code>, <code>:81</code>, <code>:94</code>, <code>:107</code>;
+          <code>UsAddressValidationRules.cs:24-25</code>, <code>:39-40</code>)</span></span>; <code>EnsureOneCodeShape</code> at the top of the four
           constructors that take both parameters<span class="cite"><span> (<code>CommonValidationRules.cs:81</code>, <code>:126</code>, <code>:163</code>, <code>:260</code>)</span></span>.</p>
           </li>
           </ul>
-          <h3 id="requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest">RequiredStringRules&lt;T&gt;, OptionalStringRules&lt;T&gt;, EmailRules&lt;T&gt;, PositiveIntRules&lt;T&gt;, PositiveDecimalRules&lt;T&gt;, NonNegativeIntRules&lt;T&gt;, RequiredIdRules&lt;T, TId&gt;, OptionalPositiveIdRules&lt;T, TId&gt;, PasswordRules&lt;T&gt;, StrongPasswordRules&lt;T&gt;</h3>
+          <h3 id="requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest">RequiredStringRules&lt;T&gt;, OptionalStringRules&lt;T&gt;, EmailRules&lt;T&gt;, PositiveIntRules&lt;T&gt;, PositiveDecimalRules&lt;T&gt;, NonNegativeIntRules&lt;T&gt;, RequiredIdRules&lt;T, TId&gt;, OptionalPositiveIdRules&lt;T, TId&gt;, StrongPasswordRules&lt;T&gt;</h3>
           <blockquote>
           <p>MMCA.Common.Application · <code>MMCA.Common.Application.Validation</code> · <code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs</code> · Levels 0 to 4 · classes (<code>AbstractValidator&lt;T&gt;</code> subclasses)</p>
           </blockquote>
@@ -663,14 +670,14 @@
           fixed strings, not parameterized by a field name. Nothing is inline: the band comes from
           <code>PasswordComplexity.MinimumLength</code> (8) and <code>MaximumLength</code> (128)<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/PasswordComplexity.cs:21</code>, <code>:24</code>)</span></span>, interpolated
-          into the length messages under the invariant culture<span class="cite"><span> (<code>:255-256</code>)</span></span>, and its four <code>Matches(...)</code>
+          into the length messages under the invariant culture<span class="cite"><span> (<code>:263-264</code>)</span></span>, and its four <code>Matches(...)</code>
           calls pass the <code>Uppercase</code>, <code>Lowercase</code>, <code>Digit</code> and <code>SpecialCharacter</code> regex properties<span class="cite"><span>
-          (<code>:257-260</code>)</span></span>. Those are <code>[GeneratedRegex]</code> members over the Unicode classes <code>\p{Lu}</code>,
+          (<code>:265-268</code>)</span></span>. Those are <code>[GeneratedRegex]</code> members over the Unicode classes <code>\p{Lu}</code>,
           <code>\p{Ll}</code>, <code>\p{Nd}</code> and <code>[^\p{L}\p{Nd}]</code>, each with a 1000 ms match timeout<span class="cite"><span>
           (<code>PasswordComplexity.cs:27-42</code>)</span></span>, so an accented or CJK letter counts as a letter, never as the
           special character. Under a prefix the seven rules answer as <code>{codePrefix}.Required</code>, <code>.MinLength</code>,
-          <code>.MaxLength</code>, <code>.Uppercase</code>, <code>.Lowercase</code>, <code>.Digit</code> and <code>.SpecialCharacter</code><span class="cite"><span> (<code>:243-245</code>)</span></span>. The doc
-          comment<span class="cite"><span> (<code>:241-242</code>)</span></span> states why the policy is read rather than restated: <code>PasswordComplexity</code> is
+          <code>.MaxLength</code>, <code>.Uppercase</code>, <code>.Lowercase</code>, <code>.Digit</code> and <code>.SpecialCharacter</code><span class="cite"><span> (<code>:251-253</code>)</span></span>. The doc
+          comment<span class="cite"><span> (<code>:249-250</code>)</span></span> states why the policy is read rather than restated: <code>PasswordComplexity</code> is
           the one definition the client form attribute
           <a href="group-15-common-ui-framework.html#passwordcomplexityattribute"><code>PasswordComplexityAttribute</code></a> also
           evaluates, so server and client cannot disagree, and <code>PasswordRuleParityTests</code><span class="cite"><span>
@@ -709,9 +716,10 @@
           Whichever validator wins, it is invoked by
           <a href="group-05-cqrs-pipeline.html#validatingcommanddecoratortcommand-tresult"><code>ValidatingCommandDecorator&lt;TCommand, TResult&gt;</code></a>
           before the handler runs. Behavior is pinned by <code>CommonValidationRulesTests</code> in
-          <a href="group-29-testing-infrastructure.html#per-project-test-rollup">group-27</a>, which exercises the
-          message, the optional-code path and the per-rule prefix codes<span class="cite"><span>
-          (<code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Validation/CommonValidationRulesTests.cs:383-448</code>)</span></span>.</p>
+          <a href="group-29-testing-infrastructure.html#per-project-test-rollup">group-29</a>, which exercises the
+          message, the optional-code path and the per-rule prefix codes
+          (<span class="cite"><span><code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Validation/CommonValidationRulesTests.cs:380-461</code></span></span>
+          for the per-rule prefix codes, <span class="cite"><span><code>:520-604</code></span></span> for the optional-code path).</p>
           </li>
           </ul>
           <h3 id="commandrequestvalidatortcommand-trequest">CommandRequestValidator&lt;TCommand, TRequest&gt;</h3>
@@ -742,10 +750,10 @@
           request&#39;s registered validators.</p>
           </li>
           <li><p><strong>Walkthrough</strong>: the class is sealed and constrained <code>where TCommand : ICommandWithRequest&lt;TRequest&gt;</code><span class="cite"><span>
-          (<code>:30-31</code>)</span></span>, which is what makes the <code>c.Request</code> selector compile. The constructor<span class="cite"><span> (<code>:33-41</code>)</span></span> receives
+          (<code>:34-35</code>)</span></span>, which is what makes the <code>c.Request</code> selector compile. The constructor<span class="cite"><span> (<code>:37-45</code>)</span></span> receives
           <code>IEnumerable&lt;IValidator&lt;TRequest&gt;&gt;</code> by DI, null-guards it with <code>ArgumentNullException.ThrowIfNull</code><span class="cite"><span>
-          (<code>:35</code>)</span></span>, then iterates <code>requestValidators.DistinctBy(v =&gt; v.GetType())</code><span class="cite"><span> (<code>:37</code>)</span></span> and calls
-          <code>RuleFor(c =&gt; c.Request).SetValidator(validator)</code> once per surviving validator<span class="cite"><span> (<code>:39</code>)</span></span>. Three
+          (<code>:39</code>)</span></span>, then iterates <code>requestValidators.DistinctBy(v =&gt; v.GetType())</code><span class="cite"><span> (<code>:41</code>)</span></span> and calls
+          <code>RuleFor(c =&gt; c.Request).SetValidator(validator)</code> once per surviving validator<span class="cite"><span> (<code>:43</code>)</span></span>. Three
           behaviors follow from those five lines, each documented on the class:</p>
           <ul>
           <li><strong>Every</strong> registered validator for the request runs, not just the first<span class="cite"><span> (<code>:11-17</code>)</span></span>. That matches the
@@ -765,10 +773,10 @@
           convention never blocks a bespoke case. Two registration paths exist, both using <code>TryAddTransient</code>:
           the reflection scan in <code>ScanModuleApplicationServices</code> walks the module assembly for commands
           implementing <code>ICommandWithRequest&lt;&gt;</code>, builds the closed generic and registers it
-          (<span class="cite"><span><code>DependencyInjection.ModuleScanning.cs:88-102</code></span></span>, <code>TryAddTransient</code> at <span class="cite"><span><code>:134</code></span></span>) after
+          (<span class="cite"><span><code>DependencyInjection.ModuleScanning.cs:88-102</code></span></span>, <code>TryAddTransient</code> at <span class="cite"><span><code>:101</code></span></span>) after
           <code>services.AddValidatorsFromAssembly(moduleAssembly)</code> has already picked up every hand-written
-          validator<span class="cite"><span> (<code>:117</code>)</span></span>; and the explicit helper <code>AddCommandRequestValidator&lt;TCommand, TRequest&gt;()</code><span class="cite"><span>
-          (<code>DependencyInjection.Crud.cs:220-224</code>)</span></span> does the same thing for one pair, which is how the generic
+          validator<span class="cite"><span> (<code>:84</code>)</span></span>; and the explicit helper <code>AddCommandRequestValidator&lt;TCommand, TRequest&gt;()</code><span class="cite"><span>
+          (<code>DependencyInjection.Crud.cs:220-226</code>)</span></span> does the same thing for one pair, which is how the generic
           update registration helpers wire their commands<span class="cite"><span> (<code>:94</code>, <code>:150</code>, <code>:199</code>)</span></span>. Because the
           explicit <code>IValidator&lt;TCommand&gt;</code> is registered first, it always wins.</p>
           </li>
@@ -776,11 +784,13 @@
           <a href="group-05-cqrs-pipeline.html#validatingcommanddecoratortcommand-tresult"><code>ValidatingCommandDecorator&lt;TCommand, TResult&gt;</code></a>
           injects <code>IEnumerable&lt;IValidator&lt;TCommand&gt;&gt;</code> and materializes it into an array<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidatingCommandDecorator.cs:35</code>,
-          <code>:36</code>)</span></span>, skips validation entirely when the array is empty<span class="cite"><span> (<code>:64</code>)</span></span>, and otherwise runs every validator
-          in turn<span class="cite"><span> (<code>:73</code>)</span></span>, accumulating failures through
-          <a href="#validationfailureextensions"><code>ValidationFailureExtensions.ToErrors</code></a><span class="cite"><span> (<code>:82</code>)</span></span>. Covered by
+          <code>:38</code>)</span></span>, skips validation entirely when the array is empty<span class="cite"><span> (<code>:43</code>)</span></span>, and otherwise hands the array to
+          the shared <code>ValidationGate.ValidateAsync</code><span class="cite"><span> (<code>:48</code>)</span></span>, which runs every validator in turn and accumulates
+          the failures through the internal <code>ToGateErrors</code> of
+          <a href="#validationfailureextensions"><code>ValidationFailureExtensions</code></a><span class="cite"><span>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ValidationGate.cs:31-44</code>)</span></span>. Covered by
           <code>CommandRequestValidatorTests</code> in
-          <a href="group-29-testing-infrastructure.html#per-project-test-rollup">group-27</a>.</p>
+          <a href="group-29-testing-infrastructure.html#per-project-test-rollup">group-29</a>.</p>
           </li>
           </ul>
           <h3 id="usstaterulest">UsStateRules&lt;T&gt;</h3>
@@ -805,16 +815,16 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/ValueObjects/Contact/UsPostalRegions.cs:6-11</code>)</span></span> state it
           lives in Shared so a UI&#39;s state picker and the server&#39;s validation accept exactly the same codes.</p>
           </li>
-          <li><p><strong>Walkthrough</strong>: the constructor<span class="cite"><span> (<code>:33-37</code>)</span></span> is one expression body over a nullable string selector
-          and an optional <code>codePrefix</code>. <code>Cascade(CascadeMode.Stop)</code><span class="cite"><span> (<code>:35</code>)</span></span> stops the chain at the first
-          failure, so an empty state reports only &quot;You must enter a State&quot;<span class="cite"><span> (<code>:36</code>)</span></span> rather than also failing
-          the code check. The second rule is <code>Must(UsPostalRegions.IsKnownCode)</code><span class="cite"><span> (<code>:37</code>)</span></span> with the message
+          <li><p><strong>Walkthrough</strong>: the constructor<span class="cite"><span> (<code>:21-25</code>)</span></span> is one expression body over a nullable string selector
+          and an optional <code>codePrefix</code>. <code>Cascade(CascadeMode.Stop)</code><span class="cite"><span> (<code>:23</code>)</span></span> stops the chain at the first
+          failure, so an empty state reports only &quot;You must enter a State&quot;<span class="cite"><span> (<code>:24</code>)</span></span> rather than also failing
+          the code check. The second rule is <code>Must(UsPostalRegions.IsKnownCode)</code><span class="cite"><span> (<code>:25</code>)</span></span> with the message
           &quot;State must be a two-letter US state, territory or military region code&quot;. <code>IsKnownCode</code> trims the
           value and matches it case-insensitively against a <code>FrozenSet&lt;string&gt;</code> of the codes<span class="cite"><span>
           (<code>UsPostalRegions.cs:34-35</code>, <code>:43</code>)</span></span>, so <code>&quot; ga &quot;</code> passes while the full name <code>&quot;Georgia&quot;</code> does not.
           Like its siblings it takes no single <code>errorCode</code>; with a prefix the two rules answer under
           <code>{codePrefix}.Required</code> and <code>{codePrefix}.Unknown</code> through
-          <a href="#optionalerrorcodeextensions"><code>OptionalErrorCodeExtensions</code></a><span class="cite"><span> (<code>:36-37</code>)</span></span>.</p>
+          <a href="#optionalerrorcodeextensions"><code>OptionalErrorCodeExtensions</code></a><span class="cite"><span> (<code>:24-25</code>)</span></span>.</p>
           </li>
           <li><p><strong>Why it&#39;s built this way</strong>: validating against the same frozen set a picker renders from means a
           client cannot offer a value the server then rejects, and the code list changes in one file.</p>
@@ -842,13 +852,14 @@
           <li><p><strong>Concept introduced</strong>: none new; see <a href="#usstaterulest"><code>UsStateRules&lt;T&gt;</code></a> for the opt-in US
           fragment pattern.</p>
           </li>
-          <li><p><strong>Walkthrough</strong>: the constructor<span class="cite"><span> (<code>:48-52</code>)</span></span> mirrors <code>UsStateRules&lt;T&gt;</code>, including the optional
-          <code>codePrefix</code>: <code>Cascade(CascadeMode.Stop)</code><span class="cite"><span> (<code>:50</code>)</span></span>, then <code>NotEmpty()</code> with &quot;You must enter a Zip
-          Code&quot;<span class="cite"><span> (<code>:51</code>)</span></span>, then <code>Must(UsPostalRegions.IsValidZipCode)</code> with &quot;Zip Code must be 5 digits or ZIP+4
-          (12345-6789)&quot;<span class="cite"><span> (<code>:52</code>)</span></span>. <code>IsValidZipCode</code> trims the value and matches it against a <code>[GeneratedRegex]</code>
-          <code>^\d{5}(-\d{4})?$</code> declared <code>CultureInvariant | ExplicitCapture</code> with a 100 ms match timeout<span class="cite"><span>
-          (<code>UsPostalRegions.cs:66-71</code>)</span></span>. No single <code>errorCode</code>; with a prefix the rules answer under
-          <code>{codePrefix}.Required</code> and <code>{codePrefix}.Invalid</code><span class="cite"><span> (<code>:51-52</code>)</span></span>.</p>
+          <li><p><strong>Walkthrough</strong>: the constructor<span class="cite"><span> (<code>:36-40</code>)</span></span> mirrors <code>UsStateRules&lt;T&gt;</code>, including the optional
+          <code>codePrefix</code>: <code>Cascade(CascadeMode.Stop)</code><span class="cite"><span> (<code>:38</code>)</span></span>, then <code>NotEmpty()</code> with &quot;You must enter a Zip
+          Code&quot;<span class="cite"><span> (<code>:39</code>)</span></span>, then <code>Must(UsPostalRegions.IsValidZipCode)</code> with &quot;Zip Code must be 5 digits or ZIP+4
+          (12345-6789)&quot;<span class="cite"><span> (<code>:40</code>)</span></span>. <code>IsValidZipCode</code> trims the value and matches it against a <code>[GeneratedRegex]</code>
+          <code>^[0-9]{5}(-[0-9]{4})?$</code> declared <code>CultureInvariant | ExplicitCapture</code> with a 100 ms match timeout<span class="cite"><span>
+          (<code>UsPostalRegions.cs:66-71</code>)</span></span>; the class is <code>[0-9]</code> rather than <code>\d</code> on purpose, because .NET&#39;s <code>\d</code>
+          matches every Unicode decimal digit<span class="cite"><span> (<code>UsPostalRegions.cs:69</code>)</span></span>. No single <code>errorCode</code>; with a prefix the rules answer under
+          <code>{codePrefix}.Required</code> and <code>{codePrefix}.Invalid</code><span class="cite"><span> (<code>:39-40</code>)</span></span>.</p>
           </li>
           <li><p><strong>Why it&#39;s built this way</strong>: the pattern lives beside the region codes in Shared rather than inline
           in the rule, so the format check is one definition any layer can call.</p>
@@ -872,12 +883,12 @@
           <li><strong>Depends on</strong>: FluentValidation&#39;s <code>AbstractValidator&lt;T&gt;</code> (NuGet, <a href="00-primer.html#3-the-external-stack-bcl--nuget-external-level-0">primer §3</a>),
           <code>System.Linq.Expressions.Expression&lt;Func&lt;T, string?&gt;&gt;</code> (BCL), and
           <a href="group-02-domain-building-blocks.html#addressinvariants"><code>AddressInvariants</code></a> for the length ceiling
-          (<code>MMCA.Common.Shared.ValueObjects</code>, imported at
+          (<code>MMCA.Common.Shared.ValueObjects.Contact</code>, imported at
           <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/AddressValidationRules.cs:4</code></span></span>). It sits at
           Level 4 purely because of that constant reference: structurally it is the same fragment shape as the
-          Level-0 <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>OptionalStringRules&lt;T&gt;</code></a>.</li>
+          Level-0 <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>OptionalStringRules&lt;T&gt;</code></a>.</li>
           <li><strong>Concept</strong>: the reusable rule-fragment idiom introduced by
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>RequiredStringRules&lt;T&gt;</code></a> and the other
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>RequiredStringRules&lt;T&gt;</code></a> and the other
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs</code> fragments,
           specialised to one address field. <code>[Rubric §1, SOLID]</code> assesses whether each unit has one reason to
           change; this class has exactly one, the state field&#39;s contract, and the number that expresses that
@@ -965,8 +976,8 @@
           <code>T</code> and configured with a selector expression, each pinning its length ceiling to an
           <a href="group-02-domain-building-blocks.html#addressinvariants"><code>AddressInvariants</code></a> constant rather than a
           literal. The remaining two of the six, <a href="#staterulest"><code>StateRules&lt;T&gt;</code></a> and
-          <a href="#zipcoderulest"><code>ZipCodeRules&lt;T&gt;</code></a>, have the identical shape and are covered alongside their
-          composite, <a href="#addressvalidator"><code>AddressValidator</code></a>.</p>
+          <a href="#zipcoderulest"><code>ZipCodeRules&lt;T&gt;</code></a>, have the identical shape and their own entries above; the
+          composite that assembles all six is <a href="#addressvalidator"><code>AddressValidator</code></a>.</p>
           <div class="table-wrap"><table>
           <thead>
           <tr>
@@ -1010,7 +1021,7 @@
           <code>MMCA.Common.Shared.ValueObjects.Contact</code> (imported at <span class="cite"><span><code>AddressValidationRules.cs:4</code></span></span>), FluentValidation, and
           <code>System.Globalization</code> / <code>System.Linq.Expressions</code> from the BCL<span class="cite"><span> (<code>:1-2</code>)</span></span>. They share the <em>shape</em> of
           the Level 0 fragments in
-          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest">CommonValidationRules</a>
+          <a href="#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest">CommonValidationRules</a>
           but not an inheritance chain, and they sit at Level 4 precisely because they reference the invariant
           constants instead of taking <code>maxLength</code> as an argument.</p>
           </li>
@@ -1056,7 +1067,7 @@
           <a href="#addressvalidator"><code>AddressValidator</code></a>, which includes each of them bound to the corresponding
           <code>Address</code> property with an <code>Address.{Field}</code> prefix<span class="cite"><span> (<code>AddressValidationRules.cs:20-22</code>, <code>:25</code>)</span></span>. They
           are covered directly by <code>AddressValidationRulesTests</code> in
-          <a href="group-29-testing-infrastructure.html#per-project-test-rollup">group-27</a>
+          <a href="group-29-testing-infrastructure.html#per-project-test-rollup">group-29</a>
           (<span class="cite"><span><code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Validation/AddressValidationRulesTests.cs:20</code></span></span>,
           <span class="cite"><span><code>:44</code></span></span> for the prefixed <code>Address.AddressLine1.Required</code> and <code>.MaxLength</code> codes, <span class="cite"><span><code>:55</code></span></span> for the
           unprefixed default <code>NotEmptyValidator</code> code, <span class="cite"><span><code>:82</code></span></span> for the over-length theory, <span class="cite"><span><code>:106</code></span></span>).</p>
@@ -1157,7 +1168,7 @@
           <a href="group-02-domain-building-blocks.html#commoninvariants"><code>CommonInvariants</code></a> from
           <code>MMCA.Common.Domain.Invariants</code> (imported at
           <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:4</code></span></span>), which is
-          what puts this fragment at Level 6 while its file-mates sit at Level 0.</li>
+          what puts this fragment at Level 6 while its file-mates sit at Levels 0 to 4.</li>
           <li><strong>Concept introduced, delegating a validator predicate to the domain invariant.</strong>
           <code>[Rubric §11, Security]</code> assesses whether untrusted input is constrained before it reaches a sink.
           The rule&#39;s own doc comment states the threat plainly<span class="cite"><span> (<code>CommonValidationRules.cs:151-157</code>)</span></span>: a
@@ -1177,26 +1188,26 @@
           <li>The constructor<span class="cite"><span> (<code>CommonValidationRules.cs:161-167</code>)</span></span> takes
           <code>(Expression&lt;Func&lt;T, string?&gt;&gt; selector, string fieldName, int maxLength, string? errorCode = null, string? codePrefix = null)</code>.
           Its first statement, <code>OptionalErrorCodeExtensions.EnsureOneCodeShape(errorCode, codePrefix)</code><span class="cite"><span>
-          (<code>:155</code>)</span></span>, throws an <code>ArgumentException</code> when both are supplied, because the two describe different
+          (<code>:163</code>)</span></span>, throws an <code>ArgumentException</code> when both are supplied, because the two describe different
           code shapes and accepting both would silently drop one<span class="cite"><span> (<code>CommonValidationRules.cs:46-54</code>)</span></span>.</li>
           <li>It then builds a single chain: <code>MaximumLength(maxLength)</code> with the interpolated
           &quot;{fieldName} cannot be longer than {maxLength} characters&quot; message, then <code>.Must(BeAnAbsoluteHttpUrl)</code>
           with &quot;{fieldName} must be an absolute http or https URL&quot;. Each rule ends in
-          <code>.WithRuleCode(errorCode, codePrefix, ruleName)</code> with <code>&quot;MaxLength&quot;</code><span class="cite"><span> (<code>:157</code>)</span></span> and <code>&quot;Invalid&quot;</code><span class="cite"><span>
-          (<code>:158</code>)</span></span>. <code>WithRuleCode</code><span class="cite"><span> (<code>CommonValidationRules.cs:35-37</code>)</span></span> applies <code>{codePrefix}.{ruleName}</code> when a
+          <code>.WithRuleCode(errorCode, codePrefix, ruleName)</code> with <code>&quot;MaxLength&quot;</code><span class="cite"><span> (<code>:165</code>)</span></span> and <code>&quot;Invalid&quot;</code><span class="cite"><span>
+          (<code>:166</code>)</span></span>. <code>WithRuleCode</code><span class="cite"><span> (<code>CommonValidationRules.cs:35-37</code>)</span></span> applies <code>{codePrefix}.{ruleName}</code> when a
           prefix is given and otherwise falls through to <code>WithOptionalErrorCode</code>, which returns the rule
           untouched when the code is <code>null</code><span class="cite"><span> (<code>CommonValidationRules.cs:65-67</code>)</span></span>, so a caller that supplies
           neither keeps FluentValidation&#39;s default per-rule code.</li>
           <li>The length message uses <code>string.Create(CultureInfo.InvariantCulture, ...)</code> while the scheme message
           is a plain interpolation: the first embeds a number and so pins the culture, the second embeds only
           the field name.</li>
-          <li><code>BeAnAbsoluteHttpUrl</code><span class="cite"><span> (<code>:161-162</code>)</span></span> is a <code>private static</code> predicate that calls
+          <li><code>BeAnAbsoluteHttpUrl</code><span class="cite"><span> (<code>:169-170</code>)</span></span> is a <code>private static</code> predicate that calls
           <code>CommonInvariants.EnsureUrlIsWellFormed(url, &quot;Url.Invalid&quot;, &quot;Url.Invalid&quot;, nameof(AbsoluteUrlRules&lt;&gt;), &quot;url&quot;)</code>
           and returns <code>.IsSuccess</code>. Two details are worth reading twice. First, the invariant returns a
           <a href="group-01-result-error-handling.html#result"><code>Result</code></a> and this call site discards everything except
           the boolean: the code, message, source, and target passed in are the invariant&#39;s own error shape,
           <strong>not</strong> what the user sees. The message the field actually reports is the FluentValidation
-          <code>WithMessage</code> text on <span class="cite"><span><code>:158</code></span></span>, and the code is whatever <code>errorCode</code> or <code>codePrefix</code> the caller
+          <code>WithMessage</code> text on <span class="cite"><span><code>:166</code></span></span>, and the code is whatever <code>errorCode</code> or <code>codePrefix</code> the caller
           supplied. Second,
           <code>nameof(AbsoluteUrlRules&lt;&gt;)</code> uses the unbound generic form and evaluates to the plain string
           <code>&quot;AbsoluteUrlRules&quot;</code>.</li>
@@ -1232,8 +1243,8 @@
           the sponsor LinkedIn rule<span class="cite"><span> (<code>:83</code>)</span></span>,
           <a href="group-18-conference-application.html#speakerlinkedinurlrulest"><code>SpeakerLinkedInUrlRules&lt;T&gt;</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/Validation/SpeakerValidationRules.cs:80</code>)</span></span>,
-          <a href="group-18-conference-application.html#speakergithuburlrulest"><code>SpeakerGitHubUrlRules&lt;T&gt;</code></a><span class="cite"><span> (<code>:85</code>)</span></span> and
-          the speaker website rule<span class="cite"><span> (<code>:104</code>)</span></span>,
+          <a href="group-18-conference-application.html#speakergithuburlrulest"><code>SpeakerGitHubUrlRules&lt;T&gt;</code></a><span class="cite"><span> (<code>:99</code>)</span></span> and
+          the speaker website rule<span class="cite"><span> (<code>:118</code>)</span></span>,
           <a href="group-18-conference-application.html#activityvenueurlrulest"><code>ActivityVenueUrlRules&lt;T&gt;</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Activities/Validation/ActivityValidationRules.cs:71</code>)</span></span>,
           the event venue-map rule<span class="cite"><span>
@@ -1247,9 +1258,9 @@
           a <code>codePrefix</code>. Direct coverage lives in
           <a href="group-29-testing-infrastructure.html#per-project-test-rollup"><code>CommonValidationRulesTests</code></a>
           (<span class="cite"><span><code>MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Validation/CommonValidationRulesTests.cs:612</code></span></span>
-          for the passing shapes, <span class="cite"><span><code>:600</code></span></span> for rejected schemes, <span class="cite"><span><code>:612</code></span></span> for the length bound, <span class="cite"><span><code>:529</code></span></span> for the
-          supplied-error-code path, and <span class="cite"><span><code>:419</code></span></span> for the prefixed <code>Sponsor.LogoUrl.MaxLength</code> and
-          <code>Sponsor.LogoUrl.Invalid</code> codes; the both-shapes refusal is asserted at <span class="cite"><span><code>:429</code></span></span> against a sibling
+          for the passing shapes, <span class="cite"><span><code>:627</code></span></span> for rejected schemes, <span class="cite"><span><code>:639</code></span></span> for the length bound, <span class="cite"><span><code>:555</code></span></span> for the
+          supplied-error-code path, and <span class="cite"><span><code>:444-446</code></span></span> for the prefixed <code>Sponsor.LogoUrl.MaxLength</code> and
+          <code>Sponsor.LogoUrl.Invalid</code> codes; the both-shapes refusal is asserted at <span class="cite"><span><code>:456</code></span></span> against a sibling
           fragment).</li>
           <li><strong>Caveats / not-in-source</strong>: the rule constrains the scheme only. It does not check that the host
           resolves, that the URL is reachable, or that the target is safe to embed, and it places no
@@ -1447,7 +1458,7 @@
           <a href="group-01-result-error-handling.html#error"><code>Error</code></a> record directly rather than through a factory, because
           the classification is a caller-supplied parameter here and the factories
           (<code>Error.Forbidden</code>, <code>Error.Unauthorized</code> at
-          <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:91</code></span></span> and <span class="cite"><span><code>:73</code></span></span>) each hard-code one
+          <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:91</code></span></span> and <span class="cite"><span><code>:82</code></span></span>) each hard-code one
           <code>ErrorType</code>. <code>Result.Failure&lt;T&gt;(Error)</code> wraps the single error into the result&#39;s error list<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Result.cs:111</code>)</span></span>.</p>
           </li>
@@ -1459,28 +1470,48 @@
           member made them invisible to the IL literal scan that counts ADC&#39;s error codes, one of the causes the
           doc comment gives for lowering <code>ErrorCatalogTests.MinimumErrorCodes</code> from 66 to 57<span class="cite"><span>
           (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/ErrorCatalogTests.cs:120-122</code>)</span></span>. The floor
-          now sits at 238<span class="cite"><span> (<code>:134</code>)</span></span> after MMCA.Common v1.328.0 taught the scan to read back the code argument of
-          the <code>CommonInvariants.Ensure*</code> members and to step over computed message arguments<span class="cite"><span> (<code>:118-131</code>)</span></span>; that
-          comment does not say the <code>RequireUserId</code> arguments are counted again. The codes ship unchanged; only
-          the scanner&#39;s visibility of them changed.</p>
+          now sits at 271<span class="cite"><span> (<code>:160</code>)</span></span>. MMCA.Common v1.328.0 taught the scan to read back the code argument of
+          the <code>CommonInvariants.Ensure*</code> members and to step over computed message arguments<span class="cite"><span> (<code>:131-145</code>)</span></span>,
+          v1.335.0 taught it to read the API-layer codes<span class="cite"><span> (<code>:147-150</code>)</span></span>, and v1.336.0 taught it to read the code
+          argument of <code>RequireUserId</code> itself, so the caller refusals that moved here are counted again<span class="cite"><span>
+          (<code>:153-157</code>)</span></span>. The codes ship unchanged; only the scanner&#39;s visibility of them changed.</p>
           </li>
-          <li><p><strong>Where it&#39;s used</strong>: six ADC Engagement handlers call it as their first statement after the null guard,
-          then branch on <code>caller.IsFailure</code> and propagate <code>caller.Errors</code>:
+          <li><p><strong>Where it&#39;s used</strong>: 18 call sites, all in ADC&#39;s Engagement module, each resolving the caller before
+          the operation does any work. Twelve are in the Application layer, where each handler branches on
+          <code>caller.IsFailure</code> and propagates <code>caller.Errors</code>. Seven check-in and badge handlers pass
+          <code>&quot;CheckIns.Forbidden&quot;</code>:
           <a href="group-22-engagement-module.html#recordsponsorvisithandler"><code>RecordSponsorVisitHandler</code></a><span class="cite"><span>
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/CheckIns/UseCases/RecordSponsorVisit/RecordSponsorVisitHandler.cs:53</code>)</span></span>,
-          <a href="group-22-engagement-module.html#recordroomcheckinhandler"><code>RecordRoomCheckInHandler</code></a><span class="cite"><span>
-          (<code>.../CheckIns/UseCases/RecordRoomCheckIn/RecordRoomCheckInHandler.cs:41</code>)</span></span>,
           <a href="group-22-engagement-module.html#manualcheckinhandler"><code>ManualCheckInHandler</code></a><span class="cite"><span>
-          (<code>.../CheckIns/UseCases/ManualCheckIn/ManualCheckInHandler.cs:31</code>)</span></span>,
-          <a href="group-22-engagement-module.html#getorcreatemybadgehandler"><code>GetOrCreateMyBadgeHandler</code></a><span class="cite"><span>
-          (<code>.../CheckIns/UseCases/GetOrCreateMyBadge/GetOrCreateMyBadgeHandler.cs:28</code>)</span></span> and
+          (<code>.../CheckIns/UseCases/ManualCheckIn/ManualCheckInHandler.cs:33</code>)</span></span>,
           <a href="group-22-engagement-module.html#checkinattendeehandler"><code>CheckInAttendeeHandler</code></a><span class="cite"><span>
-          (<code>.../CheckIns/UseCases/CheckInAttendee/CheckInAttendeeHandler.cs:33</code>)</span></span>, all passing
-          <code>&quot;CheckIns.Forbidden&quot;</code>; plus
+          (<code>.../CheckIns/UseCases/CheckInAttendee/CheckInAttendeeHandler.cs:36</code>)</span></span>,
+          <a href="group-22-engagement-module.html#getmybadgehandler"><code>GetMyBadgeHandler</code></a><span class="cite"><span>
+          (<code>.../CheckIns/UseCases/GetMyBadge/GetMyBadgeHandler.cs:29</code>)</span></span>,
+          <a href="group-22-engagement-module.html#getorcreatemybadgehandler"><code>GetOrCreateMyBadgeHandler</code></a><span class="cite"><span>
+          (<code>.../CheckIns/UseCases/GetOrCreateMyBadge/GetOrCreateMyBadgeHandler.cs:30</code>)</span></span>,
+          <a href="group-22-engagement-module.html#regenerateattendeebadgehandler"><code>RegenerateAttendeeBadgeHandler</code></a><span class="cite"><span>
+          (<code>.../CheckIns/UseCases/RegenerateBadge/RegenerateAttendeeBadgeHandler.cs:27</code>)</span></span> and
+          <a href="group-22-engagement-module.html#regeneratemybadgehandler"><code>RegenerateMyBadgeHandler</code></a><span class="cite"><span>
+          (<code>.../CheckIns/UseCases/RegenerateBadge/RegenerateMyBadgeHandler.cs:26</code>)</span></span>.
           <a href="group-22-engagement-module.html#setleaderboardparticipationhandler"><code>SetLeaderboardParticipationHandler</code></a><span class="cite"><span>
-          (<code>.../Points/UseCases/SetLeaderboardParticipation/SetLeaderboardParticipationHandler.cs:43</code>)</span></span> and
+          (<code>.../Points/UseCases/SetLeaderboardParticipation/SetLeaderboardParticipationHandler.cs:47</code>)</span></span> and
           <a href="group-22-engagement-module.html#getmypointshandler"><code>GetMyPointsHandler</code></a><span class="cite"><span>
-          (<code>.../Points/UseCases/GetMyPoints/GetMyPointsHandler.cs:40</code>)</span></span> passing <code>&quot;Points.Forbidden&quot;</code>. All of them
+          (<code>.../Points/UseCases/GetMyPoints/GetMyPointsHandler.cs:41</code>)</span></span> pass <code>&quot;Points.Forbidden&quot;</code>;
+          <a href="group-22-engagement-module.html#claimtickethandler"><code>ClaimTicketHandler</code></a><span class="cite"><span>
+          (<code>.../Tickets/UseCases/ClaimTicket/ClaimTicketHandler.cs:59</code>)</span></span> and
+          <a href="group-22-engagement-module.html#getmyticketshandler"><code>GetMyTicketsHandler</code></a><span class="cite"><span>
+          (<code>.../Tickets/UseCases/GetMyTickets/GetMyTicketsHandler.cs:29</code>)</span></span> pass <code>&quot;Ticket.Forbidden&quot;</code>; and
+          <a href="group-22-engagement-module.html#verifiedparticipantgate"><code>VerifiedParticipantGate</code></a><span class="cite"><span>
+          (<code>.../Participants/VerifiedParticipantGate.cs:34</code>)</span></span> forwards the code its own caller names, which is
+          how <a href="group-22-engagement-module.html#recordroomcheckinhandler"><code>RecordRoomCheckInHandler</code></a> reaches the
+          guard<span class="cite"><span> (<code>.../CheckIns/UseCases/RecordRoomCheckIn/RecordRoomCheckInHandler.cs:64</code>)</span></span>. The other six are
+          in two API controllers, which read the result with <code>caller.TryGetValue(out var userId)</code>:
+          <a href="group-22-engagement-module.html#livepollvotingcontroller"><code>LivePollVotingController</code></a><span class="cite"><span>
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollVotingController.cs:58</code>,
+          <code>:87</code>, <code>:117</code>)</span></span> with <code>&quot;LivePolls.Forbidden&quot;</code>, and <code>SessionQuestionsController</code><span class="cite"><span>
+          (<code>.../Controllers/SessionQuestionsController.cs:64</code>, <code>:89</code>, <code>:239</code>)</span></span> with
+          <code>&quot;SessionQuestions.Forbidden&quot;</code>. All of them
           take the defaults, so every one reports <code>&quot;Access denied.&quot;</code> with <code>ErrorType.Forbidden</code>. Behavior is pinned
           by <a href="group-29-testing-infrastructure.html#per-project-test-rollup"><code>CurrentUserServiceExtensionsTests</code></a>,
           which asserts the success value, the default forbidden failure, the fully-overridden failure, the
