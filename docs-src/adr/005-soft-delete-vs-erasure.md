@@ -15,6 +15,7 @@ Revised 2026-10-28: the leaderboard opt-in now calls `ErasedUserGuard` before it
 Revised 2026-11-23: the staff manual check-in, the ticket claim and both ticket-linking services now call ADC's `ErasedUserGuard` (twelve per-account calls plus one batch read), the badge-scan check-in is the one staff path without it, and the hard-delete fitness base always allows six named framework erasers beside the repo's own list.
 Revised 2026-11-24: the hard-delete rule reads IL through the testing package's own metadata reader instead of Mono.Cecil (MMCA.Common 1.318.0, [ADR-015](015-architecture-fitness-functions.md) Amendment (2026-11-24)); the Decision's wording is corrected in place.
 Revised 2026-12-06: ADC's badge-scan check-in now calls `ErasedUserGuard` too (fifteen per-account calls plus one batch read, the ticket reassign and badge regeneration included), the hard-delete base allows a seventh framework eraser (the inbox revoke) and also bans a parameterless `IgnoreQueryFilters()` outside a repo allowlist, the outbox cleanup runs three sweeps on separate windows, and the `[Pii]` guard gains a name-based marking fact that ADC and Store adopt.
+Revised 2026-12-20: a removed aggregate root can be restored through an opt-in generic handler and a fail-closed controller base, and the audit-trail purge can be switched off with `AuditTrail:RetentionDays` `0`, which a host must weigh against erasure; see the Revision of that date at the end.
 Amended 2026-12-07 (MMCA.Common 1.339.0): `[Pii]` is a data classification (`PiiAttribute` derives from `DataClassificationAttribute`, so `MMCA.Common.Domain` takes `Microsoft.Extensions.Compliance.Abstractions`), and `AddServiceDefaults()` turns on log redaction that erases a marked member logged through a source-generated logger; ad-hoc logging, destructuring and interpolated messages stay uncovered. Decision 4's diagnostics sentence is corrected in place. See Amendment (2026-12-07, MMCA.Common 1.339.0) at the end.
 ## Context
 The framework's default deletion model is **soft-delete**: `AuditableBaseEntity.Delete()` sets `IsDeleted = true` and EF Core global query filters exclude the row from normal queries. The row (including any personal data it holds) stays in the database indefinitely, which is exactly what audit, referential integrity, and "undelete" (BR-135) require.
@@ -523,3 +524,55 @@ logs a `[Pii]` property through the generator with the service defaults and find
 an unmarked property stays readable; the control at `:31` runs the same pipeline with redaction off
 and finds the value in clear. Recorded in `MMCA.Common/CHANGELOG.md` and `MMCA.Common/UPGRADING.md`
 under 1.339.0 (Breaking: privacy).
+
+## Revision (2026-12-20): restoring a removed root is an opt-in generic use case, and trail retention can be switched off
+The Decision is unchanged: soft-delete is lifecycle (hide, retain, undelete) and erasure is separate.
+What moved is that the "undelete" half now has a generic write path, and that one retention window of
+Decision 3's family can be turned off.
+
+1. **Restore stays the aggregate's decision.** `AuditableBaseEntity.Undelete()` is protected
+   (`MMCA.Common/Source/Core/MMCA.Common.Domain/Entities/AuditableBaseEntity.cs:91`), and an aggregate
+   that wants to be restorable publishes it through `IReactivatable.Reactivate()`
+   (`MMCA.Common/Source/Core/MMCA.Common.Domain/Interfaces/IReactivatable.cs:19`, `:25`). The generic
+   handler is constrained to that interface (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/Restore/RestoreEntityHandler.cs:58`), so an aggregate that
+   never published `Reactivate()` cannot be closed over it at all, and it is registered only by an
+   explicit `AddEntityRestore` call
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Crud.cs:151`), never by
+   `AddEntityCrud`. Soft-deletable does not imply restorable.
+2. **The handler.** `RestoreEntityHandler` loads the row in one tracked query with only the soft-delete
+   filter lifted (`:118`, `:140`), so the tenant filter stays in force, runs the overridable
+   `OnRestoringAsync` (`:155`), calls the aggregate's `Reactivate()` (`:97`) and saves. A missing or
+   out-of-scope id answers not found; an active row is refused by the aggregate itself. The
+   `OnRestoringAsync` hook exists for one known case: unique indexes cover active rows only, so
+   another row may have taken a removed row's natural key, and only the aggregate's own module can
+   say which properties form that key.
+3. **The removed rows can be read.** `GetRemovedEntitiesHandler` returns one page of removed rows,
+   newest removal first then by id, each as `RemovedEntityDTO` (the mapped row plus `DeletedOn` and
+   `DeletedBy`), page size capped at 500 (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/Restore/GetRemovedEntitiesHandler.cs:42`, `:56`, `:116-119`). The
+   stamps Decision 1 added are what make that list useful: who removed it, and when.
+4. **The controller base is fail-closed.** `RemovedEntityControllerBase` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Restore/RemovedEntityControllerBase.cs:74`) mounts
+   `GET {prefix}` and `POST {prefix}/{id}/restore` (`:132`, `:163`), the latter honoring
+   `Idempotency-Key` (`:164`). It is a separate controller, so a row scope declared on the aggregate's
+   own controller by overriding a read hook is invisible to it; the handlers apply the scope of a
+   registered `IEntityScopeProvider` only. With none registered both actions answer 403
+   `Restore.RowScopeRequired` and call no handler (`:88`, `:195`), unless the derived controller
+   overrides `AllowUnscopedRestore` (`:109`), the same shape as the CSV export's `AllowUnscopedExport`.
+   The base carries `[Authorize]` only (`:73`); the permission is the derived controller's attribute.
+5. **Two limits a host must know.** A caller that sends the command or the query directly, without the
+   controller, has no fail-closed gate. And because the soft-delete filter is lifted for the whole
+   query, a scope predicate that reads other soft-deletable rows (a membership, a parent reached
+   through a navigation) sees their removed rows too and must test `IsDeleted` on them itself.
+6. **Restore is not un-erasure.** A restored row comes back as it was stored. A row the erasure path
+   anonymized comes back anonymized; nothing here recovers personal data, and nothing should.
+7. **Trail retention can be switched off.** `AuditTrail:RetentionDays` accepts `0`, which turns the
+   audit-trail purge off ([ADR-075](075-audit-trail.md), Revision 2026-12-20). That is a decision
+   inside this ADR's subject: the trail redacts `[Pii]` values at capture, but a property the erasure
+   path overwrites and `[Pii]` does not cover keeps its earlier value in the trail until the row ages
+   out, and with the purge off it never does. A host that sets `0` owns the removal of a data
+   subject's trail rows on erasure.
+
+**Evidence.** `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/UseCases/Crud/Restore/` pins the
+single tracked load, the lifted filter, the scope, the refusals that save nothing and the shape of the
+removed-rows specification; `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Controllers/Restore/RemovedEntityControllerBaseTests.cs`
+pins the 403 with no handler call, the opt-in and the provider case. Not proven by a test: the
+removed-rows read through a real database provider.

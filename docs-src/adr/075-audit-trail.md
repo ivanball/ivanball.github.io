@@ -24,6 +24,7 @@ Revised 2026-12-06: the key fix-up is batched (one `CASE`-valued `UPDATE` per up
 Revised 2026-12-08: the Decision now also names the existing ambient `System.Transactions` case in which the context opens no fix-up transaction of its own, and anchors are refreshed after `ApplicationDbContext` was split into partial files by concern.
 Revised 2026-12-18: the origin-signing interceptor ([ADR-150](150-authenticated-origin-on-background-hops.md)) runs between the domain-event interceptor and the trail, absent registration is a no-op only while `AuditTrail:Enabled` is off (`AuditTrail:Enabled=true` without `AddAuditTrail` fails startup), Store's viewer also serves `ProductVariant` and `InventoryItem`, and anchors are refreshed.
 Revised 2026-12-19 (v1.347.0): the reader, the endpoint and the UI service take an order choice (`AuditHistoryOrder`), newest first by default and oldest first on request; see the Revision of that date below.
+Revised 2026-12-20: the reader and the explicit-event writer use the database that holds the entity (the configured `Default` is the fallback), and `RetentionDays` accepts `0`, which turns the purge off; see the Revision of that date below.
 ## Context
 The framework already answers "who touched this row last". Every `AuditableBaseEntity` carries
 `CreatedOn/By` and `LastModifiedOn/By`, stamped by `AuditSaveChangesInterceptor` on the way into
@@ -160,13 +161,14 @@ construction survives the erasure of the row it describes.
 `IAuditedEntity` (Domain) is an empty marker. An entity is audited because someone wrote the interface on
 it, which is what keeps volume a deliberate decision rather than a framework-imposed tax.
 `AuditTrailSettings` binds section `AuditTrail` (`Enabled` default false, `RetentionDays` default 90 and
-bounded `[Range(1, 3650)]`, and `DataSource` default `SQLServer`, the engine whose `Default` database
-the reader queries;
+bounded `[Range(0, 3650)]`, where `0` turns the purge off, and `DataSource` default `SQLServer`, the
+engine whose `Default` database serves a read or an explicit write that the entity's own database
+does not;
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSettings.cs:26`,
-`:37-38`, `:46`; captured at `AuditTrailReader.cs:45` and consumed at `:67`) through the ADR-070 fail-fast chain, which runs
+`:49-50`, `:61`; captured at `AuditTrailReader.cs:49` and consumed at `:76`) through the ADR-070 fail-fast chain, which runs
 `ValidateDataAnnotations` plus `ValidateOnStart` (`DependencyInjection.Jobs.cs:115-118`). Cosmos is
-documented as unsupported for `DataSource` (`AuditTrailSettings.cs:44`) but not validated: the property
-carries no validation attribute (`:46`). `AddAuditTrail(configuration)`
+documented as unsupported for `DataSource` (`AuditTrailSettings.cs:58-59`) but not validated: the property
+carries no validation attribute (`:61`). `AddAuditTrail(configuration)`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:113`) registers the
 interceptor (`:122`) and the settings together, plus the table's `AuditTrailModelContributor` (`:126`),
 `IAuditTrailReader` (`:128`) and `AuditTrailCleanupJob` (`:133`).
@@ -196,6 +198,11 @@ mechanism. There is no fallback: the job runs only when the host also calls `Add
 `Scheduler:Enabled`, and without that the trail still records but nothing is purged, `RetentionDays` is
 inert and pruning is the operator's job
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:102-106`).
+A host can also switch the purge off on purpose: with `RetentionDays` set to `0` the job returns before
+it computes a cutoff and logs that cleanup is disabled
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailCleanupJob.cs:77-81`,
+the cutoff at `:83`), the meaning `0` already has for the outbox, internal-command and refresh-session
+windows.
 
 ### The read surface is one interface, exposed by an opt-in endpoint and panel
 `IAuditTrailReader` (Application) with an Infrastructure implementation querying by
@@ -222,8 +229,9 @@ Exposure is opt-in in three further pieces, each of which a host can leave out:
   serve answers 404 `AuditHistory.UnknownEntity`, and a blank key 400 `AuditHistory.KeyRequired`, neither
   reaching the reader (`:51`, `:54`, `:106-122`). The class carries
   `[HasPermission(AdministrationPermissions.ViewAuditTrail)]` (`:47`), so every derived controller
-  inherits the gate. The reader reads the host's Default database, so each database-per-service host
-  mounts its own controller for the entities it owns (`:41-44`).
+  inherits the gate. The reader reads each entity's history from the database that holds the entity,
+  so one controller serves entities held in different databases of the same host, and a
+  database-per-service host still mounts its own controller for the entities it owns (`:45-48`).
 - **Permission.** `audit:view` is a framework permission
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/AdministrationPermissions.cs:46`) that a
   host grants the way it grants its own, through `PermissionRegistryBuilder.Grant` or a stored grant row
@@ -337,7 +345,9 @@ The viewer is adopted in all three consumers:
   test asserting it, and another interceptor inserted in the wrong position silently changes what the
   trail sees rather than failing anything.
 - **Retention is a purge, not an archive.** Rows past `RetentionDays` are deleted with no cold-storage
-  path in v1, so the answer to a question older than the window is that there is no answer.
+  path in v1, so the answer to a question older than the window is that there is no answer. The one
+  alternative is all or nothing: `RetentionDays` `0` keeps every row, and with it every value the
+  trail ever recorded (see the Revision of 2026-12-20 for what that costs).
 - **Cosmos-backed sources get no trail at all.** The engine that cannot join the transaction is simply
   skipped, so a consumer's audit coverage is decided by ADR-018 placement rather than by intent.
 - **An opt-in viewer means the capability is invisible until a host adopts it.** Rows accumulate from the
@@ -789,6 +799,51 @@ Capture, the row shape, redaction and retention are unchanged. What moved is the
    verification, adds the order argument (`MMCA.Common/UPGRADING.md`).
 4. **Why.** A history that reads as a story (a ticket from the moment it was opened) needs the earliest
    change first. Without the choice a consumer had to read every page and sort again in memory.
+
+## Revision (2026-12-20): the trail is read and written where the entity lives, and retention can be switched off
+Capture, the row shape and redaction are unchanged. Two things moved.
+
+1. **Reader and writer follow the entity.** The interceptor has always written a change row into the
+   database of the entity that changed, which is what makes the write atomic. The reader and the
+   explicit-event writer looked only in the `Default` database of the engine named by
+   `AuditTrail:DataSource`, so in a host that splits its modules across databases the history of an
+   entity outside `Default` read as empty. One internal rule now serves both, `AuditTrailSource.FindContext`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSource.cs:34`, `:46`): the entity type name is looked up in the entity data source
+   registry (`:55`), and when that database's model maps the trail table its context is used (`:58`);
+   otherwise the configured `Default` is (`:65`), and when that maps no trail table either the read is
+   empty and the write records nothing. `AuditTrailReader` and `AuditTrailWriter` take the registry as
+   an optional last constructor argument (`AuditTrailReader.cs:41`, `AuditTrailWriter.cs:45`) and call
+   the rule at `AuditTrailReader.cs:76` and `AuditTrailWriter.cs:78`. Sharing one rule is the point:
+   an explicit event is always written where the history of the same entity is read.
+2. **What that changes for a host.** A single-database host sees nothing, because every source
+   collapses onto `Default`. In a multi-database host an explicit event for an entity outside `Default`
+   (the personal-data export's `Exported` row for the user entity is the framework's own case) is now
+   written beside that entity; rows such a host wrote to `Default` before stay there and no longer show
+   in that entity's history. One limit is stated in the code rather than solved: the registry knows an
+   entity by its configuration class, so an audited entity mapped without one of its own is read from
+   `Default`, which is the wrong database when its parent lives elsewhere (`AuditTrailSource.cs:28-33`).
+3. **Retention `0` means keep for ever.** `RetentionDays` is bounded `[Range(0, 3650)]`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSettings.cs:49-50`). With `0` the cleanup job returns before it computes a cutoff
+   (`AuditTrailCleanupJob.cs:77-81`), so the value can never be read as "older than now", and it logs
+   `Audit trail cleanup disabled` on each run (`:146-147`). The default stays 90, and the values just
+   outside the range still fail start-up validation.
+4. **What retention `0` costs, stated plainly.** The retention window is the backstop for a value that
+   reached the trail before it was classified: a property the erasure path overwrites but `[Pii]` does
+   not cover keeps its earlier value in the trail until the row ages out (Revision 2026-09-07 and the
+   reverse `[Pii]` rule narrow that gap; they do not close it). With the purge off, that value is kept
+   indefinitely. A host that sets `0` therefore owns two things the framework no longer does for it:
+   removing a data subject's trail rows on erasure, and the growth of the table. The setting's own
+   documentation says so (`AuditTrailSettings.cs:38-45`), and so does `MMCA.Common/PRIVACY.md`.
+5. **Why allow it at all.** A system whose history is itself the record (a regulated archive, a
+   ledger the business must be able to produce years later) cannot accept a purge, and before this
+   the only way to get that was to leave the scheduler off, which also switches off every other
+   scheduled job. `0` makes it a decision about the trail alone.
+
+**Evidence.** `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/AuditTrail/AuditTrailPerSourceTests.cs`
+holds two SQLite databases with different rows for the same entity type and key, so the rows that come
+back say which database was used; it also pins the fallback to `Default` when the entity's own database
+maps no trail table. `AuditTrailRetentionOffTests.cs` in the same folder seeds rows up to ten years old
+and finds them all after a run with `RetentionDays` `0`, and pins `-1` and `3651` as refused.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the same-transaction write this copies wholesale, including the
