@@ -897,7 +897,7 @@ and writes the credential through the aggregate's `ChangePassword`
 *because* of a lockout is not left locked out (`ResetPasswordHandlerBase.cs:122`).
 [`ResetPasswordRequestValidator`](#resetpasswordrequestvalidator)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/ResetPasswordRequestValidator.cs:12`)
-includes the same [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest) that
+includes the same [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest) that
 registration and change-password use (`ResetPasswordRequestValidator.cs:23`), so a reset is not a way
 around the complexity policy. The endpoints are
 [`PasswordResetAuthControllerBase<TForgotPasswordCommand, TResetPasswordCommand>`](group-12-api-hosting-mapping.md#passwordresetauthcontrollerbasetforgotpasswordcommand-tresetpasswordcommand)
@@ -6177,7 +6177,7 @@ live in later groups; this chapter is the engine those endpoints call into.
 - **Concept introduced, one rule evaluated on both sides of the wire.** `[Rubric §24, Forms,
   Validation & UX Safety]` assesses validation parity: the client form must give the verdict the
   API would. The doc comment states the purpose directly (`PasswordComplexity.cs:5-10`): the server
-  validator ([StrongPasswordRules<T>](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest)
+  validator ([StrongPasswordRules<T>](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest)
   in MMCA.Common.Application) and the client attribute
   ([PasswordComplexityAttribute](group-15-common-ui-framework.md#passwordcomplexityattribute) in
   MMCA.Common.UI) both read this type, so they cannot disagree on the same input. It lives in Shared
@@ -7567,7 +7567,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   and its Store twin); validated by the shared
   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/ChangePasswordRequestValidator.cs:15`,
   which requires a non-empty `CurrentPassword` (`:20-21`) and includes the shared
-  [StrongPasswordRules<T>](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest) for `NewPassword` (`:23`).
+  [StrongPasswordRules<T>](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest) for `NewPassword` (`:23`).
 - **Caveats / not-in-source**: nothing in this type prevents the password strings from reaching a log.
   That is an operational convention (PII masking plus the "never log the body" habit), not a
   compile-time or runtime guarantee.
@@ -7965,7 +7965,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   comment repeats the never-logged rule for `NewPassword` (`ResetPasswordRequest.cs:8`), the same
   convention [LoginRequest](#loginrequest) states.
 - **Why it's built this way**: the new password goes through the *same*
-  [StrongPasswordRules<T>](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest) that registration and
+  [StrongPasswordRules<T>](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest) that registration and
   change-password use, so a reset cannot become a way around the complexity policy
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/ResetPasswordRequestValidator.cs:7-11,16-23`).
   Reusing one rule set rather than restating it per endpoint is the reason the policy cannot drift.
@@ -10484,7 +10484,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   must be present, and the new password must clear the shared strong-password policy
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/ChangePasswordRequestValidator.cs:18-24`).
 - **Depends on**: [`ChangePasswordRequest`](#changepasswordrequest);
-  [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest)
+  [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest)
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:256`);
   `FluentValidation`'s `AbstractValidator<T>` and its `Include` composition.
 - **Concept**: the `Include` composition
@@ -10592,7 +10592,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   `Email`, presence on `Token`, and the shared strong-password policy on `NewPassword`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/ResetPasswordRequestValidator.cs:16-23`).
 - **Depends on**: [`ResetPasswordRequest`](#resetpasswordrequest);
-  [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest); `FluentValidation`'s
+  [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest); `FluentValidation`'s
   `AbstractValidator<T>` and its `Include` composition.
 - **Concept introduced, composing a rule set with `Include`.** `[Rubric §11, Security]` assesses whether
   a policy holds on every path that can change the guarded value, and `[Rubric §1, SOLID]` the
@@ -10717,9 +10717,9 @@ live in later groups; this chapter is the engine those endpoints call into.
   `NameMaxLength` (100) characters, and an optional address validated only when present
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/RegisterRequestValidator.cs:23,26,29-39`).
 - **Depends on**: [`RegisterRequest`](#registerrequest);
-  [`EmailRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest),
-  [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest),
-  [`RequiredStringRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest)
+  [`EmailRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest),
+  [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest),
+  [`RequiredStringRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest)
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:77,115,256`),
   [`AddressValidator`](group-06-validation.md#addressvalidator)
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/AddressValidationRules.cs:16`);
@@ -10788,7 +10788,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   1024 sits well above `PasswordComplexity.MaximumLength` (128,
   `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/PasswordComplexity.cs:24`), so no settable password
   is refused here. Notice what is *absent*: no
-  [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest)
+  [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest)
   include, the one password-policy rule set
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:256`). Applying the
   complexity policy at login would tell an attacker that a candidate password could not possibly be the
@@ -10845,7 +10845,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   the two are never accepted together (`EmailConfirmationRequestValidators.cs:43-54`).
 - **Depends on**: [`ConfirmEmailRequest`](#confirmemailrequest);
   [`LoginRequestValidator`](#loginrequestvalidator) for `PasswordMaxLength`;
-  [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest)
+  [`StrongPasswordRules<T>`](group-06-validation.md#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest)
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:256`);
   `FluentValidation`'s `AbstractValidator<T>`.
 - **Concept**: the same "validation that deliberately stops short" posture

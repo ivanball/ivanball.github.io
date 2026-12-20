@@ -1010,7 +1010,7 @@
           <em>because</em> of a lockout is not left locked out<span class="cite"><span> (<code>ResetPasswordHandlerBase.cs:122</code>)</span></span>.
           <a href="#resetpasswordrequestvalidator"><code>ResetPasswordRequestValidator</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/ResetPasswordRequestValidator.cs:12</code>)</span></span>
-          includes the same <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a> that
+          includes the same <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a> that
           registration and change-password use<span class="cite"><span> (<code>ResetPasswordRequestValidator.cs:23</code>)</span></span>, so a reset is not a way
           around the complexity policy. The endpoints are
           <a href="group-12-api-hosting-mapping.html#passwordresetauthcontrollerbasetforgotpasswordcommand-tresetpasswordcommand"><code>PasswordResetAuthControllerBase&lt;TForgotPasswordCommand, TResetPasswordCommand&gt;</code></a><span class="cite"><span>
@@ -6697,7 +6697,7 @@
           <code>[GeneratedRegex]</code> source generator<span class="cite"><span> (<code>PasswordComplexity.cs:1,34</code>)</span></span>.</li>
           <li><strong>Concept introduced, one rule evaluated on both sides of the wire.</strong> <code>[Rubric §24, Forms, Validation &amp; UX Safety]</code> assesses validation parity: the client form must give the verdict the
           API would. The doc comment states the purpose directly<span class="cite"><span> (<code>PasswordComplexity.cs:5-10</code>)</span></span>: the server
-          validator (<a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest">StrongPasswordRules&lt;T&gt;</a>
+          validator (<a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest">StrongPasswordRules&lt;T&gt;</a>
           in MMCA.Common.Application) and the client attribute
           (<a href="group-15-common-ui-framework.html#passwordcomplexityattribute">PasswordComplexityAttribute</a> in
           MMCA.Common.UI) both read this type, so they cannot disagree on the same input. It lives in Shared
@@ -8156,7 +8156,7 @@
           and its Store twin); validated by the shared
           <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/ChangePasswordRequestValidator.cs:15</code></span></span>,
           which requires a non-empty <code>CurrentPassword</code><span class="cite"><span> (<code>:20-21</code>)</span></span> and includes the shared
-          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest">StrongPasswordRules&lt;T&gt;</a> for <code>NewPassword</code><span class="cite"><span> (<code>:23</code>)</span></span>.</li>
+          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest">StrongPasswordRules&lt;T&gt;</a> for <code>NewPassword</code><span class="cite"><span> (<code>:23</code>)</span></span>.</li>
           <li><strong>Caveats / not-in-source</strong>: nothing in this type prevents the password strings from reaching a log.
           That is an operational convention (PII masking plus the &quot;never log the body&quot; habit), not a
           compile-time or runtime guarantee.</li>
@@ -8580,7 +8580,7 @@
           comment repeats the never-logged rule for <code>NewPassword</code><span class="cite"><span> (<code>ResetPasswordRequest.cs:8</code>)</span></span>, the same
           convention <a href="#loginrequest">LoginRequest</a> states.</li>
           <li><strong>Why it&#39;s built this way</strong>: the new password goes through the <em>same</em>
-          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest">StrongPasswordRules&lt;T&gt;</a> that registration and
+          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest">StrongPasswordRules&lt;T&gt;</a> that registration and
           change-password use, so a reset cannot become a way around the complexity policy<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/ResetPasswordRequestValidator.cs:7-11,16-23</code>)</span></span>.
           Reusing one rule set rather than restating it per endpoint is the reason the policy cannot drift.
@@ -11193,7 +11193,7 @@
           must be present, and the new password must clear the shared strong-password policy<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/ChangePasswordRequestValidator.cs:18-24</code>)</span></span>.</li>
           <li><strong>Depends on</strong>: <a href="#changepasswordrequest"><code>ChangePasswordRequest</code></a>;
-          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a><span class="cite"><span>
+          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:256</code>)</span></span>;
           <code>FluentValidation</code>&#39;s <code>AbstractValidator&lt;T&gt;</code> and its <code>Include</code> composition.</li>
           <li><strong>Concept</strong>: the <code>Include</code> composition
@@ -11305,7 +11305,7 @@
           <code>Email</code>, presence on <code>Token</code>, and the shared strong-password policy on <code>NewPassword</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/ResetPasswordRequestValidator.cs:16-23</code>)</span></span>.</li>
           <li><strong>Depends on</strong>: <a href="#resetpasswordrequest"><code>ResetPasswordRequest</code></a>;
-          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a>; <code>FluentValidation</code>&#39;s
+          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a>; <code>FluentValidation</code>&#39;s
           <code>AbstractValidator&lt;T&gt;</code> and its <code>Include</code> composition.</li>
           <li><strong>Concept introduced, composing a rule set with <code>Include</code>.</strong> <code>[Rubric §11, Security]</code> assesses whether
           a policy holds on every path that can change the guarded value, and <code>[Rubric §1, SOLID]</code> the
@@ -11430,9 +11430,9 @@
           <code>NameMaxLength</code> (100) characters, and an optional address validated only when present<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/RegisterRequestValidator.cs:23,26,29-39</code>)</span></span>.</li>
           <li><strong>Depends on</strong>: <a href="#registerrequest"><code>RegisterRequest</code></a>;
-          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>EmailRules&lt;T&gt;</code></a>,
-          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a>,
-          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>RequiredStringRules&lt;T&gt;</code></a><span class="cite"><span>
+          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>EmailRules&lt;T&gt;</code></a>,
+          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a>,
+          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>RequiredStringRules&lt;T&gt;</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:77,115,256</code>)</span></span>,
           <a href="group-06-validation.html#addressvalidator"><code>AddressValidator</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/AddressValidationRules.cs:16</code>)</span></span>;
@@ -11503,7 +11503,7 @@
           1024 sits well above <code>PasswordComplexity.MaximumLength</code> (128,
           <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/PasswordComplexity.cs:24</code></span></span>), so no settable password
           is refused here. Notice what is <em>absent</em>: no
-          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a>
+          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a>
           include, the one password-policy rule set<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:256</code>)</span></span>. Applying the
           complexity policy at login would tell an attacker that a candidate password could not possibly be the
@@ -11561,7 +11561,7 @@
           the two are never accepted together<span class="cite"><span> (<code>EmailConfirmationRequestValidators.cs:43-54</code>)</span></span>.</li>
           <li><strong>Depends on</strong>: <a href="#confirmemailrequest"><code>ConfirmEmailRequest</code></a>;
           <a href="#loginrequestvalidator"><code>LoginRequestValidator</code></a> for <code>PasswordMaxLength</code>;
-          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-passwordrulest-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a><span class="cite"><span>
+          <a href="group-06-validation.html#requiredstringrulest-optionalstringrulest-emailrulest-positiveintrulest-positivedecimalrulest-nonnegativeintrulest-requiredidrulest-tid-optionalpositiveidrulest-tid-strongpasswordrulest"><code>StrongPasswordRules&lt;T&gt;</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Validation/CommonValidationRules.cs:256</code>)</span></span>;
           <code>FluentValidation</code>&#39;s <code>AbstractValidator&lt;T&gt;</code>.</li>
           <li><strong>Concept</strong>: the same &quot;validation that deliberately stops short&quot; posture
