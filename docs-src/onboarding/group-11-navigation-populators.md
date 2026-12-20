@@ -249,9 +249,9 @@ capability check, and the *how* (batch SQL) is a static helper. Three responsibi
 no EF leakage upward (`[Rubric §3, Clean Architecture]`,
 [ADR-002](https://ivanball.github.io/docs/adr/002-navigation-populators.html)). The trade-off ADR-002
 itself names is honest: for a pure single-SQL-database host where `Include` always works, this is an
-extra abstraction layer, but it costs nothing at runtime there, because the populator is only invoked
-when the metadata actually reports an unsupported include, and otherwise the `NullNavigationPopulator`
-no-ops.
+extra abstraction layer, but it costs almost nothing at runtime there: the classification is cached per entity and navigation
+kind, the populator is only invoked when the metadata actually reports an unsupported include, and
+otherwise the `NullNavigationPopulator` no-ops.
 
 ### NavigationAttribute
 > MMCA.Common.Domain · `MMCA.Common.Domain.Attributes` · `MMCA.Common/Source/Core/MMCA.Common.Domain/Attributes/NavigationAttribute.cs:10` · Level 0 · class (sealed attribute)
@@ -287,7 +287,7 @@ no-ops.
   `IsCollection` boolean is the same FK-versus-collection axis that
   [`NavigationType`](#navigationtype) names one level up.
 - **Where it's used**: applied on domain entity properties (for example
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:78` and `:72`
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Speakers/Speaker.cs:78` and `:84`
   tag `SpeakerCategoryItems` and `SpeakerQuestionAnswers` with `[Navigation(IsCollection = true)]`,
   and `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Domain/Sponsors/Sponsor.cs:48` tags the
   `Event` reference with a bare `[Navigation]`). Read by
@@ -406,7 +406,7 @@ no-ops.
 - **Where it's used**: built by
   [`NavigationMetadataProvider`](group-11-navigation-populators.md#navigationmetadataprovider),
   threaded through the [`EntityQueryPipeline`](group-03-querying-specifications.md#entityquerypipeline),
-  and passed by value into every
+  and handed, as that same per-request instance, to every
   [`INavigationPopulator<in TEntity>`](#inavigationpopulatorin-tentity)'s `PopulateAsync`.
 - **Caveats**: the populator contract takes the **concrete** `NavigationMetadata`, not
   [`INavigationMetadata`](#inavigationmetadata)
@@ -423,16 +423,16 @@ no-ops.
 - **Depends on**: [`QuerySpecification<TEntity, TIdentifierType>`](group-03-querying-specifications.md#queryspecificationtentity-tidentifiertype)
   (Level 3, the base whose `AddOrderBy` and `ApplyPaging` it calls) and
   [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype)
-  (the constraint on `TChildEntity`, line 233). BCL: `System.Linq.Expressions`.
+  (the constraint on `TChildEntity`, line 234). BCL: `System.Linq.Expressions`.
 - **Concept**: a bounded read expressed as a specification, the pattern taught in the
   [`QuerySpecification<TEntity, TIdentifierType>`](group-03-querying-specifications.md#queryspecificationtentity-tidentifiertype)
   section. `[Rubric §12, Performance & Scalability]` assesses whether reads have an upper bound; this
   type is where the navigation loader's bound is applied, server-side.
 - **Walkthrough**
-  - Constructor (lines 236-241): stores the caller's criteria (line 238), orders by the child key
-    with `AddOrderBy(child => child.Id)` (line 239), and pages with
-    `ApplyPaging(0, MaxChildRowsPerLoad + 1)` (line 240), so at most 10,001 rows come back.
-  - `Criteria` (line 243): overridden as a get-only property set once in the constructor.
+  - Constructor (lines 237-242): stores the caller's criteria (line 239), orders by the child key
+    with `AddOrderBy(child => child.Id)` (line 240), and pages with
+    `ApplyPaging(0, MaxChildRowsPerLoad + 1)` (line 241), so at most 10,001 rows come back.
+  - `Criteria` (line 244): overridden as a get-only property set once in the constructor.
   - It never calls `WithTracking()`, so the read stays untracked: `AsTracking` defaults to `false`
     (`MMCA.Common/Source/Core/MMCA.Common.Domain/Specifications/QuerySpecification.cs:77`, opted in only
     through `WithTracking()` at line 132).
@@ -468,10 +468,10 @@ no-ops.
   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:51`). Injected into
   [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#entityqueryservicetentity-tentitydto-tidentifiertype)
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:38`, null-guarded
-  at line 48), which calls it three times, once per read shape: the by-id fast-path qualifier
-  `TryGetFastPathIncludes` (line 265), which uses it to decide whether a keyed read can serve the
-  requested includes; the list path in `GetAllAsync` (line 344); and the shared `BuildQueryAsync`
-  (line 788). ADC's per-entity query services (for example
+  at line 49), which calls it three times, once per read shape: the by-id fast-path qualifier
+  `TryGetFastPathIncludes` (line 266), which uses it to decide whether a keyed read can serve the
+  requested includes; the list path in `GetAllAsync` (line 345); and the shared `BuildQueryAsync`
+  (line 780). ADC's per-entity query services (for example
   `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/SpeakerEntityQueryService.cs`)
   pass it through to that base constructor.
 
@@ -490,7 +490,7 @@ no-ops.
   this is how the navigation still gets filled, with no cross-database FK). The `in TEntity`
   **contravariance** annotation means a populator written against a base entity type satisfies a
   request for a derived one.
-- **Walkthrough**: one method, `PopulateAsync` (lines 20-25), taking
+- **Walkthrough**: one method, `PopulateAsync` (lines 22-27), taking
   `IReadOnlyCollection<TEntity> entities`, a [`NavigationMetadata`](#navigationmetadata), the
   `includeFKs` / `includeChildren` pair, and a `CancellationToken`. Two design choices are load
   bearing. First, the parameter is the **whole page at once**, which is what makes batch loading
@@ -504,11 +504,11 @@ no-ops.
 - **Where it's used**: injected into
   [`EntityQueryService<TEntity, TEntityDTO, TIdentifierType>`](group-03-querying-specifications.md#entityqueryservicetentity-tentitydto-tidentifiertype)
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:41`, exposed as the
-  `NavigationPopulator` property at line 97 with a null guard). The service does not call it directly:
-  it passes the **method group** `NavigationPopulator.PopulateAsync` into the pipeline (lines 410 and
-  808), which declares the parameter as a plain delegate
+  `NavigationPopulator` property at line 98 with a null guard). The service does not call it directly:
+  it passes the **method group** `NavigationPopulator.PopulateAsync` into the pipeline (lines 411 and
+  800), which declares the parameter as a plain delegate
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryPipeline.cs:45`) and
-  awaits it on the materialized page (line 199). A module registers a closed
+  awaits it on the materialized page (line 187). A module registers a closed
   `INavigationPopulator<TEntity>` only for an entity with a cross-data-source navigation; every other
   entity resolves the open-generic default that `AddApplication()` registers
   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:54-60`). ADC registers no
@@ -609,7 +609,7 @@ no-ops.
 - **Where it's used**: registered once as the **open-generic** default by `AddApplication()`,
   `services.TryAdd(ServiceDescriptor.Scoped(typeof(INavigationPopulator<>), typeof(NullNavigationPopulator<>)))`
   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:60`, with the rationale in
-  the comment at lines 52-57). The container prefers any closed `INavigationPopulator<TEntity>`
+  the comment at lines 54-59). The container prefers any closed `INavigationPopulator<TEntity>`
   registration over it, so a module registers a populator only for an entity with a cross-source
   navigation. The notification composition relies on that default rather than a closed
   registration: the comment at
@@ -618,7 +618,9 @@ no-ops.
   [`NavigationPopulatorStartupValidator`](group-07-persistence-ef-core.md#navigationpopulatorstartupvalidator),
   whose `IsHandled` switch
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Navigation/NavigationPopulatorStartupValidator.cs:108-113`)
-  calls `Handles` on any populator that implements the coverage contract.
+  calls `Handles` on any populator that implements the coverage contract and trusts one that does
+  not: a hand-written populator without the contract counts as handling every navigation of its entity
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Navigation/INavigationPopulatorCoverage.cs:9-11`).
 - **Caveats**: because the default handles nothing, a host whose entity has an unsupported
   navigation and no closed populator fails at start with an `InvalidOperationException` naming each
   `{Entity}.{Navigation} -> {Target}` (`NavigationPopulatorStartupValidator.cs:51-57`). The check
@@ -634,7 +636,7 @@ no-ops.
   `LoadAsync` so the descriptor can resolve its own read repository rather than capturing one).
 - **Concept introduced, the descriptor as a self-contained Strategy.** `[Rubric §2, Design Patterns]`
   (Strategy: one descriptor per navigation, interchangeable behind the interface) and `[Rubric §12,
-  Performance]` (each `LoadAsync` is one batch query, not one per parent). The `in TEntity`
+  Performance & Scalability]` (each `LoadAsync` is one batch query, not one per parent). The `in TEntity`
   contravariance mirrors [`INavigationPopulator<in TEntity>`](#inavigationpopulatorin-tentity)'s.
 - **Walkthrough**
   - `PropertyName` (line 13): must match the EF/CLR property name, because
@@ -718,7 +720,7 @@ no-ops.
     wraps it in an `Expression.Lambda<Func<TChildEntity, bool>>` (lines 195-201), then reads through
     `childRepository.ListAsync(new BoundedChildLoad<...>(criteria), ...)` (lines 203-205). When more
     than `MaxChildRowsPerLoad` rows come back it throws `InvalidOperationException` naming the child
-    type, the key's member path, the parent count and type, and the two remedies (fewer parents per
+    type, the key's member path, the number of keys and the parent type, and the two remedies (fewer parents per
     page, or the children's own paged endpoint) (lines 207-212).
   - **`KeyOf`** (line 218): a pattern `switch` over the selector's answer: `null` is "no key", a
     `TKey` is the key, and anything else throws `InvalidOperationException` naming both types (lines
@@ -780,7 +782,7 @@ no-ops.
   [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype)
   (Level 3, the constraint on `TChild`),
   [`IUnitOfWork`](group-07-persistence-ef-core.md#iunitofwork) (Level 7, the source of the read
-  repository), and [`NavigationLoader`](#navigationloader) (Level 6). BCL:
+  repository), and [`NavigationLoader`](#navigationloader) (Level 8). BCL:
   `System.Linq.Expressions`.
 - **Concept introduced, configuration objects made total by `required`.** `[Rubric §2, Design
   Patterns]` and `[Rubric §15, Best Practices & Code Quality]` (assesses whether the language's own
@@ -800,7 +802,7 @@ no-ops.
     rather than a delegate because [`NavigationLoader`](#navigationloader) has to translate it into
     the EF `Where` predicate.
   - `AssignAction` (line 34): `Action<TEntity, List<TChild>>`, the write-back callback that hands
-    each parent its loaded children (the unit tests supply it as a constructor default at
+    each parent its loaded children (the unit-test factory defaults it to a no-op at
     `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Navigation/ChildNavigationDescriptorTests.cs:30`).
   - `LoadAsync` (lines 37-47): a one-expression delegation to
     `NavigationLoader.LoadChildrenPropertyAsync`, resolving the child repository with
@@ -814,9 +816,10 @@ no-ops.
   EF or the physical split. Making the descriptor a pure data object with a single delegating method
   is what lets a module declare its navigations as a collection literal in a constructor argument.
 - **Where it's used**: meant to be constructed inline in a per-entity populator's descriptor list. No
-  production module in ADC, Store or Helpdesk constructs one today; the only call site is the unit
-  test factory at
-  `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Navigation/ChildNavigationDescriptorTests.cs:22-31`.
+  production module in ADC, Store or Helpdesk constructs one today; the only call sites are in its unit
+  tests, the factory at
+  `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Services/Navigation/ChildNavigationDescriptorTests.cs:22-31`
+  and one inline construction at line 140 of the same file.
   Consumed by [`DeclarativeNavigationPopulator<TEntity>`](#declarativenavigationpopulatortentity).
 
 ### DeclarativeNavigationPopulator<TEntity>
@@ -887,7 +890,7 @@ no-ops.
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Navigation/NavigationPopulatorStartupValidatorTests.cs:81`.
 - **Caveats**: unlike the descriptors and
   [`NullNavigationPopulator<TEntity>`](#nullnavigationpopulatortentity), this class is deliberately
-  **not** `sealed` (line 22), because subclassing is an intended usage pattern. A subclass must now
+  **not** `sealed` (line 22), because subclassing is an intended usage pattern. A subclass must
   forward an `ILogger<DeclarativeNavigationPopulator<TEntity>>` to the base constructor. An empty
   descriptor list is legal but yields a populator that handles nothing, so the host-start check treats
   it exactly like the null default.
