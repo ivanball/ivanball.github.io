@@ -178,7 +178,7 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ICacheService.cs:9</code>)</span></span> is a textbook Clean
           Architecture port/adapter split (see <a href="00-primer.html#1-the-big-picture">primer §1</a>): the interface lives
           in <code>MMCA.Common.Application</code>, both implementations live in <code>MMCA.Common.Infrastructure</code>, and
-          application code compiles against the interface alone. It declares six members, all abstract, with no
+          application code compiles against the interface alone. It declares seven members, all abstract, with no
           default bodies: <code>GetAsync&lt;T&gt;</code> returning <code>T?</code> with <code>null</code> for a miss<span class="cite"><span> (<code>ICacheService.cs:16</code>)</span></span>,
           <code>TryGetAsync&lt;T&gt;</code><span class="cite"><span> (<code>ICacheService.cs:32</code>)</span></span>, <code>GetFromSharedStoreAsync&lt;T&gt;</code><span class="cite"><span> (<code>ICacheService.cs:59</code>)</span></span>,
           <code>SetAsync&lt;T&gt;</code> with an optional <code>TimeSpan?</code> TTL<span class="cite"><span> (<code>ICacheService.cs:68</code>)</span></span>, <code>RemoveAsync</code> for one key<span class="cite"><span>
@@ -216,7 +216,7 @@
           since the only thing Application knows about caching is seven method signatures.</p>
           <p><strong>Backend selection happens once, at the composition root, and refuses to guess.</strong> <code>AddCaching(IConfiguration?)</code>
           (<span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:29</code></span></span>, called from
-          <code>AddInfrastructure</code> at <span class="cite"><span><code>DependencyInjection.cs:151</code></span></span>) always calls <code>AddMemoryCache()</code><span class="cite"><span>
+          <code>AddInfrastructure</code> at <span class="cite"><span><code>DependencyInjection.cs:153</code></span></span>) always calls <code>AddMemoryCache()</code><span class="cite"><span>
           (<code>DependencyInjection.Caching.cs:31</code>)</span></span>, then binds the shared <code>Cache</code> configuration section three ways when
           configuration was supplied<span class="cite"><span> (<code>DependencyInjection.Caching.cs:43-62</code>)</span></span>: to
           <a href="#cachekeyprefixoptions"><code>CacheKeyPrefixOptions</code></a> for the key namespace, validated at start-up by
@@ -225,8 +225,8 @@
           for the TTL policy, validated at start-up<span class="cite"><span> (<code>DependencyInjection.Caching.cs:53-56</code>)</span></span>, and to
           <a href="group-14-module-system-composition.html#querycachepipelinesettings"><code>QueryCachePipelineSettings</code></a> for
           the one knob the Application-layer query decorator needs (<span class="cite"><span><code>DependencyInjection.Caching.cs:58-61</code></span></span>, defined in
-          that layer because it cannot reference Infrastructure). Without configuration both settings objects are
-          still registered at their defaults<span class="cite"><span> (<code>DependencyInjection.Caching.cs:63-67</code>)</span></span>, so <code>IOptions&lt;T&gt;</code> always resolves.
+          that layer because it cannot reference Infrastructure). Without configuration the two settings objects, <code>CacheSettings</code> and <code>QueryCachePipelineSettings</code>, are
+          still registered at their defaults<span class="cite"><span> (<code>DependencyInjection.Caching.cs:63-67</code>)</span></span>, so <code>IOptions&lt;T&gt;</code> always resolves for them.
           It also post-configures the Redis output-cache store, when one is registered, with the same key
           namespace as its <code>InstanceName</code> unless a host set one, so two applications on one Redis do not share
           output-cache entries or tag sets<span class="cite"><span> (<code>DependencyInjection.Caching.cs:69-82</code>)</span></span>.
@@ -242,7 +242,7 @@
           A shared store is served by the two-level cache only. The same method registers the
           <a href="group-05-cqrs-pipeline.html#idistributedlock"><code>IDistributedLock</code></a> that the five in-framework callers
           pair with the cache (the API idempotency filter, password-reset token redemption, the two-factor
-          authenticator, <code>OAuthControllerBase</code> when given a lock, and passkey challenges,
+          authenticator, <code>OAuthControllerBase</code>, and passkey challenges,
           <span class="cite"><span><code>DependencyInjection.Caching.cs:107-113</code></span></span>), <a href="group-14-module-system-composition.html#redisdistributedlock">Redis-backed</a> when a
           multiplexer is present and <a href="group-14-module-system-composition.html#inprocessdistributedlock">process-local</a>
           otherwise<span class="cite"><span> (<code>DependencyInjection.Caching.cs:118-132</code>)</span></span>, and the
@@ -341,8 +341,8 @@
           transient fault, logging it at Error and skipping the delayed retry, which would fail identically<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingCommandDecorator.cs:115-122</code>)</span></span>.</p>
           <p><strong>Prefix invalidation by generation token.</strong> <a href="#cacheprefixgenerations"><code>CachePrefixGenerations</code></a><span class="cite"><span>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CachePrefixGenerations.cs:72</code>)</span></span> is how the
-          two-level cache evicts a prefix without walking the keyspace. Every invalidation boundary of a key, the
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CachePrefixGenerations.cs:72</code>)</span></span> is how
+          both stores evict a prefix without walking the keyspace. Every invalidation boundary of a key, the
           empty root and each prefix ending at a <code>:</code> (<code>A:B:C</code> yields <code>&quot;&quot;</code>, <code>A:</code> and <code>A:B:</code>,
           <span class="cite"><span><code>CachePrefixGenerations.cs:243-262</code></span></span>), carries a generation token, and <code>SuffixAsync</code> folds the non-empty
           tokens in force into the key the entry is stored under<span class="cite"><span> (<code>CachePrefixGenerations.cs:152-205</code>,
@@ -351,9 +351,10 @@
           <code>InvalidateAsync</code><span class="cite"><span> (<code>CachePrefixGenerations.cs:220</code>)</span></span> replaces one token, so every entry written under
           the old token simply stops being addressed and expires on its own TTL<span class="cite"><span>
           (<code>CachePrefixGenerations.cs:8-14</code>)</span></span>: one Redis write whatever the size of the keyspace. The source
-          records why this is not <code>HybridCache.RemoveByTagAsync</code>: in Microsoft.Extensions.Caching.Hybrid
-          10.11.0 each process reads a tag&#39;s invalidation timestamp once and never refreshes it, so a replica
-          that has already met the tag never learns of a later invalidation<span class="cite"><span> (<code>CachePrefixGenerations.cs:17-26</code>)</span></span>;
+          records why this is not <code>HybridCache.RemoveByTagAsync</code>: in Microsoft.Extensions.Caching.Hybrid, as
+          observed on 10.11.0 (behavior not re-checked on the pinned versions),
+          each process reads a tag&#39;s invalidation timestamp once and never refreshes it, so a replica
+          that has already met the tag never learns of a later invalidation<span class="cite"><span> (<code>CachePrefixGenerations.cs:17-25</code>)</span></span>;
           the Redis-tier <code>HybridCacheCrossInstanceInvalidationTests</code><span class="cite"><span>
           (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Redis.Tests/HybridCacheCrossInstanceInvalidationTests.cs:22</code>)</span></span>
           pins the property this class provides instead. Tokens are 64 random bits, hex encoded<span class="cite"><span>
@@ -378,9 +379,10 @@
           sees an invalidation within one local duration plus one refresh round trip<span class="cite"><span>
           (<code>CachePrefixGenerations.cs:38-47</code>)</span></span>. The failure posture is spelled out too: a failed token read never
           fails the cache call, it answers with the last token this process knew or the empty baseline<span class="cite"><span>
-          (<code>CachePrefixGenerations.cs:360-373</code>)</span></span>, and the baseline is deliberate, since the lockout flag, the
-          failure counters and the idempotency records sit under boundaries nobody invalidates, so lockout and
-          rate limits keep working on a cold replica during an outage; the cost, a cold replica addressing
+          (<code>CachePrefixGenerations.cs:360-373</code>)</span></span>, and the baseline is deliberate, since the login lockout flag, the
+          idempotency records and the single-use tokens, codes and challenges sit under boundaries nobody
+          invalidates, so the lockout keeps working on a cold replica (the counters live in the counter store,
+          outside this keyspace); the cost, a cold replica addressing
           pre-invalidation entries of an invalidated prefix during a partial outage, is stated beside it<span class="cite"><span>
           (<code>CachePrefixGenerations.cs:54-70</code>)</span></span>, as is the matching caveat that a lost generation key brings back
           only the baseline, never an older non-baseline token<span class="cite"><span> (<code>CachePrefixGenerations.cs:30-36</code>)</span></span>. Without a
@@ -423,16 +425,25 @@
           <a href="group-08-auth.html#passwordresettokenservice"><code>PasswordResetTokenService</code></a><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:133</code>)</span></span>,
           <a href="group-08-auth.html#emailconfirmationtokenservice"><code>EmailConfirmationTokenService</code></a><span class="cite"><span>
-          (<code>.../Auth/EmailConfirmationTokenService.cs:96</code>)</span></span> and
+          (<code>.../Auth/EmailConfirmationTokenService.cs:123</code>)</span></span>,
+          <code>SignInLinkTokenService</code><span class="cite"><span>
+          (<code>.../Auth/SignInLinks/SignInLinkTokenService.cs:113</code>, <code>SignInLinkTokenService.cs:154</code>)</span></span>,
+          <code>PasskeyChallenges</code><span class="cite"><span>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyChallenges.cs:74</code>)</span></span> and
           <a href="group-08-auth.html#twofactorauthenticator"><code>TwoFactorAuthenticator</code></a><span class="cite"><span>
           (<code>.../Auth/TwoFactor/TwoFactorAuthenticator.cs:197</code>)</span></span>; the others are
           <a href="group-08-auth.html#loginprotectionservice"><code>LoginProtectionService</code></a> for the lockout flag and its
-          expiry<span class="cite"><span> (<code>.../Auth/LoginProtectionService.cs:85</code>, <code>LoginProtectionService.cs:91</code>)</span></span> and
-          <a href="group-12-api-hosting-mapping.html#softdeletedusermiddleware"><code>SoftDeletedUserMiddleware</code></a><span class="cite"><span>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:96</code>)</span></span>. That
-          last record is also the one key outside the host&#39;s namespace: a
+          expiry<span class="cite"><span> (<code>.../Auth/LoginProtectionService.Lockout.cs:145</code>, <code>LoginProtectionService.Lockout.cs:150</code>)</span></span>,
+          <a href="group-12-api-hosting-mapping.html#softdeletedusermiddleware"><code>SoftDeletedUserMiddleware</code></a>
+          (<span class="cite"><span><code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:96</code></span></span>; the
+          <a href="group-08-auth.html#softdeletedusercache"><code>SoftDeletedUserCache</code></a> helper that writes that marker reads
+          its own write back the same way,
+          <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs:112</code></span></span>) and
+          <code>ViewAsGuardMiddleware</code> for the view-as ended marker<span class="cite"><span>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ViewAsGuardMiddleware.cs:186</code>)</span></span>. Those
+          last two records are also the only keys outside the host&#39;s namespace: a
           <a href="group-05-cqrs-pipeline.html#crossservicecachekeys"><code>CrossServiceCacheKeys</code></a> key is qualified with the
-          cross-service namespace every service of a deployment shares and carries no generation suffix, so the
+          cross-service namespace every service of a deployment shares and carries no generation suffix, so a
           record Identity writes is the record every other service reads<span class="cite"><span> (<code>HybridCacheService.cs:50-53</code>,
           <code>HybridCacheService.cs:395-398</code>)</span></span>. <code>TryGetAsync</code> is overridden with a real presence check<span class="cite"><span>
           (<code>HybridCacheService.cs:223-248</code>)</span></span>, because inferring presence would report a value-type miss as
@@ -527,7 +538,7 @@
           empty and isolation is automatic rather than opt-in. <code>CrossServiceFrom</code> resolves the second namespace
           the same way: configured value, then the sanitized audience, then this host&#39;s own namespace<span class="cite"><span>
           (<code>CacheKeyPrefix.cs:147-161</code>)</span></span>. <code>Qualify</code><span class="cite"><span> (<code>CacheKeyPrefix.cs:164-165</code>)</span></span> prepends a prefix. The same
-          namespace instance is handed to the Redis distributed lock registered beside the cache<span class="cite"><span>
+          namespace is handed to the Redis distributed lock registered beside the cache<span class="cite"><span>
           (<code>DependencyInjection.Caching.cs:125-126</code>)</span></span> and to the Redis counter store<span class="cite"><span>
           (<code>DependencyInjection.Caching.cs:145</code>)</span></span>, and becomes the output-cache store&#39;s <code>InstanceName</code><span class="cite"><span>
           (<code>DependencyInjection.Caching.cs:75-82</code>)</span></span>, so one application&#39;s cache entries, generation keys, lock
@@ -581,7 +592,7 @@
           the options system builds, for every name<span class="cite"><span> (<code>RedisConfigurationOptionsPostConfigure.cs:21-29</code>)</span></span>. The
           bridge is what lets MMCA.Common.Aspire, which may not reference this package, reach the configurators:
           both sides name only a StackExchange.Redis type and the options abstractions<span class="cite"><span>
-          (<code>RedisConfigurationOptionsPostConfigure.cs:6-13</code>)</span></span>. The shipped adapter is the Azure one, which
+          (<code>IRedisConfigurationOptionsConfigurator.cs:15-18</code>)</span></span>. The shipped adapter is the Azure one, which
           registers a configurator from its own call<span class="cite"><span>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:254</code>)</span></span>, keeping the
           vendor credential out of the core packages as
@@ -654,8 +665,8 @@
           <code>AddPublicEndpointPolicy</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/OutputCacheOptionsExtensions.cs:20</code>)</span></span>, backed
           by <a href="group-12-api-hosting-mapping.html#publicendpointoutputcachepolicy"><code>PublicEndpointOutputCachePolicy</code></a><span class="cite"><span>
-          (<code>.../Caching/PublicEndpointOutputCachePolicy.cs:35</code>)</span></span>, which caches GET and HEAD regardless of an
-          <code>Authorization</code> header (<span class="cite"><span><code>PublicEndpointOutputCachePolicy.cs:110</code></span></span>,
+          (<code>.../Caching/PublicEndpointOutputCachePolicy.cs:55</code>)</span></span>, which caches GET and HEAD regardless of an
+          <code>Authorization</code> header (<span class="cite"><span><code>PublicEndpointOutputCachePolicy.cs:233-234</code></span></span>,
           <a href="https://ivanball.github.io/docs/adr/040-authenticated-output-caching-for-public-reads.html" target="_blank" rel="noopener">ADR-040</a>),
           and evict it across replicas through the
           <a href="group-04-events-outbox.html#outputcacheevictionrequested"><code>OutputCacheEvictionRequested</code></a> integration
@@ -686,7 +697,7 @@
           only through the framework&#39;s generic CRUD commands, which implement it with an aggregate-scoped
           <code>CachePrefix</code> default
           (<span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/UpdateEntityCommand.cs:53</code></span></span>, the
-          prefix at <span class="cite"><span><code>:65</code></span></span>), for example
+          prefix at <span class="cite"><span><code>:67</code></span></span>), for example
           <span class="cite"><span><code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/Speakers/UseCases/Update/UpdateSpeakerCommand.cs:28-34</code></span></span>
           deriving from it, and without the opt-in those prefixes are inert markers. Read-side adoption is absent as well: no ADC query implements
           <a href="group-05-cqrs-pipeline.html#iquerycacheable"><code>IQueryCacheable</code></a>. Its one hot public read,
@@ -698,34 +709,43 @@
           <a href="group-05-cqrs-pipeline.html#icounterstore"><code>ICounterStore</code></a> for its brute-force and rate-limit
           counters and <a href="#icacheservice"><code>ICacheService</code></a> for the lockout flag and its expiry<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:15-16</code>,
-          <code>LoginProtectionService.cs:45-46</code>)</span></span>, incrementing at <span class="cite"><span><code>LoginProtectionService.Lockout.cs:212</code></span></span> and
-          <span class="cite"><span><code>LoginProtectionService.cs:121</code></span></span> and reading the flag and its expiry back through <code>GetFromSharedStoreAsync</code><span class="cite"><span>
+          <code>LoginProtectionService.cs:45-46</code>)</span></span>, incrementing at <span class="cite"><span><code>LoginProtectionService.Lockout.cs:212</code></span></span>,
+          <span class="cite"><span><code>LoginProtectionService.Lockout.cs:245</code></span></span> and <span class="cite"><span><code>LoginProtectionService.cs:121</code></span></span>, reading the registration
+          count at <span class="cite"><span><code>LoginProtectionService.cs:88</code></span></span>, and reading the flag and its expiry back through <code>GetFromSharedStoreAsync</code><span class="cite"><span>
           (<code>LoginProtectionService.Lockout.cs:145</code>, <code>LoginProtectionService.Lockout.cs:150</code>)</span></span>, covered in
           <a href="group-08-auth.html">Group 8, Authentication and Authorization</a>; the password-reset and
           email-confirmation token services count requests through the counter store<span class="cite"><span>
           (<code>PasswordResetTokenService.cs:69</code>, <code>EmailConfirmationTokenService.cs:59</code>)</span></span> and redeem their single-use
-          records through <code>GetFromSharedStoreAsync</code> as described above; and
+          records through <code>GetFromSharedStoreAsync</code> as described above;
           <a href="group-12-api-hosting-mapping.html#idempotencyfilter"><code>IdempotencyFilter</code></a> resolves the cache per request
           to store and replay responses<span class="cite"><span>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:146</code>)</span></span>. The key
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:146</code>)</span></span>; and
+          <a href="group-12-api-hosting-mapping.html#featureflagoverridesnapshot"><code>FeatureFlagOverrideSnapshot</code></a> keeps the
+          feature-flag override table as one entry, read through <code>GetOrCreateAsync</code> and dropped through
+          <code>RemoveByPrefixAsync</code><span class="cite"><span>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagOverrideSnapshot.cs:66</code>,
+          <code>FeatureFlagOverrideSnapshot.cs:71</code>)</span></span>, in both ADC services, which call <code>AddReloadableFeatureFlags</code><span class="cite"><span>
+          (<code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:292</code>,
+          <code>MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:137</code>)</span></span>. The key
           namespace is live in both deployed applications, and the two pin it differently. ADC&#39;s services share
           one keyspace: <code>Cache:KeyPrefix</code> is <code>adc:</code> alongside <code>Application:Namespace</code> <code>adc</code>, pinned to exactly
           what the namespace resolves to so a host rename cannot move it
-          (<span class="cite"><span><code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:53-62</code></span></span>, rationale at <span class="cite"><span><code>:45-52</code></span></span>
-          and <span class="cite"><span><code>:56-59</code></span></span>). Store goes the other way: its services share <code>Application:Namespace</code> <code>store</code> for the
+          (<span class="cite"><span><code>MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:48-57</code></span></span>, rationale at <span class="cite"><span><code>:40-47</code></span></span>
+          and <span class="cite"><span><code>:51-54</code></span></span>). Store goes the other way: its services share <code>Application:Namespace</code> <code>store</code> for the
           broker topics but keep separate Redis keyspaces, so Catalog pins <code>store-catalog:</code>
           (<span class="cite"><span><code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/appsettings.json:39-44</code></span></span>, rationale at <span class="cite"><span><code>:29-38</code></span></span>),
           a value the per-application default would not have produced.
-          <a href="#cachekeynamespace"><code>CacheKeyNamespace.None</code></a> is therefore only the constructor fallback the adapters
-          use when no namespace is passed, not the deployed state. Two honest caveats round this out. The stampede
+          <a href="#cachekeynamespace"><code>CacheKeyNamespace.None</code></a> is therefore only the in-process store&#39;s fixed choice
+          and the constructor fallback the shared-store adapters use when no namespace is passed, not the deployed state. Two honest caveats round this out. The stampede
           lock is per process<span class="cite"><span>
           (<code>CachingQueryDecorator.cs:255-261</code>)</span></span>: across replicas over a shared Redis you get at most one handler
           execution per replica, not one cluster-wide, which is deliberate (a distributed lock is not attempted)
-          and harmless because the duplicated writes carry equal content. And <code>GetOrCreateAsync</code> has no
-          first-party caller outside tests today: it is a published extension point that both adapters
-          implement.</p>
+          and harmless because the duplicated writes carry equal content. And <code>GetOrCreateAsync</code> has one
+          first-party caller outside tests today, the feature-flag override snapshot above<span class="cite"><span>
+          (<code>FeatureFlagOverrideSnapshot.cs:66</code>)</span></span>; beyond that it is a published extension point that both
+          adapters implement.</p>
           <p><strong>What the cache is not.</strong> This is a request-result read-through cache for query handlers plus a
-          single-use record store and an idempotency record store, not a counter, not a session store and not a
+          single-use record store, an idempotency record store and the feature-flag override snapshot, not a counter, not a session store and not a
           write-behind buffer; counting is the counter store&#39;s job and cross-source consistency in this codebase
           is the outbox&#39;s job
           (<a href="https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html" target="_blank" rel="noopener">ADR-003</a>,
@@ -737,7 +757,7 @@
           populate into an error. The unit tests for these types, including the Redis-backed
           <a href="group-29-testing-infrastructure.html#per-project-test-rollup"><code>HybridCacheServiceRedisTests</code></a>
           and <a href="group-29-testing-infrastructure.html#per-project-test-rollup"><code>HybridCacheCrossInstanceInvalidationTests</code></a>,
-          are catalogued in <a href="group-29-testing-infrastructure.html">Group 27, Testing and Quality Infrastructure</a>.</p>
+          are catalogued in <a href="group-29-testing-infrastructure.html">Group 29, Testing and Quality Infrastructure</a>.</p>
           <h3 id="cachekeyprefixoptions">CacheKeyPrefixOptions</h3>
           <blockquote>
           <p>MMCA.Common.Infrastructure · <code>MMCA.Common.Infrastructure.Caching</code> · <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:30</code></span></span> · Level 0 · class (public sealed, options)</p>
@@ -789,10 +809,11 @@
           </li>
           <li><strong>Why it&#39;s built this way</strong>: the class remarks<span class="cite"><span> (<code>CacheKeyPrefix.cs:16-28</code>)</span></span> record why this type
           exists rather than Redis&#39;s built-in <code>RedisCacheOptions.InstanceName</code>: <code>InstanceName</code> is prepended by
-          <code>IDistributedCache</code> <em>below</em> this framework&#39;s abstraction, where the cache adapter cannot see it, so
-          applying the prefix inside the adapter keeps get, set, remove and prefix invalidation working from one
-          key shape. <a href="https://ivanball.github.io/docs/adr/026-caching-strategy.html" target="_blank" rel="noopener">ADR-026</a> records the same
-          reasoning<span class="cite"><span> (<code>026-caching-strategy.md:420-421</code>)</span></span>. The output-cache store is the one place
+          <code>IDistributedCache</code> <em>below</em> this framework&#39;s abstraction, where the generation keys prefix
+          invalidation writes directly to Redis would not carry it, so applying the prefix inside the adapter
+          gives entries, generation keys and distributed locks one key shape.
+          <a href="https://ivanball.github.io/docs/adr/026-caching-strategy.html" target="_blank" rel="noopener">ADR-026</a> records the original
+          decision<span class="cite"><span> (<code>026-caching-strategy.md:471-474</code>)</span></span>. The output-cache store is the one place
           <code>InstanceName</code> is safe, because that store prefixes its value and tag keys itself; <code>AddCaching</code>
           therefore post-configures <code>RedisOutputCacheOptions.InstanceName</code> from the same namespace unless a host
           set one<span class="cite"><span> (<code>DependencyInjection.Caching.cs:69-82</code>)</span></span>.</li>
@@ -807,8 +828,8 @@
           through the normal entry point gets the binding; a test calling the parameterless <code>AddCaching()</code>
           overload does not. The bound options are read through
           <a href="#cachekeynamespace">CacheKeyNamespace</a>: <code>From(IServiceProvider)</code> at the output-cache post-configure<span class="cite"><span>
-          (<code>DependencyInjection.Caching.cs:80</code>)</span></span>, the Redis lock factory<span class="cite"><span> (<code>DependencyInjection.Caching.cs:125</code>)</span></span>
-          and the hybrid cache factory<span class="cite"><span> (<code>DependencyInjection.Caching.cs:232</code>)</span></span>, and <code>CrossServiceFrom</code> once, for
+          (<code>DependencyInjection.Caching.cs:80</code>)</span></span>, the Redis lock factory<span class="cite"><span> (<code>DependencyInjection.Caching.cs:125</code>)</span></span>,
+          the Redis counter store factory<span class="cite"><span> (<code>DependencyInjection.Caching.cs:145</code>)</span></span> and the hybrid cache factory<span class="cite"><span> (<code>DependencyInjection.Caching.cs:232</code>)</span></span>, and <code>CrossServiceFrom</code> once, for
           the hybrid cache&#39;s cross-service namespace<span class="cite"><span> (<code>DependencyInjection.Caching.cs:242</code>)</span></span>.</li>
           <li><strong>Caveats / not-in-source</strong>: <a href="#memorycacheservice">MemoryCacheService</a> never sees either prefix,
           because a per-process keyspace is private by construction<span class="cite"><span> (<code>CacheKeyPrefix.cs:25-28</code>,
@@ -826,7 +847,7 @@
           <li><strong>Depends on</strong>: nothing first-party and nothing beyond the BCL <code>TimeSpan</code>, which is what puts it at
           Level 0. It is the seed value for <a href="#cachesettings">CacheSettings</a><code>.DefaultDuration</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheSettings.cs:41</code>)</span></span>, and it is
-          indirectly fed by the per-query <a href="group-05-cqrs-pipeline.html#iquerycacheable">IQueryCacheable</a>
+          overridden per query by the <a href="group-05-cqrs-pipeline.html#iquerycacheable">IQueryCacheable</a>
           <code>CacheDuration</code>, which arrives as the <code>expiration</code> argument when a cacheable query&#39;s result is
           stored.</li>
           <li><strong>Concept introduced, TTL as the freshness dial.</strong> <code>[Rubric §12, Performance &amp; Scalability]</code> assesses
@@ -855,7 +876,7 @@
           per-host tuning goes through the bindable <code>Cache</code> section (<a href="#cachesettings">CacheSettings</a>), which
           defaults to what this class exposes so the configured and hard-coded paths cannot drift.
           <a href="https://ivanball.github.io/docs/adr/026-caching-strategy.html" target="_blank" rel="noopener">ADR-026</a> records the short default as
-          the backstop behind best-effort invalidation<span class="cite"><span> (<code>026-caching-strategy.md:42</code>)</span></span>.</li>
+          what bounds staleness<span class="cite"><span> (<code>026-caching-strategy.md:182-186</code>)</span></span>.</li>
           <li><strong>Where it&#39;s used</strong>: <code>DefaultDuration</code> seeds <a href="#cachesettings">CacheSettings</a><code>.DefaultDuration</code><span class="cite"><span>
           (<code>CacheSettings.cs:41</code>)</span></span>, which is what both shipped stores actually read at runtime
           (<a href="#hybridcacheservice">HybridCacheService</a> at <span class="cite"><span><code>HybridCacheService.cs:413</code></span></span>,
@@ -873,10 +894,11 @@
           one guard method: a prefix is either empty (every entry) or ends at a <code>:</code> boundary<span class="cite"><span>
           (<code>CachePrefixContract.cs:3-7</code>)</span></span>.</li>
           <li><strong>Depends on</strong>: BCL only (<code>ArgumentNullException</code>, <code>ArgumentException</code>).</li>
-          <li><strong>Concept introduced, one contract enforced identically by every backend.</strong> <code>[Rubric §15, Best Practices &amp; Code Quality]</code> assesses whether behavior is predictable rather than incidental. The
-          two-level store can only invalidate at <code>:</code> boundaries (see
-          <a href="#cacheprefixgenerations">CachePrefixGenerations</a>); the in-process store could honor any prefix.
-          Checking the same rule in both means a prefix that only one store could serve fails in a unit test
+          <li><strong>Concept introduced, one contract enforced identically by every backend.</strong> <code>[Rubric §15, Best Practices &amp; Code Quality]</code> assesses whether behavior is predictable rather than incidental. Both
+          stores can only invalidate at <code>:</code> boundaries (see
+          <a href="#cacheprefixgenerations">CachePrefixGenerations</a>); the in-process store builds its own generation
+          tokens too<span class="cite"><span> (<code>MemoryCacheService.cs:79-83</code>)</span></span>.
+          Checking the same rule in both means a mid-segment prefix fails in a unit test
           against the memory cache rather than first in production on the two-level cache<span class="cite"><span>
           (<code>MemoryCacheService.cs:152-159</code>)</span></span>.</li>
           <li><strong>Walkthrough</strong><ul>
@@ -962,7 +984,7 @@
           change on one replica must be visible to every other replica at once: single-use records (an OAuth
           exchange code, a password-reset or email-confirmation token, a second-factor time step) and flags
           that another replica can clear or set (the login lockout flag, the soft-deleted-user marker)<span class="cite"><span>
-          (<code>ICacheService.cs:34-40</code>)</span></span>. The remarks give the usage rule: read a single-use record through this
+          (<code>ICacheService.cs:35-39</code>)</span></span>. The remarks give the usage rule: read a single-use record through this
           member, then remove it; read a cross-replica flag through it so a set or clear on one replica takes
           effect everywhere at once; everything else, a value read many times such as a query result or a
           replay cache, stays on <code>GetAsync</code> and loses only the local hit rate by coming here<span class="cite"><span>
@@ -988,7 +1010,7 @@
           invokes after a successful mutation.</li>
           <li><code>Task&lt;T&gt; GetOrCreateAsync&lt;T&gt;(string key, Func&lt;CancellationToken, Task&lt;T&gt;&gt; factory, TimeSpan? expiration = null, CancellationToken)</code><span class="cite"><span> (<code>ICacheService.cs:130-134</code>)</span></span>: return the cached value, or run
           the factory and cache its result, with concurrent misses on one key running the factory once per
-          process<span class="cite"><span> (<code>ICacheService.cs:104-109</code>)</span></span>. That is the same read-through-with-stampede-protection shape
+          process<span class="cite"><span> (<code>ICacheService.cs:104-110</code>)</span></span>. That is the same read-through-with-stampede-protection shape
           <a href="group-05-cqrs-pipeline.html#cachingquerydecoratortquery-tresult">CachingQueryDecorator&lt;TQuery, TResult&gt;</a>
           applies to cacheable queries, made available to any caller.
           <a href="#memorycacheservice">MemoryCacheService</a> implements it as get, per-key stripe, double-check,
@@ -1008,7 +1030,7 @@
           own read/execute/write sequence.</li>
           <li><strong>Where it&#39;s used</strong>: both caching decorators take <code>ICacheService</code> by constructor injection<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingQueryDecorator.cs:45</code>,
-          <code>.../CachingCommandDecorator.cs:35</code>)</span></span>. Outside the pipeline,
+          <code>.../CachingCommandDecorator.cs:45</code>)</span></span>. Outside the pipeline,
           <a href="group-08-auth.html#loginprotectionservice">LoginProtectionService</a> takes it<span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:45</code>)</span></span> to read the
           lockout flag and the lockout end through <code>GetFromSharedStoreAsync</code><span class="cite"><span>
@@ -1020,7 +1042,7 @@
           <code>SignInLinkTokenService</code> follow the same split, reading the token entry through
           <code>GetFromSharedStoreAsync</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:133</code>,
-          <code>.../EmailConfirmationTokenService.cs:96</code>, <code>.../SignInLinks/SignInLinkTokenService.cs:105</code>)</span></span> and
+          <code>.../EmailConfirmationTokenService.cs:123</code>, <code>.../SignInLinks/SignInLinkTokenService.cs:113</code>, <code>:154</code>)</span></span> and
           counting requests in <code>ICounterStore</code>;
           <a href="group-08-auth.html#twofactorauthenticator">TwoFactorAuthenticator</a> reads the last accepted time step
           through <code>GetFromSharedStoreAsync</code><span class="cite"><span>
@@ -1035,7 +1057,11 @@
           <a href="group-12-api-hosting-mapping.html#oauthcontrollerbase">OAuthControllerBase</a> takes it as a constructor
           dependency<span class="cite"><span>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:54</code>)</span></span> and redeems
-          the exchange code through <code>GetFromSharedStoreAsync</code><span class="cite"><span> (<code>OAuthControllerBase.cs:363</code>)</span></span>. Exactly one
+          the exchange code through <code>GetFromSharedStoreAsync</code><span class="cite"><span> (<code>OAuthControllerBase.cs:363</code>)</span></span>.
+          <a href="group-12-api-hosting-mapping.html#featureflagoverridesnapshot">FeatureFlagOverrideSnapshot</a> is the one
+          first-party caller of <code>GetOrCreateAsync</code> and invalidates through <code>RemoveByPrefixAsync</code><span class="cite"><span>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagOverrideSnapshot.cs:66</code>,
+          <code>FeatureFlagOverrideSnapshot.cs:71</code>)</span></span>. Exactly one
           implementation is live per host: <code>AddCaching()</code> registers <a href="#memorycacheservice">MemoryCacheService</a>
           via <code>TryAddSingleton</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:84</code>)</span></span>, and
@@ -1075,8 +1101,8 @@
           the connection string exactly as before<span class="cite"><span> (<code>:20-22</code>)</span></span>.</li>
           <li><strong>Where it&#39;s used</strong>: registered through <code>AddRedisConfigurationOptionsConfigurator</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:291-302</code>)</span></span>, which
-          <code>TryAddEnumerable</code>s the instance (idempotent per type, <span class="cite"><span><code>:257</code></span></span>) plus the post-configure bridge<span class="cite"><span>
-          (<code>:260-261</code>)</span></span>. Read by
+          <code>TryAddEnumerable</code>s the instance (idempotent per type, <span class="cite"><span><code>:295</code></span></span>) plus the post-configure bridge<span class="cite"><span>
+          (<code>:298-299</code>)</span></span>. Read by
           <a href="group-16-aspire-orchestration.html#redisconfigurationoptionspipeline">RedisConfigurationOptionsPipeline</a>
           in MMCA.Common.Aspire and by the push-notification backplane registration
           (<code>DependencyInjection.Notifications.cs</code>); implemented by
@@ -1095,13 +1121,13 @@
           <code>bool FromInvalidation</code>).</li>
           <li><strong>Concept introduced</strong>: none of its own; it carries the &quot;an older read never overwrites a newer
           invalidation&quot; rule taught on <a href="#cacheprefixgenerations">CachePrefixGenerations</a>. <code>ExpiresAt</code> is in
-          <code>Environment.TickCount64</code> units<span class="cite"><span> (<code>:414</code>)</span></span>, and <code>Version</code> plus <code>FromInvalidation</code> are what the
+          <code>Environment.TickCount64</code> units<span class="cite"><span> (<code>:417</code>)</span></span>, and <code>Version</code> plus <code>FromInvalidation</code> are what the
           <code>AddOrUpdate</code> merge in <code>Remember</code> compares<span class="cite"><span> (<code>CachePrefixGenerations.cs:392-395</code>)</span></span>.</li>
           <li><strong>Why it&#39;s built this way</strong>: a <code>readonly record struct</code> keeps the dictionary value immutable and
           allocation-free, so an update is a whole-value swap inside <code>ConcurrentDictionary.AddOrUpdate</code>.</li>
           <li><strong>Where it&#39;s used</strong>: only inside the defining class, as the value type of <code>_remembered</code><span class="cite"><span>
-          (<code>CachePrefixGenerations.cs:108</code>)</span></span>, built in <code>Remember</code><span class="cite"><span> (<code>:385</code>)</span></span> and read in <code>SuffixAsync</code><span class="cite"><span>
-          (<code>:175-184</code>)</span></span> and <code>FallbackToken</code><span class="cite"><span> (<code>:369-370</code>)</span></span>.</li>
+          (<code>CachePrefixGenerations.cs:108</code>)</span></span>, built in <code>Remember</code><span class="cite"><span> (<code>:388</code>)</span></span> and read in <code>SuffixAsync</code><span class="cite"><span>
+          (<code>:178-186</code>)</span></span> and <code>FallbackToken</code><span class="cite"><span> (<code>:372-373</code>)</span></span>.</li>
           </ul>
           <h3 id="cachekeynamespace">CacheKeyNamespace</h3>
           <blockquote>
@@ -1116,8 +1142,10 @@
           <a href="group-14-module-system-composition.html#applicationnamespace">ApplicationNamespace</a> (<code>Resolve</code> and
           <code>Sanitize</code>), <a href="group-08-auth.html#jwtsettings">JwtSettings</a> (only for the <code>Jwt:Audience</code> key name,
           <span class="cite"><span><code>CacheKeyPrefix.cs:93</code></span></span>), and <code>IOptions&lt;T&gt;</code> / <code>IConfiguration</code> / <code>IHostEnvironment</code> (BCL). Consumed
-          by <a href="#hybridcacheservice">HybridCacheService</a>, <a href="#cacheprefixgenerations">CachePrefixGenerations</a> and
-          <a href="group-14-module-system-composition.html#redisdistributedlock">RedisDistributedLock</a>.</li>
+          by <a href="#hybridcacheservice">HybridCacheService</a>, <a href="#memorycacheservice">MemoryCacheService</a> (which
+          passes <code>None</code>), <a href="#cacheprefixgenerations">CachePrefixGenerations</a>,
+          <a href="group-14-module-system-composition.html#redisdistributedlock">RedisDistributedLock</a> and
+          <a href="#rediscounterstore">RedisCounterStore</a>.</li>
           <li><strong>Concept introduced, the null object as a configuration default, with a non-empty fallback.</strong>
           <code>[Rubric §15, Best Practices &amp; Code Quality]</code> assesses whether the code avoids incidental complexity
           and defensive noise. Rather than making every call site ask &quot;is a prefix configured?&quot;, the no-prefix
@@ -1151,9 +1179,9 @@
           never returns empty<span class="cite"><span> (<code>ApplicationNamespace.cs:54-55</code>)</span></span>, this overload never returns <code>None</code>.</li>
           <li><code>CrossServiceFrom(IServiceProvider serviceProvider)</code><span class="cite"><span> (<code>CacheKeyPrefix.cs:147-161</code>)</span></span>, the namespace
           for <a href="group-05-cqrs-pipeline.html#crossservicecachekeys">CrossServiceCacheKeys</a>. Three-step
-          fallback: the configured <code>Cache:CrossServiceKeyPrefix</code><span class="cite"><span> (<code>:120-124</code>)</span></span>; otherwise the <code>Jwt:Audience</code>
+          fallback: the configured <code>Cache:CrossServiceKeyPrefix</code><span class="cite"><span> (<code>:151-155</code>)</span></span>; otherwise the <code>Jwt:Audience</code>
           value run through <code>ApplicationNamespace.Sanitize</code> plus <code>:</code>; otherwise, with no audience,
-          <code>From(serviceProvider)</code>, the host&#39;s own namespace<span class="cite"><span> (<code>:126-129</code>)</span></span>. The remarks<span class="cite"><span> (<code>:110-115</code>)</span></span> give the
+          <code>From(serviceProvider)</code>, the host&#39;s own namespace<span class="cite"><span> (<code>:157-160</code>)</span></span>. The remarks<span class="cite"><span> (<code>:141-146</code>)</span></span> give the
           reason the audience is the default: it names exactly the set of services that must see a
           cross-service record, since every service of a deployment accepts the same audience while its
           <code>Application:Namespace</code> and <code>Cache:KeyPrefix</code> differ, and a different application accepts a
@@ -1170,12 +1198,13 @@
           from the runtime helper (internal, immutable, allocation-free on the common path). Resolving the
           prefix once at construction rather than per call means the options (and, on the fallback paths, the
           application name or audience) are read a single time for the lifetime of the singleton.</li>
-          <li><strong>Where it&#39;s used</strong>: <code>From(IServiceProvider)</code> in three registrations in
+          <li><strong>Where it&#39;s used</strong>: <code>From(IServiceProvider)</code> in four registrations in
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs</code>: the Redis
-          output-cache <code>InstanceName</code> post-configure<span class="cite"><span> (<code>:75</code>)</span></span>, the
-          <a href="group-14-module-system-composition.html#redisdistributedlock">RedisDistributedLock</a> factory<span class="cite"><span> (<code>:116</code>)</span></span>
-          and the <a href="#hybridcacheservice">HybridCacheService</a> factory<span class="cite"><span> (<code>:194</code>)</span></span>; <code>CrossServiceFrom</code> once, as the
-          hybrid cache&#39;s cross-service namespace<span class="cite"><span> (<code>:204</code>)</span></span>. Inside the hybrid cache the namespace lands in
+          output-cache <code>InstanceName</code> post-configure<span class="cite"><span> (<code>DependencyInjection.Caching.cs:75-82</code>)</span></span>, the
+          <a href="group-14-module-system-composition.html#redisdistributedlock">RedisDistributedLock</a> factory<span class="cite"><span> (<code>:118-132</code>)</span></span>,
+          the <a href="#rediscounterstore">RedisCounterStore</a> factory<span class="cite"><span> (<code>:137-149</code>)</span></span> and the
+          <a href="#hybridcacheservice">HybridCacheService</a> factory<span class="cite"><span> (<code>:227-243</code>)</span></span>; <code>CrossServiceFrom</code> once, as the
+          hybrid cache&#39;s cross-service namespace<span class="cite"><span> (<code>:242</code>)</span></span>. Inside the hybrid cache the namespace lands in
           <code>_keys</code> with a <code>?? CacheKeyNamespace.None</code> fallback<span class="cite"><span> (<code>HybridCacheService.cs:163</code>)</span></span>, and the same
           instance is handed to <a href="#cacheprefixgenerations">CachePrefixGenerations</a> so the generation keys live
           in the same namespace as the entries<span class="cite"><span> (<code>HybridCacheService.cs:166-170</code>)</span></span>. The in-process branch of
@@ -1227,8 +1256,11 @@
           <code>IValidateOptions&lt;CacheKeyPrefixOptions&gt;</code> singleton, next to the section binding with
           <code>ValidateOnStart</code><span class="cite"><span> (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:45-51</code>)</span></span>,
           so it runs only when a configuration is passed.</li>
-          <li><strong>Caveats / not-in-source</strong>: no test in <code>MMCA.Common/Tests</code> names this type or its message; Not
-          determinable from source whether it is covered indirectly through a host-startup test.</li>
+          <li><strong>Caveats / not-in-source</strong>: no test class in <code>MMCA.Common/Tests</code> names this type or its message (only
+          the ServiceHost <code>*.registrations.txt</code> snapshots list its registration); it is covered indirectly,
+          by a <code>CacheSettingsTests</code> theory that runs <code>AddCaching</code> with a prefix that does not end in <code>:</code> and
+          expects an <code>OptionsValidationException</code> naming the key<span class="cite"><span>
+          (<code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Settings/CacheSettingsTests.cs:133-144</code>)</span></span>.</li>
           </ul>
           <h3 id="cachesettings">CacheSettings</h3>
           <blockquote>
@@ -1284,7 +1316,7 @@
           <li><code>DefaultDuration</code><span class="cite"><span> (<code>:41</code>)</span></span>, the absolute TTL applied when a caller supplies no expiration.
           <a href="#hybridcacheservice">HybridCacheService</a> uses it as the fallback TTL<span class="cite"><span> (<code>HybridCacheService.cs:413</code>)</span></span>
           and <a href="#memorycacheservice">MemoryCacheService</a> does the same<span class="cite"><span> (<code>MemoryCacheService.cs:138</code>)</span></span>. It
-          carries a <code>[Range]</code> of one second up to <code>TimeSpan.MaxValue</code><span class="cite"><span> (<code>:40</code>)</span></span>, validated at startup, because
+          carries a <code>[Range]</code> of one second up to <code>TimeSpan.MaxValue</code><span class="cite"><span> (<code>CacheSettings.cs:40</code>)</span></span>, validated at startup, because
           a zero or negative TTL would make every write without its own expiration throw<span class="cite"><span> (<code>:37-38</code>)</span></span>.</li>
           <li><code>MemoryEntryLimit</code><span class="cite"><span> (<code>:55</code>)</span></span>, <code>[Range(1, int.MaxValue)]</code><span class="cite"><span> (<code>:54</code>)</span></span>, defaulting to
           <code>DefaultMemoryEntryLimit</code>: the most entries the in-process cache of a host with no distributed L2
@@ -1297,14 +1329,14 @@
           replica that never sees an invalidation still re-reads L2 within the window. Null keeps the
           built-in 30-second ceiling<span class="cite"><span> (<code>HybridCacheService.cs:72</code>)</span></span>, and the effective L1 lifetime is the
           shorter of the ceiling and the entry&#39;s own TTL<span class="cite"><span> (<code>HybridCacheService.cs:419</code>)</span></span>. It carries a
-          <code>[Range]</code> of one second up to <code>TimeSpan.MaxValue</code><span class="cite"><span> (<code>:67</code>)</span></span>, validated at startup, because the same
+          <code>[Range]</code> of one second up to <code>TimeSpan.MaxValue</code><span class="cite"><span> (<code>CacheSettings.cs:67</code>)</span></span>, validated at startup, because the same
           value bounds how long a prefix-invalidation generation token is reused without a Redis read<span class="cite"><span>
           (<code>HybridCacheService.cs:169</code>)</span></span>: zero would turn every cache call into a Redis read<span class="cite"><span>
           (<code>CacheSettings.cs:63-65</code>)</span></span>. The doc calls it ignored by the single-level stores<span class="cite"><span>
           (<code>CacheSettings.cs:62-63</code>)</span></span>; <a href="#memorycacheservice">MemoryCacheService</a> has no L1, but it does pass
           the value as the remembering window of its process-local generation tokens<span class="cite"><span>
           (<code>MemoryCacheService.cs:82</code>)</span></span>.</li>
-          <li><code>PopulateLockTimeout</code><span class="cite"><span> (<code>:84</code>)</span></span>, defaulting to <code>QueryCachePipelineSettings.DefaultPopulateLockTimeout</code>
+          <li><code>PopulateLockTimeout</code><span class="cite"><span> (<code>CacheSettings.cs:84</code>)</span></span>, defaulting to <code>QueryCachePipelineSettings.DefaultPopulateLockTimeout</code>
           (five seconds): within it, waiters block until the one request holding the lock has populated the
           entry<span class="cite"><span> (<code>:70-76</code>)</span></span>. Once it elapses the waiter proceeds uncached and runs the handler itself, so a
           pathologically slow populate cannot hold a queue of requests behind it, at the cost that several
@@ -1325,13 +1357,13 @@
           The same values are then projected into <code>HybridCache</code>&#39;s own option type through the options pipeline
           rather than the <code>AddHybridCache</code> callback, because the callback has no service provider to read the
           bound section from, and the host&#39;s own hook still runs last so it can override anything the framework
-          set (<span class="cite"><span><code>DependencyInjection.Caching.cs:204-222</code></span></span>, the local-expiration fallback at <span class="cite"><span><code>:215</code></span></span>,
+          set (<span class="cite"><span><code>DependencyInjection.Caching.cs:204-222</code></span></span>, the local-expiration fallback at <span class="cite"><span><code>:218</code></span></span>,
           <a href="https://ivanball.github.io/docs/adr/077-hybridcache-substrate.html" target="_blank" rel="noopener">ADR-077</a>).</p>
           </li>
           <li><p><strong>Where it&#39;s used</strong>: <a href="#memorycacheservice">MemoryCacheService</a> and
           <a href="#hybridcacheservice">HybridCacheService</a> receive it through <code>IOptions&lt;CacheSettings&gt;</code> from their
-          factories<span class="cite"><span> (<code>DependencyInjection.Caching.cs:104</code>, <code>:238</code>)</span></span>, and the <code>HybridCacheOptions</code> projection reads
-          it<span class="cite"><span> (<code>:205-219</code>)</span></span>. <a href="group-08-auth.html#loginprotectionservice">LoginProtectionService</a> also reads it. Its
+          factories<span class="cite"><span> (<code>DependencyInjection.Caching.cs:104</code>, <code>:241</code>)</span></span>, and the <code>HybridCacheOptions</code> projection reads
+          it<span class="cite"><span> (<code>:208-222</code>)</span></span>. Its
           defaults and binding are pinned by
           <code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Settings/CacheSettingsTests.cs</code>.</p>
           </li>
@@ -1391,7 +1423,7 @@
           <code>SignInLinkTokenService</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:46</code>,
           <code>.../PasswordResetTokenService.cs:69</code>, <code>.../EmailConfirmationTokenService.cs:59</code>,
-          <code>.../SignInLinks/SignInLinkTokenService.cs:61</code>)</span></span>. Tested by
+          <code>.../SignInLinks/SignInLinkTokenService.cs:65</code>)</span></span>. Tested by
           <code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Caching/CounterStoreTests.cs</code>.</li>
           <li><strong>Caveats / not-in-source</strong>: the count is per process, so with several replicas and no Redis each
           replica enforces limits on what it saw itself. The sweep runs inline on the increment that crosses the
@@ -1405,7 +1437,7 @@
           <li><strong>What it is</strong>: the options-pipeline bridge that runs every registered
           <a href="#iredisconfigurationoptionsconfigurator">IRedisConfigurationOptionsConfigurator</a> on each
           <code>ConfigurationOptions</code> instance the options system builds, for every name, after the instance has
-          been parsed and bound<span class="cite"><span> (<code>RedisConfigurationOptionsPostConfigure.cs:5-12</code>)</span></span>.</li>
+          been parsed and bound<span class="cite"><span> (<code>RedisConfigurationOptionsPostConfigure.cs:6-13</code>)</span></span>.</li>
           <li><strong>Depends on</strong>: <a href="#iredisconfigurationoptionsconfigurator">IRedisConfigurationOptionsConfigurator</a>
           (an <code>IEnumerable</code> of them), <code>IPostConfigureOptions&lt;T&gt;</code> (BCL) and <code>ConfigurationOptions</code>
           (StackExchange.Redis).</li>
@@ -1431,8 +1463,8 @@
           <p>MMCA.Common.Infrastructure · <code>MMCA.Common.Infrastructure.Caching</code> · <span class="cite"><span><code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CachePrefixGenerations.cs:72</code></span></span> · Level 2 · class (internal sealed partial)</p>
           </blockquote>
           <ul>
-          <li><p><strong>What it is</strong>: prefix invalidation for <a href="#hybridcacheservice">HybridCacheService</a> without walking the
-          keyspace. Every invalidation boundary of a key (the empty root, then each prefix ending at <code>:</code>)
+          <li><p><strong>What it is</strong>: prefix invalidation for <a href="#hybridcacheservice">HybridCacheService</a> and
+          <code>MemoryCacheService</code> without walking the keyspace. Every invalidation boundary of a key (the empty root, then each prefix ending at <code>:</code>)
           carries a generation token, and the tokens in force are folded into the key the entry is stored
           under. Invalidating a prefix replaces its token, so every entry written under the old token stops
           being addressed and expires on its own TTL<span class="cite"><span> (<code>CachePrefixGenerations.cs:8-14</code>)</span></span>.</p>
@@ -1447,80 +1479,83 @@
           (<code>HybridCacheService.cs:26-32</code>)</span></span>. The remarks record three design choices:</p>
           <ul>
           <li><strong>Why not <code>HybridCache.RemoveByTagAsync</code></strong><span class="cite"><span> (<code>CachePrefixGenerations.cs:17-25</code>)</span></span>: in
-          Microsoft.Extensions.Caching.Hybrid 10.11.0 each process reads a tag&#39;s invalidation timestamp once
+          Microsoft.Extensions.Caching.Hybrid (observed in 10.11.0; not re-checked on the pinned
+          versions) each process reads a tag&#39;s invalidation timestamp once
           and keeps it for its lifetime, so another replica that already saw the tag never learns of a later
           invalidation. <code>HybridCacheCrossInstanceInvalidationTests</code> pins the property this class provides
           instead.</li>
-          <li><strong>Tokens, not counters</strong><span class="cite"><span> (<code>:26-34</code>)</span></span>: a fresh random value rather than an <code>INCR</code>, so concurrent
+          <li><strong>Tokens, not counters</strong><span class="cite"><span> (<code>:28-35</code>)</span></span>: a fresh random value rather than an <code>INCR</code>, so concurrent
           invalidations need no atomicity and a lost generation key can never come back at an older
           non-baseline token. It can come back at the baseline: a lost <code>hcg:</code> key re-addresses entries
           written before that prefix&#39;s first invalidation until their TTL.</li>
-          <li><strong>Staleness bound</strong><span class="cite"><span> (<code>:36-46</code>)</span></span>: a token is reused without a read for one local cache duration
+          <li><strong>Staleness bound</strong><span class="cite"><span> (<code>:38-43</code>)</span></span>: a token is reused without a read for one local cache duration
           (<code>Cache:LocalCacheDuration</code>, 30 seconds by default), then served while one background read
           refreshes it, so another replica&#39;s invalidation is seen within one local duration plus one round
           trip.</li>
           </ul>
           <p><code>[Rubric §29, Resilience &amp; Business Continuity]</code>: a failed token read never fails the cache call. It
           answers with the last token this process knew or, for a boundary it never saw, the empty baseline<span class="cite"><span>
-          (<code>CachePrefixGenerations.cs:53-68</code>)</span></span>. The baseline is chosen deliberately over a random token: the
-          lockout flag, failure counters and registration throttles live under boundaries nobody invalidates,
-          so the baseline keeps them in the keyspace every replica shares and rate limits keep working on a cold
-          replica during an outage, where a random fallback would fail open. The remarks state the cost plainly:
+          (<code>CachePrefixGenerations.cs:54-69</code>)</span></span>. The baseline is chosen deliberately over a random token: the
+          login lockout flag, the API&#39;s idempotency records and the single-use tokens, codes and challenges live
+          under boundaries nobody invalidates, so the baseline keeps them in the keyspace every replica shares
+          and the lockout keeps working on a cold replica during an outage, where a random fallback would fail
+          open. The counters live in the counter store, outside this keyspace. The remarks state the cost plainly:
           in a partial outage a cold replica can address pre-invalidation entries of a prefix that was
           invalidated, until their TTL.</p>
           </li>
           <li><p><strong>Walkthrough</strong></p>
           <ul>
           <li>Constants: <code>KeyspaceSegment = &quot;hcg:&quot;</code><span class="cite"><span> (<code>CachePrefixGenerations.cs:79</code>)</span></span>, disjoint from the entries&#39;
-          <code>hc:</code>; <code>SuffixSeparator = &#39;|&#39;</code><span class="cite"><span> (<code>:79</code>)</span></span>; <code>RetentionMultiplier = 10</code> (<span class="cite"><span><code>:86</code></span></span>, a remembered token is
-          kept ten local durations past expiry, five minutes at the default); <code>TokenSeparator = &#39;.&#39;</code><span class="cite"><span> (<code>:89</code>)</span></span>;
-          <code>SweepInterval = 1024</code><span class="cite"><span> (<code>:92</code>)</span></span>.</li>
-          <li>State: <code>_remembered</code> (<span class="cite"><span><code>:105</code></span></span>, boundary to <a href="#rememberedtoken">RememberedToken</a>), <code>_inFlight</code>
-          (<span class="cite"><span><code>:108</code></span></span>, one shared read per boundary), <code>_processLocal</code> (<span class="cite"><span><code>:111</code></span></span>, the authoritative tokens when there
-          is no Redis), and <code>_version</code><span class="cite"><span> (<code>:114</code>)</span></span>, the monotonic stamp that stops an older read overwriting a
+          <code>hc:</code>; <code>SuffixSeparator = &#39;|&#39;</code><span class="cite"><span> (<code>:82</code>)</span></span>; <code>RetentionMultiplier = 10</code> (<span class="cite"><span><code>:89</code></span></span>, a remembered token is
+          kept ten local durations past expiry, five minutes at the default); <code>TokenSeparator = &#39;.&#39;</code><span class="cite"><span> (<code>:92</code>)</span></span>;
+          <code>SweepInterval = 1024</code><span class="cite"><span> (<code>:95</code>)</span></span>.</li>
+          <li>State: <code>_remembered</code> (<span class="cite"><span><code>:108</code></span></span>, boundary to <a href="#rememberedtoken">RememberedToken</a>), <code>_inFlight</code>
+          (<span class="cite"><span><code>:111</code></span></span>, one shared read per boundary), <code>_processLocal</code> (<span class="cite"><span><code>:114</code></span></span>, the authoritative tokens when there
+          is no Redis), and <code>_version</code><span class="cite"><span> (<code>:117</code>)</span></span>, the monotonic stamp that stops an older read overwriting a
           newer invalidation.</li>
-          <li>Constructor<span class="cite"><span> (<code>:124-138</code>)</span></span>: null-checks <code>keys</code> and <code>logger</code>, clamps the local duration at zero and
+          <li>Constructor<span class="cite"><span> (<code>:127-141</code>)</span></span>: null-checks <code>keys</code> and <code>logger</code>, clamps the local duration at zero and
           derives <code>_retentionMs</code> from it.</li>
-          <li><code>SuffixAsync(key, ct)</code><span class="cite"><span> (<code>:149-202</code>)</span></span>: computes the key&#39;s <code>Boundaries</code>, then without Redis reads
-          <code>_processLocal</code> directly<span class="cite"><span> (<code>:157-165</code>)</span></span>. With Redis it snapshots <code>_version</code> before deciding what to
-          read<span class="cite"><span> (<code>:169</code>)</span></span>, serves a remembered token at once and, if it is past <code>ExpiresAt</code> but within
-          retention, fires one background refresh<span class="cite"><span> (<code>:175-184</code>)</span></span>; unknown boundaries are read and awaited, and
-          only the caller&#39;s own cancellation ends that wait<span class="cite"><span> (<code>:195-198</code>)</span></span>. <code>Compose</code><span class="cite"><span> (<code>:264-272</code>)</span></span> folds the
+          <li><code>SuffixAsync(key, ct)</code><span class="cite"><span> (<code>:152-205</code>)</span></span>: computes the key&#39;s <code>Boundaries</code>, then without Redis reads
+          <code>_processLocal</code> directly<span class="cite"><span> (<code>:160-167</code>)</span></span>. With Redis it snapshots <code>_version</code> before deciding what to
+          read<span class="cite"><span> (<code>:172</code>)</span></span>, serves a remembered token at once and, if it is past <code>ExpiresAt</code> but within
+          retention, fires one background refresh<span class="cite"><span> (<code>:178-186</code>)</span></span>; unknown boundaries are read and awaited, and
+          only the caller&#39;s own cancellation ends that wait<span class="cite"><span> (<code>:196-200</code>)</span></span>. <code>Compose</code><span class="cite"><span> (<code>:267-275</code>)</span></span> folds the
           non-empty tokens into <code>|tok1.tok2</code>, or returns an empty string so an untouched key keeps its plain
           shape.</li>
-          <li><code>InvalidateAsync(prefix, ct)</code><span class="cite"><span> (<code>:217-238</code>)</span></span>: mints a token (<code>NewToken</code>, 64 random bits, <span class="cite"><span><code>:276</code></span></span>).
+          <li><code>InvalidateAsync(prefix, ct)</code><span class="cite"><span> (<code>:220-241</code>)</span></span>: mints a token (<code>NewToken</code>, 64 random bits, <span class="cite"><span><code>:279</code></span></span>).
           Without Redis it writes <code>_processLocal</code> and warns once that invalidation is process-local<span class="cite"><span>
-          (<code>:224-232</code>)</span></span>. With Redis it adopts the token locally first<span class="cite"><span> (<code>:236</code>)</span></span>, so this process stops serving
-          the prefix even if the write fails, then <code>StringSetAsync</code> on <code>GenerationKey(prefix)</code> (<span class="cite"><span><code>:237</code></span></span>,
-          key built at <span class="cite"><span><code>:281</code></span></span>), whose failure propagates to the caller.</li>
-          <li><code>Boundaries(key)</code><span class="cite"><span> (<code>:246-259</code>)</span></span>: <code>&quot;&quot;</code>, then every prefix ending at <code>:</code>; for <code>A:B:C</code> that is <code>&quot;&quot;</code>,
+          (<code>:227-235</code>)</span></span>. With Redis it adopts the token locally first<span class="cite"><span> (<code>:239</code>)</span></span>, so this process stops serving
+          the prefix even if the write fails, then <code>StringSetAsync</code> on <code>GenerationKey(prefix)</code> (<span class="cite"><span><code>:240</code></span></span>,
+          key built at <span class="cite"><span><code>:284</code></span></span>), whose failure propagates to the caller.</li>
+          <li><code>Boundaries(key)</code><span class="cite"><span> (<code>:249-262</code>)</span></span>: <code>&quot;&quot;</code>, then every prefix ending at <code>:</code>; for <code>A:B:C</code> that is <code>&quot;&quot;</code>,
           <code>A:</code> and <code>A:B:</code>.</li>
-          <li><code>ReadShared</code> / <code>ReadIntoAsync</code> / <code>ReadAndRememberAsync</code> / <code>ReadFailed</code><span class="cite"><span> (<code>:291-361</code>)</span></span>: one read per
+          <li><code>ReadShared</code> / <code>ReadIntoAsync</code> / <code>ReadAndRememberAsync</code> / <code>ReadFailed</code><span class="cite"><span> (<code>:294-364</code>)</span></span>: one read per
           boundary is published before it starts<span class="cite"><span> (<code>:291-297</code>)</span></span>, always completes with a token (the fallback if
-          anything escapes, <span class="cite"><span><code>:308-323</code></span></span>), and any read failure, including a cancellation raised inside the
-          Redis client, is logged and answered with <code>FallbackToken</code><span class="cite"><span> (<code>:333-361</code>, <code>:369-370</code>)</span></span>.</li>
-          <li><code>Remember</code><span class="cite"><span> (<code>:382-404</code>)</span></span>: stores a <a href="#rememberedtoken">RememberedToken</a> for one local duration, but an
+          anything escapes, <span class="cite"><span><code>:319-324</code></span></span>), and any read failure, including a cancellation raised inside the
+          Redis client, is logged and answered with <code>FallbackToken</code><span class="cite"><span> (<code>:336-364</code>, <code>:372-373</code>)</span></span>.</li>
+          <li><code>Remember</code><span class="cite"><span> (<code>:385-407</code>)</span></span>: stores a <a href="#rememberedtoken">RememberedToken</a> for one local duration, but an
           <code>AddOrUpdate</code> merge keeps an existing token this process stored by invalidating the prefix when its
-          version is newer than the read&#39;s snapshot<span class="cite"><span> (<code>:389-392</code>)</span></span>; every 1024th insert sweeps entries past
-          retention<span class="cite"><span> (<code>:394-401</code>)</span></span>.</li>
+          version is newer than the read&#39;s snapshot<span class="cite"><span> (<code>:392-395</code>)</span></span>; every 1024th insert sweeps entries past
+          retention<span class="cite"><span> (<code>:397-404</code>)</span></span>.</li>
           </ul>
           </li>
           <li><p><strong>Why it&#39;s built this way</strong>: random tokens remove the need for atomic Redis operations, the
           local-first adoption means an invalidation is never lost for the invalidating process, and the shared
           in-flight read keeps a burst of concurrent callers on one round trip.
           <a href="https://ivanball.github.io/docs/adr/026-caching-strategy.html" target="_blank" rel="noopener">ADR-026</a> records the switch from SCAN
-          to the generation-token write<span class="cite"><span> (<code>026-caching-strategy.md:1140-1141</code>)</span></span>, and
+          to the generation-token write<span class="cite"><span> (<code>026-caching-strategy.md:1192-1193</code>)</span></span>, and
           <a href="https://ivanball.github.io/docs/adr/077-hybridcache-substrate.html" target="_blank" rel="noopener">ADR-077</a> its scope, that tokens
-          fold only into <code>hc:</code> keys<span class="cite"><span> (<code>077-hybridcache-substrate.md:68-69</code>)</span></span>.</p>
+          fold only into <code>hc:</code> keys<span class="cite"><span> (<code>077-hybridcache-substrate.md:72-73</code>)</span></span>.</p>
           </li>
           <li><p><strong>Where it&#39;s used</strong>: constructed once per <a href="#hybridcacheservice">HybridCacheService</a> in its
           constructor with the multiplexer, the host namespace and <code>LocalCacheDuration ?? LocalCacheDefault</code><span class="cite"><span>
           (<code>HybridCacheService.cs:166-170</code>)</span></span>, and called from <code>HybridKeyAsync</code><span class="cite"><span> (<code>HybridCacheService.cs:400</code>)</span></span> and
-          <code>RemoveByPrefixAsync</code><span class="cite"><span> (<code>HybridCacheService.cs:335</code>)</span></span>. Unit-tested by <code>CachePrefixGenerationsTests</code>.</p>
+          <code>RemoveByPrefixAsync</code><span class="cite"><span> (<code>HybridCacheService.cs:335</code>)</span></span>. <code>MemoryCacheService</code> constructs one too, with no
+          multiplexer<span class="cite"><span> (<code>MemoryCacheService.cs:79-83</code>)</span></span>. Unit-tested by <code>CachePrefixGenerationsTests</code>.</p>
           </li>
           <li><p><strong>Caveats / not-in-source</strong>: generation keys carry no TTL, so Redis holds one short string per
-          distinct invalidated prefix<span class="cite"><span> (<code>CachePrefixGenerations.cs:45-47</code>)</span></span>; the remarks recommend a <code>volatile-*</code>
-          eviction policy so they are not evicted<span class="cite"><span> (<code>:32-34</code>)</span></span>. Whether a given deployment&#39;s Redis is configured
+          distinct invalidated prefix<span class="cite"><span> (<code>CachePrefixGenerations.cs:44-46</code>)</span></span>; the remarks recommend a <code>volatile-*</code>
+          eviction policy so they are not evicted<span class="cite"><span> (<code>:34-35</code>)</span></span>. Whether a given deployment&#39;s Redis is configured
           that way is not determinable from source.</p>
           </li>
           </ul>
@@ -1593,7 +1628,7 @@
           <li><strong>Where it&#39;s used</strong>: registered as the <code>ICounterStore</code> singleton whenever an <code>IConnectionMultiplexer</code>
           is registered, with <code>CacheKeyNamespace.From(sp)</code> and the container&#39;s <code>TimeProvider</code><span class="cite"><span>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:137-146</code>)</span></span>, chosen
-          exactly as the distributed lock above it<span class="cite"><span> (<code>:131-133</code>)</span></span>. Consumers are the auth services listed on
+          exactly as the distributed lock above it<span class="cite"><span> (<code>:118-132</code>)</span></span>. Consumers are the auth services listed on
           <a href="#inmemorycounterstore">InMemoryCounterStore</a>. Tested by
           <code>MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Caching/CounterStoreTests.cs</code> and against a
           real Redis by
@@ -1630,8 +1665,8 @@
           (<code>HybridCacheService.cs:20-23</code>)</span></span>. <a href="https://ivanball.github.io/docs/adr/077-hybridcache-substrate.html" target="_blank" rel="noopener">ADR-077</a>
           records the origin, a since-removed sibling adapter whose payload layout differed and a rolling deploy
           where both served one Redis, and why the rule still holds without it<span class="cite"><span>
-          (<code>077-hybridcache-substrate.md:54-57</code>)</span></span>, plus the rejected alternative, a payload discriminator in one
-          keyspace<span class="cite"><span> (<code>077-hybridcache-substrate.md:60-62</code>)</span></span>. <code>[Rubric §12, Performance &amp; Scalability]</code>: the point
+          (<code>077-hybridcache-substrate.md:55-62</code>)</span></span>, plus the rejected alternative, a payload discriminator in one
+          keyspace<span class="cite"><span> (<code>077-hybridcache-substrate.md:64-66</code>)</span></span>. <code>[Rubric §12, Performance &amp; Scalability]</code>: the point
           of L1 is removing a network hop and a deserialize from every read of a small hot value, and prefix
           invalidation costs one Redis write via <a href="#cacheprefixgenerations">CachePrefixGenerations</a> rather than a
           keyspace walk<span class="cite"><span> (<code>HybridCacheService.cs:26-32</code>)</span></span>. <strong>Second concept, knowing which reads must skip the
@@ -1667,17 +1702,17 @@
           L1 promotion, used by <code>GetFromSharedStoreAsync</code><span class="cite"><span> (<code>HybridCacheService.cs:85-90</code>)</span></span>. A third object,
           <code>PresenceProbeOptions</code><span class="cite"><span> (<code>HybridCacheService.cs:105-108</code>)</span></span>, carries only
           <code>DisableDistributedCacheWrite</code> and exists for <code>TryGetAsync</code>, below.</li>
-          <li>Fields <code>_hybrid</code>, <code>_logger</code><span class="cite"><span> (<code>HybridCacheService.cs:110-111</code>)</span></span>, <code>_keys</code><span class="cite"><span> (<code>:115</code>)</span></span>, <code>_crossServiceKeys</code><span class="cite"><span>
-          (<code>:123</code>)</span></span>, <code>_settings</code><span class="cite"><span> (<code>:130</code>)</span></span> and <code>_generations</code><span class="cite"><span> (<code>:133</code>)</span></span>.</li>
+          <li>Fields <code>_hybrid</code>, <code>_logger</code><span class="cite"><span> (<code>HybridCacheService.cs:110-111</code>)</span></span>, <code>_keys</code><span class="cite"><span> (<code>:118</code>)</span></span>, <code>_crossServiceKeys</code><span class="cite"><span>
+          (<code>:126</code>)</span></span>, <code>_settings</code><span class="cite"><span> (<code>:133</code>)</span></span> and <code>_generations</code><span class="cite"><span> (<code>:136</code>)</span></span>.</li>
           <li>Constructor<span class="cite"><span> (<code>HybridCacheService.cs:150-171</code>)</span></span>: null-checks <code>hybrid</code> and <code>logger</code>; <code>_keys</code> falls back
           to <code>CacheKeyNamespace.None</code>, <code>_crossServiceKeys</code> to <code>_keys</code>, <code>_settings</code> to <code>new CacheSettings()</code><span class="cite"><span>
-          (<code>:160-162</code>)</span></span>; then builds <a href="#cacheprefixgenerations">CachePrefixGenerations</a> over the optional
-          multiplexer, <code>_keys</code> and <code>LocalCacheDuration ?? LocalCacheDefault</code><span class="cite"><span> (<code>:163-167</code>)</span></span>. A null multiplexer
+          (<code>:163-165</code>)</span></span>; then builds <a href="#cacheprefixgenerations">CachePrefixGenerations</a> over the optional
+          multiplexer, <code>_keys</code> and <code>LocalCacheDuration ?? LocalCacheDefault</code><span class="cite"><span> (<code>:166-170</code>)</span></span>. A null multiplexer
           keeps the generation tokens in this process.</li>
-          <li><code>HybridKeyAsync</code><span class="cite"><span> (<code>HybridCacheService.cs:393-402</code>)</span></span>, the key builder every member goes through. A
+          <li><code>HybridKeyAsync</code><span class="cite"><span> (<code>HybridCacheService.cs:393-402</code>)</span></span>, the key builder every member that takes a key goes through. A
           cross-service key (<code>CrossServiceCacheKeys.IsCrossService</code>) is qualified with <code>_crossServiceKeys</code>
-          and no suffix<span class="cite"><span> (<code>:392-395</code>)</span></span>; every other key gets the generation suffix and <code>_keys</code>, producing
-          <code>{prefix}hc:{key}</code> plus the token suffix<span class="cite"><span> (<code>:397-398</code>)</span></span>. The remarks<span class="cite"><span> (<code>:385-388</code>)</span></span> say why cross-service
+          and no suffix<span class="cite"><span> (<code>:395-398</code>)</span></span>; every other key gets the generation suffix and <code>_keys</code>, producing
+          <code>{prefix}hc:{key}</code> plus the token suffix<span class="cite"><span> (<code>:400-401</code>)</span></span>. The remarks<span class="cite"><span> (<code>:388-391</code>)</span></span> say why cross-service
           keys skip the suffix: generation tokens are per namespace, so a prefix wipe in one service would
           otherwise move its copy away from the others&#39;.</li>
           <li><code>GetAsync&lt;T&gt;</code><span class="cite"><span> (<code>HybridCacheService.cs:182-201</code>)</span></span>, calls <code>_hybrid.GetOrCreateAsync</code> with a <code>static</code>
@@ -1711,12 +1746,12 @@
           that must see the removal everywhere goes through <code>GetFromSharedStoreAsync</code><span class="cite"><span>
           (<code>HybridCacheService.cs:306-309</code>)</span></span>.</li>
           <li><code>RemoveByPrefixAsync</code><span class="cite"><span> (<code>HybridCacheService.cs:332-336</code>)</span></span>, a non-async method: it runs
-          <a href="#cacheprefixcontract">CachePrefixContract</a><code>.EnsureBoundary</code><span class="cite"><span> (<code>:331</code>)</span></span> and returns
-          <code>_generations.InvalidateAsync(prefix, ...)</code> directly<span class="cite"><span> (<code>:332</code>)</span></span>. Nothing is scanned or deleted: the
+          <a href="#cacheprefixcontract">CachePrefixContract</a><code>.EnsureBoundary</code><span class="cite"><span> (<code>:334</code>)</span></span> and returns
+          <code>_generations.InvalidateAsync(prefix, ...)</code> directly<span class="cite"><span> (<code>:335</code>)</span></span>. Nothing is scanned or deleted: the
           replaced token stops every entry under the prefix being addressed, here at once and on other
           replicas within <code>Cache:LocalCacheDuration</code>, and the orphaned entries expire on their own TTL<span class="cite"><span>
           (<code>HybridCacheService.cs:320-324</code>)</span></span>. Without a multiplexer the invalidation reaches this process only,
-          warned once<span class="cite"><span> (<code>:324-325</code>)</span></span>.</li>
+          warned once<span class="cite"><span> (<code>:327-328</code>)</span></span>.</li>
           <li><code>GetOrCreateAsync&lt;T&gt;</code><span class="cite"><span> (<code>HybridCacheService.cs:347-366</code>)</span></span> hands the work to <code>HybridCache</code>&#39;s own
           primitive, which folds the double-check and stampede protection
           <a href="#memorycacheservice">MemoryCacheService</a> spells out into one call and additionally deduplicates
@@ -1725,9 +1760,9 @@
           no closure is allocated per call.</li>
           <li><code>WriteOptions</code><span class="cite"><span> (<code>HybridCacheService.cs:411-422</code>)</span></span> and <code>SelfHealAsync</code><span class="cite"><span>
           (<code>HybridCacheService.cs:432-442</code>)</span></span>, the private helpers. <code>WriteOptions</code> is where both dials meet:
-          <code>ttl = expiration ?? _settings.DefaultDuration</code><span class="cite"><span> (<code>:410</code>)</span></span>,
-          <code>localCeiling = _settings.LocalCacheDuration ?? LocalCacheDefault</code><span class="cite"><span> (<code>:411</code>)</span></span>, and
-          <code>LocalCacheExpiration = ttl &lt; localCeiling ? ttl : localCeiling</code><span class="cite"><span> (<code>:416</code>)</span></span>, so a long-lived entry does
+          <code>ttl = expiration ?? _settings.DefaultDuration</code><span class="cite"><span> (<code>:413</code>)</span></span>,
+          <code>localCeiling = _settings.LocalCacheDuration ?? LocalCacheDefault</code><span class="cite"><span> (<code>:414</code>)</span></span>, and
+          <code>LocalCacheExpiration = ttl &lt; localCeiling ? ttl : localCeiling</code><span class="cite"><span> (<code>:419</code>)</span></span>, so a long-lived entry does
           not sit in another replica&#39;s memory for its whole TTL after an invalidation that process never saw.</li>
           </ul>
           </li>
@@ -1773,7 +1808,7 @@
           <code>TryGetAsync</code> reports a miss through a caught <code>KeyNotFoundException</code>, so it is the correctness path for value types, not the hot path.
           Because the keyspace is disjoint, a host that switches substrate starts cold: entries another writer
           put in the server are invisible here and age out on their own TTL, which ADR-077 records as a cost
-          rather than a correctness problem<span class="cite"><span> (<code>077-hybridcache-substrate.md:65-68</code>)</span></span>.</li>
+          rather than a correctness problem<span class="cite"><span> (<code>077-hybridcache-substrate.md:67-72</code>)</span></span>.</li>
           </ul>
           <h3 id="memorycacheservice">MemoryCacheService</h3>
           <blockquote>
