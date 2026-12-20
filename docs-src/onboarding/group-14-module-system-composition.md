@@ -29,16 +29,17 @@ sections the same root binds are documented in [group 07](group-07-persistence-e
 package replaces ([`NullNativePushSender`](#nullnativepushsender),
 [`NullPushDeviceRegistrar`](#nullpushdeviceregistrar),
 [`NullFileStorageService`](#nullfilestorageservice)) with the vendor-free
-[`NativePushPayloads`](#nativepushpayloads) builder the push adapters share; the two startup
-posture checks, [`StartupConfigurationSummaryService`](#startupconfigurationsummaryservice) and
+[`NativePushPayloads`](#nativepushpayloads) builder the Notification Hubs and SNS adapters share;
+the startup posture pair, the one-line summary
+[`StartupConfigurationSummaryService`](#startupconfigurationsummaryservice) and the fail-fast
 [`CloudAdapterTripwire`](#cloudadaptertripwire) with its carrier
 [`CloudAdapterTripwireOptions`](#cloudadaptertripwireoptions), the key-ring persistence notice
 ([`KeyRingPersistenceNoticeExtensions`](#keyringpersistencenoticeextensions) recording each
 [`KeyRingDependentFeature`](#keyringdependentfeature) for
 [`KeyRingPersistenceNoticeService`](#keyringpersistencenoticeservice)), plus the
 [`ChannelJoinAuthorizerMissingWarningService`](#channeljoinauthorizermissingwarningservice) that
-names an open push-channel posture once (the hub tracks each connection's channel memberships and
-join budget in a private [`ConnectionChannels`](#connectionchannels),
+names a fail-closed push-channel posture once (the hub tracks each connection's channel memberships
+and join budget in a private [`ConnectionChannels`](#connectionchannels),
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:252`), the
 [`TransportFailure`](#transportfailure) helper
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Diagnostics/TransportFailure.cs:17`) that tells
@@ -69,7 +70,7 @@ locking pair ([`RedisDistributedLock`](#redisdistributedlock),
 [`PostgreSqlDeadLetterCleanupService`](#postgresqldeadlettercleanupservice)); the broker-side
 consumer machinery a host composes ([`IBrokerConsumerBuilder`](#ibrokerconsumerbuilder) and its
 [`BrokerConsumerBuilder`](#brokerconsumerbuilder), the
-[`BrokerReceivePipeline`](#brokerreceivepipeline) behind
+[`BrokerReceivePipeline`](#brokerreceivepipeline) that dispatches each delivered event through
 [`IBrokerMessageConsumer`](#ibrokermessageconsumer), the per-handler
 [`InboxHandlerLoop`](#inboxhandlerloop) both broker consumers run their handlers through, and
 [`UpcastingIntegrationEventConsumer<TEvent>`](#upcastingintegrationeventconsumertevent) with its
@@ -98,10 +99,11 @@ callback with its [`InternalCommandDeadLetterNotice`](#internalcommanddeadletter
 [`InternalCommandNameAttribute`](#internalcommandnameattribute) that keeps a rename from orphaning
 rows and the [`InternalCommandExecution`](#internalcommandexecution) marker (with its
 [`Scope`](#scope) handle) that tells a handler it is running on the durable path, plus the
-ready-made commands the framework ships on it,
-[`IDeleteBlobInternalCommand`](#ideleteblobinternalcommand) handled by
+blob-delete contract a host implements with its own record,
+[`IDeleteBlobInternalCommand`](#ideleteblobinternalcommand), handled by a subclass of
 [`DeleteBlobInternalCommandHandlerBase<TCommand>`](#deleteblobinternalcommandhandlerbasetcommand),
-and [`DeleteUserPushInstallationsInternalCommand`](#deleteuserpushinstallationsinternalcommand)
+and the ready-made
+[`DeleteUserPushInstallationsInternalCommand`](#deleteuserpushinstallationsinternalcommand)
 handled by
 [`DeleteUserPushInstallationsInternalCommandHandler`](#deleteuserpushinstallationsinternalcommandhandler));
 the two resolvers that answer a composition question a plain settings property answered badly,
@@ -112,8 +114,8 @@ follow; this overview shows how the pieces fit together at runtime.
 
 `[Rubric §7, Microservices Readiness]` (assesses whether modules can be enabled, disabled, and
 deployed independently with minimal coupling) is the lens this whole chapter is built around: the
-module system is *the* boundary that lets MMCA.ADC run as either a single monolith host or four
-separate service processes from the **same module code**, configuration-switched. `[Rubric §12,
+module system is *the* boundary that lets MMCA.ADC run as four separate service processes, each
+booting one module from the **same module code**, picked by the host. `[Rubric §12,
 Performance & Scalability]` and `[Rubric §3, Clean Architecture]` also run throughout: composition is
 where the inward-pointing dependency rule gets physically realized (Infrastructure references
 Application references Domain references Shared), and where cross-cutting concerns are registered once
@@ -149,7 +151,7 @@ Engagement does not run there, yet Conference's `GetSessionBookmarkCountsHandler
 Engagement's `IBookmarkCountService`. The host's pipeline therefore registers a typed gRPC client
 pointed at the real Engagement process with a `Replace` registration; since nothing else in that host
 registers the contract, the call simply adds the scoped gRPC adapter
-(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:327-331`, `:361`). Application code
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:327-331`, `:366`). Application code
 never learns which path it got; the transport choice lives entirely at the composition edge
 ([ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html)). `[Rubric §2,
 Design Patterns]` applies here: this is a clean strategy pairing (in-process service or remote
@@ -178,11 +180,15 @@ Ordering is **Kahn's topological sort** (`ModuleLoader.cs:249-299`) over the mod
 dependents (`ModuleLoader.cs:257-270`), seed a queue with the zero-in-degree modules
 (`ModuleLoader.cs:273-274`), and as each is emitted decrement its dependents' in-degrees, enqueuing
 any that reach zero (`ModuleLoader.cs:283-287`). A dependency name that was never discovered is
-skipped rather than treated as an edge (`ModuleLoader.cs:264-265`); validation catches it later. If
+skipped rather than treated as an edge (`ModuleLoader.cs:264-265`). Validation does not check
+discovery, only configuration (`ModulesSettings.cs:29-30`): an undiscovered name that configuration
+enables passes silently, and one absent from configuration counts as disabled. If
 fewer modules come out than went in, the remainder form a cycle and the loader throws with the
 offending names (`ModuleLoader.cs:291-296`). The payoff is an ordering where a module's DI
-registrations always exist *before* any dependent registers, which matters because the CQRS decorator
-pipeline (below) can only wrap handlers that are already in the container.
+registrations always exist *before* any dependent registers (`ModuleLoader.cs:242-244`). The CQRS
+decorator pipeline (below) is a separate guarantee: discovery runs inside the application pipeline
+callback, so every module handler is in the container before the decorators close it
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostContext.cs:57-59`).
 
 For each sorted module the loader checks [`ModulesSettings.IsModuleEnabled`](#modulessettings)
 (`ModuleLoader.cs:117`). A disabled module is logged (`ModuleLoader.cs:119`), listed in
@@ -195,9 +201,9 @@ a module reads the host's configuration. Dependency validation
 in that consumer's [`ModuleSettings`](#modulesettings) `RemoteDependencies` is treated as *satisfied
 remotely*, and only a `RequiresDependencies = true` module with a genuinely unsatisfied dependency
 throws, with an error message that spells out the three ways to fix it (`ModuleLoader.cs:190-198`).
-Every step emits a `[LoggerMessage]`-generated structured log (`ModuleLoader.cs:301-323`), so the
-startup log tells you exactly which modules loaded, in what order, and how long each took
-(`ModuleLoader.cs:219-222`).
+Every step emits a `[LoggerMessage]`-generated structured log (`ModuleLoader.cs:301-323`), so given
+a logger (the default is `NullLogger`, `ModuleLoader.cs:28-32`) the startup log tells you exactly
+which modules loaded, in what order, and how long each took (`ModuleLoader.cs:219-222`).
 
 The loader offers no post-build gate for remote dependencies: a remote-declared dependency is trusted
 from configuration and logged (`ModuleLoader.cs:205-208`), and wiring the cross-process replacement
@@ -205,12 +211,13 @@ from configuration and logged (`ModuleLoader.cs:205-208`), and wiring the cross-
 (`ModuleLoader.cs:178-181`). `[Rubric §13, Observability & Operability]` is the category at play in
 the log messages above.
 
-The loader is **not** called from inside `AddApplication()`, and a host no longer constructs it by
+The loader is **not** called from inside `AddApplication()`, and a host need not construct it by
 hand either. `AddModuleHost` in the API layer
-(`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs:51`) binds and
-validates [`ApplicationSettings`](#applicationsettings) and [`ModulesSettings`](#modulessettings)
-(`ModuleHostExtensions.cs:61-73`), constructs the [`ModuleLoader`](#moduleloader) with the host's
-bootstrap logger, registers it as a singleton (`ModuleHostExtensions.cs:75-79`), and hands back a
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs:51`) binds
+[`ApplicationSettings`](#applicationsettings) (validated on start) and
+[`ModulesSettings`](#modulessettings) (`ModuleHostExtensions.cs:61-73`), constructs the
+[`ModuleLoader`](#moduleloader) with the host's optional bootstrap logger, registers it as a
+singleton (`ModuleHostExtensions.cs:75-79`), and hands back a
 [`ModuleHostContext`](group-12-api-hosting-mapping.md#modulehostcontext) whose `RegisterModules`
 method is the discovery step
 (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostContext.cs:69-100`). Discovery
@@ -235,10 +242,10 @@ each using a C# `extension(IServiceCollection services)` block (see
 the public DI surface is written that way). The **Application** root
 (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:31`) exposes `AddApplication()`
 (`DependencyInjection.cs:41`), which registers the core singletons
-([`IDomainEventDispatcher`](group-04-events-outbox.md#idomaineventdispatcher) at `:41`,
-[`IEventUpcasterRegistry`](group-05-cqrs-pipeline.md#ieventupcasterregistry) at `:47`,
+([`IDomainEventDispatcher`](group-04-events-outbox.md#idomaineventdispatcher) at `:43`,
+[`IEventUpcasterRegistry`](group-05-cqrs-pipeline.md#ieventupcasterregistry) at `:49`,
 [`INavigationMetadataProvider`](group-11-navigation-populators.md#inavigationmetadataprovider) at
-`:49`, [`IEntityQueryPipeline`](group-03-querying-specifications.md#ientityquerypipeline) at `:50`)
+`:51`, [`IEntityQueryPipeline`](group-03-querying-specifications.md#ientityquerypipeline) at `:52`)
 and pulls in the framework's own FluentValidation validators by assembly
 (`DependencyInjection.cs:72`). Each of those four singletons is registered with `TryAddSingleton`, so
 a host that registered its own first keeps it. The upcaster registry is registered unconditionally on purpose: with no upcasters it
@@ -251,8 +258,12 @@ upcasters accumulate through `AddEventUpcaster<TSource, TTarget, TUpcaster>()`
 The Application root also owns `ScanModuleApplicationServices<TAssemblyMarker>()`
 (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:30-32`) and its
 `Assembly`-typed overload (`DependencyInjection.ModuleScanning.cs:49`),
-the convention scan every module's `AddXModule` call makes. It runs on the framework's own scanner, not
-a third-party container extension: each step is one `AddAssignableTypes` call
+the convention scan a module's application registration method makes (in ADC,
+`AddModule{X}Application`, for example
+`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:72`; ADC's
+Notification module calls `AddNotificationApplicationServices` instead). Its handler, mapper,
+projector and applier steps run on the framework's own scanner, not a third-party container
+extension: each is one `AddAssignableTypes` call
 (`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:59`) naming a target
 type, a lifetime and a [`ScanRegistration`](#scanregistration) mode
 (`ServiceCollectionDecoration.cs:8`). Domain-event and integration-event handlers register as
@@ -263,7 +274,8 @@ projectors, request mappers and both update-applier shapes register scoped in `S
 mode, so the class and every interface it implements resolve the same instance within the scope
 (`DependencyInjection.ModuleScanning.cs:60-78`, `ServiceCollectionDecoration.cs:13-17`); command and
 query handlers register scoped under their interfaces (`DependencyInjection.ModuleScanning.cs:80-82`);
-validators come from the module assembly (`DependencyInjection.ModuleScanning.cs:84`), and finally a
+validators come from FluentValidation's `AddValidatorsFromAssembly` over the module assembly
+(`DependencyInjection.ModuleScanning.cs:84`), and finally a
 reflection pass `TryAdd`s a `CommandRequestValidator<,>` for every command implementing
 `ICommandWithRequest<T>` (`DependencyInjection.ModuleScanning.cs:86-102`) so an explicit validator
 still wins. A scan takes every public, non-abstract, non-compiler-generated class assignable to the
@@ -294,11 +306,15 @@ a handler registered afterwards runs completely unwrapped with nothing failing a
 (`DependencyInjection.cs:270-273`). Rather than leaving that as a comment, the framework enforces it.
 `AddApplicationDecorators()` finishes by calling `SealPipeline`, which `TryAdd`s a singleton instance
 of the private marker [`DecoratorPipelineSeal`](#decoratorpipelineseal)
-(`DependencyInjection.cs:195`, `:368`, `:411-412`), and every registration entry point that
-contributes handlers (`ScanModuleApplicationServices`, `AddEntityCrud`, `AddEntityUpdateVerb`,
-`AddEntityUpdate`, `AddQueryCaching`, `AddApplicationDecorators` and `AddMmcaApplicationPipeline`
-themselves) opens with `ThrowIfPipelineSealed`, which scans the collection for that marker and throws
-a message naming the offending call (`DependencyInjection.cs:418-427`). The whole sequence is available as one call,
+(`DependencyInjection.cs:195`, `:372`, `:415-416`), and eight registration entry points
+(`ScanModuleApplicationServices`, `AddEntityCrud`, `AddEntityRestore`,
+`AddEntityUpdateVerb`, `AddEntityUpdate`, `AddQueryCaching`, `AddApplicationDecorators` and
+`AddMmcaApplicationPipeline` themselves) open with `ThrowIfPipelineSealed`, which scans the
+collection for that marker and throws a message naming the offending call
+(`DependencyInjection.cs:418-427`). Two handler registrations carry no such guard: `AddApplication()`
+adds the erasure's push-cleanup handler (`DependencyInjection.cs:77`), and
+`AddNotificationApplicationServices` registers its handlers with `TryAddScoped`
+(`MMCA.Common.Application/Notifications/DependencyInjection.cs:68-88`). The whole sequence is available as one call,
 `AddMmcaApplicationPipeline(configure)` (`DependencyInjection.cs:288-297`): it runs `AddApplication()`,
 invokes the callback with a [`MmcaApplicationPipelineBuilder`](#mmcaapplicationpipelinebuilder)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/MmcaApplicationPipelineBuilder.cs:12`) whose
@@ -315,7 +331,8 @@ implementation factory, which after decoration is proof that nothing wrapped it
 (`DependencyInjection.cs:334-363`).
 `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:68` and
 `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/ApplicationPipelineCompositionTests.cs:160` are
-its callers today.
+among its callers, as is the ADC twin
+(`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:69`).
 
 `AddApplicationDecorators` also encodes the **execution order**. Each pipeline is written as a list
 outermost first (`MMCA.Common.Application/DependencyInjection.cs:172-193`) and `DecorateInExecutionOrder`
@@ -327,11 +344,11 @@ handler` ([ADR-014](https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipel
 command-only ViewAs layer refuses every command from a read-only view-as caller (ADR-137,
 `DependencyInjection.cs:174`). The Caching pair is in neither list unless the host opted in:
 `AddQueryCaching()` (`DependencyInjection.cs:227`) `TryAdd`s a singleton of the private
-[`QueryCachingOptIn`](#querycachingoptin) marker (`:227`, `:374`), and `AddApplicationDecorators()`
-scans for it (`:165`, `:376-385`) and splices the caching decorators in at their ADR-014 position
-(`:174`, `:186`), leaving every other position unchanged. Because it is a flag read at decoration
-time, `AddQueryCaching()` itself refuses to run once the pipeline is sealed (`:225`), so it belongs
-before `AddMmcaApplicationPipeline(...)` or inside its callback (`:216-218`). The
+[`QueryCachingOptIn`](#querycachingoptin) marker (`:231`, `:378`), and `AddApplicationDecorators()`
+scans for it (`:169`, `:380-389`) and splices the caching decorators in at their ADR-014 position
+(`:178`, `:190`), leaving every other position unchanged. Because it is a flag read at decoration
+time, `AddQueryCaching()` itself refuses to run once the pipeline is sealed (`:229`), so it belongs
+before `AddMmcaApplicationPipeline(...)` or inside its callback (`:220-222`). The
 rationale for each position is written out in the method's own doc comment
 (`MMCA.Common.Application/DependencyInjection.cs:117-147`): authorization sits outside caching so a
 denied request neither reads nor populates the cache, validation sits outside the transaction so an
@@ -343,7 +360,7 @@ types themselves (for example
 and [`TimeoutCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#timeoutcommanddecoratortcommand-tresult))
 are documented in the CQRS-pipeline chapter; this chapter owns only the *wiring* of them. An optional
 MiniProfiler pair is registered separately by an opt-in `AddApplicationProfiling()`
-(`MMCA.Common.Application/DependencyInjection.cs:241`, wrapping through `TryDecorateWith` at `:239-240`),
+(`MMCA.Common.Application/DependencyInjection.cs:241`, wrapping through `TryDecorateWith` at `:243-244`),
 never by `AddApplicationDecorators()`; the composed
 service host makes that call after the sealed pipeline when `ApplicationSettings:UseMiniProfiler` is true
 (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:162-165`).
@@ -359,15 +376,18 @@ registry, the scoped and singleton context factories, repositories, unit of work
 `DependencyInjection.cs:67-138`), scans the framework's own EF entity configurations through the same
 `AddAssignableTypes` helper (`DependencyInjection.cs:147-151`), adds caching
 (`DependencyInjection.cs:153`), registers the refresh
-session store and its retention sweep behind the same flag that maps the table
-(`DependencyInjection.cs:191-197`, `:225-233`), and enrolls four startup checks through `TryAddEnumerable`, so a
-host whose modules each call `AddInfrastructure` still runs each once: a validator that fails the host
+session store (`DependencyInjection.cs:191-197`) and, behind the same flag that maps the table, its
+retention sweep (`:243-251`), and enrolls four startup checks and a one-line startup summary
+through `TryAddEnumerable`, so a host whose modules each call `AddInfrastructure` still runs each
+once: a validator that fails a host
+that declares no database at all (`DependencyInjection.cs:90-91`), a validator that fails the host
 on a bad upcaster graph (`DependencyInjection.cs:268-269`), a validator that fails it on a navigation
-its data source cannot include and no populator loads (`:257-258`), the one-line
-[`StartupConfigurationSummaryService`](#startupconfigurationsummaryservice) (`:263-264`), and the
+its data source cannot include and no populator loads (`:275-276`), the one-line
+[`StartupConfigurationSummaryService`](#startupconfigurationsummaryservice) (`:281-282`), and the
 [`CloudAdapterTripwire`](#cloudadaptertripwire) carried through `ValidateOnStart` by
-[`CloudAdapterTripwireOptions`](#cloudadaptertripwireoptions) (`:270-272`), both described in the
-settings section below. The outbox hosted services are **conditional**: the
+[`CloudAdapterTripwireOptions`](#cloudadaptertripwireoptions) (`:289-291`), both described in the
+settings section below. The `AddCaching` call it makes enrolls one more check the same way, the
+cache key-prefix validator (`DependencyInjection.Caching.cs:47-51`). The outbox hosted services are **conditional**: the
 method reads [`MessageBusSettings`](#messagebussettings), calls `EnsureOutboxAvailableForProvider`, and
 adds [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) plus `OutboxCleanupService` only
 when `IsOutboxEnabled`, otherwise registering
@@ -376,25 +396,33 @@ visible in the log (`DependencyInjection.cs:301-313`,
 [ADR-100](https://ivanball.github.io/docs/adr/100-outbox-opt-in-resolved-from-messaging-mode.html)).
 The `OutboxMessages` table stays mapped either way, so flipping the flag is never a migration
 (`DependencyInjection.cs:295-300`). It closes by composing the internal-command queue
-(`AddInternalCommands`, `DependencyInjection.cs:320`), running `AddServices()` (`:303`) and then
+(`AddInternalCommands`, `DependencyInjection.cs:320`), running `AddServices()` (`:322`) and then
 layering the impersonation decorator over whatever `ICurrentUserService` that left registered, through
-`TryDecorateWith` (`:305-312`), both described two sections below. Optional add-ons sit alongside the root:
+`TryDecorateWith` (`:324-331`), both described two sections below. Optional add-ons sit alongside the root:
 the class is `partial`, split by concern across sibling files, so
-`AddCommonHybridCache` (`DependencyInjection.Caching.cs:158`), `AddScheduledJobs`
-(`DependencyInjection.Jobs.cs:37`), `AddTwoFactorAuthentication` (`DependencyInjection.Auth.cs:40`),
-`AddEmailConfirmation` (`:68`), `AddLegalAcceptance` (`:104`), `AddStoredPermissionGrants` (`:139`),
-`AddAuditTrail` (`DependencyInjection.Jobs.cs:108`), `AddMultiTenancy` (`DependencyInjection.cs:366`),
-`AddServices` (`:373`), `AddEntityConfigurationAssembly` (`:432`), `AddStronglyTypedIds` (`:460`),
+`AddCommonHybridCache` (`DependencyInjection.Caching.cs:198`),
+`AddCommonHybridCacheWhenRedisConfigured` (`:264`), `AddRedisConfigurationOptionsConfigurator`
+(`:291`), `AddReloadableFeatureFlags` (`DependencyInjection.FeatureFlags.cs:49`), `AddScheduledJobs`
+(`DependencyInjection.Jobs.cs:37`), `AddTwoFactorAuthentication` (`DependencyInjection.Auth.cs:49`),
+`AddEmailConfirmation` (`:85`), `AddSignInLinks` (`:117`), `AddLegalAcceptance` (`:150`),
+`AddStoredPermissionGrants` (`:185`), `AddMachineClients`
+(`DependencyInjection.MachineClients.cs:38`), `AddAuditTrail`
+(`DependencyInjection.Jobs.cs:113`), `AddMultiTenancy` (`DependencyInjection.cs:366`),
+`AddEntityConfigurationAssembly` (`:455`), `AddStronglyTypedIds` (`:483`),
 `AddNpgsqlDataSourceConfigurator` (`DependencyInjection.Persistence.cs:24`),
-`AddNotificationInfrastructure` (`DependencyInjection.Notifications.cs:23`), `AddPushNotifications`
-(`:38`), and the broker pair `AddBrokerMessaging` (`DependencyInjection.Messaging.cs:51`) and
-`AddBrokerTransport` (`:159`), the registration call an adapter package's transport goes through.
-Native push, file storage and a non-built-in broker are not registered by any method of this class:
-each arrives from a vendor adapter package that replaces a core default (see
+`AddNotificationInfrastructure` (`DependencyInjection.Notifications.cs:29`), `AddPushNotifications`
+(`:62`), and the broker pair `AddBrokerMessaging` (`DependencyInjection.Messaging.cs:66`) and
+`AddBrokerTransport` (`:208`), the registration call an adapter package's transport goes through.
+Native push and file storage get only inert defaults (`DependencyInjection.cs:431-443`):
+each real implementation arrives from a vendor adapter package that replaces that default, while a
+non-built-in broker's transport registers through `AddBrokerTransport` and is picked by name from
+`MessageBus:Provider` (`DependencyInjection.Messaging.cs:197-217`; see
 [group 28](group-28-common-cloud-provider-adapters.md)).
 
-`AddCaching` (`MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:29`) also registers this chapter's
-one cross-replica primitive: an [`IDistributedLock`](group-05-cqrs-pipeline.md#idistributedlock) that
+`AddCaching` (`MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:29`) also registers two
+cross-replica primitives. One is an `ICounterStore` of atomic fixed-window counters, Redis-backed when
+a multiplexer is registered and process-local otherwise (`DependencyInjection.Caching.cs:134-149`).
+The other, the one this section follows, is an [`IDistributedLock`](group-05-cqrs-pipeline.md#idistributedlock) that
 resolves to [`RedisDistributedLock`](#redisdistributedlock) when the host has an
 `IConnectionMultiplexer` registered, and to the warn-once
 [`InProcessDistributedLock`](#inprocessdistributedlock) otherwise
@@ -408,7 +436,7 @@ committed, so a Redis fault there is logged rather than thrown and the key falls
 its TTL, and a release that finds the key already gone logs that the section was not exclusive
 (`RedisDistributedLock.cs:106-129`); the fallback is exclusive only inside one process, which is exactly
 what its warning says out loud
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Concurrency/InProcessDistributedLock.cs:74-75`),
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Concurrency/InProcessDistributedLock.cs:75-76`),
 and its [`InProcessLockHandle`](#inprocesslockhandle) simply removes the key from a
 `ConcurrentDictionary` (`InProcessDistributedLock.cs:79-91`). A multi-replica host that registers no
 Redis client therefore gets one execution of the guarded section per replica. `[Rubric §29,
@@ -421,17 +449,17 @@ Four capabilities are registered beside the roots rather than inside them, and t
 discipline: **registering a feature is not the same as turning it on.** `AddScheduledJobs(configuration)`
 (`MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:37`) binds
 [`SchedulerSettings`](#schedulersettings) and enrolls [`ScheduledJobRunner`](#scheduledjobrunner)
-through `TryAddEnumerable` rather than `AddHostedService`, precisely so two modules calling it cannot
-start two runners racing for the same rows (`DependencyInjection.Jobs.cs:44-48`); individual
+through `TryAddEnumerable` (what `AddHostedService` also does) rather than a plain `Add`, precisely
+so two modules calling it cannot start two runners racing for the same rows (`DependencyInjection.Jobs.cs:44-48`); individual
 [`IScheduledJob`](group-05-cqrs-pipeline.md#ischeduledjob) implementations arrive through
-`AddScheduledJob<TJob>()` (`DependencyInjection.Jobs.cs:72`), each registered scoped so the runner can
+`AddScheduledJob<TJob>()` (`DependencyInjection.Jobs.cs:76`), each registered scoped so the runner can
 resolve it in a fresh scope per execution. `AddAuditTrail(configuration)`
-(`DependencyInjection.Jobs.cs:108`) binds [`AuditTrailSettings`](group-07-persistence-ef-core.md#audittrailsettings), adds the
+(`DependencyInjection.Jobs.cs:113`) binds [`AuditTrailSettings`](group-07-persistence-ef-core.md#audittrailsettings), adds the
 [`AuditTrailSaveChangesInterceptor`](group-07-persistence-ef-core.md#audittrailsavechangesinterceptor)
 and the [`AuditTrailReader`](group-07-persistence-ef-core.md#audittrailreader) that projects
 the trail's rows, and contributes its own retention job
-(`DependencyInjection.Jobs.cs:110-124`), which only actually runs when the host also enabled the scheduler.
-`AddMultiTenancy(configuration)` (`DependencyInjection.cs:366`) binds
+(`DependencyInjection.Jobs.cs:115-133`), which only actually runs when the host also enabled the scheduler.
+`AddMultiTenancy(configuration)` (`MMCA.Common.Infrastructure/DependencyInjection.cs:366`) binds
 [`TenancySettings`](group-07-persistence-ef-core.md#tenancysettings) and registers
 [`TenancySettingsValidator`](group-07-persistence-ef-core.md#tenancysettingsvalidator) as an `IValidateOptions<TenancySettings>`
 through `TryAddEnumerable` (`DependencyInjection.cs:368-383`); note what it does *not* do, because
@@ -439,18 +467,19 @@ that is the design:
 [`TenantSaveChangesInterceptor`](group-07-persistence-ef-core.md#tenantsavechangesinterceptor) and
 [`ITenantContext`](group-05-cqrs-pipeline.md#itenantcontext), whose scoped implementation
 [`TenantContext`](#tenantcontext) reports `IsResolved = false` until a request calls `SetTenant`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/TenantContext.cs:26`, `:28`, registered
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/TenantContext.cs:26`, `:47`, registered
 at `DependencyInjection.cs:406`) unless it was constructed inside a background hop, in which case it
 starts with the tenant that hop restored (`TenantContext.cs:20`, see the deferred-work section below),
 are registered unconditionally by
 `AddInfrastructure` and `AddServices` and stay inert until a tenant is resolved, so the framework can
 never sit in the half-wired state where entities carry
 [`ITenantEntity`](group-02-domain-building-blocks.md#itenantentity) but the write-side guard is off
-(`DependencyInjection.cs:75-78`, `:379-383`,
+(`DependencyInjection.cs:75-78`, `:401-406`,
 [ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html)). Finally
 `AddUserDataExportSection<TSection>()` (`MMCA.Common.Application/DependencyInjection.Extensibility.cs:38`)
 accumulates [`IUserDataExportSection`](#iuserdataexportsection) contributors into the one
-`IEnumerable` the export handler fans out over. The governing ADRs are
+`IEnumerable` the export handler fans out over; `AddInfrastructure` itself calls it once, for the
+sign-in sessions section (`MMCA.Common.Infrastructure/DependencyInjection.cs:208`). The governing ADRs are
 [ADR-074](https://ivanball.github.io/docs/adr/074-recurring-job-scheduler.html),
 [ADR-075](https://ivanball.github.io/docs/adr/075-audit-trail.html), ADR-073 and
 [ADR-076](https://ivanball.github.io/docs/adr/076-data-subject-export.html); `[Rubric §30, Compliance
@@ -461,9 +490,9 @@ accumulates [`IUserDataExportSection`](#iuserdataexportsection) contributors int
 of these with real runtime machinery, and it reuses the outbox's idioms wholesale. It is a
 `BackgroundService` that returns immediately (after one log line) when `Scheduler:Enabled` is false
 (`ScheduledJobRunner.cs:94-99`), waits out a 15-second startup delay so migrations finish first
-(`ScheduledJobRunner.cs:71`, `:95`), then loops: run one cycle that reconciles the `ScheduledJobs` rows
+(`ScheduledJobRunner.cs:71`, `:104`), then loops: run one cycle that reconciles the `ScheduledJobs` rows
 against the registered jobs, claims due rows with a lease, executes and stamps the outcome
-(`ScheduledJobRunner.cs:111-116`, `:213`), and smart-waits until the earliest upcoming occurrence capped
+(`ScheduledJobRunner.cs:111-116`, `:224-238`), and smart-waits until the earliest upcoming occurrence capped
 at `Scheduler:PollingIntervalSeconds` (`ScheduledJobRunner.cs:131-139`). A claim attempt is a single
 filtered `ExecuteUpdateAsync` against the still-unleased predicate, so two racing replicas both issue
 it and exactly one matches (`ScheduledJobRunner.cs:473-483`); it returns a [`JobClaim`](#jobclaim)
@@ -488,16 +517,20 @@ Two more composition-time shapes sit beside those registrations. The first is th
 *other* periodic sweeps derive from: [`PeriodicBackgroundService`](#periodicbackgroundservice)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Hosting/Background/PeriodicBackgroundService.cs:31`)
 factors the fixed-interval pattern into one place, an `IsEnabled` gate evaluated once at startup
-(`PeriodicBackgroundService.cs:49`), a `StartupDelay` defaulting to 15 seconds (`:31`), then
-`ExecuteCycleAsync` on an `Interval` loop (`:25`, `:50`) whose failing cycle is logged and never kills
-the loop (through an overridable `LogCycleFailure`, `:45-46`, so a derived sweep can keep its own
-message and the event id its dashboards and tests key on, `:40-43`), with every wait going through an injected `TimeProvider` so a test can drive it on a fake clock
+(`PeriodicBackgroundService.cs:49`), a `StartupDelay` defaulting to 15 seconds (`:42`), then
+`ExecuteCycleAsync` on an `Interval` loop (`:36`, `:78`) whose failing cycle is logged and never kills
+the loop (through an overridable `LogCycleFailure`, `:73-74`, so a derived sweep can keep its own
+message and the event id its dashboards and tests key on, `:68-71`), with every wait going through an injected `TimeProvider` so a test can drive it on a fake clock
 (`PeriodicBackgroundService.cs:9-13`); its own doc comment records that the outbox processor
-deliberately does *not* use it, because a signal-driven smart wait is not a fixed interval (`:13-15`).
-A derived sweep that must run on one replica only overrides `CycleLock` (`PeriodicBackgroundService.cs:55`,
-keyed by `CycleLockKey` at `:62`), and the private [`CycleTurn`](#cycleturn) (`:149`) is that
-replica's hold on it: released and re-taken at the start of each cycle, so the holder keeps the turn
-while it lives and the lock's time to live hands the turn over when it does not (`:145-148`).
+deliberately does *not* use it, because a signal-driven smart wait is not a fixed interval (`:15-17`).
+A derived sweep that must run once per interval across replicas overrides `CycleLock`
+(`PeriodicBackgroundService.cs:52-55`,
+keyed by `CycleLockKey` at `:62`), and the private [`CycleTurn`](#cycleturn) (`:150`) is that
+replica's hold on it: released and re-taken at the start of each cycle with a time to live of one
+`Interval`, so every other replica that wakes inside that window skips, and once it lapses the turn
+may pass to another replica, so a replica that dies hands it over within one interval (`:145-148`).
+A lock store that cannot be reached fails open and runs the cycle anyway, so the lock suits
+idempotent work only (`:20-26`, `:173-179`).
 The second is the broker side of `AddBrokerMessaging`. There is no per-consumer fault consumer: a
 message whose handlers exhaust every retry and redelivery is dead-lettered by the framework's receive
 pipeline, which logs it and counts `broker.fault.count` at that point
@@ -548,21 +581,24 @@ and it skips Azure App Service, which persists a shared ring itself (`KeyRingPer
 
 ## Deferred work, and the context that travels with it
 
-The last two things `AddInfrastructure` composes are a queue for work a request wants done later, and
-the machinery that lets whatever drains a queue act as the identity that filled it.
-`AddInternalCommands` (`MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:151`, called at
-`DependencyInjection.cs:320`) binds `InternalCommandsSettings`, registers the origin capture, the
-scheduler and the operator surface scoped (`DependencyInjection.Jobs.cs:160-161`, `:166`), and then
-takes the outbox's posture deliberately: the table is mapped either way, and `InternalCommands:Enabled`
-decides only whether the processor and its retention sweep run (`DependencyInjection.Jobs.cs:174-177`)
-or a disabled-notice hosted service says so once in the log (`:179`, rationale at `:130-139`).
+Near the end, `AddInfrastructure` composes a queue for work a request wants done later and,
+after `AddServices()`, the machinery that lets whatever drains a queue act as the identity that
+filled it. `AddInternalCommands` (`MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:151`,
+called at `MMCA.Common.Infrastructure/DependencyInjection.cs:320`) binds
+`InternalCommandsSettings`, registers the origin capture, the scheduler and the operator surface
+scoped (`DependencyInjection.Jobs.cs:169-171`, `:175-176`), and then takes the outbox's posture
+deliberately: the table is mapped either way, and
+`InternalCommands:Enabled` decides only whether the processor and its retention sweep run
+(`DependencyInjection.Jobs.cs:183-188`) or a disabled-notice hosted service says so once in the log
+(`:189-193`, rationale at `:143-148`).
 
 [`IInternalCommand`](#iinternalcommand)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommand.cs:39`) is the
 whole application-side contract, a marker over `ICommand<Result>` with **no second handler
 interface**: a deferred command is executed by the same `ICommandHandler<TCommand, TResult>` a
-synchronous one is, so every decorator (feature gate, authorization, logging, validation, timeout,
-transaction) applies to the deferred execution exactly as it does inline (`IInternalCommand.cs:11-17`).
+synchronous one is, so every decorator (view-as guard, feature gate, authorization, logging, cache
+invalidation, validation, timeout, transaction) applies to the deferred execution exactly as it
+does inline (`IInternalCommand.cs:11-17`).
 The two rules that follow from a row in a table are stated on the interface itself: the payload must
 round-trip through `System.Text.Json`, and execution is at-least-once because a host that dies between
 the handler's commit and the row's stamp re-runs the row once the lease expires, so handlers must be
@@ -574,7 +610,7 @@ work the host wants to do rather than to a message it wants to publish. With a t
 row is only enrolled, and when no later save follows the transactional pipeline saves it just before
 the commit; with none active the row is saved at once, flushing whatever else is pending on that
 context (`IInternalCommandScheduler.cs:40-49`). Both overloads return
-`Result<Guid>` (`IInternalCommandScheduler.cs:51-54`, `:59-62`), the handle the administration surface
+`Result<Guid>` (`IInternalCommandScheduler.cs:51-54`, `:72-75`), the handle the administration surface
 takes. A row stores the command's assembly-qualified CLR name unless
 [`InternalCommandNameAttribute`](#internalcommandnameattribute)
 (`InternalCommandNameAttribute.cs:25`) declares a stable identity, the internal-command twin of
@@ -584,8 +620,8 @@ changes only what *new* rows store (`InternalCommandNameAttribute.cs:12-17`).
 (`IInternalCommandAdministration.cs:17`) is the operator half: count the pending backlog, page the
 dead letters as [`InternalCommandDeadLetter`](#internalcommanddeadletter) rows
 (`IInternalCommandAdministration.cs:103`) whose command payload is deliberately *not* projected because
-it can carry personal data (`:86-89`), requeue them (attempts reset, the lease and dead-letter stamp
-cleared, `LastError` kept on purpose, `:48-53`), and purge completed rows on demand. Every method
+it can carry personal data (`:90-93`), requeue them (attempts reset, the lease and dead-letter stamp
+cleared, `LastError` kept on purpose, `:52-57`), and purge completed rows on demand. Every method
 returns a `Result`, because an unknown source name is an expected failure an admin screen renders
 rather than an exception. A command that must leave a trace when it is abandoned registers an
 [`IInternalCommandDeadLetterHandler<in TCommand>`](#iinternalcommanddeadletterhandlerin-tcommand)
@@ -650,16 +686,16 @@ the deferred command exactly as it refuses the inline one (`OriginClaims.cs:14-2
 (`OriginClaims.cs:126`) into a [`Captured`](#captured) record (`OriginClaims.cs:178`) holding the
 permissions, the view-as pair and any row signature, and a malformed value yields no permissions
 rather than failing the hop (`AmbientOrigin.cs:105-108`). The `mfa` claim is
-deliberately not carried: a step-up proves a live interaction, so an `IRequiresMfa` command cannot run
-deferred (`AmbientOrigin.cs:125-129`). The capture sites are the internal-command
+deliberately not carried: a step-up proves a live interaction, so work that needs a second factor
+cannot run deferred (`AmbientOrigin.cs:125-129`). The capture sites are the internal-command
 origin capture
 ([`InternalCommandOriginCapture`](group-07-persistence-ef-core.md#internalcommandorigincapture),
 `.../Persistence/InternalCommands/InternalCommandOriginCapture.cs:34`), the outbox writer
-(`.../Persistence/DbContexts/Factory/DbContextFactory.cs:158`) and the broker publisher
-(`.../Messaging/BrokerMessageBus.cs:105`); the restore sites are the internal-command processor
-(`.../Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:483`), the
+(`.../Persistence/DbContexts/Factory/DbContextFactory.cs:157`) and the broker publisher
+(`.../Messaging/BrokerMessageBus.cs:139`); the restore sites are the internal-command processor
+(`.../Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:532`), the
 [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor)
-(`.../Persistence/Outbox/Processing/OutboxProcessor.cs:508`) and the consumers.
+(`.../Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:128`) and the consumers.
 
 `Restore` (`AmbientOrigin.cs:218`) does two things. It writes the captured values onto the scope it was
 given, tenant first because the tenant routes the scoped context factory, then the principal, then the
@@ -694,30 +730,33 @@ origin behind the same handle type for the one place an explicit choice must win
 [`TenantDataSourceTargets`](group-07-persistence-ef-core.md#tenantdatasourcetargets)
 `CreateTenantScope` (`.../Persistence/DataSources/TenantDataSourceTargets.cs:105`). Every restore site
 holds the handle for the whole row or message (`using var origin`, for example
-`UpcastingIntegrationEventConsumer.cs:69`), so the next one cannot inherit it.
+`UpcastingIntegrationEventConsumer.cs:65`), so the next one cannot inherit it.
 
 A restore lands in [`ScopedUserOverride`](#scopeduseroverride)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ScopedUserOverride.cs:28`), a per-scope
-carrier holding the principal that did not arrive over HTTP (`ScopedUserOverride.cs:31`, set at `:36`).
+carrier holding the principal that did not arrive over HTTP (`ScopedUserOverride.cs:31`, set at `:37`).
 The principal itself is never a live ambient value: a scope created during a hop copies the published
 origin once, at construction, and owns that copy from then on, so nothing is shared or mutated across
 scopes, and an HTTP request (which never publishes an origin) resolves an empty carrier and reads
-straight through to the HTTP principal (`ScopedUserOverride.cs:18-27`). It exposes `Clear()` (`:50`)
-because the outbox processor keeps one scope for a whole batch and without an explicit clear a row
-raised by a user would answer for every later row raised by the system
-(`ScopedUserOverride.cs:43-51`). The carrier is read by
+straight through to the HTTP principal (`ScopedUserOverride.cs:18-27`). It exposes `Clear()`
+(`:52`), which a restore calls when the origin carries no user, so a carrier that already holds a
+principal (one built earlier in the scope, or a scope reused across messages) cannot let a row
+raised by the system act as that principal (`AmbientOrigin.cs:177-179`, `:345-348`). The carrier
+is read by
 [`ImpersonatingCurrentUserService`](#impersonatingcurrentuserservice)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ImpersonatingCurrentUserService.cs:22`),
 which **decorates** rather than replaces whatever
 [`ICurrentUserService`](group-08-auth.md#icurrentuserservice) the host registered: with no override
-every member reads straight through to the inner service, so an HTTP request behaves exactly as it did
-before the decorator existed (`ImpersonatingCurrentUserService.cs:27-37`), and claim values are parsed
-in the invariant culture exactly as `CurrentUserService` writes them (`:46-50`). `AddInfrastructure`
+`User`, `UserId`, `Role` and `GetClaimValue<T>` read straight through to the inner service (`Roles`
+and `IsInRole` are interface defaults computed from them), so an HTTP request answers as the inner
+service does unless that service overrides `Roles` or `IsInRole`
+(`ImpersonatingCurrentUserService.cs:9-14`, `:27-46`), and claim values are parsed in the invariant
+culture, as `CurrentUserService` reads them (`:48-52`). `AddInfrastructure`
 applies it with the framework's own `TryDecorateWith` *after* `AddServices()` has run its own
 `TryAddScoped`, guarded on the presence of the `ScopedUserOverride` registration so a host whose
 modules each call `AddInfrastructure` does not stack one wrapper per call
-(`DependencyInjection.cs:324-331`). The broker side of the same restore is
-[`ConsumerOriginRestore`](#consumeroriginrestore)
+(`MMCA.Common.Infrastructure/DependencyInjection.cs:324-331`). The broker side of the same restore
+is [`ConsumerOriginRestore`](#consumeroriginrestore)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/ConsumerOriginRestore.cs:20`),
 the one step of the restore that knows about a transport (`ConsumerOriginRestore.cs:13-19`): its
 `Apply` (`ConsumerOriginRestore.cs:31`) reads the headers `BrokerMessageBus` stamped (user id, roles,
@@ -747,21 +786,27 @@ subject (message or row id, event or command type, a SHA-256 of the body or payl
 values, so a valid signature cannot be lifted onto another message, row or hop (`OriginEnvelope.cs:10-15`,
 `ForBroker` at `:58`, `ForRow` at `:85`); the fields are length-prefixed and the permissions are signed
 as `OriginClaims.Parse` reads them, so the JSON layout is not part of the input (`OriginSigner.cs:27-31`).
-`BrokerMessageBus` signs on publish (`.../Messaging/BrokerMessageBus.cs:93`), and a row carries its
+`BrokerMessageBus` signs on publish (`.../Messaging/BrokerMessageBus.cs:93`) and the receive
+pipeline verifies before any consumer runs, dead-lettering a rejected message under enforcement
+(`.../Messaging/Consumers/BrokerReceivePipeline.cs:128-135`, `:159-164`); a row carries its
 signature as a `sig` member of the permissions object (`OriginClaims.cs:27-32`, `WithSignature` at
 `:81`). `Verify` (`OriginSigner.cs:104`) returns an [`OriginVerdict`](#originverdict) (`NotChecked`,
-`Verified`, `Tolerated`, `Rejected`, `OriginVerdict.cs:4-16`) counted on the `MMCA.Common.OriginSigning`
-meter of [`OriginSigningMetrics`](#originsigningmetrics) (`OriginSigningMetrics.cs:12`, `:22`). The
+`Verified`, `Tolerated`, `Rejected`, `OriginVerdict.cs:4-16`); every checked origin (all but
+`NotChecked`) counts once on the `MMCA.Common.OriginSigning` meter of
+[`OriginSigningMetrics`](#originsigningmetrics) (`OriginSigningMetrics.cs:12`, `:22`), tagged
+by hop, outcome and action: `Verified` and `Tolerated` as `accepted`, `Rejected` as `rejected`
+(`OriginSigner.cs:106-128`). The
 signer is inactive under `Off` or with no key, and an origin that carries nothing is neither signed
 nor checked (`OriginSigner.cs:21-26`, `:65`). [`OriginSigningSettings`](#originsigningsettings)
 (`OriginSigningSettings.cs:25`) binds `MessageBus:OriginSigning` (`:28`): an
 [`OriginSigningMode`](#originsigningmode) `Mode` defaulting to `Permissive` (`:34`,
-`OriginSigningMode.cs:7`), an optional `EnforceAfterUtc` (`:41`), the signing `CurrentKeyId` (`:44`)
-and a `Keys` dictionary whose every entry verifies (`:47`), each at least `MinimumKeyLength = 32`
-characters (`:31`). A key rotates by adding the new one, moving `CurrentKeyId` to it and removing the
-old one once nothing it signed is in flight, and a rollout ships `Enforce` with an `EnforceAfterUtc`
-24 to 48 hours out, so unsigned traffic from the previous version is accepted with a Warning until
-the cutoff and refused after it (`OriginSigningSettings.cs:9-23`).
+`OriginSigningMode.cs:17`), an optional `EnforceAfterUtc` (`OriginSigningSettings.cs:41`), the
+signing `CurrentKeyId` (`:44`) and a `Keys` dictionary whose every entry verifies (`:47`), each at
+least `MinimumKeyLength = 32` characters (`:31`). A key rotates by adding the new one, moving
+`CurrentKeyId` to it and removing the old one once nothing it signed is in flight, and a rollout
+ships `Enforce` with an `EnforceAfterUtc` 24 to 48 hours out, so unsigned traffic from the
+previous version is accepted with a Warning until the cutoff and refused after it
+(`OriginSigningSettings.cs:9-23`).
 [`OriginSigningSettingsValidator`](#originsigningsettingsvalidator) (`OriginSigningSettingsValidator.cs:9`)
 fails startup on a configuration that would sign with nothing, sign with a key nobody can find, or
 enforce with no key at all (`:5-8`). [`OriginSigningRegistration`](#originsigningregistration)
@@ -781,43 +826,45 @@ execution acts as is captured from the request that queued it, never assumed or 
 everything that is the same on every broker and hands only the byte-moving part to one
 [`IBrokerTransport`](#ibrokertransport)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs:23`).
-The transports are framework code with no third-party messaging library underneath
+The transports are framework code written directly on each broker's client library, with no
+third-party messaging framework underneath
 ([ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html)), and the
 contract states the division itself: the framework owns the topology, the wire format, the receive
 pipeline (origin restore, inbox, retry, redelivery and dead-letter decisions), the outbox-only publish
 path and the tracing, while a transport publishes an outgoing message to a topic, delivers each message
-on the host's queue to the receive pipeline, and carries out the disposition the pipeline returns
-(`IBrokerTransport.cs:7-16`). RabbitMQ and PostgreSQL are built in and every other transport ships in
-an adapter package, so the core packages never reference a vendor SDK (`IBrokerTransport.cs:17-21`).
+on the host's queue to the receive pipeline, and carries out the disposition the pipeline returns,
+the one exception being the PostgreSQL receiver's delivery limit (`IBrokerTransport.cs:7-16`).
+RabbitMQ and PostgreSQL are built in and every other transport ships in an adapter package, so the
+core packages never reference a vendor SDK (`IBrokerTransport.cs:17-21`).
 The contract is three members: a `Name` compared case-insensitively against `MessageBus:Provider`
 (`IBrokerTransport.cs:29`), a `MaxRedeliveryDelay` that is `null` when the broker has no delay cap
-(`:35`; Amazon SQS caps a message delay at 15 minutes, `:30-34`), and `Register(services, context)`
-(`:51`), which adds a singleton [`IBrokerPublisher`](#ibrokerpublisher) and a hosted receiver for the
+(`:36`; Amazon SQS caps a message delay at 15 minutes, `:31-35`), and `Register(services, context)`
+(`:53`), which adds a singleton [`IBrokerPublisher`](#ibrokerpublisher) and a hosted receiver for the
 host's queue, and which runs while `AddBrokerMessaging` runs so a missing namespace or connection
 string throws at startup rather than at the first publish (`IBrokerTransport.cs:38-49`).
 [`IBrokerPublisher`](#ibrokerpublisher)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/IBrokerPublisher.cs:9`) is called
 only by `BrokerMessageBus`, which the outbox processor drains through, so a publish the broker did not
 accept must throw and surface to the outbox's retry and circuit breaker (`IBrokerPublisher.cs:3-8`,
-`PublishAsync` at `:18`).
+`PublishAsync` at `:20`).
 [`MessageBusProviders`](#messagebusproviders)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/MessageBusProviders.cs:10`)
 names the three values the core handles itself, `InProcess` (the default when the setting is absent,
-`MessageBusProviders.cs:16`), `RabbitMq` (`:19`) and `PostgreSql` (`:27`), and keeps a small map from
+`MessageBusProviders.cs:16`), `RabbitMq` (`:19`) and `PostgreSql` (`:28`), and keeps a small map from
 the adapter-supplied names (`AzureServiceBus`, `AmazonSqs`) to the package and call that provide them,
 used only to make the registration error actionable (`MessageBusProviders.cs:30-40`).
 `ResolveBrokerTransport` constructs a built-in transport directly, otherwise takes the last registered
 `IBrokerTransport` whose name matches, otherwise throws naming the package to reference (or the
 `AddBrokerTransport` call to make) and the available providers
 (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:233-266`); an adapter therefore calls
-`AddBrokerTransport` (`:174`, a `TryAddEnumerable` singleton that rejects an empty name, `:178-183`)
+`AddBrokerTransport` (`:208`, a `TryAddEnumerable` singleton that rejects an empty name, `:212-217`)
 before the host calls `AddBrokerMessaging`.
 
 The registration order inside `AddBrokerMessaging` is a sequence of startup guards. It returns at once
 for `InProcess` (`DependencyInjection.Messaging.cs:75`), fails a broker paired with an explicitly
-disabled outbox because the outbox is a broker host's only publish path (`:80`, rationale at
-`:234-255`), resolves the transport (`:84`), and then requires `Application:Namespace` (`:89`,
-`:257-281`): every topic is prefixed with it, so services that fell back to their own application
+disabled outbox because the outbox is a broker host's only publish path (`:83`, rationale at
+`:268-289`), resolves the transport (`:87`), and then requires `Application:Namespace` (`:92`,
+`:291-315`): every topic is prefixed with it, so services that fell back to their own application
 names would publish and subscribe on different topics and lose every cross-service event with no error
 anywhere. Consumers are declared next. The `configureConsumers` callback receives an
 [`IBrokerConsumerBuilder`](#ibrokerconsumerbuilder)
@@ -842,17 +889,19 @@ application namespace, the one queue (`MessageBus:QueueName` or the application 
 `DependencyInjection.Messaging.cs:97-99`) and the subscriptions in registration order, with a
 constructor that rejects a duplicate event name a second time (`BrokerTopology.cs:25-34`). A host that
 consumes nothing still has a topology: it publishes, and its transport creates no queue
-(`BrokerTopology.cs:7-8`). The method then registers the receive pipeline (`:109`), `Replace`s the bus
-interfaces (`:119`, `:125`) and the inbox store (`:132-147`), and calls `transport.Register` last, so
-the transport sees every framework registration above it (`:150-158`).
+(`BrokerTopology.cs:7-8`). The method then registers the receive pipeline
+(`DependencyInjection.Messaging.cs:125-135`), `Replace`s the bus interfaces (`:139`, `:153`),
+registers the inbox store (`:160-182`), and calls `transport.Register` last, so the transport sees
+every framework registration above it (`:184-192`).
 
 The transport receives a [`BrokerTransportContext`](#brokertransportcontext)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportContext.cs:11`):
 the topology, also registered as a singleton so a hosted receiver can take it from DI
 (`BrokerTransportContext.cs:34-38`), the bound [`MessageBusSettings`](#messagebussettings) (`:41`), the
 connection string resolved from `MessageBus:ConnectionString`, then `ConnectionStrings:rabbitmq`, then
-`ConnectionStrings:messaging`, or `null` so the transport keeps its own default host (`:43-48`), and
-the configuration for transport-specific keys (`:51`).
+`ConnectionStrings:messaging`, or `null`, which RabbitMQ answers with its client default and
+PostgreSQL with a registration failure (`:43-49`), and the configuration for transport-specific keys
+(`:52`).
 
 Every delivered message goes through one [`IBrokerReceivePipeline`](#ibrokerreceivepipeline)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/IBrokerReceivePipeline.cs:16`),
@@ -866,17 +915,23 @@ the event-name header, deserializes the body, and runs the subscription's consum
 restore, handlers) through the non-generic [`IBrokerMessageConsumer`](#ibrokermessageconsumer)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/IBrokerMessageConsumer.cs:12`)
 with in-process exponential retry, each attempt in a fresh DI scope (`BrokerReceivePipeline.cs:15-19`).
-The disposition is a closed record family (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerDisposition.cs:8`):
+The disposition is an abstract record with three nested sealed cases
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerDisposition.cs:8`):
 [`Completed`](#completed) (`:14`, shared as `Complete` at `:11`), [`Redeliver`](#redeliver) carrying a
 delay and the next redelivery count (`:24`), and [`DeadLetter`](#deadletter) carrying a reason and a
-detail (`:33`); a transport applies it and decides nothing itself, because retry counts, intervals and
-dead-letter policy live once, in the pipeline (`BrokerDisposition.cs:3-7`). An unknown event name or a
-body that does not deserialize is dead-lettered at once as `unknown-event` or `poison`
-(`BrokerReceivePipeline.cs:34`, `:32`, `:124-144`); a message whose retries all fail is redelivered
-while intervals remain (`:166`) and is dead-lettered as `handler-failed` after that (`:35`, `:176`),
-with one Error log and one `broker.fault.count` increment at that point (`:17-19`). It never throws for
-a handler or payload failure: only the host's own cancellation escapes, and the transport then leaves
-the message unacknowledged so the broker delivers it again (`BrokerReceivePipeline.cs:25-28`). On the
+detail (`:35`); a transport applies it and decides nothing itself, because retry counts, intervals and
+dead-letter policy live once, in the pipeline, except that the PostgreSQL receiver dead-letters a row
+claimed too often without a decision as `delivery-limit` (`BrokerDisposition.cs:3-7`,
+`PostgreSqlReceiver.cs:34`, `:280-291`). An unknown event name or a body that does not deserialize is
+dead-lettered at once as `unknown-event` or `poison` (`BrokerReceivePipeline.cs:34`, `:37`,
+`:170-210`), as is, before any handler runs, a message whose origin does not verify while origin
+signing is enforced (`origin-unverified`, `:50`, `:128-135`) or an event older than the inbox horizon
+(`past-inbox-horizon`, `:47`, `:137-145`); a message whose retries all fail is redelivered
+while intervals remain (`:222-226`) and is dead-lettered as `handler-failed` after that (`:40`,
+`:229-231`), with one Error log and one `broker.fault.count` increment at that point (`:19-24`).
+It never throws for a handler or payload failure: only the host's own cancellation escapes, and the
+transport then leaves the message unacknowledged so the broker delivers it again
+(`BrokerReceivePipeline.cs:25-28`). On the
 wire, [`OutgoingBrokerMessage`](#outgoingbrokermessage) (`OutgoingBrokerMessage.cs:13`) is what a
 publisher sends, [`BrokerHeaders`](#brokerheaders) (`BrokerHeaders.cs:8`) names the transport-level
 headers (event name, the message id the inbox dedupes on, the redelivery count, W3C trace context,
@@ -884,24 +939,25 @@ headers (event name, the message id the inbox dedupes on, the redelivery count, 
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerWire.cs:12`) holds the two pieces
 both hops must agree on: the `MMCA.Common.Messaging` trace source (`BrokerWire.cs:19`) and body JSON
 options identical to the outbox payload's, so an event that round-trips through the outbox
-round-trips through the broker in the same shape (`:27-37`).
+round-trips through the broker in the same shape (`:27-33`).
 
 [`BrokerTransportPolicies`](#brokertransportpolicies)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:18`)
 holds the receive-side policies as pure functions of `MessageBusSettings`, so the pipeline and every
-transport read one definition (`BrokerTransportPolicies.cs:3-10`). `RetryDelay` (`:27`) doubles
+transport read one definition (`BrokerTransportPolicies.cs:3-10`). `RetryDelay` (`:38`) doubles
 `RetryMinIntervalSeconds` per retry up to `RetryMaxIntervalSeconds`, so the defaults wait 1, 2, 4, 8 and
-16 seconds (`:18-23`). `BuildRedeliveryIntervals` (`:52`, `:65`) maps the second-level intervals
+16 seconds (`:29-34`). `BuildRedeliveryIntervals` (`:63`, `:76`) maps the second-level intervals
 (one minute, ten minutes, one hour by default, `MessageBusSettings.cs:197`), drops non-positive entries
 because a zero interval would turn the second level into a hot loop, and clamps each to the
 transport's `MaxRedeliveryDelay` (`BrokerTransportPolicies.cs:53-86`); the pipeline reads the clamped
 set once, at construction (`BrokerReceivePipeline.cs:100`). In-process retry absorbs a blip measured in
 seconds, redelivery an outage measured in minutes or hours, and every in-process retry is exhausted
-before a redelivery is asked for (`BrokerTransportPolicies.cs:11-17`). The backpressure knobs,
-`ResolvePrefetchCount` (`:85`) and `ResolveConcurrentMessageLimit` (`:98`), are range-guarded in code
-rather than by `[Range]`, because `AddBrokerMessaging` binds the section with
-`Get<MessageBusSettings>()`, which never runs DataAnnotations, and a value of zero or less leaves the
-transport's own default in place (`:77-82`).
+before a redelivery is asked for (`BrokerTransportPolicies.cs:11-17`). The backpressure knobs need no
+policy there: each transport reads `PrefetchCount` and `ConcurrentMessageLimit` directly
+(`BrokerTransportPolicies.cs:7-9`), `null` leaves the transport's own default in place, and a value
+below 1 fails the host at start through `[Range(1, int.MaxValue)]` (`MessageBusSettings.cs:229`,
+`:239`), which `AddInfrastructure` validates on start
+(`MMCA.Common.Infrastructure/DependencyInjection.cs:253-256`).
 
 Two transports are built in, written against the same contract an adapter implements.
 [`RabbitMqBrokerTransport`](#rabbitmqbrokertransport)
@@ -912,7 +968,7 @@ the exchange of every event it consumes, `{queue}-error` for dead letters, and a
 `{queue}-delay-{seconds}s` queue per redelivery interval whose message time to live returns each
 message to the host queue, so delayed redelivery needs no broker plugin; publishes are persistent and
 confirmed, and connections recover automatically (`RabbitMqBrokerTransport.cs:12-18`). `Register`
-(`:33-61`) adds a [`RabbitMqPublisher`](#rabbitmqpublisher) (`RabbitMqPublisher.cs:10`) over a
+(`:34-74`) adds a [`RabbitMqPublisher`](#rabbitmqpublisher) (`RabbitMqPublisher.cs:10`) over a
 [`RabbitMqChannelOperations`](#rabbitmqchanneloperations) (`RabbitMqChannelOperations.cs:12`) and a
 [`RabbitMqConnectionSource`](#rabbitmqconnectionsource) (`RabbitMqConnectionSource.cs:11`) with a
 [`RabbitMqProvisioner`](#rabbitmqprovisioner) (`RabbitMqProvisioner.cs:16`), returns early when the
@@ -921,11 +977,12 @@ topology has no subscriptions (`RabbitMqBrokerTransport.cs:59-62`), and otherwis
 `ConcurrentMessageLimit` or else the processor count and whose prefetch is `PrefetchCount` or else
 twice the concurrency (`RabbitMqBrokerTransport.cs:102-118`). The connection string must be an
 `amqp://` or `amqps://` URI or registration throws; with none the client's `localhost:5672` default
-applies (`:19-21`, `:70-86`). Default `guest`/`guest` credentials (a missing connection string
-included) or a cleartext `amqp://` URI outside Development add a hosted
+applies (`:19-23`, `:76-99`). Default `guest`/`guest` credentials (a missing connection string
+included) or a cleartext `amqp://` URI add a hosted
 [`RabbitMqConnectionSecurityNoticeService`](#rabbitmqconnectionsecuritynoticeservice)
-(`RabbitMqConnectionSecurityNoticeService.cs:16`, registered at `RabbitMqBrokerTransport.cs:46-52`)
-that logs one startup Warning and still connects as configured (`RabbitMqConnectionSecurityNoticeService.cs:6-11`).
+(`RabbitMqConnectionSecurityNoticeService.cs:16`, registered at `RabbitMqBrokerTransport.cs:46-53`)
+that logs one startup Warning outside Development and still connects as configured
+(`RabbitMqConnectionSecurityNoticeService.cs:6-11`, `:27-30`).
 [`RabbitMqDispositionApplier`](#rabbitmqdispositionapplier)
 (`RabbitMqDispositionApplier.cs:21`), [`RabbitMqHeaders`](#rabbitmqheaders) (`RabbitMqHeaders.cs:11`)
 and [`IRabbitMqOperations`](#irabbitmqoperations) (`IRabbitMqOperations.cs:9`) complete the internal
@@ -938,13 +995,14 @@ publish inserts one row per subscribed queue in one statement and wakes the rece
 `pg_notify`; a receiver claims rows with `FOR UPDATE SKIP LOCKED` under a renewed lease and falls back
 to polling; a redelivery pushes the row's `visible_after` out, so there is no delay cap; and a dead
 letter moves the row to `{schema}.dead_letters` (`PostgreSqlBrokerTransport.cs:18-24`). `Register`
-(`:61-94`) adds the [`PostgreSqlMessageStore`](#postgresqlmessagestore) (`PostgreSqlMessageStore.cs:16`)
+(`:65-109`) adds the [`PostgreSqlMessageStore`](#postgresqlmessagestore) (`PostgreSqlMessageStore.cs:16`)
 singleton and the [`PostgreSqlPublisher`](#postgresqlpublisher) (`PostgreSqlPublisher.cs:13`), then the
 [`PostgreSqlSchemaMigrator`](#postgresqlschemamigrator) (`PostgreSqlSchemaMigrator.cs:12`) when
 `MigrateOnStartup` is on, ahead of the receiver because hosted services start in registration order
-(`PostgreSqlBrokerTransport.cs:79-83`), and finally the [`PostgreSqlReceiver`](#postgresqlreceiver)
-(`PostgreSqlReceiver.cs:27`) with its [`PostgreSqlReceiverOptions`](#postgresqlreceiveroptions)
-(`PostgreSqlReceiverOptions.cs:11`, `PostgreSqlBrokerTransport.cs:90-97`);
+(`PostgreSqlBrokerTransport.cs:79-83`), and, for a host that consumes something (`:85-88`), the
+[`PostgreSqlReceiver`](#postgresqlreceiver) (`PostgreSqlReceiver.cs:27`) with its
+[`PostgreSqlReceiverOptions`](#postgresqlreceiveroptions) (`PostgreSqlReceiverOptions.cs:11`,
+`PostgreSqlBrokerTransport.cs:90-97`);
 [`IPostgreSqlMessageStore`](#ipostgresqlmessagestore) (`IPostgreSqlMessageStore.cs:10`),
 [`PostgreSqlClaimedMessage`](#postgresqlclaimedmessage) (`PostgreSqlClaimedMessage.cs:14`) and
 [`PostgreSqlDispositionApplier`](#postgresqldispositionapplier) (`PostgreSqlDispositionApplier.cs:17`)
@@ -952,19 +1010,20 @@ complete the set. Unlike RabbitMQ there is no default host, so a missing connect
 registration (`PostgreSqlBrokerTransport.cs:126-132`). Dead letters do not pile up unbounded: a hosted
 [`PostgreSqlDeadLetterCleanupService`](#postgresqldeadlettercleanupservice)
 (`PostgreSqlDeadLetterCleanupService.cs:20`, registered at `PostgreSqlBrokerTransport.cs:102-108`) is
-a [`PeriodicBackgroundService`](#periodicbackgroundservice) that, hourly and on one replica, deletes
+a [`PeriodicBackgroundService`](#periodicbackgroundservice) that, hourly and on one replica when an
+`IDistributedLock` is registered (`PostgreSqlBrokerTransport.cs:99-101`, `:106`), deletes
 the host queue's `dead_letters` rows older than `DeadLetterRetentionDays` (30 by default,
 `PostgreSqlTransportSettings.cs:44`, `:47`) in batches and records the remaining depth on the
 `BrokerMetrics` dead-letter depth gauge (`PostgreSqlDeadLetterCleanupService.cs:8-18`). Its own keys bind from `MessageBus:PostgreSql`
 into [`PostgreSqlTransportSettings`](#postgresqltransportsettings)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlTransportSettings.cs:8`,
 `:11`): a `Schema` and `Role` that both default to `transport` (`PostgreSqlTransportSettings.cs:14`,
-`:38-42`) and `MigrateOnStartup`, on by default (`:36`), which a host whose database user cannot create
+`:50-53`) and `MigrateOnStartup`, on by default (`:36`), which a host whose database user cannot create
 a role and a schema turns off, creating the schema out of band with the same idempotent DDL
 (`:30-35`). When an `INpgsqlDataSourceConfigurator` is registered (an RDS, Cloud SQL or Entra token
 provider), the transport runs on the same shared `NpgsqlDataSource` the PostgreSQL contexts use for
 that connection string, the startup migration included (`PostgreSqlBrokerTransport.cs:34-38`,
-`:103-109`). `[Rubric §7, Microservices Readiness]` and `[Rubric §2, Design Patterns]` are the lenses:
+`:118-124`). `[Rubric §7, Microservices Readiness]` and `[Rubric §2, Design Patterns]` are the lenses:
 the broker is a strategy chosen by configuration, behind one contract, with the vendor code outside the
 core ([ADR-066](https://ivanball.github.io/docs/adr/066-broker-transport-selection.html),
 [ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html)).
@@ -972,9 +1031,11 @@ core ([ADR-066](https://ivanball.github.io/docs/adr/066-broker-transport-selecti
 ## Assembly anchors
 
 Several pieces of machinery need a `Type` whose `Assembly` identifies a layer: the framework's own
-`AddAssignableTypes` assembly scans (`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:59`), FluentValidation's `AddValidatorsFromAssemblyContaining<T>()`, and
-the architecture rules' per-package anchor. That is what the [`AssemblyReference`](#assemblyreference) /
-[`ClassReference`](#classreference) pairs are, one per layer (Application, Infrastructure),
+`AddAssignableTypes` assembly scans (`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:59`), FluentValidation's `AddValidatorsFromAssemblyContaining<T>()`, and,
+in a consumer's own modules, the architecture tests' per-module anchor (for example
+`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Domain/DeleteBehaviorConventionTests.cs:78`).
+That is what the [`AssemblyReference`](#assemblyreference) /
+[`ClassReference`](#classreference) pairs are, one per layer (Application, Infrastructure, API),
 each a trivial `static class AssemblyReference` holding `Assembly` / `AssemblyName` statics
 (`MMCA.Common/Source/Core/MMCA.Common.Application/AssemblyReference.cs:5-9`) beside a non-static `class
 ClassReference` (`AssemblyReference.cs:11`) for the places a generic constraint forbids a static type.
@@ -993,16 +1054,19 @@ would make every test that names that assembly see a pending migration
 ## Configuration binding, the Settings family
 
 Everything a host operator tunes arrives as a strongly-typed settings object bound from an
-`appsettings.json` section, each carrying a `static readonly string SectionName` so the section name
-lives next to the shape it binds. The pattern in `AddInfrastructure` is uniform:
+`appsettings.json` section, each carrying a `SectionName` (`static readonly string` on most, `const`
+on some, such as `LoginProtectionSettings`) so the section name lives next to the shape it binds. The pattern in `AddInfrastructure` is uniform:
 `services.AddOptions<T>().Bind(configuration.GetSection(T.SectionName)).ValidateDataAnnotations().ValidateOnStart()`
 (for example [`ConnectionStringSettings`](group-07-persistence-ef-core.md#connectionstringsettings) at
 `MMCA.Common.Infrastructure/DependencyInjection.cs:80-83`), so misconfiguration **fails fast at
 startup** rather than lazily on first use
 ([ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html)). There are
-no `ISettings` facade interfaces over these types: consumers take `IOptions<T>` (or the concrete
-singleton, for the two dictionary-shaped ones) directly. `[Rubric §13, Observability & Operability]`
-and `[Rubric §15, Best Practices]` apply: `ValidateOnStart` plus DataAnnotations ranges (for example
+no `ISettings` facade interfaces over these types: consumers take `IOptions<T>` directly, or, for
+the two dictionary-shaped ones, the concrete instance (`DataSourcesSettings` is a registered
+singleton, `MMCA.Common.Infrastructure/DependencyInjection.cs:98`, while `ModulesSettings` is bound
+eagerly and handed to the loader, `MMCA.Common.API/Startup/ModuleHostExtensions.cs:69-73`).
+`[Rubric §13, Observability & Operability]` and
+`[Rubric §15, Best Practices]` apply: `ValidateOnStart` plus DataAnnotations ranges (for example
 [`OutboxSettings`](group-04-events-outbox.md#outboxsettings) `BatchSize` is `[Range(1, 1000)]` with a default of 50,
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:15-17`) turn a config
 typo into an immediate, descriptive boot failure.
@@ -1038,18 +1102,18 @@ though several belong to other chapters by subject (persistence in
 discipline is this chapter's, the types are theirs. Starting with the database ones,
 [`ConnectionStringSettings`](group-07-persistence-ef-core.md#connectionstringsettings)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/ConnectionStringSettings.cs:12`) has **no
-required property at all**: SQL Server is the default engine, but a host may run entirely on SQLite or
-Cosmos, and may declare its databases through the `DataSources` section instead
-(`ConnectionStringSettings.cs:3-11`). What *is* required is that the host can reach some database, and
+required property at all**: SQL Server is the default engine, but a host may run entirely on
+PostgreSQL, SQLite or Cosmos, and may declare its databases through the `DataSources` section
+instead (`ConnectionStringSettings.cs:3-11`). What *is* required is that the host can reach some database, and
 that rule spans two sections, so it cannot be a data annotation:
 [`ConnectionStringSettingsValidator`](group-07-persistence-ef-core.md#connectionstringsettingsvalidator)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/ConnectionStringSettingsValidator.cs:30`)
 is registered as an `IValidateOptions<ConnectionStringSettings>` via `TryAddEnumerable`
 (`MMCA.Common.Infrastructure/DependencyInjection.cs:90-91`) and passes only when the top-level section
 names a database on any engine or one `DataSources` entry does
-(`ConnectionStringSettingsValidator.cs:47-53`, `:56-72`), failing with a message that lists both shapes
+(`ConnectionStringSettingsValidator.cs:47-53`, `:56-74`), failing with a message that lists both shapes
 because which one is missing depends on whether the host is a single-database monolith or a
-database-per-module one (`ConnectionStringSettingsValidator.cs:38-45`).
+database-per-module one (`ConnectionStringSettingsValidator.cs:33-44`).
 [`DataSourcesSettings`](group-07-persistence-ef-core.md#datasourcessettings) with its per-entry
 [`DataSourceEntrySettings`](group-07-persistence-ef-core.md#datasourceentrysettings)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceEntrySettings.cs:19`) is the
@@ -1064,10 +1128,11 @@ The rest of the platform sections follow the same discipline: [`MessageBusSettin
 `Provider` is a plain string defaulting to [`MessageBusProviders`](#messagebusproviders)`.InProcess`
 (`MessageBusSettings.cs:26`) rather than an enum, because any value beyond the three built-in names
 selects a transport an adapter package registers (the boundary is described in its own section
-below). The same `Provider` resolves the inbox and outbox postures, both on for any broker unless
-set explicitly: the inbox is always off for `InProcess`, whatever `EnableInbox` says
+above). The same `Provider` resolves the inbox and outbox postures, both on for any broker by
+default: the inbox is always off for `InProcess`, whatever `EnableInbox` says
 (`MessageBusSettings.cs:149`), while the outbox is off for `InProcess` unless `EnableOutbox` turns it
-on (`MessageBusSettings.cs:187`). `AddBrokerMessaging`
+on (`MessageBusSettings.cs:187`), and an explicit `EnableOutbox=false` under a broker fails
+registration (`DependencyInjection.Messaging.cs:282-289`). `AddBrokerMessaging`
 short-circuits entirely for `InProcess`
 (`MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:75-78`) and otherwise `Replace`s both
 [`IMessageBus`](group-04-events-outbox.md#imessagebus) and
@@ -1076,9 +1141,9 @@ short-circuits entirely for `InProcess`
 [ADR-066](https://ivanball.github.io/docs/adr/066-broker-transport-selection.html));
 [`OutboxSettings`](group-04-events-outbox.md#outboxsettings) (batch size, retries, polling and processing intervals, lease,
 retention) consumed by the [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor);
-[`PersistenceSettings`](group-07-persistence-ef-core.md#persistencesettings), whose single `CommandTimeoutSeconds` defaults to the 30
-seconds the framework applied implicitly before the section existed
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/PersistenceSettings.cs:19-20`); the
+[`PersistenceSettings`](group-07-persistence-ef-core.md#persistencesettings), whose `CommandTimeoutSeconds` defaults to 30 seconds
+(the ADO.NET default, `[Range(1, 600)]`) and whose `EnableSensitiveDataLogging` is honored only
+in Development (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/PersistenceSettings.cs:14-20`, `:22-41`); the
 JWT/JWKS group ([`JwtSettings`](group-08-auth.md#jwtsettings), the
 [`JwtSigningAlgorithm`](group-08-auth.md#jwtsigningalgorithm) enum
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/JwtSigningAlgorithm.cs:23`), and
@@ -1101,7 +1166,7 @@ cloud-neutral: `AddServices` registers a null-object default behind each contrac
 [`NullFileStorageService`](#nullfilestorageservice) (`DependencyInjection.cs:443`), each through
 `TryAdd`, and a vendor adapter package (`MMCA.Common.Azure`, `MMCA.Common.Aws` or `MMCA.Common.Gcp`)
 replaces it when its own section is enabled and complete (`DependencyInjection.cs:431-434`,
-`:415-417`; the adapters are in [group 28](group-28-common-cloud-provider-adapters.md)). Image
+`:438-440`; the adapters are in [group 28](group-28-common-cloud-provider-adapters.md)). Image
 normalization is deliberately not a framework service: decoding needs a native image library every
 consumer of the package would otherwise carry (`DependencyInjection.cs:440-442`). Application code
 therefore always resolves something. What the core does keep is the vendor-free half of push,
@@ -1116,7 +1181,7 @@ Redis backplane when a `redis` connection string is present, replaces the in-app
 sender and live-channel publisher with their SignalR-backed implementations, and `Replace`s
 SignalR's default user-id provider with the claim-based one, because `AddSignalR` has already
 registered its own and a `TryAdd` would never take effect
-(`DependencyInjection.Notifications.cs:45-67`).
+(`DependencyInjection.Notifications.cs:69-102`).
 
 A null-object default is right for a host that never switched a channel on and wrong for one that did,
 so `AddInfrastructure` closes the gap with a startup tripwire.
@@ -1129,24 +1194,24 @@ a type whose only job is to ride `ValidateOnStart` so the check runs with the ot
 before any hosted service starts (`CloudAdapterTripwireOptions.cs:3-7`). When `NativePush:Enabled` is
 true (`CloudAdapterTripwire.cs:37`) and `INativePushSender` still resolves, in a scope, to
 `NullNativePushSender`, the host fails with a message naming each adapter package, its registration
-call and the keys it needs (`CloudAdapterTripwire.cs:72-94`); otherwise a deployment that lost the
+call and the keys it needs (`CloudAdapterTripwire.cs:89-94`); otherwise a deployment that lost the
 adapter call would start, pass its health checks and silently drop every push
-(`CloudAdapterTripwire.cs:18-24`). File storage is deliberately not checked, because a `FileStorage`
+(`CloudAdapterTripwire.cs:18-24`). The same validator fails the boot when `Passkeys:Enabled`,
+`MachineClients:Enabled` or `AuditTrail:Enabled` is true without its registration call
+(`CloudAdapterTripwire.cs:74-87`). File storage is deliberately not checked, because a `FileStorage`
 section is routinely shared configuration and so does not declare intent, and a host that does store
 files without an adapter is not silent anyway: `NullFileStorageService` fails every upload with
 `FileStorage.NotConfigured` (`CloudAdapterTripwire.cs:26-31`). Beside it,
 [`StartupConfigurationSummaryService`](#startupconfigurationsummaryservice)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/StartupConfigurationSummaryService.cs:35`)
 is an `IHostedService` that writes one Information line at start naming the posture the host actually
-resolved: the MMCA.Common version stamped on the assembly at build time, the release tag or `0.0.0-dev` (`StartupConfigurationSummaryService.cs:49-52`),
-the configured database engines, the bus provider with its `EnableDelayedRedelivery` value, the cache
-mode and the tenancy mode (`StartupConfigurationSummaryService.cs:55-74`). It logs names and flags
-only, deriving the engines from whether a connection string is set and never from its text
+resolved: the MMCA.Common version stamped on the assembly at build time, the release tag or `0.0.0-dev` (`StartupConfigurationSummaryService.cs:44-52`),
+the configured database engines, the bus provider with its `ProvisionTopology` value, the cache
+mode and the tenancy mode (`StartupConfigurationSummaryService.cs:55-74`, `:127-129`). It logs names
+and flags only, deriving the engines from whether a connection string is set and never from its text
 (`StartupConfigurationSummaryService.cs:20-23`), and it names the cache tier without resolving
-`ICacheService`, so a Redis-backed host does not open its connection at startup (`:93-104`). It also
-emits the one Warning a RabbitMQ host with delayed redelivery off needs, because a handler failure
-that outlasts the in-process retries then dead-letters instead of being rescheduled
-(`StartupConfigurationSummaryService.cs:82-85`, `:25-30`). `[Rubric §13, Observability & Operability]`
+`ICacheService`, so a Redis-backed host does not open its connection at startup
+(`StartupConfigurationSummaryService.cs:82-107`). `[Rubric §13, Observability & Operability]`
 covers both: "which version, which bus, which cache?" is answered by the first lines of the log. One
 binding is deliberately
 elsewhere: `JwtSettings` is bound by the API layer's `AddCommonAuthentication`
@@ -1162,13 +1227,13 @@ The three opt-in feature sections follow the same shape with one extra rule wort
 mapped into the model at all (`SchedulerSettings.cs:10-14`, `AuditTrailSettings.cs:10-15`), so a host
 that never opts in keeps exactly the migrations it had. Their tunables are ranged the same way
 (`PollingIntervalSeconds` default 30 and `LeaseSeconds` default 300, `SchedulerSettings.cs:27-46`;
-`RetentionDays` default 90, `AuditTrailSettings.cs:37-38`), and per-job retiming lives in
+`RetentionDays` default 90, `AuditTrailSettings.cs:49-50`), and per-job retiming lives in
 [`ScheduledJobOverrideSettings`](#scheduledjoboverridesettings) bound from `Scheduler:Jobs:{Name}`
 (`SchedulerSettings.cs:63`, `:66-74`). [`TenancySettings`](group-07-persistence-ef-core.md#tenancysettings)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:46`) adds the
 collection-binding subtlety: `ResolutionOrder` and `ExcludedPathPrefixes` bind as *empty* lists and the
 framework reads `EffectiveResolutionOrder` / `EffectiveExcludedPathPrefixes` instead
-(`TenancySettings.cs:78`, `:106`), because the configuration binder ADDS to a pre-populated collection
+(`TenancySettings.cs:78`, `:122`), because the configuration binder ADDS to a pre-populated collection
 rather than replacing it, so a non-empty default would leave a host running the framework's entries as
 well (`TenancySettings.cs:37-44`). Its per-tenant database routing is pure configuration:
 [`TenantEntrySettings`](group-07-persistence-ef-core.md#tenantentrysettings) (`TenancySettings.cs:137`) keys
@@ -1178,21 +1243,24 @@ well (`TenancySettings.cs:37-44`). Its per-tenant database routing is pure confi
 the boot when an override names a source that does not exist, when it declares no connection string at
 all, or when the resolution order names [`TenantResolutionStrategy`](group-07-persistence-ef-core.md#tenantresolutionstrategy) `Header`
 without `TrustTenantHeader` set (`TenancySettingsValidator.cs:76-83`, `TenancySettings.cs:102-112`), or
-names a strategy that is not defined (`TenancySettingsValidator.cs:90`). Every one of those failures is a
+names a strategy that is not defined (`TenancySettingsValidator.cs:86-92`). Every one of those failures is a
 misconfiguration that would otherwise surface as silent cross-tenant behavior, which is exactly the bug
 class tenancy exists to prevent, so it is worth a failed boot. `[Rubric §11, Security]` is the category
 there.
 
 Two composition questions are answered by a small **resolver** rather than by a settings property,
-because a bound property cannot distinguish "configured false" from "never configured" and the safe
-answer differs by environment. [`ApplicationNamespace`](#applicationnamespace)
+because the right default depends on the host (its application name, its environment) rather than on
+a value a bound property can hold. [`ApplicationNamespace`](#applicationnamespace)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs:35`) is the
-one name every piece of *shared* infrastructure is namespaced by: Redis cache keys, distributed-lock
-keys, distributed rate-limit counter keys, the Redis output-cache `InstanceName`, the SignalR Redis
-backplane channel prefix and the broker's topic prefix (`ApplicationNamespace.cs:7-13`). It
-resolves the explicit `Application:Namespace` key when set (`:32`, `:54-60`), otherwise the host's
-application name, otherwise the `"app"` fallback (`:35`), and sanitizes the result to characters that
-are safe in a Redis key, a channel name and a queue name (`:43-44`). Composition reads it where the
+name *shared* infrastructure is namespaced by: the SignalR Redis backplane channel prefix and the
+broker's topic prefix, and, when no `Cache:KeyPrefix` is configured, Redis cache keys (except the
+cross-service keys), distributed-lock keys, distributed rate-limit counter keys and the Redis
+output-cache `InstanceName` (`ApplicationNamespace.cs:7-13`,
+`MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:120-124`,
+`MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:182-185`). It resolves the explicit `Application:Namespace` key when set
+(`:38`, `:60-66`), otherwise the host's application name, otherwise the `"app"` fallback (`:41`,
+`:68-74`), and sanitizes the result to characters that are safe in a Redis key, a channel name and a
+queue name (`:77-90`). Composition reads it where the
 shared resource is wired: `AddPushNotifications` for the backplane channel prefix
 (`MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:80`), `AddBrokerMessaging` for the
 topic prefix, where a broker transport refuses to start unless `Application:Namespace` is set
@@ -1206,12 +1274,14 @@ identical in every consumer and a user-targeted push in one application reaches 
 application's clients holding the same numeric user id (`ApplicationNamespace.cs:16-20`).
 [`SmtpTransportSecurity`](#smtptransportsecurity)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Mail/SmtpTransportSecurity.cs:25`) has the same
-three-step shape for TLS: the explicit `Smtp:EnableSsl` key, then configuration, then secure unless
-the host says it is Development (`SmtpTransportSecurity.cs:28`, `:37-49`). `SmtpEmailSender` resolves
-it once at construction (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Mail/SmtpEmailSender.cs:36`)
-through the overload that also logs one startup warning when a non-Development host turned TLS off for
-a configured relay, so that decision is visible in the logs of the deployment that made it
-(`SmtpTransportSecurity.cs:50-57`). Development keeps the permissive default because local development
+resolver shape for TLS, in two steps: the explicit `Smtp:EnableSsl` key when set, otherwise secure
+unless the host says it is Development (`SmtpTransportSecurity.cs:28`, `:36-48`). `SmtpEmailSender` resolves
+it in its constructor (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Mail/SmtpEmailSender.cs:36`)
+through the overload that also logs a warning when a non-Development host turned TLS off for a
+configured relay, so that decision is visible in the logs of the deployment that made it
+(`SmtpTransportSecurity.cs:50-57`, `:70-76`); the sender is registered transient
+(`MMCA.Common.Infrastructure/DependencyInjection.cs:427`), so the warning is written each time a
+sender is built rather than once at host start. Development keeps the permissive default because local development
 targets MailDev, which offers no TLS (`SmtpTransportSecurity.cs:20-24`). `[Rubric §11, Security]`
 covers both: the secure value is the one you get by configuring nothing.
 
@@ -1231,19 +1301,20 @@ the engine with no change to the entity (see
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/UseDatabaseAttribute.cs:21-26`) names the
 **logical database** *on* that engine; its documented resolution order (`UseDatabaseAttribute.cs:9-14`)
 is the attribute value, then the module name derived from the entity's namespace (the segment before
-`Domain`), then `"Default"`. The persistence runtime
-([`EntityDataSourceRegistry`](group-07-persistence-ef-core.md#entitydatasourceregistry),
-[`DataSourceResolver`](group-07-persistence-ef-core.md#datasourceresolver),
-[`DbContextFactory`](group-07-persistence-ef-core.md#dbcontextfactory)) reads these attributes up front
-to map each entity to a physical source; those types are documented in the persistence chapter, but the
+`Domain`), then `"Default"`. In the persistence runtime
+[`EntityDataSourceRegistry`](group-07-persistence-ef-core.md#entitydatasourceregistry) reads both
+attributes in its lazily built map (`EntityDataSourceRegistry.cs:16`, `:160-173`) and
+[`DataSourceResolver`](group-07-persistence-ef-core.md#datasourceresolver) and
+[`DbContextFactory`](group-07-persistence-ef-core.md#dbcontextfactory) route on the key it produces,
+mapping each entity to a physical source; those types are documented in the persistence chapter, but the
 *markers* that feed them live here because they are part of how a module declares its composition.
 
 ## Shared user use-case bases: composition in the other direction
 
 The chapter's last family is composition at the *handler* level rather than the container level. ADC
-and Store each own an Identity module, and thirteen of their account use cases had drifted into
-line-identical copies (or would have), so the workflow was hoisted into abstract bases that each app
-subclasses:
+and Store each own an Identity module, and fifteen account use cases are shared as abstract bases an
+app subclasses (ADC subclasses eleven, every one but the four two-factor bases, under
+`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/`):
 [`ChangePasswordHandlerBase<TUser, TCommand>`](#changepasswordhandlerbasetuser-tcommand)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:55`,
 [ADR-032](https://ivanball.github.io/docs/adr/032-password-hashing.html)),
@@ -1265,32 +1336,36 @@ and [`ResetPasswordHandlerBase<TUser, TCommand>`](#resetpasswordhandlerbasetuser
 which run the token issue-and-redeem flow described in
 [ADR-091](https://ivanball.github.io/docs/adr/091-cache-backed-password-reset.html) and collapse every
 rejection to one `Auth.InvalidResetToken` error so the endpoint reveals nothing about which addresses
-hold accounts (`ResetPasswordHandlerBase.cs:20-22`). Both password-writing bases also revoke every
+hold accounts (`ResetPasswordHandlerBase.cs:20-22`). The change and reset bases also revoke every
 live refresh session on the account, so a stolen refresh chain cannot outlive the remediation the
 user just performed, and both persist that revocation **before** the password save, so a revoke
-failure throws while the password is still unchanged and the user simply retries
-(`ChangePasswordHandlerBase.cs:43-45`, `:122-129`; `ResetPasswordHandlerBase.cs:36-39`, `:100-108`,
+failure throws while the password is still unchanged and the user simply retries (for the change
+base, only when the users and the refresh sessions share one data source)
+(`ChangePasswordHandlerBase.cs:43-45`, `:122-129`, `:26-35`; `ResetPasswordHandlerBase.cs:36-39`,
+`:100-108`,
 where the revoke also stands when the aggregate then rejects the new password;
 [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html)). The
 change-password base also throttles a wrong current password through its own
 `password-change:{userId}` failed-attempt counter, keyed apart from sign-in so that lockout never
-locks the owner out of signing in (`ChangePasswordHandlerBase.cs:47-52`). The two email-sending bases
-compose their messages through [`UserEmailResources`](#useremailresources)
+locks the owner out of signing in (`ChangePasswordHandlerBase.cs:47-52`). The three email-sending
+bases compose their messages through [`UserEmailResources`](#useremailresources)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/Emails/UserEmailResources.cs:15`), which reads
 its `.resx` siblings through a plain `ResourceManager` because the Application layer references no
 `Microsoft.Extensions.Localization` (`UserEmailResources.cs:8-14`,
 [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)). `InRecipientCulture`
 runs the composition under the recipient's stored `PreferredCulture`, resolved to the closest
-supported culture, and puts the request's culture back afterwards (`UserEmailResources.cs:29-45`);
+supported culture, and puts the previous culture back afterwards (`UserEmailResources.cs:29-45`);
 `Get` throws on a missing key rather than sending a blank line (`:50-52`), and `Plural` picks the
 `.One` / `.Other` form the UI resources use (`:64-65`). The call sites are
-`ForgotPasswordHandlerBase.cs:133` and `SendEmailConfirmationHandlerBase.cs:143`, and the subject stays a
-`protected virtual` hook an app can override (`ForgotPasswordHandlerBase.cs:148`,
-`SendEmailConfirmationHandlerBase.cs:168`).
+`ForgotPasswordHandlerBase.cs:133`, `SendEmailConfirmationHandlerBase.cs:143` and
+`SendSignInLinkHandlerBase.cs:143`, and the subject stays a `protected virtual` hook an app can
+override (`ForgotPasswordHandlerBase.cs:148`, `SendEmailConfirmationHandlerBase.cs:168`,
+`SendSignInLinkHandlerBase.cs:173`).
 
-Six more bases cover the account-security workflows a host opts into with
-`AddTwoFactorAuthentication` (`MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49`) and
-`AddEmailConfirmation` (`:68`). The two-factor four are a deliberate two-step enrollment:
+Eight more bases cover the account-security workflows a host opts into with
+`AddTwoFactorAuthentication` (`MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49`),
+`AddEmailConfirmation` (`:85`) and `AddSignInLinks` (`:117`). The two-factor four are a deliberate
+two-step enrollment:
 [`BeginTwoFactorEnrollmentHandlerBase<TCommand>`](#begintwofactorenrollmenthandlerbasetcommand)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/BeginTwoFactorEnrollmentHandlerBase.cs:41`)
 mints a secret and stores it **without** activating the factor, so an authenticator that was never
@@ -1324,27 +1399,44 @@ answers the inline dispatch with success for every address, because that dispatc
 queue row and never looks the address up, so neither the response nor its timing carries a signal
 about which addresses hold accounts (`SendEmailConfirmationHandlerBase.cs:27-32`, `:91-101`), and
 [`ConfirmEmailHandlerBase<TUser, TCommand>`](#confirmemailhandlerbasetuser-tcommand)
-(`ConfirmEmailHandlerBase.cs:63`) collapses every rejection to one
+(`ConfirmEmailHandlerBase.cs:63`) collapses every token rejection to one
 `Authentication.InvalidConfirmationToken` error and consumes the token **before** the save, matching
 `ResetPasswordHandlerBase`, because leaving it live until the write succeeds opens a replay window
 (`ConfirmEmailHandlerBase.cs:19-50`). Like the other bases these take the app's command record as a
-type parameter and read it only through this group's small contracts, and the aggregate constraint is
-the capability the workflow needs rather than a concrete type (`IEmailConfirmableUser` on
-`ConfirmEmailHandlerBase.cs:69`). Inside it a private [`AccountProof`](#accountproof) enum
+type parameter, reading it through `ICommandWithRequest<TRequest>` (the send base also requires
+`IInternalCommand`, because it schedules the command) (`SendEmailConfirmationHandlerBase.cs:72`,
+`ConfirmEmailHandlerBase.cs:70`), and the aggregate
+constraint is the capability the workflow needs rather than a concrete type (`IEmailConfirmableUser`
+on `ConfirmEmailHandlerBase.cs:69`). Inside it a private [`AccountProof`](#accountproof) enum
 (`ConfirmEmailHandlerBase.cs:73`) records how the caller proved the account on a completing request:
 no password credential exists so the token is the whole proof, the caller is signed in as the
 account, the caller supplied the current password, or the caller claimed the account with a new
-password (`ConfirmEmailHandlerBase.cs:72-85`).
+password (`ConfirmEmailHandlerBase.cs:72-85`). The sign-in-link pair keeps the same privacy rule:
+[`SendSignInLinkHandlerBase<TUser, TCommand>`](#sendsigninlinkhandlerbasetuser-tcommand)
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:63`)
+answers the inline dispatch with success for every address and only schedules the command, and it
+never creates an account (`SendSignInLinkHandlerBase.cs:26-47`), while
+[`RedeemSignInLinkHandlerBase<TUser, TCommand>`](#redeemsigninlinkhandlerbasetuser-tcommand)
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/RedeemSignInLinkHandlerBase.cs:62`)
+spends the token before it looks the account up, collapses every rejection up to and including that
+spend to one `Authentication.InvalidSignInLink` error, confirms the address the link proves, and
+creates an account only for an invitation the app provisions by overriding `ProvisionUser`
+(`RedeemSignInLinkHandlerBase.cs:24-39`, `:144`).
 
-Each base is generic in the app's `User` aggregate and in the app's own command or query record, and
-reads that record only through the small contracts in this group:
+Most bases are generic in the app's `User` aggregate and in the app's own command or query record
+(the two-factor four take only the command, and `GetUserPreferencesHandlerBase<TUser>` only the
+aggregate, over the shared query; `GetUserPreferencesHandlerBase.cs:11-12`), and the account-scoped
+ones read that record only through the small contracts in this group:
 [`IUserScopedRequest`](#iuserscopedrequest) (`UserId`,
 `MMCA.Common/Source/Core/MMCA.Common.Application/Users/IUserScopedRequest.cs:8`),
 [`IUserScopedCommand<out TRequest>`](#iuserscopedcommandout-trequest) (adds the embedded payload,
 `IUserScopedCommand.cs:14`), and [`IUserOwnedRequest`](#iuserownedrequest) (adds `CurrentUserId` and
-`CurrentUserRole`, `IUserOwnedRequest.cs:8`). The commands stay app-side precisely because the two apps
-disagree on their pipeline attributes: ADC marks the password-change command `ICacheInvalidating` and
-Store does not (`ChangePasswordHandlerBase.cs:18-37`). Note that
+`CurrentUserRole`, `IUserOwnedRequest.cs:8`). The commands stay app-side
+(`ChangePasswordHandlerBase.cs:20-23`) precisely because each app sets its own pipeline attributes
+(`IUserScopedRequest.cs:4-6`): ADC's password-change command carries its own
+`[AuthorizationNotRequired]` reason and does not mark itself `ICacheInvalidating`
+(`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePassword/ChangePasswordCommand.cs:13-15`),
+and Store's does not either. Note that
 [`IUserScopedCommand<out TRequest>`](#iuserscopedcommandout-trequest) is deliberately *not*
 `ICommandWithRequest<TRequest>`: implementing the latter also opts a command into automatic
 `CommandRequestValidator` registration, which is a per-app decision, so implementing this one alone
@@ -1357,17 +1449,17 @@ that carries its payload through `IUserScopedCommand`, and it is abstract becaus
 registers validators from the app assemblies only, so each app declares a one-line sealed subclass
 (`ChangePreferencesCommandValidatorBase.cs:13-19`). It requires the request and rejects an unsupported
 culture or a theme other than light or dark, while a `null` field passes as "leave unchanged"
-(`ChangePreferencesCommandValidatorBase.cs:41-59`, `:8-13`), and it reads the accepted values from the
+(`ChangePreferencesCommandValidatorBase.cs:41-59`, `:8-11`), and it reads the accepted values from the
 same definitions the aggregate enforces, so the rejection moves in front of the handler without a
-second definition of what is valid (`:22-27`).
+second definition of what is valid (`:21-24`).
 
-The export base is the most instructive of the thirteen, because it is where the container-level and
+The export base is the most instructive of the fifteen, because it is where the container-level and
 handler-level composition meet. It authorizes through
 [`UserOwnershipRule.CheckOwnership`](#userownershiprule)
 (`ExportUserDataHandlerBase.cs:102-111`), reads the account through `GetReadRepository`
 (`ExportUserDataHandlerBase.cs:113-114`), asks the subclass for the app-specific subject snapshot
-(`:119`), and then fans out **sequentially** over every injected
-[`IUserDataExportSection`](#iuserdataexportsection) (`:121-127`), sequential on purpose because the
+(`:121`), and then fans out **sequentially** over every injected
+[`IUserDataExportSection`](#iuserdataexportsection) (`:123-129`), sequential on purpose because the
 sections share one scoped `DbContext` and because registration order is the published order of the
 document. A section that throws degrades to an envelope reporting `Available = false` rather than
 failing the export, which is the contract
@@ -1384,15 +1476,15 @@ Around those bases sit the small shared pieces: [`UserOwnershipRule`](#userowner
 owner-or-privileged-role decision returning a `Forbidden`
 [`Error`](group-01-result-error-handling.md#error) or `null` (`UserOwnershipRule.cs:37`) with the
 privileged-role test passed in already evaluated because each app owns its own role vocabulary
-(`UserOwnershipRule.cs:14-18`), while each base is itself a `partial` class that declares its own
-`[LoggerMessage]` audit lines (for example `ChangePasswordHandlerBase.cs:149`);
+(`UserOwnershipRule.cs:14-18`), while each logging base is itself a `partial` class that declares
+its own `[LoggerMessage]` audit lines (for example `ChangePasswordHandlerBase.cs:149`);
 [`SoftDeletedUserValidator<TUser>`](#softdeleteduservalidatortuser)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/SoftDeletedUserValidator.cs:20`), which answers
 [`ISoftDeletedUserValidator`](group-08-auth.md#isoftdeleteduservalidator) with one
 query-filter-bypassing existence check (`SoftDeletedUserValidator.cs:31-34`); and
 [`GetUserPreferencesQuery`](#getuserpreferencesquery)
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/GetPreferences/GetUserPreferencesQuery.cs:5`),
-the one request record that *was* byte-identical in both apps and so became shared. `[Rubric §34,
+the one app-facing command or query record that is shared rather than declared per app. `[Rubric §34,
 Architecture Governance & Documentation]` and `[Rubric §1, SOLID]` are the categories here: the variation points are explicit
 generic parameters and `protected virtual` hooks, so an app extends behavior without forking the
 workflow.
@@ -1400,29 +1492,49 @@ workflow.
 ## End-to-end: one host's boot
 
 Reading `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs` top to bottom shows the whole
-chapter cooperating. The host calls `AddInfrastructure(builder.Configuration)` (`Program.cs:361`), opts
-into the scheduler and the audit trail (`Program.cs:365`, `:350`), then calls `AddModuleHost` with the
-single assembly that declares `ConferenceModule` and a Serilog-backed
-[`ModuleLoader`](#moduleloader) logger (`Program.cs:386-389`), and passes the resulting
-[`ModulesSettings`](#modulessettings) to `AddAPI` (`Program.cs:391`). The whole handler-contributing
-sequence then goes inside one `AddMmcaApplicationPipeline` call (`Program.cs:423-429`): step one is
-`moduleHost.RegisterModules` (module discovery), step two replaces the disabled Engagement stub with a
-real gRPC client (`AddEngagementBookmarkCountClient()`), and step three is `AddBrokerMessaging` with
-its integration-event consumers, so [`MessageBusSettings`](#messagebussettings) `Provider` decides
+chapter cooperating, though most of it runs inside one composed call. The host hands
+`builder.AddMmcaServiceHost` its options (`Program.cs:88`), and that method
+(`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:65`) runs the
+start-up sequence every extracted service shares: it calls `AddModuleHost` with the host's
+`ModuleAssemblies`, here the single assembly that declares `ConferenceModule` (`Program.cs:95`),
+and a [`ModuleLoader`](#moduleloader) logger from a Serilog bootstrap logger factory
+(`ServiceHostBuilderExtensions.cs:101-104`), then calls `AddInfrastructure(configuration)` and
+passes the resulting [`ModulesSettings`](#modulessettings) to `AddAPI` (`:146-147`). The host's
+`ConfigureServices` callback runs next (`ServiceHostBuilderExtensions.cs:153`) and opts into the
+scheduler and the audit trail (`Program.cs:274`, `:278`); its `RegisterBrokerTransports` callback
+adds the Azure Service Bus transport before the pipeline (`Program.cs:320`,
+`ServiceHostBuilderExtensions.cs:156`). The whole
+handler-contributing sequence then goes inside one `AddMmcaApplicationPipeline` call
+(`ServiceHostBuilderExtensions.cs:158`) whose body is the host's `ConfigurePipeline` callback
+(`Program.cs:364-368`): step one is `moduleHost.RegisterModules` (module discovery), steps two and
+three register gRPC clients for the Engagement service, which runs in its own process
+(`AddEngagementBookmarkCountClient()`, `AddEngagementVerifiedParticipantClient()`), and step four is
+`AddBrokerMessaging` with its integration-event consumers, so
+[`MessageBusSettings`](#messagebussettings) `Provider` decides
 whether [`IMessageBus`](group-04-events-outbox.md#imessagebus) stays the default
 [`InProcessMessageBus`](group-04-events-outbox.md#inprocessmessagebus)
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:424`) or is replaced by the
 framework's own [`BrokerMessageBus`](group-04-events-outbox.md#brokermessagebus) over the
 [`IBrokerTransport`](#ibrokertransport) registered for that provider name
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:75-78`, `:84`,
-`:119`). Because this is the *Conference* service, only the Conference module is
-`Enabled` in its configuration; every other discovered module is logged as disabled and skipped
-(`ModuleLoader.cs:117-121`).
-The pipeline call closes with `AddApplicationDecorators()` and seals the collection, so the decorators
-wrap the now-registered Conference handlers and any later handler registration throws rather than
-running bare. Afterwards the host adds module health checks from the loader (`Program.cs:452`) and
-finally `app.Services.InitializeDatabaseAsync(moduleHost.ApplicationSettings, moduleHost.ModuleLoader)`
-(`Program.cs:465`) applies migrations and runs the module seeders the loader collected. The exact same
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:75-78`, `:87`,
+`:139`). Because this is the *Conference* service, discovery sees only the Conference assembly and
+the configuration enables only that module
+(`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:21-22`); a discovered module
+that is not `Enabled` is logged as disabled and skipped (`ModuleLoader.cs:117-121`).
+The pipeline call runs `AddApplication()` first and closes with `AddApplicationDecorators()`, which
+seals the collection (`MMCA.Common.Application/DependencyInjection.cs:288-296`, `:195`), so the
+decorators wrap the Conference handlers registered by then, and any later registration through the
+framework's guarded registration helpers throws rather than running bare
+(`DependencyInjection.cs:415-428`; `DependencyInjection.ModuleScanning.cs:52`). Afterwards the
+composed host adds module health checks from the loader (`ServiceHostBuilderExtensions.cs:170`),
+and after `builder.Build()` the host's
+`app.UseMmcaServiceHostAsync(host)` (`Program.cs:384`) runs
+`InitializeDatabaseUnlessDesignTimeAsync`
+(`MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs:54`), which passes
+`moduleHost.ApplicationSettings` and `moduleHost.ModuleLoader` to `InitializeDatabaseAsync`; that
+applies migrations under the `Migrate` strategy and runs the module seeders the loader collected
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:180-183`,
+`:122`, `:138`). The exact same
 module assemblies, dropped into a monolith host with every module `Enabled`, would Kahn-sort into one
 in-process graph with no gRPC clients, which is precisely the reversibility
 [ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html) is after.
@@ -1430,17 +1542,17 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 ### AssemblyReference
 > MMCA.Common.Application · `MMCA.Common.Application` · `MMCA.Common/Source/Core/MMCA.Common.Application/AssemblyReference.cs:5` · Level 0 · class (static)
 
-- **What it is**: a tiny static class exposing the assembly that contains it plus that assembly's simple name, for use as a stable anchor when something needs to say *"scan the assembly this type lives in."* This section covers the **Application-layer** copy; the framework ships a near-identical copy in every layer package, and the copies that belong to other groups get their own sections there.
+- **What it is**: a tiny static class exposing the assembly that contains it plus that assembly's simple name, for use as a stable anchor when something needs to say *"scan the assembly this type lives in."* This section covers the **Application-layer** copy; the framework ships near-identical copies in the Infrastructure and API packages, and the copies that belong to other groups get their own sections there.
 
 - **Depends on**: `System.Reflection.Assembly` (BCL) only. No first-party dependencies, and that purity is why it sits at Level 0.
 
-- **Concept introduced, assembly-marker types for convention scanning.** `[Rubric §2, Design Patterns]` assesses whether recurring problems are solved with recognised patterns; the marker (or anchor) type is the idiomatic way to hand an `Assembly` to a scanner without coupling to an incidental concrete class. `[Rubric §1, SOLID]` (DIP): registration code depends on a deliberate, meaningless token rather than on `typeof(SomeRandomHandler).Assembly`, so renaming or moving any real type never breaks the scan. Repeating the identical `AssemblyReference` plus [`ClassReference`](#classreference) pair in every package keeps each assembly self-describing with no cross-layer reference at all.
+- **Concept introduced, assembly-marker types for convention scanning.** `[Rubric §2, Design Patterns]` assesses whether recurring problems are solved with recognised patterns; the marker (or anchor) type is the idiomatic way to hand an `Assembly` to a scanner without coupling to an incidental concrete class. `[Rubric §1, SOLID]` (DIP): registration code depends on a deliberate, meaningless token rather than on `typeof(SomeRandomHandler).Assembly`, so renaming or moving any real type never breaks the scan. Repeating the identical `AssemblyReference` plus [`ClassReference`](#classreference) pair in each package that ships it (Application, Infrastructure, API) keeps each of those assemblies self-describing with no cross-layer reference at all.
 
 - **Walkthrough**: two `public static readonly` fields resolved once at type initialization. `Assembly` is `typeof(AssemblyReference).Assembly` (`MMCA.Common/Source/Core/MMCA.Common.Application/AssemblyReference.cs:7`); `AssemblyName` is `Assembly.GetName().Name` with a `?? string.Empty` null-coalescing fallback (`AssemblyReference.cs:8`), so the field is never null even if the runtime reports no simple name. The Application copy carries no XML doc, and neither does the one other Core copy, in Infrastructure, which is identical apart from its namespace (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/AssemblyReference.cs:5-8`).
 
-- **Why it's built this way**: a purpose-built anchor decouples scanning from any business type, and one per package means an assembly can be named without referencing anything inside it. The per-module Application assemblies follow the same convention (see the module copies in [group-22](group-22-engagement-module.md#assemblyreference) and [group-24](group-24-identity-module.md#assemblyreference)).
+- **Why it's built this way**: a purpose-built anchor decouples scanning from any business type, and one per package means an assembly can be named without referencing anything inside it. The convention-scanned per-module Application assemblies follow the same convention (see the module copies in [group-22](group-22-engagement-module.md#assemblyreference) and [group-24](group-24-identity-module.md#assemblyreference)).
 
-- **Where it's used**: as the assembly source for Scrutor scans and FluentValidation discovery, usually through its non-static companion (next section) because those helpers are generic.
+- **Where it's used**: as an assembly anchor, in practice through its non-static companion (next section) because the helpers that take one are generic. In Common the Application `ClassReference` feeds FluentValidation discovery (`AddValidatorsFromAssemblyContaining<ClassReference>()`, `MMCA.Common.Application/DependencyInjection.cs:72`), the Infrastructure copy feeds the framework's own `AddAssignableTypes` scan of EF configurations (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:147-148`), and the static Application `AssemblyReference` itself has no caller.
 
 - **Caveats / not-in-source**: the architecture-fitness map does **not** route through `AssemblyReference` for this layer. `CommonArchitectureMap` pins one anchor type per package, and for six of the seven mapped layers that anchor is a real type (`Result`, `BaseEntity<>`, `DomainEventDispatcher`, `ApplicationDbContext`, `ApiControllerBase`, `ResultGrpcExtensions`); only the UI layer uses a dedicated marker, `UISharedAssemblyReference` (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/CommonArchitectureMap.cs:21-27`).
 
@@ -1449,17 +1561,17 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 ### ClassReference
 > MMCA.Common.Application · `MMCA.Common.Application` · `MMCA.Common/Source/Core/MMCA.Common.Application/AssemblyReference.cs:11` · Level 0 · class
 
-- **What it is**: the non-static companion to [`AssemblyReference`](#assemblyreference): an empty, instantiable class used wherever a *generic type parameter* needs an assembly anchor and a static class will not satisfy the constraint.
+- **What it is**: the non-static companion to [`AssemblyReference`](#assemblyreference): an empty, instantiable class used wherever a *generic type parameter* needs an assembly anchor, because a static class can never be a type argument.
 
 - **Depends on**: nothing first-party; nothing from the BCL beyond `object`.
 
-- **Concept**: the companion half of the marker pattern introduced under [`AssemblyReference`](#assemblyreference). C# **static classes cannot be used as generic type arguments**, and the registration helpers that take a marker are constrained to an instantiable reference type: `ScanModuleApplicationServices<TAssemblyMarker>()` declares `where TAssemblyMarker : class` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:250-251`) and so does [`MmcaApplicationPipelineBuilder.ScanModule<TAssemblyMarker>()`](#mmcaapplicationpipelinebuilder) (`MmcaApplicationPipelineBuilder.cs:27-28`). `ClassReference` fills that slot without weakening `AssemblyReference`'s static-ness. `[Rubric §33, Developer Experience]` assesses how conventional the inner loop is: one token (`ScanModuleApplicationServices<ClassReference>()`) is the entire registration ceremony a new module needs.
+- **Concept**: the companion half of the marker pattern introduced under [`AssemblyReference`](#assemblyreference). C# **static classes cannot be used as generic type arguments**, and the registration helpers that take a marker are generic over it, constrained to a reference type: `ScanModuleApplicationServices<TAssemblyMarker>()` declares `where TAssemblyMarker : class` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:30-31`) and so does [`MmcaApplicationPipelineBuilder.ScanModule<TAssemblyMarker>()`](#mmcaapplicationpipelinebuilder) (`MmcaApplicationPipelineBuilder.cs:27-28`). `ClassReference` fills that slot without weakening `AssemblyReference`'s static-ness. `[Rubric §33, Developer Experience]` assesses how conventional the inner loop is: one token (`ScanModuleApplicationServices<ClassReference>()`) is the entire registration ceremony a new module needs.
 
 - **Walkthrough**: a single body-less type declaration, `public class ClassReference;` (`MMCA.Common/Source/Core/MMCA.Common.Application/AssemblyReference.cs:11`). No members. Its only meaningful property is the assembly it belongs to, read by the scanner through `typeof(TAssemblyMarker).Assembly` (`DependencyInjection.ModuleScanning.cs:32`) before it hands that `Assembly` to the assembly-typed overload. The Infrastructure copy declares the same undocumented, body-less type (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/AssemblyReference.cs:11`).
 
-- **Why it's built this way**: keeping a separate non-static anchor sidesteps the static-class generic-argument restriction while leaving `AssemblyReference` static (and therefore impossible to instantiate accidentally). Every module's Application assembly defines its own `ClassReference`, so each module scans itself by passing its local copy.
+- **Why it's built this way**: keeping a separate non-static anchor sidesteps the static-class generic-argument restriction while leaving `AssemblyReference` static (and therefore impossible to instantiate accidentally). Each convention-scanned module Application assembly defines its own `ClassReference`, so each such module scans itself by passing its local copy; ADC's Notification module defines none and registers its handlers through the framework's `AddNotificationApplicationServices()` instead (`MMCA.ADC/Source/Modules/Notification/MMCA.ADC.Notification.Application/DependencyInjection.cs:29`).
 
-- **Where it's used**: as the `TAssemblyMarker` argument in [`ScanModuleApplicationServices<TAssemblyMarker>()`](#dependencyinjection). All three ADC module composition roots call `services.ScanModuleApplicationServices<ClassReference>()` with their own local copy (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:72`, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:143`, `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs:94`), as do Store's three (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/DependencyInjection.cs:53`, `.../Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:51`, `.../Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:65`) and Helpdesk's single module (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs:34`). The framework root [`AddApplication()`](#dependencyinjection) passes the Application-layer copy to `AddValidatorsFromAssemblyContaining<ClassReference>()` (`DependencyInjection.cs:70`).
+- **Where it's used**: as the `TAssemblyMarker` argument in [`ScanModuleApplicationServices<TAssemblyMarker>()`](#dependencyinjection). Three of ADC's four module composition roots (Identity, Conference, Engagement; Notification does not scan) call `services.ScanModuleApplicationServices<ClassReference>()` with their own local copy (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:72`, `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:143`, `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/DependencyInjection.cs:94`), as do Store's three (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/DependencyInjection.cs:53`, `.../Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:51`, `.../Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:65`) and Helpdesk's single module (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs:31`). The framework root [`AddApplication()`](#dependencyinjection) passes the Application-layer copy to `AddValidatorsFromAssemblyContaining<ClassReference>()` (`MMCA.Common.Application/DependencyInjection.cs:72`).
 
 ---
 
@@ -1470,19 +1582,19 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: nothing. It has no members and no base type beyond `object`.
 
-- **Concept introduced, an ordering invariant enforced by a marker registration.** The framework's one hard composition rule is that `AddApplicationDecorators()` must run **after** every handler registration, because Scrutor's `TryDecorate` can only wrap registrations that already exist (see [`DependencyInjection`](#dependencyinjection) for the full pipeline). A handler registered afterwards resolves completely unwrapped: no feature gate, no authorization, no validation, no timeout, no transaction, and nothing fails at startup to say so. `[Rubric §15, Best Practices & Code Quality]` assesses whether a rule that has to be obeyed is *enforceable* rather than merely documented: instead of leaving the ordering as a comment, the framework leaves a token in the container and has every handler-contributing entry point check for it first. `[Rubric §15, Best Practices and Code Quality]`: making the marker `private` means no consumer can register, resolve, or fake it, so the signal cannot be forged from outside. `[Rubric §14, Testability]`: the same marker is what `VerifyDecoratorPipeline()` reads to tell "no handler is wrapped" apart from "some handler is not wrapped", which are two different failures with two different messages.
+- **Concept introduced, an ordering invariant enforced by a marker registration.** The framework's one hard composition rule is that `AddApplicationDecorators()` must run **after** every handler registration, because the framework's own `TryDecorateWith` can only wrap registrations that already exist (see [`DependencyInjection`](#dependencyinjection) for the full pipeline). A handler registered afterwards resolves completely unwrapped: no feature gate, no authorization, no validation, no timeout, no transaction, and nothing fails at startup to say so. `[Rubric §15, Best Practices & Code Quality]` assesses whether a rule that has to be obeyed is *enforceable* rather than merely documented: instead of leaving the ordering as a comment, the framework leaves a token in the container and has the scanning, CRUD and pipeline entry points check for it first. `[Rubric §15, Best Practices and Code Quality]`: making the marker `private` means no consumer can register, resolve, or fake it, so the signal cannot be forged from outside. `[Rubric §14, Testability]`: the same marker is what `VerifyDecoratorPipeline()` reads to tell "no handler is wrapped" apart from "some handler is not wrapped", which are two different failures with two different messages.
 
 - **Walkthrough**
-  - **Declaration**: `private sealed class DecoratorPipelineSeal;` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:372`), sitting outside the `extension(IServiceCollection)` block beside the three private helpers that use it, with its role written into the XML doc (`:363-367`).
-  - **`SealPipeline`** (`:712-713`): a one-line `services.TryAddSingleton(new DecoratorPipelineSeal())`. Registering an **instance** rather than a type means nothing is ever constructed lazily, and `TryAdd` means a second call is a no-op at the descriptor level. It is called at the very end of `AddApplicationDecorators()`, after all thirteen `TryDecorate` calls (`:145`).
-  - **`IsPipelineSealed`** (`:701-710`): a linear scan of the collection comparing `descriptor.ServiceType` to `typeof(DecoratorPipelineSeal)`. No provider is built, so the check is safe to run mid-composition and costs one pass over the descriptor list.
-  - **`ThrowIfPipelineSealed`** (`:715-725`): the guard itself. When the marker is present it throws an `InvalidOperationException` naming the offending call and spelling out both remedies, move the call ahead of `AddApplicationDecorators()` or compose the whole sequence with `AddMmcaApplicationPipeline(...)` (`:719-723`). Every entry point that can contribute a handler opens with it: `AddApplicationDecorators` itself (`:117`, which is what makes a second call throw), `ScanModuleApplicationServices` (`:182`), `AddEntityCrud` (`:335`), `AddEntityUpdateVerb` (`:397`), `AddEntityUpdate` (`:448`) and `AddMmcaApplicationPipeline` (`:614`).
-  - **The two deliberate non-guards**: `AddCommandRequestValidator<TCommand, TRequest>()` (`:475`) and `AddApplicationProfiling()` (`:565`) do not check the marker. A validator is not a handler, and the profiling pair is an outer decoration that is *supposed* to be applied on top of the closed pipeline; `ApplicationPipelineCompositionTests` pins that second case as allowed behavior (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/ApplicationPipelineCompositionTests.cs:139-144`).
-  - **Read by `VerifyDecoratorPipeline()`** (`:649-656`): before inspecting any handler descriptor it asks `IsPipelineSealed`, and when the answer is no it throws the distinct "the pipeline was never closed" message rather than listing every handler as undecorated.
+  - **Declaration**: `private sealed class DecoratorPipelineSeal;` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:372`), sitting outside the `extension(IServiceCollection)` block beside the two private helpers that name it (`IsPipelineSealed`, `SealPipeline`), with its role written into the XML doc (`:367-371`).
+  - **`SealPipeline`** (`:415-416`): a one-line `services.TryAddSingleton(new DecoratorPipelineSeal())`. Registering an **instance** rather than a type means nothing is ever constructed lazily, and `TryAdd` means a second call is a no-op at the descriptor level. It is called at the very end of `AddApplicationDecorators()`, after both `DecorateInExecutionOrder` calls (`:195`).
+  - **`IsPipelineSealed`** (`:391-400`): a linear scan of the collection comparing `descriptor.ServiceType` to `typeof(DecoratorPipelineSeal)`. No provider is built, so the check is safe to run mid-composition and costs one pass over the descriptor list.
+  - **`ThrowIfPipelineSealed`** (`:418-428`): the guard itself. When the marker is present it throws an `InvalidOperationException` naming the offending call and spelling out both remedies, move the call ahead of `AddApplicationDecorators()` or compose the whole sequence with `AddMmcaApplicationPipeline(...)` (`:422-426`). The scanning, CRUD and pipeline entry points open with it: `AddApplicationDecorators` itself (`:151`, which is what makes a second call throw), `ScanModuleApplicationServices` (`DependencyInjection.ModuleScanning.cs:52`), `AddEntityCrud` (`DependencyInjection.Crud.cs:82`), `AddEntityRestore` (`:156`), `AddEntityUpdateVerb` (`:212`), `AddEntityUpdate` (`:263`) and `AddMmcaApplicationPipeline` (`DependencyInjection.cs:290`); `AddQueryCaching` opens with it too (`:229`), because its flag would otherwise be read too late.
+  - **The two deliberate non-guards**: `AddCommandRequestValidator<TCommand, TRequest>()` (`DependencyInjection.Crud.cs:290`) and `AddApplicationProfiling()` (`DependencyInjection.cs:241`) do not check the marker (nor does any registration that adds no command or query handler, such as `AddProcessManagers()`, `DependencyInjection.ProcessManagers.cs:18-19`). A validator is not a handler, and the profiling pair is an outer decoration that is *supposed* to be applied on top of the closed pipeline; `ApplicationPipelineCompositionTests` pins that second case as allowed behavior (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/ApplicationPipelineCompositionTests.cs:138-148`). Two other registrations add handlers with no guard either: `AddApplication()` itself (`DependencyInjection.cs:77`, nothing guarded in `:41-80`) and the framework's `AddNotificationApplicationServices()` (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:46`, handlers at `:68-88`).
+  - **Read by `VerifyDecoratorPipeline()`** (`DependencyInjection.cs:327-332`): before inspecting any handler descriptor it asks `IsPipelineSealed`, and when the answer is no it throws the distinct "the pipeline was never closed" message rather than listing every handler as undecorated.
 
 - **Why it's built this way**: a marker in the collection is the only piece of state that travels with an `IServiceCollection`, which is what the guard needs, because the ordering rule is a property of *that collection* and not of the process. Registering it as an instance keeps the check allocation-free at resolution time (nothing ever resolves it) and keeps it invisible to consumers, which is why it is `private` rather than `internal`.
 
-- **Where it's used**: only inside `DependencyInjection.cs`, by the four helpers above. Its observable effects are the exception messages tested in `ApplicationPipelineCompositionTests` (`:114-131`, `:182-188`).
+- **Where it's used**: only inside `DependencyInjection.cs`: `IsPipelineSealed` (`:395`) and `SealPipeline` (`:416`) name it, and `ThrowIfPipelineSealed` and `VerifyDecoratorPipeline()` reach it through `IsPipelineSealed`. Its observable effects are the exception messages tested in `ApplicationPipelineCompositionTests` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/ApplicationPipelineCompositionTests.cs:91-125`, `:200-209`).
 
 - **Caveats / not-in-source**: the seal records that the decorators ran, not that they ran *correctly*. A host that registers a handler after `AddApplicationDecorators()` through a path with no guard, for example a bare `services.AddScoped<ICommandHandler<...>, ...>()`, still slips through; catching that is exactly what `VerifyDecoratorPipeline()` exists for, and it has to be called explicitly by a fitness test.
 
@@ -1503,11 +1615,11 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `ScanModules(params Assembly[] moduleAssemblies)` (`:41-51`), the assembly-typed form for hosts that resolve their module set at runtime rather than naming a marker type per module; it null-guards the array (`:43`) and loops the assembly overload of the scanner (`:45-48`).
   - `Register(Action<IServiceCollection> register)` (`:62-68`), the escape hatch for an arbitrary step, null-guarded at `:64`. The doc names exactly what belongs here: a `ModuleLoader.DiscoverAndRegister(...)` call, cross-service gRPC clients, broker messaging, per-host handler overrides (`:53-58`).
 
-- **Why it's built this way**: the callback shape is what makes the ordering rule structural instead of advisory. `AddMmcaApplicationPipeline` runs `AddApplication()`, invokes the callback with a freshly constructed builder, and then returns `AddApplicationDecorators()` (`MMCA.Common.Application/DependencyInjection.cs:288-297`), so the decorators are last by construction. Everything that is not a handler registration (infrastructure, API, telemetry, options, health checks) deliberately stays *outside* the call, because its order relative to the decorators does not matter (`MMCA.Common.Application/DependencyInjection.cs:276-277`).
+- **Why it's built this way**: the callback shape is what makes the ordering rule structural instead of advisory. `AddMmcaApplicationPipeline` runs `AddApplication()`, invokes the callback with a freshly constructed builder, and then returns `AddApplicationDecorators()` (`MMCA.Common.Application/DependencyInjection.cs:288-297`), so the decorators are last by construction. Everything that is not a handler registration (infrastructure, API, telemetry, options) deliberately stays *outside* the call, because its order relative to the decorators does not matter (`MMCA.Common.Application/DependencyInjection.cs:276-277`).
 
-- **Where it's used**: constructed in exactly one place, `AddMmcaApplicationPipeline` (`MMCA.Common.Application/DependencyInjection.cs:288`). Every ADC and Store service host composes through it, by way of the `ConfigurePipeline` callback it hands to `AddMmcaServiceHost`: ADC Conference (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:364-368`), Identity (`.../MMCA.ADC.Identity.Service/Program.cs:288`), Engagement (`.../MMCA.ADC.Engagement.Service/Program.cs:278`), Notification (`.../MMCA.ADC.Notification.Service/Program.cs:215`), Store Catalog (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:106-112`), Sales (`.../MMCA.Store.Sales.Service/Program.cs:234`) and Identity (`.../MMCA.Store.Identity.Service/Program.cs:211`). The architecture fitness tests replay the same shape, `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:52-53` and `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/ApplicationPipelineCompositionTests.cs:34`.
+- **Where it's used**: constructed in exactly one place, `AddMmcaApplicationPipeline` (`MMCA.Common.Application/DependencyInjection.cs:294`). Every ADC and Store service host composes through it, by way of the `ConfigurePipeline` callback it hands to `AddMmcaServiceHost`: ADC Conference (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:364-368`), Identity (`.../MMCA.ADC.Identity.Service/Program.cs:286-292`), Engagement (`.../MMCA.ADC.Engagement.Service/Program.cs:225-231`), Notification (`.../MMCA.ADC.Notification.Service/Program.cs:117-121`), Store Catalog (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:106-112`), Sales (`.../MMCA.Store.Sales.Service/Program.cs:234`) and Identity (`.../MMCA.Store.Identity.Service/Program.cs:211`). The architecture fitness tests replay the same shape, `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:52-53` and `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/ApplicationPipelineCompositionTests.cs:34`.
 
-- **Caveats / not-in-source**: the MMCA.Helpdesk host does not use the builder. It writes the three-call sequence by hand (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:66`, `:104`, `:120`) with the ordering rule stated as a comment above it (`:65`), which is still a supported composition, just the unguarded one.
+- **Caveats / not-in-source**: the MMCA.Helpdesk host does not go through `AddMmcaServiceHost`, but it still uses the builder: it calls `AddMmcaApplicationPipeline` directly with two `Register` steps and `AddWebhookDelivery()` (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:156`, `:158`, `:164`, `:168`), with the ordering rule stated as a comment above it (`:148-155`), so its composition is the guarded one too.
 
 ---
 
@@ -1518,27 +1630,27 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: nothing. It has no members and no base type beyond `object`.
 
-- **Concept introduced, an opt-in carried as a descriptor rather than an options value.** `[Rubric §12, Performance & Scalability]` assesses whether a host pays only for the caching it uses: the caching pair is off by default, and without the opt-in `IQueryCacheable` and `ICacheInvalidating` are inert markers, so a host that never caches query results does not pay a prefix-generation bump and a delayed re-eviction on every write against keys nothing populates (`DependencyInjection.cs:212-218`). The flag has to be readable *during* composition, before any provider exists, because `AddApplicationDecorators()` builds the decorator lists from it. A marker descriptor is the one piece of state an `IServiceCollection` carries that a registration method can inspect without building a provider, which is the same reasoning as the seal. `[Rubric §15, Best Practices & Code Quality]`: making it `private` means only `AddQueryCaching()` can set it ("Private for the same reason as the seal", `:370-373`).
+- **Concept introduced, an opt-in carried as a descriptor rather than an options value.** `[Rubric §12, Performance & Scalability]` assesses whether a host pays only for the caching it uses: the caching pair is off by default, and without the opt-in `IQueryCacheable` and `ICacheInvalidating` are inert markers, so a host that never caches query results does not pay a prefix-generation bump and a delayed re-eviction on every write against keys nothing populates (`DependencyInjection.cs:212-218`). The flag has to be readable *during* composition, before any provider exists, because `AddApplicationDecorators()` builds the decorator lists from it. A marker descriptor is the one piece of state an `IServiceCollection` carries that a registration method can inspect without building a provider, which is the same reasoning as the seal. `[Rubric §15, Best Practices & Code Quality]`: making it `private` means only `AddQueryCaching()` can set it ("Private for the same reason as the seal", `:374-377`).
 
 - **Walkthrough**
-  - **Declaration**: `private sealed class QueryCachingOptIn;` (`DependencyInjection.cs:378`), outside the `extension(IServiceCollection)` block beside `DecoratorPipelineSeal` (`:368`).
-  - **Set by `AddQueryCaching()`** (`:223-230`): guarded by `ThrowIfPipelineSealed` (`:225`), so calling it after the decorators ran throws instead of silently doing nothing, then `services.TryAddSingleton(new QueryCachingOptIn())` (`:227`). An instance plus `TryAdd` makes a second call a no-op.
-  - **Read by `IsQueryCachingEnabled`** (`:376-385`): a linear scan comparing `descriptor.ServiceType` to `typeof(QueryCachingOptIn)`, called once by `AddApplicationDecorators()` (`:165`). When true, `CachingCommandDecorator<,>` is spliced between Logging and Validating in the command list (`:174`) and `CachingQueryDecorator<,>` between Logging and Validating in the query list (`:186`); when false both slots spread `Type.EmptyTypes` and every other position is unchanged (comment at `:162-164`).
+  - **Declaration**: `private sealed class QueryCachingOptIn;` (`DependencyInjection.cs:378`), outside the `extension(IServiceCollection)` block beside `DecoratorPipelineSeal` (`:372`).
+  - **Set by `AddQueryCaching()`** (`:227-234`): guarded by `ThrowIfPipelineSealed` (`:229`), so calling it after the decorators ran throws instead of silently doing nothing, then `services.TryAddSingleton(new QueryCachingOptIn())` (`:231`). An instance plus `TryAdd` makes a second call a no-op.
+  - **Read by `IsQueryCachingEnabled`** (`:380-389`): a linear scan comparing `descriptor.ServiceType` to `typeof(QueryCachingOptIn)`, called once by `AddApplicationDecorators()` (`:169`). When true, `CachingCommandDecorator<,>` is spliced between Logging and Validating in the command list (`:178`) and `CachingQueryDecorator<,>` between Logging and Validating in the query list (`:190`); when false both slots spread `Type.EmptyTypes` and every other position is unchanged (comment at `:166-168`).
 
-- **Why it's built this way**: because the opt-in is a flag the decorator step reads, it must be registered before that step: before `AddMmcaApplicationPipeline(...)` or inside its callback as `pipeline.Register(s => s.AddQueryCaching())` (`:216-220`). The cache store itself (`ICacheService`) is a separate registration made by Infrastructure's `AddCaching` (`:218-220`), so the marker switches only the pipeline position, not the cache.
+- **Why it's built this way**: because the opt-in is a flag the decorator step reads, it must be registered before that step: before `AddMmcaApplicationPipeline(...)` or inside its callback as `pipeline.Register(s => s.AddQueryCaching())` (`:220-222`). The cache store itself (`ICacheService`) is a separate registration made by Infrastructure's `AddCaching` (`:222-224`), so the marker switches only the pipeline position, not the cache.
 
 - **Where it's used**: only inside `DependencyInjection.cs`, by `AddQueryCaching()` and `IsQueryCachingEnabled`. Its effect is pinned by `QueryCachingOptInTests` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Decorators/QueryCachingOptInTests.cs:75`, `:87`, `:106`) and the differential replica test (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/DependencyInjection/ApplicationPipelineDifferentialTests.cs:35`), and the conformance base exposes the matching switch `UsesQueryCaching` (default `false`, `MMCA.Common/Source/Hosting/MMCA.Common.Testing/Conformance/DecoratorPipelineOrderTestsBase.cs:56`) that a host's pipeline-order test must set to match. [ADR-026](https://ivanball.github.io/docs/adr/026-caching-strategy.html) is the decision record for the caching strategy.
 
-- **Caveats / not-in-source**: no `AddQueryCaching()` call was found in ADC or Store `Source/`, so in those hosts the caching pair is currently absent from the pipeline. Whether that is the intended production posture for each host is not determinable from source.
+- **Caveats / not-in-source**: no `AddQueryCaching()` call was found in ADC or Store `Source/`, so in those hosts the caching pair is currently absent from the pipeline. Whether that is the intended production posture for each host is not determinable from source. The one consumer host that opts in is MMCA.Helpdesk, before `AddMmcaApplicationPipeline` (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:146`).
 
 ---
 
 ### DependencyInjection
-> MMCA.Common.Application · `MMCA.Common.Application` · `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Crud.cs:14` · Level 11 · class (static, C# `extension(IServiceCollection)`)
+> MMCA.Common.Application · `MMCA.Common.Application` · `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Crud.cs:16` · Level 11 · class (static, C# `extension(IServiceCollection)`)
 
-- **What it is**: the composition-root extension class that assembles the framework's entire Application layer into the DI container. The class is `partial` and its public members are split across six files, each with its own `extension(...)` block: `DependencyInjection.cs` (class at `:31`, block at `:33`: `AddApplication()`, `AddApplicationDecorators()`, `AddQueryCaching()`, `AddApplicationProfiling()`, `AddMmcaApplicationPipeline(configure)`, `VerifyDecoratorPipeline()`), `DependencyInjection.ModuleScanning.cs` (`:16`, `ScanModuleApplicationServices<TAssemblyMarker>()` and its `Assembly` overload), `DependencyInjection.Crud.cs` (class at `:14`, block at `:16`: `AddEntityCrud<...>()`, `AddEntityUpdateVerb<...>()`, `AddEntityUpdate<...>()`, `AddCommandRequestValidator<TCommand, TRequest>()`), `DependencyInjection.Extensibility.cs` (`:11`, `AddUserDataExportSection<TSection>()`, `AddEventUpcaster<TSource, TTarget, TUpcaster>()`), `DependencyInjection.ProcessManagers.cs` (`:9`, `AddProcessManagers()`) and `DependencyInjection.Webhooks.cs` (`:15`, `AddWebhookEvent<TEvent>(eventType)`, plus a second block over `MmcaApplicationPipelineBuilder` at `:86` carrying `AddWebhookDelivery()`). The private members behind the pipeline stay in `DependencyInjection.cs` below the extension block: the two markers `DecoratorPipelineSeal` (`:372`) and `QueryCachingOptIn` (`:378`), and the helpers `IsQueryCachingEnabled` (`:380`), `IsPipelineSealed` (`:391`), `DecorateInExecutionOrder` (`:407`), `SealPipeline` (`:415`), `ThrowIfPipelineSealed` (`:418`) and `FormatUndecorated` (`:430`).
+- **What it is**: the composition-root extension class that assembles the framework's entire Application layer into the DI container. The class is `partial` and its public members are split across six files, each with its own `extension(...)` block: `DependencyInjection.cs` (class at `:31`, block at `:33`: `AddApplication()`, `AddApplicationDecorators()`, `AddQueryCaching()`, `AddApplicationProfiling()`, `AddMmcaApplicationPipeline(configure)`, `VerifyDecoratorPipeline()`), `DependencyInjection.ModuleScanning.cs` (`:16`, `ScanModuleApplicationServices<TAssemblyMarker>()` and its `Assembly` overload), `DependencyInjection.Crud.cs` (class at `:16`, block at `:18`: `AddEntityCrud<...>()`, `AddEntityRestore<...>()`, `AddEntityUpdateVerb<...>()`, `AddEntityUpdate<...>()`, `AddCommandRequestValidator<TCommand, TRequest>()`), `DependencyInjection.Extensibility.cs` (`:11`, `AddUserDataExportSection<TSection>()`, `AddEventUpcaster<TSource, TTarget, TUpcaster>()`), `DependencyInjection.ProcessManagers.cs` (`:9`, `AddProcessManagers()`) and `DependencyInjection.Webhooks.cs` (`:15`, `AddWebhookEvent<TEvent>(eventType)`, plus a second block over `MmcaApplicationPipelineBuilder` at `:86` carrying `AddWebhookDelivery()`). The private members behind the pipeline stay in `DependencyInjection.cs` below the extension block: the two markers `DecoratorPipelineSeal` (`:372`) and `QueryCachingOptIn` (`:378`), and the helpers `IsQueryCachingEnabled` (`:380`), `IsPipelineSealed` (`:391`), `DecorateInExecutionOrder` (`:407`), `SealPipeline` (`:415`), `ThrowIfPipelineSealed` (`:418`) and `FormatUndecorated` (`:430`).
 
-- **Depends on**: the framework's own registration helpers [`ServiceCollectionDecoration`](#servicecollectiondecoration) (`TryDecorateWith`, `AddAssignableTypes`) and [`ScanRegistration`](#scanregistration), a linked internal source (`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:47`, `:8`); the core singletons `IDomainEventDispatcher` / [`DomainEventDispatcher`](group-03-querying-specifications.md#domaineventdispatcher), [`IEventUpcasterRegistry`](group-05-cqrs-pipeline.md#ieventupcasterregistry) / [`EventUpcasterRegistry`](group-03-querying-specifications.md#eventupcasterregistry), [`INavigationMetadataProvider`](group-11-navigation-populators.md#inavigationmetadataprovider), [`IEntityQueryPipeline`](group-03-querying-specifications.md#ientityquerypipeline); the open-generic default [`INavigationPopulator<in TEntity>`](group-11-navigation-populators.md#inavigationpopulatorin-tentity) / [`NullNavigationPopulator<TEntity>`](group-11-navigation-populators.md#nullnavigationpopulatortentity); the scoped [`ISoftDeletedUserMarkerWriter`](group-08-auth.md#isoftdeletedusermarkerwriter) and the erasure's [`DeleteUserPushInstallationsInternalCommand`](#deleteuserpushinstallationsinternalcommand) / [`DeleteUserPushInstallationsInternalCommandHandler`](#deleteuserpushinstallationsinternalcommandhandler); the marker [`ClassReference`](#classreference); the permission registry [`IPermissionRegistry`](group-08-auth.md#ipermissionregistry) / [`UnconfiguredPermissionRegistry`](group-08-auth.md#unconfiguredpermissionregistry) and the parallel permission catalog fallback [`IPermissionCatalog`](group-08-auth.md#ipermissioncatalog) (also defaulted to `UnconfiguredPermissionRegistry`); the open-generic handler contracts [`ICommandHandler<in TCommand, TResult>`](group-05-cqrs-pipeline.md#icommandhandlerin-tcommand-tresult) and [`IQueryHandler<in TQuery, TResult>`](group-05-cqrs-pipeline.md#iqueryhandlerin-tquery-tresult); the eight command decorators [`TransactionalCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#transactionalcommanddecoratortcommand-tresult), [`TimeoutCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#timeoutcommanddecoratortcommand-tresult), [`ValidatingCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#validatingcommanddecoratortcommand-tresult), [`CachingCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#cachingcommanddecoratortcommand-tresult), [`LoggingCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#loggingcommanddecoratortcommand-tresult), [`AuthorizationCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#authorizationcommanddecoratortcommand-tresult), [`FeatureGateCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#featuregatecommanddecoratortcommand-tresult), [`ViewAsCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#viewascommanddecoratortcommand-tresult); the six query decorators [`TimeoutQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#timeoutquerydecoratortquery-tresult), [`ValidatingQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#validatingquerydecoratortquery-tresult), [`CachingQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#cachingquerydecoratortquery-tresult), [`LoggingQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#loggingquerydecoratortquery-tresult), [`AuthorizationQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#authorizationquerydecoratortquery-tresult), [`FeatureGateQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#featuregatequerydecoratortquery-tresult); the optional [`ProfilingCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#profilingcommanddecoratortcommand-tresult) and [`ProfilingQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#profilingquerydecoratortquery-tresult); the scanned contract families [`IDomainEventHandler<in TDomainEvent>`](group-04-events-outbox.md#idomaineventhandlerin-tdomainevent), [`IIntegrationEventHandler<in TIntegrationEvent>`](group-04-events-outbox.md#iintegrationeventhandlerin-tintegrationevent), [`IEntityDTOMapper<TEntity, TEntityDTO, TIdentifierType>`](group-12-api-hosting-mapping.md#ientitydtomappertentity-tentitydto-tidentifiertype), [`IEntityDTOProjector<TEntity, TEntityDTO, TIdentifierType>`](group-05-cqrs-pipeline.md#ientitydtoprojectortentity-tentitydto-tidentifiertype), [`IEntityRequestMapper<TEntity, TCreateRequest, TIdentifierType>`](group-12-api-hosting-mapping.md#ientityrequestmappertentity-tcreaterequest-tidentifiertype), [`IEntityUpdateApplier<TEntity, TUpdateRequest, TIdentifierType>`](group-05-cqrs-pipeline.md#ientityupdateappliertentity-tupdaterequest-tidentifiertype), [`IEntityUpdateCommandApplier<TEntity, TUpdateRequest, TIdentifierType, in TCommand>`](group-05-cqrs-pipeline.md#ientityupdatecommandappliertentity-tupdaterequest-tidentifiertype-in-tcommand); the generic write-side handlers [`CreateEntityHandler<TCreateRequest, TEntity, TIdentifierType, TEntityDTO>`](group-05-cqrs-pipeline.md#createentityhandlertcreaterequest-tentity-tidentifiertype-tentitydto), [`UpdateEntityHandler<TEntity, TEntityDTO, TIdentifierType, TUpdateRequest>`](group-05-cqrs-pipeline.md#updateentityhandlertentity-tentitydto-tidentifiertype-tupdaterequest), [`UpdateEntityCommandHandler<TCommand, TEntity, TEntityDTO, TIdentifierType, TUpdateRequest>`](group-05-cqrs-pipeline.md#updateentitycommandhandlertcommand-tentity-tentitydto-tidentifiertype-tupdaterequest) and [`DeleteEntityHandler<TEntity, TIdentifierType>`](group-05-cqrs-pipeline.md#deleteentityhandlertentity-tidentifiertype) over [`UpdateEntityCommand<TEntity, TUpdateRequest, TIdentifierType>`](group-05-cqrs-pipeline.md#updateentitycommandtentity-tupdaterequest-tidentifiertype); the request-validator bridge [`CommandRequestValidator<TCommand, TRequest>`](group-06-validation.md#commandrequestvalidatortcommand-trequest) over [`ICommandWithRequest<out TRequest>`](group-05-cqrs-pipeline.md#icommandwithrequestout-trequest); the upcaster contract [`IEventUpcaster`](group-05-cqrs-pipeline.md#ieventupcaster); the export contributor contract [`IUserDataExportSection`](#iuserdataexportsection); the process-manager scheduler [`IProcessTimeoutScheduler`](group-04-events-outbox.md#iprocesstimeoutscheduler); the webhook fan-out [`WebhookFanOutHandler<TEvent>`](group-04-events-outbox.md#webhookfanouthandlertevent); the builder [`MmcaApplicationPipelineBuilder`](#mmcaapplicationpipelinebuilder); and the private markers [`DecoratorPipelineSeal`](#decoratorpipelineseal) and [`QueryCachingOptIn`](#querycachingoptin). Externals: **FluentValidation** (`AddValidatorsFromAssemblyContaining`, `AddValidatorsFromAssembly`, `IValidator<>`), `Microsoft.Extensions.DependencyInjection.Extensions` (`TryAdd*`, `TryAddEnumerable`), `Microsoft.Extensions.Options` (`IValidateOptions<>`, `ValidateOnStart`), `System.Reflection`.
+- **Depends on**: principally (the partial files register further implementation types not listed here) the framework's own registration helpers [`ServiceCollectionDecoration`](#servicecollectiondecoration) (`TryDecorateWith`, `AddAssignableTypes`) and [`ScanRegistration`](#scanregistration), a linked internal source (`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:47`, `:8`); the core singletons `IDomainEventDispatcher` / [`DomainEventDispatcher`](group-03-querying-specifications.md#domaineventdispatcher), [`IEventUpcasterRegistry`](group-05-cqrs-pipeline.md#ieventupcasterregistry) / [`EventUpcasterRegistry`](group-03-querying-specifications.md#eventupcasterregistry), [`INavigationMetadataProvider`](group-11-navigation-populators.md#inavigationmetadataprovider), [`IEntityQueryPipeline`](group-03-querying-specifications.md#ientityquerypipeline); the open-generic default [`INavigationPopulator<in TEntity>`](group-11-navigation-populators.md#inavigationpopulatorin-tentity) / [`NullNavigationPopulator<TEntity>`](group-11-navigation-populators.md#nullnavigationpopulatortentity); the scoped [`ISoftDeletedUserMarkerWriter`](group-08-auth.md#isoftdeletedusermarkerwriter) and the erasure's [`DeleteUserPushInstallationsInternalCommand`](#deleteuserpushinstallationsinternalcommand) / [`DeleteUserPushInstallationsInternalCommandHandler`](#deleteuserpushinstallationsinternalcommandhandler); the marker [`ClassReference`](#classreference); the permission registry [`IPermissionRegistry`](group-08-auth.md#ipermissionregistry) / [`UnconfiguredPermissionRegistry`](group-08-auth.md#unconfiguredpermissionregistry) and the parallel permission catalog fallback [`IPermissionCatalog`](group-08-auth.md#ipermissioncatalog) (also defaulted to `UnconfiguredPermissionRegistry`); the open-generic handler contracts [`ICommandHandler<in TCommand, TResult>`](group-05-cqrs-pipeline.md#icommandhandlerin-tcommand-tresult) and [`IQueryHandler<in TQuery, TResult>`](group-05-cqrs-pipeline.md#iqueryhandlerin-tquery-tresult); the eight command decorators [`TransactionalCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#transactionalcommanddecoratortcommand-tresult), [`TimeoutCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#timeoutcommanddecoratortcommand-tresult), [`ValidatingCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#validatingcommanddecoratortcommand-tresult), [`CachingCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#cachingcommanddecoratortcommand-tresult), [`LoggingCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#loggingcommanddecoratortcommand-tresult), [`AuthorizationCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#authorizationcommanddecoratortcommand-tresult), [`FeatureGateCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#featuregatecommanddecoratortcommand-tresult), [`ViewAsCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#viewascommanddecoratortcommand-tresult); the six query decorators [`TimeoutQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#timeoutquerydecoratortquery-tresult), [`ValidatingQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#validatingquerydecoratortquery-tresult), [`CachingQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#cachingquerydecoratortquery-tresult), [`LoggingQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#loggingquerydecoratortquery-tresult), [`AuthorizationQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#authorizationquerydecoratortquery-tresult), [`FeatureGateQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#featuregatequerydecoratortquery-tresult); the optional [`ProfilingCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#profilingcommanddecoratortcommand-tresult) and [`ProfilingQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#profilingquerydecoratortquery-tresult); the scanned contract families [`IDomainEventHandler<in TDomainEvent>`](group-04-events-outbox.md#idomaineventhandlerin-tdomainevent), [`IIntegrationEventHandler<in TIntegrationEvent>`](group-04-events-outbox.md#iintegrationeventhandlerin-tintegrationevent), [`IEntityDTOMapper<TEntity, TEntityDTO, TIdentifierType>`](group-12-api-hosting-mapping.md#ientitydtomappertentity-tentitydto-tidentifiertype), [`IEntityDTOProjector<TEntity, TEntityDTO, TIdentifierType>`](group-05-cqrs-pipeline.md#ientitydtoprojectortentity-tentitydto-tidentifiertype), [`IEntityRequestMapper<TEntity, TCreateRequest, TIdentifierType>`](group-12-api-hosting-mapping.md#ientityrequestmappertentity-tcreaterequest-tidentifiertype), [`IEntityUpdateApplier<TEntity, TUpdateRequest, TIdentifierType>`](group-05-cqrs-pipeline.md#ientityupdateappliertentity-tupdaterequest-tidentifiertype), [`IEntityUpdateCommandApplier<TEntity, TUpdateRequest, TIdentifierType, in TCommand>`](group-05-cqrs-pipeline.md#ientityupdatecommandappliertentity-tupdaterequest-tidentifiertype-in-tcommand); the generic write-side handlers [`CreateEntityHandler<TCreateRequest, TEntity, TIdentifierType, TEntityDTO>`](group-05-cqrs-pipeline.md#createentityhandlertcreaterequest-tentity-tidentifiertype-tentitydto), [`UpdateEntityHandler<TEntity, TEntityDTO, TIdentifierType, TUpdateRequest>`](group-05-cqrs-pipeline.md#updateentityhandlertentity-tentitydto-tidentifiertype-tupdaterequest), [`UpdateEntityCommandHandler<TCommand, TEntity, TEntityDTO, TIdentifierType, TUpdateRequest>`](group-05-cqrs-pipeline.md#updateentitycommandhandlertcommand-tentity-tentitydto-tidentifiertype-tupdaterequest) and [`DeleteEntityHandler<TEntity, TIdentifierType>`](group-05-cqrs-pipeline.md#deleteentityhandlertentity-tidentifiertype) over [`UpdateEntityCommand<TEntity, TUpdateRequest, TIdentifierType>`](group-05-cqrs-pipeline.md#updateentitycommandtentity-tupdaterequest-tidentifiertype); the request-validator bridge [`CommandRequestValidator<TCommand, TRequest>`](group-06-validation.md#commandrequestvalidatortcommand-trequest) over [`ICommandWithRequest<out TRequest>`](group-05-cqrs-pipeline.md#icommandwithrequestout-trequest); the upcaster contract [`IEventUpcaster`](group-05-cqrs-pipeline.md#ieventupcaster); the export contributor contract [`IUserDataExportSection`](#iuserdataexportsection); the process-manager scheduler [`IProcessTimeoutScheduler`](group-04-events-outbox.md#iprocesstimeoutscheduler); the webhook fan-out [`WebhookFanOutHandler<TEvent>`](group-04-events-outbox.md#webhookfanouthandlertevent); the builder [`MmcaApplicationPipelineBuilder`](#mmcaapplicationpipelinebuilder); and the private markers [`DecoratorPipelineSeal`](#decoratorpipelineseal) and [`QueryCachingOptIn`](#querycachingoptin). Externals: **FluentValidation** (`AddValidatorsFromAssemblyContaining`, `AddValidatorsFromAssembly`, `IValidator<>`), `Microsoft.Extensions.DependencyInjection.Extensions` (`TryAdd*`, `TryAddEnumerable`), `Microsoft.Extensions.Options` (`IValidateOptions<>`, `ValidateOnStart`), `System.Reflection`.
 
 - **Concept introduced, the CQRS decorator pipeline wiring order.** `[Rubric §6, CQRS and Event-Driven]` assesses whether cross-cutting handler concerns are applied uniformly; `[Rubric §2, Design Patterns]` covers the Decorator pattern itself (the individual decorators are taught in [group-05](group-05-cqrs-pipeline.md)). Decoration uses the framework's own `TryDecorateWith` helper, not a third-party container extension, and each decoration wraps the registration as it stands, so the *last* one applied is the *outermost* at runtime. `AddApplicationDecorators` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:149`) hides that inversion: it writes each pipeline as a list **in execution order, outermost first**, and the private `DecorateInExecutionOrder` (`:407-413`) walks the list backwards, applying the innermost decorator first. The command list is ViewAs, FeatureGate, Authorization, Logging, Caching (opt-in), Validating, Timeout, Transactional (`:172-182`), which is the nesting its own XML doc draws (`:92-103`):
 
@@ -1554,13 +1666,13 @@ in-process graph with no gRPC clients, which is precisely the reversibility
                   -> ConcreteHandler       (the actual business logic)
   ```
 
-  The Caching layer is present only when the host called `AddQueryCaching()` (see [`QueryCachingOptIn`](#querycachingoptin)): `AddApplicationDecorators` reads the opt-in once (`:169`) and otherwise spreads `Type.EmptyTypes` into that slot, leaving every other position unchanged (`:166-168`, `:178`, `:190`). Queries get a chain of up to six with no view-as guard, FeatureGate, Authorization, Logging, Caching (opt-in), Validating, Timeout, handler (`:185-193`, drawn at `:106-115`). The ordering is not arbitrary, and the doc's design rationale gives a reason per position (`:118-145`): the view-as guard is outermost on commands so a caller holding a read-only view-as token is refused every command before any other work ([ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html)); feature gating is outermost on queries and directly inside the view-as guard on commands, so a disabled feature costs nothing *and* answers identically for every caller rather than leaking which permission guards it; authorization sits directly inside it and outside caching, so a denied request neither reads nor populates the cache; logging measures only enabled executions; validation sits outside the transaction on the command side so a malformed command never opens one, but *inside* caching on the query side, because a cached entry can only exist because that query already passed validation once; cache invalidation sits outside validation so a failure result (a validation rejection included) leaves the cache intact, while an exception still evicts before it is rethrown, because the write may have committed before the throw (`:134-135`, implemented at `MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingCommandDecorator.cs:71-85`); and the timeout budget sits inside validation and outside the transaction so it covers the database work that actually hangs and cancels the transaction rather than leaving it open, while on the query side it is innermost so a cache hit never starts a budget. `[Rubric §11, Security]` is why the two authorization decorators are registered unconditionally with a `TryAddSingleton<IPermissionRegistry, UnconfiguredPermissionRegistry>()` fallback (`:158`, comment at `:153-157`), paired with the identical `TryAddSingleton<IPermissionCatalog, UnconfiguredPermissionRegistry>()` fallback added immediately after it (`:164`, comment at `:160-163`) so an administration surface mounted on a host with no permission model renders an empty catalog list rather than failing to activate: the pipeline cannot activate without a registry at all, so a host with no permission model still resolves every handler while a host that declared its grants (`AddAuthorizationPolicies` / `AddPermissions`) keeps its own registry and its own catalog. The order itself is the decision recorded in [ADR-014](https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html).
+  The Caching layer is present only when the host called `AddQueryCaching()` (see [`QueryCachingOptIn`](#querycachingoptin)): `AddApplicationDecorators` reads the opt-in once (`:169`) and otherwise spreads `Type.EmptyTypes` into that slot, leaving every other position unchanged (`:166-168`, `:178`, `:190`). Queries get a chain of up to six with no view-as guard, FeatureGate, Authorization, Logging, Caching (opt-in), Validating, Timeout, handler (`:185-193`, drawn at `:106-115`). The ordering is not arbitrary, and the doc's design rationale gives a reason per position (`:118-145`): the view-as guard is outermost on commands so a caller holding a read-only view-as token is refused every command before any other work ([ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html)); feature gating is outermost on queries and directly inside the view-as guard on commands, so a disabled feature costs nothing *and* answers identically for every caller rather than leaking which permission guards it; authorization sits directly inside it and outside caching, so a denied request neither reads nor populates the cache; logging measures only enabled executions; validation sits outside the transaction on the command side so a malformed command never opens one, but *inside* caching on the query side, because a cached entry can only exist because that query already passed validation once; cache invalidation sits outside validation so a failure result (a validation rejection included) leaves the cache intact, while an exception still evicts before it is rethrown, because the write may have committed before the throw (`:134-135`, implemented at `MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingCommandDecorator.cs:71-85`); and the timeout budget sits inside validation and outside the transaction so it covers the database work that actually hangs and cancels the transaction rather than leaving it open, while on the query side it is innermost so a cache hit never starts a budget. `[Rubric §11, Security]` is why the two authorization decorators are registered unconditionally with a `TryAddSingleton<IPermissionRegistry, UnconfiguredPermissionRegistry>()` fallback (`DependencyInjection.cs:158`, comment at `:153-157`), paired with the identical `TryAddSingleton<IPermissionCatalog, UnconfiguredPermissionRegistry>()` fallback added immediately after it (`:164`, comment at `:160-163`) so an administration surface mounted on a host with no permission model renders an empty catalog list rather than failing to activate: the pipeline cannot activate without a registry at all, so a host with no permission model still resolves every handler while a host that declared its grants (`AddAuthorizationPolicies` / `AddPermissions`) keeps its own registry and its own catalog. The order itself is the decision recorded in [ADR-014](https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html).
 
-- **Concept introduced, the ordering rule as an enforced invariant.** This file is the one place where register-order versus execute-order inversion has to be held in mind, and it is also where the framework stops relying on a reader holding it. `AddApplicationDecorators()` ends by sealing the collection with [`DecoratorPipelineSeal`](#decoratorpipelineseal) (`:195`), every handler-contributing entry point on the collection opens with `ThrowIfPipelineSealed` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:151` inside `AddApplicationDecorators`, `DependencyInjection.ModuleScanning.cs:52`, `DependencyInjection.Crud.cs:80`, `:142`, `:193`, `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:229` inside `AddQueryCaching`, whose flag would otherwise be read too late, and `:290` inside `AddMmcaApplicationPipeline`), and `AddMmcaApplicationPipeline(configure)` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:288-297`) packages the whole sequence so the decorators are last by construction. The webhook delivery handler takes the other route to the same guarantee: `AddWebhookDelivery()` is an extension on `MmcaApplicationPipelineBuilder` rather than on the collection (`DependencyInjection.Webhooks.cs:86`, `:94`), so it can only run inside the pipeline callback, ahead of the decorators, and its `DeliverWebhookInternalCommandHandler` registration (`:97`) is wrapped like any other. `[Rubric §15, Best Practices & Code Quality]` and `[Rubric §14, Testability]`: `VerifyDecoratorPipeline()` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:325`) is the fitness hook that proves the result, and it works on descriptor **shape** alone, never building a provider, so a test does not have to register a double for every decorator dependency (`:310-314`).
+- **Concept introduced, the ordering rule as an enforced invariant.** This file is the one place where register-order versus execute-order inversion has to be held in mind, and it is also where the framework stops relying on a reader holding it. `AddApplicationDecorators()` ends by sealing the collection with [`DecoratorPipelineSeal`](#decoratorpipelineseal) (`:195`), the scanning, CRUD and pipeline entry points on the collection open with `ThrowIfPipelineSealed` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:151` inside `AddApplicationDecorators`, `DependencyInjection.ModuleScanning.cs:52`, `DependencyInjection.Crud.cs:82`, `:156`, `:212`, `:263`, `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:229` inside `AddQueryCaching`, whose flag would otherwise be read too late, and `:290` inside `AddMmcaApplicationPipeline`), and `AddMmcaApplicationPipeline(configure)` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:288-297`) packages the whole sequence so the decorators are last by construction. The webhook delivery handler takes the other route to the same guarantee: `AddWebhookDelivery()` is an extension on `MmcaApplicationPipelineBuilder` rather than on the collection (`DependencyInjection.Webhooks.cs:86`, `:94`), so it can only run inside the pipeline callback, ahead of the decorators, and its `DeliverWebhookInternalCommandHandler` registration (`:97`) is wrapped like any other. `[Rubric §15, Best Practices & Code Quality]` and `[Rubric §14, Testability]`: `VerifyDecoratorPipeline()` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:325`) is the fitness hook that proves the result, and it works on descriptor **shape** alone, never building a provider, so a test does not have to register a double for every decorator dependency (`:310-314`).
 
-- **Concept introduced, `ScanModuleApplicationServices`, the convention scanner.** `[Rubric §5, Vertical Slice]` (one call wires a whole module's slice types) and `[Rubric §14, Testability]` (handler registration is reproducible in a test host with the same one call). Both overloads live in `DependencyInjection.ModuleScanning.cs`. The marker overload (`:30-32`, constrained `where TAssemblyMarker : class` at `:31`) just resolves `typeof(TAssemblyMarker).Assembly` and forwards to the `Assembly` overload (`:49`, null-guarded at `:51`), which runs **nine `AddAssignableTypes` passes** (the framework's own scanner in `ServiceCollectionDecoration`, `MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:59`) over that single assembly, each with a deliberate lifetime and [`ScanRegistration`](#scanregistration) shape: domain event handlers (`IDomainEventHandler<>`, **singleton**, `ImplementedInterfaces`, because they create their own scopes, `:54-55`), integration event handlers (`IIntegrationEventHandler<>`, **singleton**, `:57-58`), DTO mappers (`IEntityDTOMapper<,,>`, **scoped**, `SelfWithInterfaces`, `:60`), the opt-in DTO projectors (`IEntityDTOProjector<,,>`, **scoped**, `:62-65`, so an entity that has one gets server-side projection on its list reads and one that has none keeps materialize-then-map), request mappers (`IEntityRequestMapper<,,>`, **scoped**, `:67`), update appliers (`IEntityUpdateApplier<,,>`, **scoped**, `:69-73`), command-aware appliers (`IEntityUpdateCommandApplier<,,,>`, **scoped**, `:75-78`), command handlers (`ICommandHandler<,>`, **scoped**, `:80`) and query handlers (`IQueryHandler<,>`, **scoped**, `:82`), followed by `AddValidatorsFromAssembly` (`:84`). After the passes, a reflection loop (`:86-102`) finds every type in the assembly implementing `ICommandWithRequest<TRequest>`, constructs `CommandRequestValidator<TCommand, TRequest>` and `IValidator<TCommand>` with `MakeGenericType`, and `TryAddTransient`s the pair (`:101`), so a command that embeds its own request DTO gets a bridging validator for free. `TryAdd` is load-bearing here: an explicit `IValidator<TCommand>` picked up by the earlier `AddValidatorsFromAssembly` pass always wins.
+- **Concept introduced, `ScanModuleApplicationServices`, the convention scanner.** `[Rubric §5, Vertical Slice]` (one call wires a whole module's slice types) and `[Rubric §14, Testability]` (handler registration is reproducible in a test host with the same one call). Both overloads live in `DependencyInjection.ModuleScanning.cs`. The marker overload (`:30-32`, constrained `where TAssemblyMarker : class` at `:31`) just resolves `typeof(TAssemblyMarker).Assembly` and forwards to the `Assembly` overload (`:49`, null-guarded at `:51`), which runs **nine `AddAssignableTypes` passes** (the framework's own scanner in `ServiceCollectionDecoration`, `MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:59`) over that single assembly, each with a deliberate lifetime and [`ScanRegistration`](#scanregistration) shape: domain event handlers (`IDomainEventHandler<>`, **singleton**, `ImplementedInterfaces`, because they create their own scopes, `DependencyInjection.ModuleScanning.cs:54-55`), integration event handlers (`IIntegrationEventHandler<>`, **singleton**, `:57-58`), DTO mappers (`IEntityDTOMapper<,,>`, **scoped**, `SelfWithInterfaces`, `:60`), the opt-in DTO projectors (`IEntityDTOProjector<,,>`, **scoped**, `:62-65`, so an entity that has one gets server-side projection on its list reads and one that has none keeps materialize-then-map), request mappers (`IEntityRequestMapper<,,>`, **scoped**, `:67`), update appliers (`IEntityUpdateApplier<,,>`, **scoped**, `:69-73`), command-aware appliers (`IEntityUpdateCommandApplier<,,,>`, **scoped**, `:75-78`), command handlers (`ICommandHandler<,>`, **scoped**, `:80`) and query handlers (`IQueryHandler<,>`, **scoped**, `:82`), followed by `AddValidatorsFromAssembly` (`:84`). After the passes, a reflection loop (`:86-102`) finds every type in the assembly implementing `ICommandWithRequest<TRequest>`, constructs `CommandRequestValidator<TCommand, TRequest>` and `IValidator<TCommand>` with `MakeGenericType`, and `TryAddTransient`s the pair (`:101`), so a command that embeds its own request DTO gets a bridging validator for free. `TryAdd` is load-bearing here: an explicit `IValidator<TCommand>` picked up by the earlier `AddValidatorsFromAssembly` pass always wins.
 
-- **Concept introduced, generic write-side registration.** `[Rubric §15, Best Practices & Code Quality]`: all four members live in `DependencyInjection.Crud.cs`. `AddEntityCrud<TEntity, TEntityDTO, TIdentifierType, TCreateRequest, TUpdateRequest>()` (`:74`) replaces the three hand-written handler classes a straightforward CRUD aggregate would otherwise need, registering `CreateEntityHandler`, `UpdateEntityHandler` and `DeleteEntityHandler` closed over the aggregate's own types plus the update command's validator bridge (`:82-96`). Two details in its doc are the teaching points. First, the registrations are **closed generics, not open**, because decoration wraps closed service types: an open `ICommandHandler<,>` registration would resolve completely undecorated and `VerifyDecoratorPipeline()` could not see it. Second, everything is `TryAdd`, so an aggregate that outgrows one verb registers its own handler for that verb before this call and keeps the generic pair for the other two. `AddEntityUpdateVerb<..., TApplier>()` (`:136`) registers one verb of the update path discriminated by its applier type, and `AddEntityUpdate<TCommand, ...>()` (`:187`) does the same for a derived command that carries state beside the request. All three route their validator wiring through `AddCommandRequestValidator<TCommand, TRequest>()` (`:220`, the single `TryAddTransient` at `:223`), the explicit form of what the scan's reflection bridge does for commands it can see. [ADR-099](https://ivanball.github.io/docs/adr/099-generic-write-side-entity-commands.html) is the decision record.
+- **Concept introduced, generic write-side registration.** `[Rubric §15, Best Practices & Code Quality]`: all four write-side members live in `DependencyInjection.Crud.cs`, beside the opt-in restore registration `AddEntityRestore<TEntity, TEntityDTO, TIdentifierType>()` (`:151`). `AddEntityCrud<TEntity, TEntityDTO, TIdentifierType, TCreateRequest, TUpdateRequest>()` (`:76`) replaces the three hand-written handler classes a straightforward CRUD aggregate would otherwise need, registering `CreateEntityHandler`, `UpdateEntityHandler` and `DeleteEntityHandler` closed over the aggregate's own types plus the update command's validator bridge (`:84-98`). Two details in its doc are the teaching points. First, the registrations are **closed generics, not open**, because decoration wraps closed service types: an open `ICommandHandler<,>` registration would resolve completely undecorated and `VerifyDecoratorPipeline()` could not see it. Second, everything is `TryAdd`, so an aggregate that outgrows one verb registers its own handler for that verb before this call and keeps the generic pair for the other two. `AddEntityUpdateVerb<..., TApplier>()` (`:206`) registers one verb of the update path discriminated by its applier type, and `AddEntityUpdate<TCommand, ...>()` (`:257`) does the same for a derived command that carries state beside the request. All three route their validator wiring through `AddCommandRequestValidator<TCommand, TRequest>()` (`:290`, the single `TryAddTransient` at `:293`), the explicit form of what the scan's reflection bridge does for commands it can see. [ADR-099](https://ivanball.github.io/docs/adr/099-generic-write-side-entity-commands.html) is the decision record.
 
 - **Concept introduced, the accumulating contributor registration.** `[Rubric §30, Compliance, Privacy and Data Governance]` assesses whether data-subject obligations are met by design: both members live in `DependencyInjection.Extensibility.cs`. `AddUserDataExportSection<TSection>()` (`:38`) is how each module contributes the slice of a person's data it owns to one export document ([ADR-076](https://ivanball.github.io/docs/adr/076-data-subject-export.html)). The mechanism is two lines, `TryAddScoped<TSection>()` then `TryAddEnumerable(ServiceDescriptor.Scoped<IUserDataExportSection, TSection>())` (`:41-42`), and both halves matter. `TryAddEnumerable` de-duplicates by *implementation type*, so registering the same section twice adds it once while two different sections both survive, which a plain `AddScoped` would not guarantee. **Scoped**, not singleton, so a section runs inside the request's unit of work and may take repositories or gRPC clients (`:27-29`). Registration order is the order the sections appear in the export document (`:20-26`). `AddEventUpcaster<TSource, TTarget, TUpcaster>()` (`:81-88`) uses the identical idiom one lifetime up: `TryAddEnumerable(ServiceDescriptor.Singleton<IEventUpcaster, TUpcaster>())` (`:86`), singleton because upcasters are pure functions over an event instance, with `TSource` and `TTarget` named explicitly so the compiler checks the shape at the registration site ([ADR-090](https://ivanball.github.io/docs/adr/090-event-upcaster-registration.html), rationale at `:55-67`). `AddWebhookEvent<TEvent>(eventType)` (`DependencyInjection.Webhooks.cs:41`) applies the same `TryAddEnumerable` idiom to the singleton `WebhookFanOutHandler<TEvent>` (`:80`), after validating the type name (`:44-50`) and refusing a name already used for another type or a type already published under another name (`:52-77`); registering the same pair twice returns early (`:59-62`). [ADR-142](https://ivanball.github.io/docs/adr/142-outbound-webhooks-and-delivery-lane.html) is the decision record for webhooks.
 
@@ -1569,19 +1681,19 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `AddApplicationDecorators()` (`:149`): guard, permission-registry fallback plus the parallel permission-catalog fallback, the query-caching opt-in read (`:169`), two `DecorateInExecutionOrder` calls (seven or eight command decorators, five or six query decorators, depending on the opt-in), seal.
   - `AddQueryCaching()` (`:227`): guarded (`:229`), registers the [`QueryCachingOptIn`](#querycachingoptin) instance (`:231`). Off by default; must run before the decorators, either before `AddMmcaApplicationPipeline(...)` or inside its callback (`:220-225`).
   - `ScanModuleApplicationServices<TAssemblyMarker>()` (`DependencyInjection.ModuleScanning.cs:30`, constrained `where TAssemblyMarker : class` at `:31`) and `ScanModuleApplicationServices(Assembly)` (`:49`, null-guarded at `:51`): the nine-pass scanner plus the request-validator loop.
-  - `AddEntityCrud` / `AddEntityUpdateVerb` / `AddEntityUpdate` / `AddCommandRequestValidator` (`DependencyInjection.Crud.cs:74`, `:136`, `:187`, `:220`): the generic write side.
+  - `AddEntityCrud` / `AddEntityUpdateVerb` / `AddEntityUpdate` / `AddCommandRequestValidator` (`DependencyInjection.Crud.cs:76`, `:206`, `:257`, `:290`): the generic write side; `AddEntityRestore` (`:151`) is its opt-in restore companion, guarded the same way (`:156`).
   - `AddUserDataExportSection<TSection>()` (`DependencyInjection.Extensibility.cs:38`, constrained `where TSection : class, IUserDataExportSection` at `:39`) and `AddEventUpcaster<TSource, TTarget, TUpcaster>()` (`:81`): the two accumulating registrations. The export handler itself needs no registration here: apps subclass [`ExportUserDataHandlerBase<TUser, TQuery>`](#exportuserdatahandlerbasetuser-tquery) in their own Application assembly and the scanner picks the subclass up as an `IQueryHandler` like any other (`:32-36`).
   - `AddProcessManagers()` (`DependencyInjection.ProcessManagers.cs:24`): `TryAddScoped<IProcessTimeoutScheduler, ProcessTimeoutScheduler>()` plus `TryAddSingleton(TimeProvider.System)` for a host that registered no clock (`:26-27`). It registers no handler, so it carries no seal guard and may be called inside or outside the pipeline; `AddApplication()` registers none of it (`:18-22`).
-  - `AddWebhookEvent<TEvent>(eventType)` (`DependencyInjection.Webhooks.cs:41`): one catalog entry, the singleton fan-out handler and the `WebhookEventCatalog` (`:79-81`). `AddWebhookDelivery()` (`:94`, on the builder): the scoped delivery handler (`:97`), `WebhookSettings` options with `ValidateOnStart` (`:98`) and an `IValidateOptions<WebhookSettings>` startup check that fails, naming `AddWebhooks(configuration)`, when the host registered no subscription store (`:99`, doc at `:88-92`).
+  - `AddWebhookEvent<TEvent>(eventType)` (`DependencyInjection.Webhooks.cs:41`): one catalog entry, the singleton fan-out handler and the `WebhookEventCatalog` (`:79-81`). `AddWebhookDelivery()` (`:94`, on the builder): the scoped delivery handler (`:97`), `WebhookSettings` options with `ValidateOnStart` (`:98`) and an `IValidateOptions<WebhookSettings>` startup check that fails, naming `AddWebhooks(configuration)`, when the host registered no subscription store (`:99`, doc at `:88-92`), plus its own `TryAddSingleton<WebhookEventCatalog>()` (`:100`).
   - `AddApplicationProfiling()` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:241`): optional, applies `ProfilingCommandDecorator<,>` and `ProfilingQueryDecorator<,>` on top with `TryDecorateWith` (`:243-244`), for use with `ApplicationSettings.UseMiniProfiler`. It deliberately carries no seal guard, so it can be applied after the pipeline is closed.
   - `AddMmcaApplicationPipeline(configure)` (`:288`): guard, `AddApplication()`, invoke the callback with a new [`MmcaApplicationPipelineBuilder`](#mmcaapplicationpipelinebuilder), return `AddApplicationDecorators()` (`:290-296`). The `configure` callback may be null for a host with no modules (`:254-260`).
   - `VerifyDecoratorPipeline()` (`:325`): checks the seal first (`:327-332`), then walks the collection keeping the **last** non-keyed generic descriptor per `ICommandHandler<,>` / `IQueryHandler<,>` service type (`:334-347`, last-registration-wins is the container's own rule), and reports every surviving entry whose `ImplementationFactory` is null (`:349-363`). The doc explains why that test is sound: decoration rewrites a decorated registration into a factory over a private keyed copy of the original, so an implementation type (or instance) still sitting on the effective registration is proof nothing wrapped it; an open-generic handler registration can never be wrapped, because the container has no open-generic factories, so it is reported too (`:316-322`).
 
 - **Why it's built this way**: `[Rubric §3, Clean Architecture]`: registration lives in a static, `partial` `DependencyInjection` class at the composition root, so domain and Application types never reference the container. The pervasive `TryAdd*` and `TryDecorateWith` pattern lets a consuming app override any framework default simply by registering its own implementation first. Each file carries its own `extension(...)` block, the C# extension-member syntax the framework uses for its public DI surface ([ADR-106](https://ivanball.github.io/docs/adr/106-extension-members-as-public-di-surface.html), and [primer §4](00-primer.md#4-c-build-and-code-style-conventions) for the syntax itself); the webhook file uses the same syntax to extend the builder rather than the collection.
 
-- **Where it's used**: by every consuming host. ADC and Store services compose through `AddMmcaServiceHost` (for example `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88`, `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33`), which calls `AddMmcaApplicationPipeline` with the host's pipeline callback (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:158`) and adds `AddApplicationProfiling()` only when `ApplicationSettings.UseMiniProfiler` is true (`:164`). MMCA.Helpdesk calls `AddMmcaApplicationPipeline` directly, with module discovery in a `Register` step (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:141`, `:143`). `ScanModuleApplicationServices<ClassReference>()` is called from each module's own composition root (see [`ClassReference`](#classreference) for the call sites). `AddUserDataExportSection<TSection>()` is called by ADC's Identity module for its three cross-module sections (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:66-68`) and by Store's `IdentityModule` for its two (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/IdentityModule.cs:31`, `:36`). `VerifyDecoratorPipeline()` is called by the architecture and composition tests (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:71`, `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/ApplicationPipelineCompositionTests.cs:160`, `MMCA.Common/Tests/Hosting/MMCA.Common.ServiceHost.Tests/ServiceHostBuilderExtensionsTests.cs:210`).
+- **Where it's used**: by every consuming host. ADC and Store services compose through `AddMmcaServiceHost` (for example `MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88`, `MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33`), which calls `AddMmcaApplicationPipeline` with the host's pipeline callback (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:158`) and adds `AddApplicationProfiling()` only when `ApplicationSettings.UseMiniProfiler` is true (`:164`). MMCA.Helpdesk calls `AddMmcaApplicationPipeline` directly, with module discovery in a `Register` step (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:156`, `:158`). `ScanModuleApplicationServices<ClassReference>()` is called from each module's own composition root (see [`ClassReference`](#classreference) for the call sites). `AddUserDataExportSection<TSection>()` is called by ADC's Identity module for its three cross-module sections (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:66-68`) and by Store's `IdentityModule` for its two (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/IdentityModule.cs:31`, `:36`). `VerifyDecoratorPipeline()` is called by the architecture and composition tests (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:71`, `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/ApplicationPipelineCompositionTests.cs:160`, `MMCA.Common/Tests/Hosting/MMCA.Common.ServiceHost.Tests/ServiceHostBuilderExtensionsTests.cs:210`).
 
-- **Caveats / not-in-source**: several other classes named `DependencyInjection` exist across the framework and the apps (Infrastructure, API, Grpc, UI, Notifications, and one per module) with the same name but different namespaces and methods. This section covers only the **MMCA.Common.Application root**, whose partial declarations open at `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:31` and `DependencyInjection.Crud.cs:14`; the others are documented in their own groups.
+- **Caveats / not-in-source**: several other classes named `DependencyInjection` exist across the framework and the apps (Infrastructure, API, Grpc, UI, Notifications, and one per module) with the same name but different namespaces and methods. This section covers only the **MMCA.Common.Application root**, whose partial declarations open at `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:31` and `DependencyInjection.Crud.cs:16`; the others are documented in their own groups.
 
 ### IModuleSeeder
 > MMCA.Common.Application · `MMCA.Common.Application.Modules` · `MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModuleSeeder.cs:8` · Level 0 · interface
@@ -1590,30 +1702,30 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: BCL only (`Task`, `IServiceProvider`, `CancellationToken`).
 
-- **Concept introduced, seeding at the right layer.** `[Rubric §3, Clean Architecture]` assesses whether each concern lives in the layer that owns it. An *Application* seeder populates data through service interfaces and never touches a `DbContext`; a seeder that genuinely needs direct EF access derives the Infrastructure-layer abstract [`DbSeeder`](group-07-persistence-ef-core.md#dbseeder) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/DbSeeder.cs:11`) instead. The `IServiceProvider` parameter is deliberate: the loader holds the seeder for the lifetime of composition, so passing the provider (rather than a concrete scoped dependency) is what lets the caller control scoping. `[Rubric §7, Microservices Readiness]`: seeding is a **separate** contract from [`IModule`](#imodule), so a module that needs no reference data implements nothing extra, and an extracted service seeds only its own module.
+- **Concept introduced, seeding at the right layer.** `[Rubric §3, Clean Architecture]` assesses whether each concern lives in the layer that owns it. An *Application* seeder populates data through service interfaces and never touches a `DbContext`; seeding logic that genuinely needs direct EF access lives in a subclass of the Infrastructure-layer abstract [`DbSeeder`](group-07-persistence-ef-core.md#dbseeder) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Seeding/DbSeeder.cs:11`), which the module's `IModuleSeeder` constructs and calls, as both ADC seeders do (`ConferenceModuleSeeder.cs:28`, `IdentityModuleSeeder.cs:35`). The `IServiceProvider` parameter is deliberate: the loader holds the seeder for the lifetime of composition, so passing the provider (rather than a concrete scoped dependency) is what lets the caller control scoping. `[Rubric §7, Microservices Readiness]`: seeding is a **separate** contract from [`IModule`](#imodule), so a module that needs no reference data implements nothing extra, and an extracted service seeds only its own module.
 
 - **Walkthrough**: `string ModuleName { get; }` (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/IModuleSeeder.cs:13`) must match the corresponding [`IModule.Name`](#imodule) so the loader can correlate a seeder to its module and keep it in topological position; `Task SeedAsync(IServiceProvider serviceProvider, CancellationToken cancellationToken)` (`:18`) is the single work method, and the XML doc states it is called only for enabled modules (`:16`).
 
-- **Where it's used**: discovered by [`ModuleLoader`](#moduleloader) into a case-insensitive dictionary keyed by `ModuleName` (`ModuleLoader.cs:100-105`) and kept only when the matching module is enabled (`ModuleLoader.cs:127-130`). The actual invocation happens at host startup: [`DatabaseInitializationExtensions`](group-12-api-hosting-mapping.md#databaseinitializationextensions) calls `moduleLoader.SeedAllAsync(scope.ServiceProvider, cancellationToken)` after schema initialization and tenant-database initialization (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:138`). Seeding deliberately runs on the default scope only, not once per tenant, and the comment above the call gives the reason: no module declares which seeders apply per tenant, and running one twice against a shared database is worse than not running it per tenant at all (`:107-110`). The implementations are one per data-owning module: `ConferenceModuleSeeder` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/ConferenceModuleSeeder.cs:13`) and `IdentityModuleSeeder` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/IdentityModuleSeeder.cs:15`) in ADC; `CatalogModuleSeeder` (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/CatalogModuleSeeder.cs:11`), `SalesModuleSeeder` (`.../Sales/MMCA.Store.Sales.API/SalesModuleSeeder.cs:14`) and `IdentityModuleSeeder` (`.../Identity/MMCA.Store.Identity.API/IdentityModuleSeeder.cs:12`) in Store.
+- **Where it's used**: discovered by [`ModuleLoader`](#moduleloader) into a case-insensitive dictionary keyed by `ModuleName` (`ModuleLoader.cs:100-105`) and kept only when the matching module is enabled (`ModuleLoader.cs:127-130`). The actual invocation happens at host startup: [`DatabaseInitializationExtensions`](group-12-api-hosting-mapping.md#databaseinitializationextensions) calls `moduleLoader.SeedAllAsync(scope.ServiceProvider, cancellationToken)` after schema initialization and tenant-database initialization (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:138`). Seeding deliberately runs on the default scope only, not once per tenant, and the comment above the call gives the reason: no module declares which seeders apply per tenant, and running one twice against a shared database is worse than not running it per tenant at all (`:134-137`). The implementations are one per seeded module (ADC's Engagement module owns data but ships no seeder): `ConferenceModuleSeeder` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/ConferenceModuleSeeder.cs:13`) and `IdentityModuleSeeder` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/IdentityModuleSeeder.cs:15`) in ADC; `CatalogModuleSeeder` (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/CatalogModuleSeeder.cs:11`), `SalesModuleSeeder` (`.../Sales/MMCA.Store.Sales.API/SalesModuleSeeder.cs:14`) and `IdentityModuleSeeder` (`.../Identity/MMCA.Store.Identity.API/IdentityModuleSeeder.cs:12`) in Store.
 
 ---
 
 ### InternalCommandDeadLetter
 > MMCA.Common.Application · `MMCA.Common.Application.InternalCommands` · `MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandAdministration.cs:103` · Level 0 · record (sealed)
 
-- **What it is**: the read-model row [`IInternalCommandAdministration`](#iinternalcommandadministration)`.ListDeadLettersAsync` hands back for one internal-command row whose retry attempts are exhausted and that will never run again without an explicit requeue.
+- **What it is**: the read-model row [`IInternalCommandAdministration`](#iinternalcommandadministration)`.ListDeadLettersAsync` hands back for one dead-lettered internal-command row (attempts exhausted, or a type, payload or handler the processor could not resolve) that will never run again without an explicit requeue.
 
 - **Depends on**: BCL types only (`Guid`, `string`, `DateTime`, the nullable `string?` and `DateTime?`). Nothing first-party, which is why it sits at Level 0 despite being the return shape of a Level 3 interface.
 
 - **Concept introduced, a narrow read projection over an operational queue.** `[Rubric §13, Observability and Operability]` assesses whether an operator gets exactly what a triage screen needs: `DataSource` names which relational source the row lives in, `CommandType` and `ScheduledOn`/`CreatedOn` say what was supposed to run and when, `Attempts` and `LastError` say why it stopped, and `DeadLetteredOn` says when it stopped mattering. `[Rubric §3, Clean Architecture]`: declaring the record in Application, the same layer as [`IInternalCommandAdministration`](#iinternalcommandadministration), keeps the administration contract free of an Infrastructure/EF dependency.
 
-- **Walkthrough**: eight positional parameters on a `sealed record` (`IInternalCommandAdministration.cs:103-111`): `Id` (`Guid`), `DataSource` (`string`), `CommandType` (`string`), `ScheduledOn` (`DateTime`), `CreatedOn` (`DateTime`), `Attempts` (`int`), `LastError` (`string?`, null only when a row was dead-lettered without ever throwing, for example after `MaxAttempts` was lowered), `DeadLetteredOn` (`DateTime?`).
+- **Walkthrough**: eight positional parameters on a `sealed record` (`IInternalCommandAdministration.cs:103-111`): `Id` (`Guid`), `DataSource` (`string`), `CommandType` (`string`), `ScheduledOn` (`DateTime`), `CreatedOn` (`DateTime`), `Attempts` (`int`), `LastError` (`string?`, nullable like its column, though the processor's one dead-letter path always writes it, `InternalCommandProcessor.cs:645`), `DeadLetteredOn` (`DateTime?`, never null on a listed row, since the listing filters on it, `InternalCommandAdministration.cs:121`).
 
 - **Why it's built this way**: a positional record gives structural equality for free, which the type's only production consumer, `ListDeadLettersAsync`'s materialization, does not need but a test comparing expected rows does.
 
 - **Where it's used**: the element type of `Task<Result<IReadOnlyList<InternalCommandDeadLetter>>>` returned by [`IInternalCommandAdministration.ListDeadLettersAsync`](#iinternalcommandadministration) (`IInternalCommandAdministration.cs:46`), implemented by `InternalCommandAdministration` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandAdministration.cs`).
 
-- **Caveats / not-in-source**: no shipped UI or API endpoint renders this type in this workspace; it is consumed only by the administration implementation and its tests.
+- **Caveats / not-in-source**: no shipped UI or API endpoint renders this type in this workspace; it is consumed only by the administration implementation and by tests (Common's own and ADC's cross-service `CrossServiceTestBase`).
 
 ---
 
@@ -1628,7 +1740,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Walkthrough**: four positional parameters on a `sealed record` (`InternalCommandDeadLetterNotice.cs:14-18`): `CommandId` (`Guid`, the dead-lettered row's id, `:7`); `Reason` (`string`, `attempts_exhausted` or `handler_missing` per the doc, `:8-11`); `Error` (`string`, the failure recorded on the row, truncated to the column width, `:12`); `Attempts` (`int`, the attempts made including the final one, `:13`). The processor builds it as `new InternalCommandDeadLetterNotice(row.Id, reason, truncated ?? message, attempts)`, where `attempts` is the row's count plus the failing attempt (`InternalCommandProcessor.cs:636`, `:658`).
 
-- **Why it's built this way**: the two reasons the doc names are exactly the dead-letter paths that still hold a typed command: the processor hands its command over on the `handler_missing` and `attempts_exhausted` paths (`InternalCommandProcessor.cs:444`, `:502`), while a row dead-lettered as `payload_invalid` or `type_unresolvable` (`:408`, `:421`) has no command to deserialize, so no callback and no notice is produced for it (`:656`, `TryDeserialize` at `:664-674`).
+- **Why it's built this way**: the two reasons the doc names are exactly the dead-letter paths that still hold a typed command: the processor hands its command over on the `handler_missing` and `attempts_exhausted` paths (`InternalCommandProcessor.cs:444`, `:503`), while a row dead-lettered as `payload_invalid` or `type_unresolvable` (`:409`, `:422`) has no command to deserialize, so no callback and no notice is produced for it (`:656`, `TryDeserialize` at `:664-674`).
 
 - **Where it's used**: constructed only in `InternalCommandProcessor.DeadLetterAsync` (`InternalCommandProcessor.cs:626`, `:658`) and passed through [`InternalCommandDispatcher`](group-07-persistence-ef-core.md#internalcommanddispatcher)`.NotifyDeadLetterAsync` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandDispatcher.cs:78-82`) to each registered handler. The one shipped consumer is [`DeliverPushNotificationPageDeadLetterHandler`](group-10-notifications.md#deliverpushnotificationpagedeadletterhandler), which logs `notice.Reason` and `notice.Attempts` when it marks a notification failed (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageDeadLetterHandler.cs:53`). Covered by `InternalCommandDeadLetterCallbackTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandDeadLetterCallbackTests.cs`).
 
@@ -1643,15 +1755,15 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: `System.Attribute` only.
 
-- **Concept introduced, a stable wire identity decoupled from the CLR type name.** `[Rubric §29, Reliability and Resilience]`: a durable job queue persists a command's type identity alongside its serialized payload, and a CLR type name is not a safe long-term identity, a rename or a namespace move changes it and orphans every already-scheduled row. `InternalCommandNameAttribute` breaks that coupling: the constructor validates and stores an explicit `Name` (`:58`, `Validated` helper at `:66-70`) that a resolver looks up independently of the type's runtime name.
+- **Concept introduced, a stable wire identity decoupled from the CLR type name.** `[Rubric §29, Reliability and Resilience]`: a durable job queue persists a command's type identity alongside its serialized payload, and a CLR type name is not a safe long-term identity, a rename or a namespace move changes it and orphans every already-scheduled row. `InternalCommandNameAttribute` breaks that coupling: the constructor validates and stores an explicit `Name` (`:28`, `Validated` helper at `:36-40`) that a resolver looks up independently of the type's runtime name.
 
-- **Walkthrough**: `public sealed class InternalCommandNameAttribute(string name) : Attribute` (`:25`), a primary-constructor attribute with one member, `public string Name { get; } = Validated(name);` (`:58`). `Validated` (`:66-70`) calls `ArgumentException.ThrowIfNullOrWhiteSpace(name)` before returning it, so a blank identity fails at attribute-application time (effectively at the first resolution, since attribute arguments are evaluated lazily) rather than silently landing in storage where it could never be resolved back to a type.
+- **Walkthrough**: `public sealed class InternalCommandNameAttribute(string name) : Attribute` (`:25`), a primary-constructor attribute with one member, `public string Name { get; } = Validated(name);` (`:28`). `Validated` (`:36-40`) calls `ArgumentException.ThrowIfNullOrWhiteSpace(name)` before returning it, so a blank identity fails at attribute-application time (effectively at the first resolution, since attribute arguments are evaluated lazily) rather than silently landing in storage where it could never be resolved back to a type.
 
 - **Why it's built this way**: rejecting an empty name at construction, rather than allowing it and failing later at lookup, moves the failure to the earliest possible point and keeps `InternalCommandNameResolver` free of a null/blank branch.
 
-- **Where it's used**: read by `InternalCommandNameResolver` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandNameResolver.cs`) to translate between a command's declared name and its CLR type, and by `InternalCommandMessage` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandMessage.cs`) when persisting a scheduled row. [`IInternalCommand`](#iinternalcommand) implementations are expected to carry it, though the interface itself does not enforce that at compile time.
+- **Where it's used**: read by `InternalCommandNameResolver` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandNameResolver.cs`) to translate between a command's declared name and its CLR type (`InternalCommandNameResolver.cs:35-38`), and reached through that resolver by `InternalCommandMessage` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandMessage.cs`) when persisting a scheduled row (`InternalCommandMessage.cs:173`). [`IInternalCommand`](#iinternalcommand) implementations are expected to carry it, though the interface itself does not enforce that at compile time.
 
-- **Caveats / not-in-source**: nothing in the `IInternalCommand` interface contract requires this attribute; a command with no `InternalCommandNameAttribute` falls back to whatever `InternalCommandNameResolver` does for an unnamed type, not documented at this type's own declaration site.
+- **Caveats / not-in-source**: nothing in the `IInternalCommand` interface contract requires this attribute; a command with no `InternalCommandNameAttribute` is stored under its assembly-qualified CLR name (`InternalCommandNameResolver.cs:47-51`), the fallback the attribute's own doc states (`InternalCommandNameAttribute.cs:7-9`).
 
 ---
 
@@ -1664,7 +1776,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Concept**: the restore-on-dispose scope, taught under [`InternalCommandExecution`](#internalcommandexecution). This type is only the "restore" half.
 
-- **Walkthrough**: a primary-constructor class, `private sealed class Scope(bool previous) : IDisposable` (`InternalCommandExecution.cs:50`), whose single member `Dispose()` assigns the captured `previous` back to `Active.Value` (`:51`). It holds no other state, so exactly two instances are ever needed, and the enclosing class creates both once as static fields: `OutermostScope = new Scope(previous: false)` (`:45`) and `NestedScope = new Scope(previous: true)` (`:47`).
+- **Walkthrough**: a primary-constructor class, `private sealed class Scope(bool previous) : IDisposable` (`InternalCommandExecution.cs:50`), whose single member `Dispose()` assigns the captured `previous` back to `Active.Value` (`:52`). It holds no other state, so exactly two instances are ever needed, and the enclosing class creates both once as static fields: `OutermostScope = new Scope(previous: false)` (`:46`) and `NestedScope = new Scope(previous: true)` (`:48`).
 
 - **Why it's built this way**: because the only thing a handle has to remember is one boolean, the two possible handles are preallocated and shared, so opening a scope around every internal-command dispatch allocates nothing. Disposing a shared instance is safe because `Dispose()` writes a constant rather than releasing a resource, and a second `Dispose()` writes the same value again.
 
@@ -1681,13 +1793,13 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: [`ApplicationSettings`](#applicationsettings) (Level 0, passed into `Register`); externally `Microsoft.Extensions.DependencyInjection` (`IServiceCollection`) and `Microsoft.Extensions.Configuration` (`IConfigurationBuilder`).
 
-- **Concept introduced, the module system as a single composition contract.** `[Rubric §5, Vertical Slice]` assesses whether features cluster into cohesive, self-contained boundaries: a module (Conference, Engagement, Identity, Notification, Catalog, Sales, Tickets) is the top-level cohesion unit, and it registers *all* of its own services (handlers, EF configurations, repositories, validators) through one `Register` call. `[Rubric §7, Microservices Readiness]` assesses independent deployability: modules declare dependencies by *name* (string), so [`ModuleLoader`](#moduleloader) can compute a safe startup order with no compile-time reference between modules. When a dependency is disabled and `RequiresDependencies` is left at its `false` default, the module still starts, and any contract of the disabled dependency that it resolves must be registered by the host, for example a remote client (`IModule.cs:19-25`); with `RequiresDependencies` true, registration throws unless the dependency is declared remote in the module's `RemoteDependencies` setting. An extracted ADC service host shows the host's side of that rule: the Conference service names only its own module and satisfies Engagement's [`IBookmarkCountService`](group-22-engagement-module.md#ibookmarkcountservice) with a gRPC adapter registered by `AddEngagementBookmarkCountClient` (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:327-331`, call at `:362`).
+- **Concept introduced, the module system as a single composition contract.** `[Rubric §5, Vertical Slice]` assesses whether features cluster into cohesive, self-contained boundaries: a module (Conference, Engagement, Identity, Notification, Catalog, Sales, Tickets) is the top-level cohesion unit, and it registers *all* of its own services (handlers, EF configurations, repositories, validators) through one `Register` call. `[Rubric §7, Microservices Readiness]` assesses independent deployability: modules declare dependencies by *name* (string), so [`ModuleLoader`](#moduleloader) can compute a safe startup order with no compile-time reference between modules. When a dependency is disabled and `RequiresDependencies` is left at its `false` default, the module still starts, and any contract of the disabled dependency that it resolves must be registered by the host, for example a remote client (`IModule.cs:19-25`); with `RequiresDependencies` true, registration throws unless the dependency is declared remote in the module's `RemoteDependencies` setting. An extracted ADC service host shows the host's side of that rule: the Conference service names only its own module and satisfies Engagement's [`IBookmarkCountService`](group-22-engagement-module.md#ibookmarkcountservice) with a gRPC adapter registered by `AddEngagementBookmarkCountClient` (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:327-331`, call at `:366`).
 
 - **Walkthrough**: four members, two of them with **default interface implementations**, so a minimal module supplies only `Name` and `Register`. `string Name { get; }` (`IModule.cs:12`, required); `IReadOnlyList<string> Dependencies => []` (`:17`, default empty); `bool RequiresDependencies => false` (`:25`, default tolerant); `void Register(IServiceCollection, IConfigurationBuilder, ApplicationSettings)` (`:30`, required). Note that `Register` takes an `IConfigurationBuilder`, not a built `IConfiguration`, so a module can add its own configuration sources before its services bind them. The loader itself adds none: it hands the host's configuration builder to each `Register` unchanged (`ModuleLoader.cs:40-43`).
 
 - **Why it's built this way**: [ADR-059](https://ivanball.github.io/docs/adr/059-module-contract-and-composition.html) is the decision record for this contract, and [ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html) is the topology it enables ("each service is the monolith with one module enabled"). Making `IModule` the single composition boundary means extraction is a deployment concern rather than a rewrite, and default interface members keep the common case ceremony-free while leaving the extraction hooks available.
 
-- **Where it's used**: implemented by every module's API project, for example [`ConferenceModule`](group-20-conference-api-grpc.md#conferencemodule) (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/ConferenceModule.cs:13`), [`EngagementModule`](group-22-engagement-module.md#engagementmodule) (`.../Engagement/MMCA.ADC.Engagement.API/EngagementModule.cs:14`), [`IdentityModule`](group-24-identity-module.md#identitymodule) (`.../Identity/MMCA.ADC.Identity.API/IdentityModule.cs:13`), [`NotificationModule`](group-10-notifications.md#notificationmodule) (`.../Notification/MMCA.ADC.Notification.API/NotificationModule.cs:15`), Store's `CatalogModule` / `SalesModule` / `IdentityModule`, and Helpdesk's single `TicketsModule` (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/TicketsModule.cs:13`). Discovered, sorted, and invoked by [`ModuleLoader`](#moduleloader); the name is additionally pinned as a fitness rule by `ModuleConformanceTestsBase`, because renaming it silently disables the module's configuration and drops it from other modules' dependency graphs (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/ModuleConformanceTestsBase.cs:42`).
+- **Where it's used**: implemented by every module's API project, for example [`ConferenceModule`](group-20-conference-api-grpc.md#conferencemodule) (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/ConferenceModule.cs:13`), [`EngagementModule`](group-22-engagement-module.md#engagementmodule) (`.../Engagement/MMCA.ADC.Engagement.API/EngagementModule.cs:12`), [`IdentityModule`](group-24-identity-module.md#identitymodule) (`.../Identity/MMCA.ADC.Identity.API/IdentityModule.cs:12`), [`NotificationModule`](group-10-notifications.md#notificationmodule) (`.../Notification/MMCA.ADC.Notification.API/NotificationModule.cs:14`), Store's `CatalogModule` / `SalesModule` / `IdentityModule`, and Helpdesk's single `TicketsModule` (`MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/TicketsModule.cs:13`). Discovered, sorted, and invoked by [`ModuleLoader`](#moduleloader); the name is additionally pinned as a fitness rule by `ModuleConformanceTestsBase`, because renaming it silently disables the module's configuration and drops it from other modules' dependency graphs (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/ModuleConformanceTestsBase.cs:42`).
 
 ---
 
@@ -1698,18 +1810,18 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: its nested handle [`Scope`](#scope) and `System.Threading.AsyncLocal<bool>` (BCL). The marker exists for [`IInternalCommand`](#iinternalcommand) work scheduled through [`IInternalCommandScheduler`](#iinternalcommandscheduler), but it references neither.
 
-- **Concept introduced, an ambient execution-path flag over `AsyncLocal<T>`.** `AsyncLocal<T>` stores a value in the `ExecutionContext`, so it flows into every `await` continuation and child task started from the flow that set it, and a change made inside an async method does not leak back out to the caller's context. The class doc names this as the same mechanism `QueryTagScope` uses (`:8-9`). `[Rubric §29, Reliability and Resilience]` assesses whether failures are surfaced to the mechanism that can recover from them: the case this exists for is an anonymous HTTP endpoint that must answer success whatever happens (anti-enumeration), while the same command, run from the durable queue, must report a transient failure so the row is retried instead of acknowledged (`:14-18`). `[Rubric §2, Design Patterns]`: the alternative would be a second command type or a payload flag; an ambient context keeps one command and one handler and lets only the execution path differ. The doc also states the inheritance rule on purpose: a command dispatched inline from inside a running internal command inherits the marker, which is correct, because its failure fails the row that is running (`:10-11`).
+- **Concept introduced, an ambient execution-path flag over `AsyncLocal<T>`.** `AsyncLocal<T>` stores a value in the `ExecutionContext`, so it flows into every `await` continuation and child task started from the flow that set it, and a change made inside an async method does not leak back out to the caller's context. The class doc names this as the same mechanism `QueryTagScope` uses (`:8-9`). `[Rubric §29, Reliability and Resilience]` assesses whether failures are surfaced to the mechanism that can recover from them: the case this exists for is an anonymous HTTP endpoint that must answer the same whatever the address (anti-enumeration), while the same command, run from the durable queue, must report a transient failure so the row is retried instead of acknowledged (`:14-16`). `[Rubric §2, Design Patterns]`: the alternative would be a second command type or a payload flag; an ambient context keeps one command and one handler and lets only the execution path differ. The doc also states the inheritance rule on purpose: a command dispatched inline from inside a running internal command inherits the marker, which is correct, because its failure fails the row that is running (`:10-11`).
 
 - **Walkthrough**
-  - `Active` (`:23`): the private `static readonly AsyncLocal<bool>`, `false` by default.
-  - `IsActive` (`:30`): reads `Active.Value`. It is `false` for a request, a background service, or a test that dispatches a handler directly (`:25-29`).
-  - `Begin()` (`:38-43`): captures the current value, sets `Active.Value = true`, and returns the preallocated [`Scope`](#scope) that restores what it captured: `NestedScope` when the flag was already on, `OutermostScope` otherwise (`:42`, fields at `:45`, `:47`). Restoring the previous value rather than writing `false` is what lets nested scopes unwind correctly (`:33-35`).
+  - `Active` (`:24`): the private `static readonly AsyncLocal<bool>`, `false` by default.
+  - `IsActive` (`:31`): reads `Active.Value`. It is `false` for a request, a background service, or a test that dispatches a handler directly (`:26-30`).
+  - `Begin()` (`:39-44`): captures the current value, sets `Active.Value = true`, and returns the preallocated [`Scope`](#scope) that restores what it captured: `NestedScope` when the flag was already on, `OutermostScope` otherwise (`:43`, fields at `:46`, `:48`). Restoring the previous value rather than writing `false` is what lets nested scopes unwind correctly (`:34-36`).
 
 - **Why it's built this way**: the doc says the processor opens the scope and "nothing else should" (`:9-10`), so the flag means exactly one thing. Two shared handle instances make the per-dispatch cost a field read and two writes. [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html) is the decision record for the durable queue the marker belongs to.
 
-- **Where it's used**: opened by [`InternalCommandProcessor`](group-07-persistence-ef-core.md#internalcommandprocessor) with `using var execution = InternalCommandExecution.Begin();` immediately before it dispatches a row (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:543`). Read by [`SendEmailConfirmationHandlerBase<TUser, TCommand>`](#sendemailconfirmationhandlerbasetuser-tcommand) to choose its path: with the flag set it runs the send, otherwise it only schedules the command and answers success (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/SendEmailConfirmationHandlerBase.cs:85-87`). On that durable path a throttle refusal returns its failure (`:132-139`) and a send failure propagates with no catch, so the row is retried (`:141-146`). Covered by `InternalCommandProcessorTests` and `EmailConfirmationHandlerBaseTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs`, `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/EmailConfirmationHandlerBaseTests.cs`).
+- **Where it's used**: opened by [`InternalCommandProcessor`](group-07-persistence-ef-core.md#internalcommandprocessor) with `using var execution = InternalCommandExecution.Begin();` immediately before it dispatches a row (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:543`). Read by [`SendEmailConfirmationHandlerBase<TUser, TCommand>`](#sendemailconfirmationhandlerbasetuser-tcommand) to choose its path: with the flag set it runs the send, otherwise it only schedules the command and answers success unless the scheduling itself fails (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/EmailConfirmation/SendEmailConfirmationHandlerBase.cs:85-87`, schedule path at `:91-101`); `ForgotPasswordHandlerBase` (`ForgotPasswordHandlerBase.cs:86`) and `SendSignInLinkHandlerBase` (`SendSignInLinkHandlerBase.cs:90`) read it the same way. On `SendEmailConfirmationHandlerBase`'s durable path a throttle refusal returns its failure (`SendEmailConfirmationHandlerBase.cs:132-139`) and a send failure propagates with no catch, so the row is retried (`:141-146`). Covered by `InternalCommandProcessorTests` and `EmailConfirmationHandlerBaseTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandProcessorTests.cs`, `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/EmailConfirmationHandlerBaseTests.cs`).
 
-- **Caveats / not-in-source**: nothing enforces "only the processor calls `Begin()`": the method is `public`, and the restriction is a documented convention (`:9-10`).
+- **Caveats / not-in-source**: nothing enforces "only the processor calls `Begin()`": the method is `public`, and the restriction is a documented convention (`InternalCommandExecution.cs:9-10`).
 
 ---
 
@@ -1720,7 +1832,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: [`IModule`](#imodule) (Level 1), [`IModuleSeeder`](#imoduleseeder) (Level 0), [`ApplicationSettings`](#applicationsettings) (Level 0), [`ModulesSettings`](#modulessettings) (Level 1). Externals: `IServiceCollection` / `IConfigurationBuilder`, `Microsoft.Extensions.Logging` (source-generated `[LoggerMessage]` methods, `NullLogger<T>`), `System.Diagnostics.Stopwatch`, `System.Reflection`.
 
-- **Concept introduced, Kahn's topological sort for DI registration ordering.** `[Rubric §2, Design Patterns]` assesses use of the right algorithm for the problem: ordering items so each appears after everything it depends on is textbook topological sort, and `TopologicalSort` (`ModuleLoader.cs:249`) implements the BFS-based Kahn variant. `[Rubric §7, Microservices Readiness]`: the loader is what makes partial enablement (one module per service host) work at all. `[Rubric §15, Best Practices & Code Quality]`: modules name their dependencies as strings and the loader resolves and sorts them at startup, so adding a module is purely additive, with no central registration list to edit. `[Rubric §13, Observability and Operability]`: eight `[LoggerMessage]` partial methods (`:301-323`) give allocation-free structured diagnostics of which modules loaded, in what order, with which satisfied or unsatisfied dependencies, how long each `Register` took, which seeder names no discovered module (at `Warning`, `:316-317`), and which assemblies failed to scan or loaded only partially (those two at `Error`, `:319-323`).
+- **Concept introduced, Kahn's topological sort for DI registration ordering.** `[Rubric §2, Design Patterns]` assesses use of the right algorithm for the problem: ordering items so each appears after everything it depends on is textbook topological sort, and `TopologicalSort` (`ModuleLoader.cs:249`) implements the BFS-based Kahn variant. `[Rubric §7, Microservices Readiness]`: the loader is what makes partial enablement (one module per service host) work at all. `[Rubric §15, Best Practices & Code Quality]`: modules name their dependencies as strings and the loader resolves and sorts them at startup, so adding a module means adding its assembly to the host's scan list (`:46-50`), with no registration order to maintain. `[Rubric §13, Observability and Operability]`: eight `[LoggerMessage]` partial methods (`:301-323`) give allocation-free structured diagnostics of which modules loaded, in what order, with which satisfied or unsatisfied dependencies, how long each `Register` took, which seeder names no discovered module (at `Warning`, `:316-317`), and which assemblies failed to scan or loaded only partially (those two at `Error`, `:319-323`).
 
 - **Walkthrough**
   - **State** (`ModuleLoader.cs:18-20`): three private lists, `_enabledModules`, `_seeders`, `_disabledModuleNames`, the first and third surfaced as the read-only `EnabledModules` (`:23`) and `DisabledModuleNames` (`:26`) properties. The loader holds no other state: a disabled module leaves only its name behind, and the loader keeps no copy of the settings it was given. `Logger` (`:32`) is an `init`-only `ILogger<ModuleLoader>` defaulting to `NullLogger<ModuleLoader>.Instance`, so the loader runs silently unless a host supplies one.
@@ -1733,11 +1845,11 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - **`SeedAllAsync`** (`:233`): awaits each collected seeder's `SeedAsync` in registration (that is, topological) order, with `ConfigureAwait(false)` (`:235-238`).
   - **`TopologicalSort`** (`:249`): builds `modulesByName`, `inDegree`, and a reverse-adjacency `dependents` map, all `OrdinalIgnoreCase` (`:251-257`); while building the graph it **ignores dependencies on modules that were not discovered** (`:264-265`), deferring those to registration-time validation. It seeds a `Queue<string>` with the zero-in-degree modules (`:273-274`) and drains it, decrementing each dependent's in-degree and enqueuing at zero (`:277-288`). If fewer modules were emitted than exist, the remainder form a cycle, and it throws `InvalidOperationException` naming them (`:291-296`).
 
-- **Why it's built this way**: convention over configuration. Discovery plus sort means no manual ordering and no module-registration list to keep in sync, which is the decision recorded in [ADR-059](https://ivanball.github.io/docs/adr/059-module-contract-and-composition.html). A disabled module is represented by **absence**: the loader registers nothing on its behalf, so whatever an enabled module still needs from it is an explicit host registration (typically a remote client) rather than a silent in-process stand-in. Making the assembly list an explicit parameter rather than an ambient scan trades one line at the host for deterministic discovery.
+- **Why it's built this way**: convention over configuration. Discovery plus sort means no manual ordering, and the host's only list is the assemblies to scan, which is the decision recorded in [ADR-059](https://ivanball.github.io/docs/adr/059-module-contract-and-composition.html). A disabled module is represented by **absence**: the loader registers nothing on its behalf, so whatever an enabled module still needs from it is an explicit host registration (typically a remote client) rather than a silent in-process stand-in. Making the assembly list an explicit parameter rather than an ambient scan trades one line at the host for deterministic discovery.
 
-- **Where it's used**: constructed by [`ModuleHostExtensions.AddModuleHost`](group-12-api-hosting-mapping.md#modulehostextensions), which attaches a logger when the host supplies one and registers the loader as a singleton (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs:75-79`), then hands it back on a [`ModuleHostContext`](group-12-api-hosting-mapping.md#modulehostcontext) whose `RegisterModules` step is the actual `DiscoverAndRegister` call (`ModuleHostContext.cs:69-81`); that step then fails start-up when modules were discovered and every one of them is disabled, reading the loader's `EnabledModules` and `DisabledModuleNames` (`ModuleHostContext.cs:87-100`). Every ADC and Store service registers that step inside its application pipeline, for example ADC Conference (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:365`, comment at `:321`) and Store Catalog (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:112`, inside the `ConfigurePipeline` callback at `:107`). The MMCA.Helpdesk monolith takes the same path: it calls `AddModuleHost` with a console logger, naming `typeof(TicketsModule).Assembly` as the one assembly to scan (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:26-30`), and registers `moduleHost.RegisterModules` in its pipeline (`:143`). Seeding runs later, from [`DatabaseInitializationExtensions`](group-12-api-hosting-mapping.md#databaseinitializationextensions) (`DatabaseInitializationExtensions.cs:138`).
+- **Where it's used**: constructed by [`ModuleHostExtensions.AddModuleHost`](group-12-api-hosting-mapping.md#modulehostextensions), which attaches a logger when the host supplies one and registers the loader as a singleton (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs:75-79`), then hands it back on a [`ModuleHostContext`](group-12-api-hosting-mapping.md#modulehostcontext) whose `RegisterModules` step is the actual `DiscoverAndRegister` call (`ModuleHostContext.cs:69-81`); that step then fails start-up when modules were discovered and every one of them is disabled, reading the loader's `EnabledModules` and `DisabledModuleNames` (`ModuleHostContext.cs:87-100`). Every ADC and Store service registers that step inside its application pipeline, for example ADC Conference (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:365`, comment at `:325`) and Store Catalog (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:112`, inside the `ConfigurePipeline` callback at `:107`). The MMCA.Helpdesk monolith takes the same path: it calls `AddModuleHost` with a console logger, naming `typeof(TicketsModule).Assembly` as the one assembly to scan (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:41-46`), and registers `moduleHost.RegisterModules` in its pipeline (`:158`). Seeding runs later, from [`DatabaseInitializationExtensions`](group-12-api-hosting-mapping.md#databaseinitializationextensions) (`DatabaseInitializationExtensions.cs:138`).
 
-- **Caveats / not-in-source**: nothing in the loader checks, after the container is built, that a dependency declared in `RemoteDependencies` was actually re-wired by the host. `ValidateModuleDependencies` trusts the declaration (`:186-188`), so a typo in a `RemoteDependencies` entry or a forgotten typed gRPC client surfaces at the first request that resolves the dependency (as a DI resolution failure, since the loader registered nothing in its place), not at startup.
+- **Caveats / not-in-source**: nothing in the loader checks, after the container is built, that a dependency declared in `RemoteDependencies` was actually re-wired by the host. `ValidateModuleDependencies` trusts the declaration (`ModuleLoader.cs:186-188`), so a forgotten typed gRPC client surfaces at the first request that resolves the dependency (as a DI resolution failure, since the loader registered nothing in its place), not at startup.
 
 ---
 
@@ -1750,7 +1862,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Concept introduced, deferred execution without leaving the CQRS pipeline.** `[Rubric §29, Reliability and Resilience]` assesses whether background work survives a process restart: an `IInternalCommand` scheduled through `IInternalCommandScheduler.ScheduleAsync` is durable, a row in the `InternalCommands` table, not an in-memory timer, so a host crash between scheduling and execution loses nothing. `[Rubric §6, CQRS and Event-Driven]`: because the interface only narrows `ICommand<Result>`, the framework does not need a second handler abstraction or a second decorator pipeline for deferred work; `InternalCommandProcessor` resolves and invokes `ICommandHandler<TCommand, Result>` exactly as the synchronous path does, so feature gating, authorization, validation, timeout and transaction all still apply.
 
-- **Walkthrough**: a single-line marker, `public interface IInternalCommand : ICommand<Result>;` (`:38`), with no members of its own. The result type is fixed to plain `Result` (no payload), which the type's own doc explains is deliberate: a deferred command runs with nobody waiting synchronously for a return value, so there is nothing to hand a caller.
+- **Walkthrough**: a single-line marker, `public interface IInternalCommand : ICommand<Result>;` (`:39`), with no members of its own. The result type is fixed to plain `Result` (no payload): a deferred command runs with nobody waiting synchronously for a return value, so there is nothing to hand a caller. What the type's own doc does call deliberate is the absence of a second handler contract, so every decorator applies to a deferred execution exactly as it does to an inline one (`:12-16`).
 
 - **Why it's built this way**: narrowing rather than introducing a parallel handler contract keeps a command implementer's mental model single: "is this command run now or later" is a scheduling decision, not a different kind of command.
 
@@ -1772,7 +1884,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Walkthrough**: four methods, all `Task<Result<T>>` and all taking an optional `dataSource` filter (`null` means every source this host owns).
   - `CountPendingAsync(string? dataSource, CancellationToken)` (`:28`): counts rows not yet processed and not dead-lettered, including rows whose scheduled instant is still in the future, because that is backlog the host has already accepted (`:20-23`).
   - `ListDeadLettersAsync(string? dataSource, int skip, int take, CancellationToken)` (`:46-50`): a paged, oldest-first list of [`InternalCommandDeadLetter`](#internalcommanddeadletter) rows. A row is dead-lettered either because its attempts were exhausted or because the processor could not resolve its type, payload or handler; either way it never completed (`:31-33`). `skip` is bounded to 0 through 10,000 and a larger offset is a validation failure, because each source returns up to `skip + take` rows for the in-memory merge (`:39-42`); the implementation enforces it with `MaxSkip = 10_000` and an `InternalCommands.InvalidSkip` validation error (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandAdministration.cs:50-53`, check at `:94`).
-  - `RequeueAsync(string? dataSource, IReadOnlyCollection<Guid>? ids, CancellationToken)` (`:67-70`): resets attempts to zero and clears the dead-letter stamp and claim lease so the next poll cycle picks the row back up, deliberately **keeping** `LastError` (the doc's own reasoning: the failure reason is the first thing anyone asks after a requeue) and leaving the scheduled instant untouched so a requeued row is immediately due. `ids` null or empty requeues every dead letter in the selected scope.
+  - `RequeueAsync(string? dataSource, IReadOnlyCollection<Guid>? ids, CancellationToken)` (`IInternalCommandAdministration.cs:67-70`): resets attempts to zero and clears the dead-letter stamp and claim lease so the next poll cycle picks the row back up, deliberately **keeping** `LastError` (the doc's own reasoning: the failure reason is the first thing anyone asks after a requeue) and leaving the scheduled instant untouched so a requeued row is immediately due. `ids` null or empty requeues every dead letter in the selected scope.
   - `PurgeProcessedAsync(string? dataSource, TimeSpan olderThan, CancellationToken)` (`:84-87`): deletes completed rows older than the threshold; pending and dead-lettered rows are never touched by this call, only rows carrying a completion stamp. `TimeSpan.Zero` purges every completed row (`:78-81`).
 
 - **Why it's built this way**: every method takes an explicit `dataSource` filter rather than assuming one database, consistent with the framework's database-per-module model, so an administration surface mounted on a multi-source host can scope an operation to one source or run it across all of them with the same call.
@@ -1811,13 +1923,13 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Concept introduced, a compensating callback on terminal failure.** `[Rubric §29, Reliability and Resilience]` assesses whether a retrying queue leaves the system in a known state once it gives up: without a hook, an aggregate whose follow-up work dead-letters stays in its in-flight state with nobody told. The callback closes that gap, and the doc pins its semantics (`:10-33`): it runs **once**, after the dead-letter stamp is written under this replica's claim, only for a row whose payload still deserializes as `TCommand`; it runs in a fresh DI scope with the scheduling user, tenant and correlation id restored, but **not** through the command pipeline and **not** in the dead-letter stamp's transaction (`:12-17`). It is **best-effort**: an exception is logged and swallowed and never retried, so a callback must be idempotent and cheap and must not schedule more internal commands to make up for the abandoned one (`:20-22`). `[Rubric §1, SOLID]` (OCP): a feature adds its compensation by registering one more implementation, and the processor needs no change.
 
-- **Walkthrough**: one member, `Task HandleAsync(TCommand command, InternalCommandDeadLetterNotice notice, CancellationToken cancellationToken = default)` (`:42`), where `command` is the abandoned command deserialized from its row and `notice` says why and after how many attempts (`:38-39`); the token is cancelled on host shutdown (`:40`). `TCommand` is `in` (contravariant), so a handler written for a base command type can serve a derived one. Registration is `AddScoped<IInternalCommandDeadLetterHandler<MyCommand>, MyHandler>()`, and every registration for the command type runs; one that throws does not stop the others (`:30-31`). Requeuing the row through [`IInternalCommandAdministration`](#iinternalcommandadministration)`.RequeueAsync` runs the command again and does **not** undo what the callback recorded: a command whose handler can finish the work after a requeue decides itself whether to restore the earlier state (`:25-27`).
+- **Walkthrough**: one member, `Task HandleAsync(TCommand command, InternalCommandDeadLetterNotice notice, CancellationToken cancellationToken = default)` (`:42`), where `command` is the abandoned command deserialized from its row and `notice` says why and after how many attempts (`:38-39`); the token is cancelled on host shutdown (`:40`). `TCommand` is declared `in` (contravariant), but the dispatcher resolves the handler service closed over the command's exact runtime type (`InternalCommandDispatcher.cs:84-88`, `:100`), so a handler is registered per concrete command type. Registration is `AddScoped<IInternalCommandDeadLetterHandler<MyCommand>, MyHandler>()`, and every registration for the command type runs; one that throws does not stop the others (`IInternalCommandDeadLetterHandler.cs:30-31`). Requeuing the row through [`IInternalCommandAdministration`](#iinternalcommandadministration)`.RequeueAsync` runs the command again and does **not** undo what the callback recorded: a command whose handler can finish the work after a requeue decides itself whether to restore the earlier state (`:25-27`).
 
-- **Why it's built this way**: the processor side matches the contract. `DeadLetterAsync` notifies only when the stamp succeeded and a typed command exists (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:656-660`); `NotifyDeadLetterAsync` opens a new scope, restores the row's origin through [`AmbientOrigin`](#ambientorigin), and catches and logs any non-cancellation failure as `LogDeadLetterCallbackFailed` under a scoped `CA1031` suppression (`:681-713`). [`InternalCommandDispatcher`](group-07-persistence-ef-core.md#internalcommanddispatcher) resolves `GetServices<IInternalCommandDeadLetterHandler<TCommand>>()` through a per-type cached generic delegate, runs each handler even when an earlier one throws, and rethrows the collected failures together as one `AggregateException` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandDispatcher.cs:78-90`, loop at `:98-114`, rethrow at `:116-119`), which the processor then logs. [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html) is the decision record for the queue.
+- **Why it's built this way**: the processor side matches the contract. `DeadLetterAsync` notifies only when the stamp succeeded and a typed command exists (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:656-660`); `NotifyDeadLetterAsync` opens a new scope, restores the row's origin through [`AmbientOrigin`](#ambientorigin), and catches and logs any non-cancellation failure as `LogDeadLetterCallbackFailed` under a scoped `CA1031` suppression (`:681-713`). [`InternalCommandDispatcher`](group-07-persistence-ef-core.md#internalcommanddispatcher) resolves `GetServices<IInternalCommandDeadLetterHandler<TCommand>>()` through a per-type cached generic delegate, runs each handler even when an earlier one throws, and rethrows the collected failures together as one `AggregateException` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandDispatcher.cs:78-90`, loop at `:100-116`, rethrow at `:118-121`), which the processor then logs. [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html) is the decision record for the queue.
 
 - **Where it's used**: the one shipped implementation is [`DeliverPushNotificationPageDeadLetterHandler`](group-10-notifications.md#deliverpushnotificationpagedeadletterhandler) (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageDeadLetterHandler.cs:28-31`), which marks a [`PushNotification`](group-10-notifications.md#pushnotification) failed when one of its delivery pages is dead-lettered, skipping a deleted or already failed notification so it stays idempotent (`:42-53`). It is registered with `TryAddEnumerable` for [`DeliverPushNotificationPageInternalCommand`](group-10-notifications.md#deliverpushnotificationpageinternalcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/DependencyInjection.cs:91-94`). Covered by `InternalCommandDeadLetterCallbackTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandDeadLetterCallbackTests.cs`) and `NotificationDependencyInjectionTests`.
 
-- **Caveats / not-in-source**: a row dead-lettered because its type or payload cannot be read gets no callback at all (`:12-14`), so a feature cannot rely on this hook alone to observe every abandoned command of its type; the dead-letter metric and [`IInternalCommandAdministration`](#iinternalcommandadministration)`.ListDeadLettersAsync` still see those rows.
+- **Caveats / not-in-source**: a row dead-lettered because its type or payload cannot be read gets no callback at all (`IInternalCommandDeadLetterHandler.cs:12-14`), so a feature cannot rely on this hook alone to observe every abandoned command of its type; the dead-letter metric and [`IInternalCommandAdministration`](#iinternalcommandadministration)`.ListDeadLettersAsync` still see those rows.
 
 ---
 
@@ -1831,7 +1943,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Concept introduced, transaction-aware durable scheduling.** `[Rubric §29, Reliability and Resilience]`: scheduling a command is not fire-and-forget the way an in-memory `Task.Delay` would be, it is a database write that must be atomic with whatever aggregate change triggered it. The XML remarks on `ScheduleAsync` (`:40-49`) state the rule explicitly: with a transaction active on the target data source the row is only enrolled, and the caller's next save writes it; when no save follows (a command scheduled after the handler's last save), the transactional pipeline saves it just before the commit, so it still commits with the aggregate change. That pipeline refuses to commit any *other* change left unsaved, so a handler cannot lean on it to save its own work (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/TransactionalCommandDecorator.cs:16`). With no transaction active the row is saved immediately, which flushes anything else pending on that context exactly as the unit of work's own save would. `[Rubric §6, CQRS and Event-Driven]`: scheduling inside an `ITransactional` command, or right after the caller's own save, is how a scheduled command and the state change that caused it commit or roll back together.
 
 - **Walkthrough**: two overloads, both returning `Task<Result<Guid>>` where the `Guid` is the scheduled row's id, the same id `IInternalCommandAdministration` later operates on.
-  - `ScheduleAsync(IInternalCommand command, DateTimeOffset? runAt = null, CancellationToken cancellationToken = default)` (`:51-54`): `runAt` is the earliest instant the command may run, converted to UTC; `null` or already-past means "as soon as the processor next polls". The processor never runs a row before this instant but makes no promise about how quickly after it a busy queue gets there.
+  - `ScheduleAsync(IInternalCommand command, DateTimeOffset? runAt = null, CancellationToken cancellationToken = default)` (`IInternalCommandScheduler.cs:51-54`): `runAt` is the earliest instant the command may run, converted to UTC; `null` or already-past means "as soon as the processor next polls". The processor never runs a row before this instant but makes no promise about how quickly after it a busy queue gets there.
   - `ScheduleAsync(IInternalCommand command, TimeSpan delay, CancellationToken cancellationToken = default)` (`:72-75`): schedules after `delay` has elapsed; a delay of zero or less also means "as soon as possible". It delegates to the `runAt` overload, so its failures and throws are the same (`:67-70`).
   - The `runAt` overload's return doc draws the line between a failure and a throw (`:33-39`): it returns a failure only when the command is null or System.Text.Json rejects the payload type as unsupported. A reference cycle in the payload and a save that fails to write the row both **throw** rather than returning a failure.
   - Both `command` parameter docs (`:22-26`, `:60-64`) require a payload that round-trips through JSON **and holds no reference cycle**. A cycle, in practice an entity graph placed on the payload, throws a `JsonException` instead of returning a failure, because the doc classes it as a modelling error rather than a runtime condition. The instruction is to carry identifiers, not entities.
@@ -1839,7 +1951,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Why it's built this way**: two overloads rather than one nullable-`DateTimeOffset` parameter give the common "run in N minutes" case a `TimeSpan` call site without the caller doing `DateTimeOffset.UtcNow.Add(...)` arithmetic itself, while the absolute-instant overload covers "run at this specific time".
 
-- **Where it's used**: called wherever a host wants to defer a command, for example ADC's `AuthController` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/AuthController.cs`), `DeleteUserHandler`, `RemoveUserAvatarHandler`, `SetUserAvatarHandler`, `SendSignInLinkHandler`, `SendEmailConfirmationHandler`, `ForgotPasswordHandler` (all under `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/`), Engagement's `StartTicketRosterImportHandler` and `ExpireTicketRosterImportHandler` (under `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Tickets/UseCases/`), and Conference's `DeleteEventHandler`, `DeleteSessionAssetHandler`, `UploadSessionAssetHandler`, `DeleteSessionHandler` (under `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/`). ADC's `SessionSelectionController` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs`) also takes it. Implemented by `InternalCommandScheduler` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandScheduler.cs`) and registered with `TryAddScoped` in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:170`. Referenced by [ADR-024](https://ivanball.github.io/docs/adr/024-push-notifications.html), [ADR-054](https://ivanball.github.io/docs/adr/054-saga-compensation-and-reconciliation.html), [ADR-086](https://ivanball.github.io/docs/adr/086-process-manager-deferred.html), [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html) (the decision record for the internal-command queue itself) and [ADR-121](https://ivanball.github.io/docs/adr/121-ephemeral-in-process-work-queue.html).
+- **Where it's used**: called wherever a host wants to defer a command, for example ADC's `AuthController` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/AuthController.cs`), `DeleteUserHandler`, `RemoveUserAvatarHandler`, `SetUserAvatarHandler`, `SendSignInLinkHandler`, `SendEmailConfirmationHandler`, `ForgotPasswordHandler` (all under `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/`), Identity's `AuthenticationService` and `TicketHolderInvitedHandler` (under `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/`), Engagement's `StartTicketRosterImportHandler` and `ExpireTicketRosterImportHandler` (under `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/Tickets/UseCases/`), and Conference's `DeleteEventHandler`, `DeleteSessionAssetHandler`, `UploadSessionAssetHandler`, `DeleteSessionHandler` (under `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/`). ADC's `SessionSelectionController` (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs`) also takes it. Implemented by `InternalCommandScheduler` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandScheduler.cs`) and registered with `TryAddScoped` in `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:170`. Referenced by [ADR-024](https://ivanball.github.io/docs/adr/024-push-notifications.html), [ADR-054](https://ivanball.github.io/docs/adr/054-saga-compensation-and-reconciliation.html), [ADR-086](https://ivanball.github.io/docs/adr/086-process-manager-deferred.html), [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html) (the decision record for the internal-command queue itself) and [ADR-121](https://ivanball.github.io/docs/adr/121-ephemeral-in-process-work-queue.html).
 
 - **Caveats / not-in-source**: the doc's transaction-aware persistence rule is stated in the interface's own XML remarks, not enforced by a compile-time type; a caller that intends transactional enrollment but is not actually inside an `ITransactional` command silently gets the immediate-save behavior instead.
 
@@ -1852,9 +1964,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: [`IDeleteBlobInternalCommand`](#ideleteblobinternalcommand) (Level 4, the `TCommand` constraint), [`ICommandHandler<TCommand, Result>`](group-05-cqrs-pipeline.md#icommandhandlerin-tcommand-tresult) (the contract it implements), [`IFileStorageService`](group-07-persistence-ef-core.md#ifilestorageservice) (constructor dependency, `DeleteAsync`) and [`ErrorType`](group-01-result-error-handling.md#errortype) (`NotFound`, tested against the failure result). Externally, `Microsoft.Extensions.Logging` for its three source-generated `[LoggerMessage]` methods.
 
-- **Concept introduced, a base class that turns "not found" into a non-failure.** `[Rubric §29, Reliability and Resilience]` assesses whether a retryable job queue treats an already-completed side effect as success rather than as a reason to retry forever: a blob deleted by an earlier, since-crashed attempt (or removed out of band) must not keep the internal command dead-lettering. `HandleAsync` (`DeleteBlobInternalCommandHandlerBase.cs:41-65`) checks `result.Errors.Any(e => e.Type == ErrorType.NotFound)` (`:53`) and returns `Result.Success()` in that case (`:56`) instead of propagating the storage failure. `[Rubric §15, Best Practices & Code Quality]`: the class is `abstract partial`, generic over `TCommand`, and provides one override point, `protected virtual string BlobKind => "Blob";` (`:38`), so a concrete handler needs only a class declaration and, optionally, a friendlier log label; `DeleteSessionAssetBlobInternalCommandHandler` and `DeleteAvatarBlobInternalCommandHandler` both derive from it with no additional logic of their own.
+- **Concept introduced, a base class that turns "not found" into a non-failure.** `[Rubric §29, Reliability and Resilience]` assesses whether a retryable job queue treats an already-completed side effect as success rather than as a reason to retry forever: a blob deleted by an earlier, since-crashed attempt (or removed out of band) must not keep the internal command dead-lettering. `HandleAsync` (`DeleteBlobInternalCommandHandlerBase.cs:41-65`) checks `result.Errors.Any(e => e.Type == ErrorType.NotFound)` (`:53`) and returns `Result.Success()` in that case (`:56`) instead of propagating the storage failure. `[Rubric §15, Best Practices & Code Quality]`: the class is `abstract partial`, generic over `TCommand`, and provides one override point, `protected virtual string BlobKind => "Blob";` (`:38`), so a concrete handler needs only a class declaration and, optionally, a friendlier log label; `DeleteSessionAssetBlobInternalCommandHandler` and `DeleteAvatarBlobInternalCommandHandler` both derive from it with no logic of their own beyond a `BlobKind` override (`DeleteSessionAssetBlobInternalCommandHandler.cs:23`, `DeleteAvatarBlobInternalCommandHandler.cs:23`).
 
-- **Walkthrough**: a primary-constructor class taking `IFileStorageService fileStorage` and `ILogger logger` (`:49-51`), constrained `where TCommand : IDeleteBlobInternalCommand` (`:53`). `HandleAsync(TCommand command, CancellationToken cancellationToken = default)` (`:62`) null-guards the command (`:64`), calls `fileStorage.DeleteAsync(command.BlobName, cancellationToken)` (`:66`), and branches three ways: success logs `LogBlobDeleted` and returns the successful `result` (`:68-72`); a `NotFound` error logs `LogBlobAlreadyGone` and returns `Result.Success()` (`:74-78`); any other error logs `LogBlobDeleteFailed` with the first error's message (or `"Unknown error"` if the error list is empty, `:84`) and returns the original failed `result` (`:80-85`). The three `[LoggerMessage]` partial methods (`:88-95`) are `Information`, `Information`, and `Warning` respectively, each interpolating `BlobKind` and `BlobName` so the log line reads naturally for whichever concrete command is running.
+- **Walkthrough**: a primary-constructor class taking `IFileStorageService fileStorage` and `ILogger logger` (`DeleteBlobInternalCommandHandlerBase.cs:28-30`), constrained `where TCommand : IDeleteBlobInternalCommand` (`:32`). `HandleAsync(TCommand command, CancellationToken cancellationToken = default)` (`:41`) null-guards the command (`:43`), calls `fileStorage.DeleteAsync(command.BlobName, cancellationToken)` (`:45`), and branches three ways: success logs `LogBlobDeleted` and returns the successful `result` (`:47-51`); a `NotFound` error logs `LogBlobAlreadyGone` and returns `Result.Success()` (`:53-57`); any other error logs `LogBlobDeleteFailed` with the first error's message (or `"Unknown error"` if the error list is empty, `:63`) and returns the original failed `result` (`:59-64`). The three `[LoggerMessage]` partial methods (`:67-74`) are `Information`, `Information`, and `Warning` respectively, each interpolating `BlobKind` and `BlobName` so the log line reads naturally for whichever concrete command is running.
 
 - **Why it's built this way**: factoring the delete-then-tolerate-not-found logic into a shared abstract base means every blob-owning feature gets the same retry-safety guarantee without re-deriving it, and the single `BlobKind` override point is enough for each concrete handler to produce its own readable log lines without overriding `HandleAsync` itself.
 
@@ -1875,7 +1987,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Walkthrough**: each member maps to one branch of `ProveAccountAsync`: `NoPassword` when `TUser` is not an `IAuthUser` or `PasswordCredential.IsStored` is false (`:200-203`); `SignedInAsAccount` when the request principal's user id equals the account's (`:205-208`); `CurrentPassword` when the supplied current password verifies (`:210-213`, `:247-249`); `NewPassword` when a new password is supplied and `TUser` implements `IPasswordChangeableUser` (`:215-220`). In `CompleteAsync`, `NewPassword` routes to the account claim instead of a plain `user.ConfirmEmail()` (`:168-170`), and `CurrentPassword` or `NewPassword` clears the failed-attempt counter after the save (`:179-182`). The value is also the `{Proof}` placeholder of the `EmailConfirmedWithProof` success log (`:184`, `:312-313`), so the audit line names which proof completed the confirmation.
 
-- **Why it's built this way**: every method that produces or reads it is `private`, so the proof decision is not part of the base class's extension surface: a subclass can neither see the enum nor override how an account is proved.
+- **Why it's built this way**: every method that produces or branches on it is `private` (the public `HandleAsync` only passes it from `ProveAccountAsync` to `CompleteAsync`, `ConfirmEmailHandlerBase.cs:140-143`), so the proof decision is not part of the base class's extension surface: a subclass can neither see the enum nor override how an account is proved.
 
 - **Where it's used**: only inside `ConfirmEmailHandlerBase.cs`. Each member is exercised by `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/UseCases/EmailConfirmation/ConfirmEmailAccountProofTests.cs` (for example `:127`, `:193`, `:249`, `:276`).
 
@@ -1892,7 +2004,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Walkthrough**: a single interface with a single get-only property (`IUserScopedRequest.cs:11`). There is no base interface and no default member, so implementing it is free for a `record` that already has a `UserId` positional parameter.
 
-- **Where it's used**: extended by [`IUserOwnedRequest`](#iuserownedrequest) and [`IUserScopedCommand<out TRequest>`](#iuserscopedcommandout-trequest), both Level 1 in this chapter. Implemented directly by the one shared query record in the framework, [`GetUserPreferencesQuery`](#getuserpreferencesquery) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/GetPreferences/GetUserPreferencesQuery.cs:5`), which is the only implementer inside MMCA.Common.
+- **Where it's used**: extended by [`IUserOwnedRequest`](#iuserownedrequest) and [`IUserScopedCommand<out TRequest>`](#iuserscopedcommandout-trequest), both Level 1 in this chapter. Implemented directly by the one shared query record in the framework, [`GetUserPreferencesQuery`](#getuserpreferencesquery) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/GetPreferences/GetUserPreferencesQuery.cs:5`), which is the only implementer inside MMCA.Common. It is also the constraint on `BeginTwoFactorEnrollmentHandlerBase` (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/TwoFactor/BeginTwoFactorEnrollmentHandlerBase.cs:46`) and on the begin-enrollment command of `TwoFactorControllerBase` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/TwoFactor/TwoFactorControllerBase.cs:66`), and the query cache keys a query implementing it per target user unless the query also implements `ISharedQueryCache` (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/UserCacheKey.cs:39`).
 
 ---
 
@@ -1903,13 +2015,13 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: nothing first-party. `System.ComponentModel.DataAnnotations` for one `[Range]` attribute (`ApplicationSettings.cs:1`, `:32`), and the options binder at the composition root. That purity is why it sits at Level 0 despite being reachable from nearly every layer.
 
-- **Concept introduced, options-pattern settings classes.** `[Rubric §17, DevOps & Deployment]` assesses whether configuration is centralised and typed rather than read as magic-string keys scattered through the codebase. Every settings class in the framework follows the same three-part shape, and this is the simplest exemplar of it: a `public static readonly string SectionName` naming the configuration section (`ApplicationSettings.cs:11`) so no registration site spells the section out, `init`-only properties so the object is immutable once the binder has filled it, and defaults declared inline beside the property. Consumers take `IOptions<ApplicationSettings>` from the container or receive the bound instance by value; nothing injects `IConfiguration` to read these values. `[Rubric §8, Data Architecture]` shows up in the last knob: `"Migrate"`, the default, applies pending EF Core migrations at startup in every environment, production included, and is multi-replica safe because replicas serialize on EF's migrations lock under a raised command timeout; `"None"` is the posture for a deployment that applies migrations out of band, and it validates and **fails startup** when the schema is behind rather than migrating it (`:35-45`). `[Rubric §12, Performance and Scalability]` is why the two ceiling knobs exist at all: both stop one caller from turning a single request into a full-table scan.
+- **Concept introduced, options-pattern settings classes.** `[Rubric §17, DevOps & Deployment]` assesses whether configuration is centralised and typed rather than read as magic-string keys scattered through the codebase. The framework's settings classes follow one three-part shape, and this is the simplest exemplar of it: a static `SectionName` naming the configuration section (here a `public static readonly string`, `ApplicationSettings.cs:11`; many others declare a `public const string`, for example `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/EmailConfirmation/EmailConfirmationSettings.cs:13`) so no registration site spells the section out, `init`-only properties so the object is immutable once the binder has filled it, and defaults declared inline beside the property. Consumers take `IOptions<ApplicationSettings>` from the container or receive the bound instance by value; nothing injects `IConfiguration` to read these values. `[Rubric §8, Data Architecture]` shows up in the last knob: `"Migrate"`, the default, applies pending EF Core migrations at startup in every environment, production included, and is multi-replica safe because replicas serialize on EF's migrations lock under a raised command timeout; `"None"` is the posture for a deployment that applies migrations out of band, and it validates and **fails startup** when the schema is behind rather than migrating it (`:35-45`). `[Rubric §12, Performance and Scalability]` is why the two ceiling knobs exist at all: both stop one caller from turning a single request into a full-table scan.
 
 - **Walkthrough**: `SectionName = "ApplicationSettings"` (`:11`). `UseMiniProfiler` takes the implicit `false` default (`:14`). `MaxPageSize = 500` (`:17`). `MaxExportRows = 100_000` (`:33`) is the one property carrying a validation attribute, `[Range(1, 10_000_000)]` (`:32`), and its remarks explain both the number and the attribute's limits (`:24-31`): 100,000 rows is roughly a 10 to 25 MB file for a typical grid DTO, large enough that no real operational export hits the cap and small enough that one caller cannot pin a request thread to a full-table scan; the `[Range]` is honored only by hosts that opt into `ValidateDataAnnotations` on the options binding, so the export endpoint independently falls back to its own default when a host configures a non-positive value. The two ceilings compose rather than duplicate: the export endpoint page-loops the query service at `MaxPageSize` per page, so `MaxExportRows` bounds the whole file and not one page (`:19-23`). `DatabaseInitStrategy = "Migrate"` (`:46`).
 
 - **Why it's built this way**: `static SectionName` keeps registration DRY, and `init` immutability makes one bound instance safe to share across the process as a singleton `IOptions<T>` value and safe to hand to every module by value. Validating a bound value with an attribute rather than a hand-written guard keeps the ceiling declarative, while the endpoint-side fallback means a host that never opts into validation still cannot produce an unbounded export.
 
-- **Where it's used**: bound and validated by [`ModuleHostExtensions.AddModuleHost`](group-12-api-hosting-mapping.md#modulehostextensions), which calls `AddOptions<ApplicationSettings>().Bind(...).ValidateDataAnnotations().ValidateOnStart()` and then reads the section a second time to get a plain instance, throwing when the section is absent (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs:61-67`). That instance is carried on [`ModuleHostContext.ApplicationSettings`](group-12-api-hosting-mapping.md#modulehostcontext) (`ModuleHostContext.cs:41`) and passed **by value** into every [`IModule.Register(services, configuration, applicationSettings)`](#imodule) call, so a module reads global settings without resolving anything. Each knob then has a distinct consumer: `MaxPageSize` is resolved per request by [`EntityControllerBase<TEntity, TEntityDTO, TIdentifierType>`](group-12-api-hosting-mapping.md#entitycontrollerbasetentity-tentitydto-tidentifiertype) through `IOptions<ApplicationSettings>` with a `500` fallback when nothing is registered (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:59-65`); `MaxExportRows` the same way, with `DefaultMaxExportRows = 100_000` (`EntityControllerBase.cs:527`) used both when no settings exist and when a host configures a non-positive value (`:78-85`, `:290`, [ADR-078](https://ivanball.github.io/docs/adr/078-csv-export-endpoint.html)); `UseMiniProfiler` gates [`MiniProfilerExtensions`](group-12-api-hosting-mapping.md#miniprofilerextensions) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/MiniProfilerExtensions.cs:28`) and the profiling repository wrappers in [`RepositoryFactory`](group-07-persistence-ef-core.md#repositoryfactory) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/Factory/RepositoryFactory.cs:34`, `:58`); `DatabaseInitStrategy` drives the startup switch in [`DatabaseInitializationExtensions`](group-12-api-hosting-mapping.md#databaseinitializationextensions) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:119-129`), where `"Migrate"` calls `MigrateAsync` and `"None"` throws when any source has pending migrations; an unknown value is refused up front by `EnsureKnownStrategy` (`:63`, `:294-295`) with an exception naming the two valid ones (`:305`).
+- **Where it's used**: bound and validated by [`ModuleHostExtensions.AddModuleHost`](group-12-api-hosting-mapping.md#modulehostextensions), which calls `AddOptions<ApplicationSettings>().Bind(...).ValidateDataAnnotations().ValidateOnStart()` and then reads the section a second time to get a plain instance, throwing when the section is absent (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs:61-67`). That instance is carried on [`ModuleHostContext.ApplicationSettings`](group-12-api-hosting-mapping.md#modulehostcontext) (`ModuleHostContext.cs:41`) and passed **by value** into every [`IModule.Register(services, configuration, applicationSettings)`](#imodule) call, so a module reads global settings without resolving anything. Each knob then has a distinct consumer: `MaxPageSize` is resolved per request by [`EntityControllerBase<TEntity, TEntityDTO, TIdentifierType>`](group-12-api-hosting-mapping.md#entitycontrollerbasetentity-tentitydto-tidentifiertype) through `IOptions<ApplicationSettings>` with a `500` fallback when nothing is registered (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:59-65`); `MaxExportRows` the same way, with `DefaultMaxExportRows = 100_000` (`EntityControllerBase.cs:527`) used both when no settings exist and when a host configures a non-positive value (`:84-85`, `:291`, [ADR-078](https://ivanball.github.io/docs/adr/078-csv-export-endpoint.html)); `UseMiniProfiler` gates [`MiniProfilerExtensions`](group-12-api-hosting-mapping.md#miniprofilerextensions) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/MiniProfilerExtensions.cs:28`) and the profiling repository wrappers in [`RepositoryFactory`](group-07-persistence-ef-core.md#repositoryfactory) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/Factory/RepositoryFactory.cs:34`, `:58`), and the composed service host also reads it to add `AddApplicationProfiling()` (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:162-165`) and the profiling middleware step (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs:57-59`); `DatabaseInitStrategy` drives the startup switch in [`DatabaseInitializationExtensions`](group-12-api-hosting-mapping.md#databaseinitializationextensions) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:119-129`), where `"Migrate"` calls `MigrateAsync` and `"None"` throws when any source has pending migrations; an unknown value is refused up front by `EnsureKnownStrategy` (`:63`, `:291-297`) with an exception naming the two valid ones (`:304`).
 
 ---
 
@@ -1920,9 +2032,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: BCL only (`List<string>` plus the options binder).
 
-- **Concept introduced, the module-extraction boundary expressed as configuration.** `[Rubric §7, Microservices Readiness]` assesses whether a module can be lifted into its own service without rewriting application code. [ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html) is the *why*: when Catalog is extracted, the host sets `"Catalog": { "Enabled": false }`, and any module that still depends on it adds `"RemoteDependencies": [ "Catalog" ]`. [`ModuleLoader`](#moduleloader) then treats that dependency as satisfied: its dependency check filters the disabled dependencies down to those not declared remote and throws only for those, and only when the module sets `RequiresDependencies` (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:183-198`). A disabled module registers nothing (the loader logs it, records the name, and skips it, `ModuleLoader.cs:117-122`), so the host wires the cross-process replacement itself after `ModuleLoader.DiscoverAndRegister` returns (for example a gRPC client adapter), and that adapter is the only registration of the contract type. The XML doc walks exactly this Catalog/Sales example, including the sample JSON (`ModuleSettings.cs:11-36`). Extraction therefore becomes a configuration plus wiring change, not a code change.
+- **Concept introduced, the module-extraction boundary expressed as configuration.** `[Rubric §7, Microservices Readiness]` assesses whether a module can be lifted into its own service without rewriting application code. [ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html) is the *why*: when Catalog is extracted, the host sets `"Catalog": { "Enabled": false }`, and any module that still depends on it adds `"RemoteDependencies": [ "Catalog" ]`. [`ModuleLoader`](#moduleloader) then treats that dependency as satisfied: its dependency check filters the disabled dependencies down to those not declared remote and throws only for those, and only when the module sets `RequiresDependencies` (`MMCA.Common/Source/Core/MMCA.Common.Application/Modules/ModuleLoader.cs:182-198`). A disabled module registers nothing (the loader logs it, records the name, and skips it, `ModuleLoader.cs:117-122`), so the host wires the cross-process replacement itself after `ModuleLoader.DiscoverAndRegister` returns (for example a gRPC client adapter), and that adapter is the only registration of the contract type. The XML doc walks exactly this Catalog/Sales example, including the sample JSON (`ModuleSettings.cs:11-36`). Extraction therefore becomes a configuration plus wiring change, not a code change.
 
-- **Walkthrough**: `bool Enabled { get; init; } = true` (`ModuleSettings.cs:9`), `init`-only so it cannot be mutated after binding. `List<string> RemoteDependencies { get; set; } = []` (`:37`), and note this one is `set`, not `init`, because the `IConfiguration` binder needs a settable collection to populate. No inline suppression is needed: `CA2227` ("collection properties should be read only") is switched off repo-wide in `MMCA.Common/.editorconfig:352-353`, whose comment gives the same reason (DTOs and bound settings need setters).
+- **Walkthrough**: `bool Enabled { get; init; } = true` (`ModuleSettings.cs:9`), `init`-only so it cannot be mutated after binding. `List<string> RemoteDependencies { get; set; } = []` (`:37`), and note this one is `set`, not `init`, because the `IConfiguration` binder needs a settable collection to populate. No inline suppression is needed: `CA2227` ("collection properties should be read only") is switched off repo-wide in `MMCA.Common/.editorconfig:352-353`, whose comment gives the related reason that DTOs need setters.
 
 - **Why it's built this way**: a plain POCO bound by the options pattern keeps the configuration model decoupled from the module infrastructure, and the `Enabled` flag lets a deployment switch off a whole module without deleting code.
 
@@ -1937,13 +2049,13 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: BCL only (`TimeSpan`). Bound by Infrastructure, read by [`CachingQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#cachingquerydecoratortquery-tresult).
 
-- **Concept introduced, splitting one configuration section across two layers without a layer violation.** `[Rubric §3, Clean Architecture]` assesses whether the dependency rule survives contact with real configuration. The rest of the `Cache` section (TTL policy, key prefix) is bound in Infrastructure beside `CacheSettings`, but the caching **decorator** lives in the Application layer, and Application cannot reference Infrastructure. Rather than duplicating a settings class or pushing the decorator down a layer, the framework declares this one-property class *in* Application and lets Infrastructure bind it: both types read the same `Cache:PopulateLockTimeout` key, so they cannot drift (`QueryCachePipelineSettings.cs:3-14`, and the reciprocal note on `CacheSettings` at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheSettings.cs:21`). `[Rubric §12, Performance & Scalability]`: the same `SectionName` plus `init` shape as every other settings class here ([`ApplicationSettings`](#applicationsettings) introduces it). `[Rubric §12, Performance and Scalability]`: the knob exists for cache-stampede control, and the five-second default keeps that protection for a normal populate while a wedged populate degrades its waiters to uncached reads instead of queueing them indefinitely (`:25-30`). `[Rubric §29, Resilience and Business Continuity]`: the remarks call the behavior fail-open outright, "the value bounds how long a request waits, never whether it succeeds" (`:16-18`), which is the same posture every other cache failure takes in this framework.
+- **Concept introduced, splitting one configuration section across two layers without a layer violation.** `[Rubric §3, Clean Architecture]` assesses whether the dependency rule survives contact with real configuration. The rest of the `Cache` section (TTL policy, key prefix) is bound in Infrastructure beside `CacheSettings`, but the caching **decorator** lives in the Application layer, and Application cannot reference Infrastructure. Rather than duplicating a settings class or pushing the decorator down a layer, the framework declares this one-property class *in* Application and lets Infrastructure bind it: both types read the same `Cache:PopulateLockTimeout` key, so they cannot drift (`QueryCachePipelineSettings.cs:3-14`, and the reciprocal note on `CacheSettings` at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheSettings.cs:21`). `[Rubric §12, Performance & Scalability]`: the same `SectionName` plus `init` shape as [`ApplicationSettings`](#applicationsettings), which introduces it. `[Rubric §12, Performance and Scalability]`: the knob exists for cache-stampede control, and the five-second default keeps that protection for a normal populate while a wedged populate degrades its waiters to uncached reads instead of queueing them indefinitely (`QueryCachePipelineSettings.cs:25-30`). `[Rubric §29, Resilience and Business Continuity]`: the remarks call the behavior fail-open outright, "the value bounds how long a request waits, never whether it succeeds" (`:16-18`), which is the same posture every other cache failure takes in this framework.
 
-- **Walkthrough**: `SectionName = "Cache"` (`:23`), the same section Infrastructure's own cache settings bind to. `DefaultPopulateLockTimeout = TimeSpan.FromSeconds(5)` (`:30`), a `static readonly` so the settings object, a hand-constructed decorator and Infrastructure's `CacheSettings` default (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheSettings.cs:84`) all reach the same fallback. `TimeSpan PopulateLockTimeout { get; init; } = DefaultPopulateLockTimeout` (`:43`). The remarks spell out the trade (`:36-42`): within the wait exactly one request per key populates the entry and the rest are served from it; once the wait elapses the waiter proceeds uncached, so a pathologically slow populate cannot hold a queue behind it, at the cost of several requests running the same query at once. Zero or a negative value means no bound: waiters block until the populate finishes.
+- **Walkthrough**: `SectionName = "Cache"` (`:23`), the same section Infrastructure's own cache settings bind to. `DefaultPopulateLockTimeout = TimeSpan.FromSeconds(5)` (`:30`), a `static readonly` so the settings object, a hand-constructed decorator and Infrastructure's `CacheSettings` default (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheSettings.cs:84`) all reach the same fallback. `TimeSpan PopulateLockTimeout { get; init; } = DefaultPopulateLockTimeout` (`QueryCachePipelineSettings.cs:43`). The remarks spell out the trade (`:36-42`): within the wait exactly one request per key populates the entry and the rest are served from it; once the wait elapses the waiter proceeds uncached, so a pathologically slow populate cannot hold a queue behind it, at the cost of several requests running the same query at once. Zero or a negative value means no bound: waiters block until the populate finishes.
 
 - **Why it's built this way**: keeping the knob in Application is what lets `CachingQueryDecorator` take it as a constructor dependency at all, and making the fallback a `static readonly` on the settings type is what lets the decorator's optional `IOptions<>` parameter degrade cleanly to framework behavior in a unit test or in a host that never called `AddCaching`.
 
-- **Where it's used**: bound by Infrastructure's `AddCaching` path, with validation when a configuration is supplied (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:58-61`) and as a bare `AddOptions<T>()` when it is not, so `IOptions<QueryCachePipelineSettings>` always resolves to the framework defaults rather than failing the host (`:61`, comment at `:38-43`). Read by [`CachingQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#cachingquerydecoratortquery-tresult), which takes it as an **optional** constructor parameter (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingQueryDecorator.cs:48`), falls back to `DefaultPopulateLockTimeout` when it is absent (`:84-85`), and on a lock timeout logs, records a cache miss and runs the inner handler without caching the result (`:87-96`). Pinned by `CacheSettingsTests`, which asserts that the Infrastructure and Application views share one finite default (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Settings/CacheSettingsTests.cs:35-37`) and that the bound and unbound registrations resolve (`:101`, `:117-118`).
+- **Where it's used**: bound by Infrastructure's `AddCaching` path, with validation when a configuration is supplied (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:58-61`) and as a bare `AddOptions<T>()` when it is not, so `IOptions<QueryCachePipelineSettings>` always resolves to the framework defaults rather than failing the host (`:66`, comment at `:37-42`). Read by [`CachingQueryDecorator<TQuery, TResult>`](group-05-cqrs-pipeline.md#cachingquerydecoratortquery-tresult), which takes it as an **optional** constructor parameter (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingQueryDecorator.cs:48`), falls back to `DefaultPopulateLockTimeout` when it is absent (`:84-85`), and on a lock timeout logs, records a cache miss and runs the inner handler without caching the result (`:87-96`). Pinned by `CacheSettingsTests`, which asserts that the Infrastructure and Application views share one finite default (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Settings/CacheSettingsTests.cs:35-37`) and that the bound and unbound registrations resolve (`:105-108`, `:177-178`).
 
 ---
 
@@ -1960,7 +2072,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Why it's built this way**: the XML doc names the goal (`IUserOwnedRequest.cs:3-7`), a single uniformly applied owner-or-privileged-role check across the account-deletion and data-export use cases in both apps. The role itself is deliberately *not* interpreted here: each app owns its own role vocabulary, so the interface carries the raw claim string and the rule takes an already-evaluated boolean.
 
-- **Where it's used**: the type constraint on all three consumers of the ownership rule: [`DeleteUserHandlerBase<TUser, TCommand>`](#deleteuserhandlerbasetuser-tcommand) (`.../DeleteUser/DeleteUserHandlerBase.cs:42`), [`ExportUserDataHandlerBase<TUser, TQuery>`](#exportuserdatahandlerbasetuser-tquery) (`.../ExportUserData/ExportUserDataHandlerBase.cs:55`), and the API-layer [`DataExportControllerBase<TQuery>`](group-12-api-hosting-mapping.md#dataexportcontrollerbasetquery) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Privacy/DataExportControllerBase.cs:64`). It is also the parameter type of [`UserOwnershipRule.CheckOwnership`](#userownershiprule). Implemented app-side by each export query (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ExportUserData/ExportUserDataQuery.cs:14`, `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ExportUserData/ExportUserDataQuery.cs:13`) and by each delete command, both of which pair it with `ICacheInvalidating` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:13`, `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:17`).
+- **Where it's used**: the type constraint on both consumers of the ownership rule, [`DeleteUserHandlerBase<TUser, TCommand>`](#deleteuserhandlerbasetuser-tcommand) (`.../DeleteUser/DeleteUserHandlerBase.cs:104`) and [`ExportUserDataHandlerBase<TUser, TQuery>`](#exportuserdatahandlerbasetuser-tquery) (`.../ExportUserData/ExportUserDataHandlerBase.cs:70`), and on the API-layer [`DataExportControllerBase<TQuery>`](group-12-api-hosting-mapping.md#dataexportcontrollerbasetquery) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Privacy/DataExportControllerBase.cs:64`). It is also the parameter type of [`UserOwnershipRule.CheckOwnership`](#userownershiprule). Implemented app-side by each export query (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ExportUserData/ExportUserDataQuery.cs:17`, `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ExportUserData/ExportUserDataQuery.cs:13`) and by each delete command: Store's pairs it with `ICacheInvalidating` (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:17`), ADC's with `ITransactional` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:22`).
 
 ---
 
@@ -1971,13 +2083,13 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: [`IUserScopedRequest`](#iuserscopedrequest) (Level 0, its base interface). Nothing external.
 
-- **Concept, covariant shape interfaces and the deliberate non-overlap with `ICommandWithRequest<TRequest>`.** The type parameter is declared `out TRequest` (`IUserScopedCommand.cs:14`), so `IUserScopedCommand<DerivedRequest>` is usable where `IUserScopedCommand<BaseRequest>` is expected. The more instructive part is the XML doc's warning (`IUserScopedCommand.cs:6-12`): this interface is **deliberately separate** from [`ICommandWithRequest<out TRequest>`](group-05-cqrs-pipeline.md#icommandwithrequestout-trequest), even though both expose a `Request` property, because `ICommandWithRequest` *also* opts the command into automatic [`CommandRequestValidator<TCommand, TRequest>`](group-06-validation.md#commandrequestvalidatortcommand-trequest) registration (see `ScanModuleApplicationServices` in [`DependencyInjection`](#dependencyinjection), `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:86-98`). That is a per-app decision: ADC and Store agree on it for the password change and disagree on it for preferences. A command may implement both; implementing this one alone changes no pipeline behavior. `[Rubric §1, SOLID]`: two interfaces because there are two responsibilities, shape versus pipeline opt-in, even though they would collapse neatly into one.
+- **Concept, covariant shape interfaces and the deliberate non-overlap with `ICommandWithRequest<TRequest>`.** The type parameter is declared `out TRequest` (`IUserScopedCommand.cs:14`), so `IUserScopedCommand<DerivedRequest>` is usable where `IUserScopedCommand<BaseRequest>` is expected. The more instructive part is the XML doc's warning (`IUserScopedCommand.cs:6-12`): this interface is **deliberately separate** from [`ICommandWithRequest<out TRequest>`](group-05-cqrs-pipeline.md#icommandwithrequestout-trequest), even though both expose a `Request` property, because `ICommandWithRequest` *also* opts the command into automatic [`CommandRequestValidator<TCommand, TRequest>`](group-06-validation.md#commandrequestvalidatortcommand-trequest) registration (see `ScanModuleApplicationServices` in [`DependencyInjection`](#dependencyinjection), `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:86-101`). That is a per-app decision: ADC's password-change command implements both interfaces and its preferences command this one alone, as the interface doc prescribes for a preferences command (`IUserScopedCommand.cs:9-10`). A command may implement both; implementing this one alone changes no pipeline behavior. `[Rubric §1, SOLID]`: two interfaces because there are two responsibilities, shape versus pipeline opt-in, even though they would collapse neatly into one.
 
 - **Walkthrough**: one added member, `TRequest Request { get; }` (`IUserScopedCommand.cs:17`), on top of the inherited `UserId`.
 
-- **Why it's built this way**: the split is what lets one shared handler base read any app's command uniformly while each app keeps its own validation and cache-invalidation posture. Store's change-password command implements both interfaces (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ChangePassword/ChangePasswordCommand.cs:13`) while its preferences command implements only this one (`.../ChangePreferences/ChangePreferencesCommand.cs:12`); ADC's equivalents have the same shape, with no `ICacheInvalidating` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePassword/ChangePasswordCommand.cs:15`, `.../ChangePreferences/ChangePreferencesCommand.cs:12`).
+- **Why it's built this way**: the split is what lets one shared handler base read any app's command uniformly while each app keeps its own validation and cache-invalidation posture. Store's change-password command implements both interfaces (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ChangePassword/ChangePasswordCommand.cs:13`) while its preferences command implements only this one (`.../ChangePreferences/ChangePreferencesCommand.cs:12`); ADC's equivalents have the same shape, with no `ICacheInvalidating` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePassword/ChangePasswordCommand.cs:15`, `.../ChangePreferences/ChangePreferencesCommand.cs:13-14`).
 
-- **Where it's used**: the constraint on [`ChangePasswordHandlerBase<TUser, TCommand>`](#changepasswordhandlerbasetuser-tcommand) (`.../ChangePassword/ChangePasswordHandlerBase.cs:29`) and [`ChangePreferencesHandlerBase<TUser, TCommand>`](#changepreferenceshandlerbasetuser-tcommand) (`.../ChangePreferences/ChangePreferencesHandlerBase.cs:27`), and the two constraints on [`UserAccountAuthControllerBase<TChangePasswordCommand, TChangePreferencesCommand>`](group-12-api-hosting-mapping.md#useraccountauthcontrollerbasetchangepasswordcommand-tchangepreferencescommand) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/UserAccountAuthControllerBase.cs:46-47`), where the base reads the app-supplied command back only through this interface and its own doc records that the preferences *query* has no equivalent marker (`UserAccountAuthControllerBase.cs:27`).
+- **Where it's used**: the constraint on [`ChangePasswordHandlerBase<TUser, TCommand>`](#changepasswordhandlerbasetuser-tcommand) (`.../ChangePassword/ChangePasswordHandlerBase.cs:63`) and [`ChangePreferencesHandlerBase<TUser, TCommand>`](#changepreferenceshandlerbasetuser-tcommand) (`.../ChangePreferences/ChangePreferencesHandlerBase.cs:27`), and the two constraints on [`UserAccountAuthControllerBase<TChangePasswordCommand, TChangePreferencesCommand>`](group-12-api-hosting-mapping.md#useraccountauthcontrollerbasetchangepasswordcommand-tchangepreferencescommand) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/UserAccountAuthControllerBase.cs:46-47`), where the base reads the app-supplied command back only through this interface and its own doc records that the preferences *query* has no per-app detail, so the base shares it and constructs it itself (`UserAccountAuthControllerBase.cs:26-28`). It is also the constraint on the three two-factor code handler bases (for example `.../TwoFactor/ConfirmTwoFactorEnrollmentHandlerBase.cs:45`), on `ChangePreferencesCommandValidatorBase<TCommand>` (`.../ChangePreferences/ChangePreferencesCommandValidatorBase.cs:29`), and on three of the four command type parameters of `TwoFactorControllerBase` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/TwoFactor/TwoFactorControllerBase.cs:67-69`).
 
 ---
 
@@ -1994,7 +2106,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Why it's built this way**: subclassing `Dictionary<,>` rather than wrapping one keeps the binder's job trivial (the section is literally a map) while still giving the two questions the loader asks a named, testable home instead of leaving `TryGetValue` chains scattered through composition code.
 
-- **Where it's used**: bound beside [`ApplicationSettings`](#applicationsettings) by [`ModuleHostExtensions.AddModuleHost`](group-12-api-hosting-mapping.md#modulehostextensions), eagerly and never registered as `IOptions<ModulesSettings>` (nothing resolves it and the type carries no annotations, so it is not validated), falling back to an empty map when the section is absent (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs:69-73`); the host carries it on [`ModuleHostContext`](group-12-api-hosting-mapping.md#modulehostcontext) (`ModuleHostContext.cs:44`). Consumed by [`ModuleLoader`](#moduleloader) for both the enable check and the remote-dependency bypass (`ModuleLoader.cs:117`, `:133`, `:137`), and by [`ModuleControllerFeatureProvider`](group-12-api-hosting-mapping.md#modulecontrollerfeatureprovider) to keep MVC from mapping a disabled module's controllers (`MMCA.Common/Source/Presentation/MMCA.Common.API/ModuleControllerFeatureProvider.cs:28-29`, `:36-41`); it is also the optional first parameter of `AddAPI` (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:48`).
+- **Where it's used**: bound beside [`ApplicationSettings`](#applicationsettings) by [`ModuleHostExtensions.AddModuleHost`](group-12-api-hosting-mapping.md#modulehostextensions), eagerly and never registered as `IOptions<ModulesSettings>` (nothing resolves it and the type carries no annotations, so it is not validated), falling back to an empty map when the section is absent (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/ModuleHostExtensions.cs:69-73`); the host carries it on [`ModuleHostContext`](group-12-api-hosting-mapping.md#modulehostcontext) (`ModuleHostContext.cs:44`). Consumed by [`ModuleLoader`](#moduleloader) for both the enable check and the remote-dependency bypass (`ModuleLoader.cs:117`, `:183`, `:187`), and by [`ModuleControllerFeatureProvider`](group-12-api-hosting-mapping.md#modulecontrollerfeatureprovider) to keep MVC from mapping a disabled module's controllers (`MMCA.Common/Source/Presentation/MMCA.Common.API/ModuleControllerFeatureProvider.cs:28-29`, `:36-41`); it is also the optional first parameter of `AddAPI` (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:48`).
 
 ---
 
@@ -2005,13 +2117,13 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: [`IUserOwnedRequest`](#iuserownedrequest) (Level 1, the parameter type), plus [`Error`](group-01-result-error-handling.md#error) and [`ErrorType`](group-01-result-error-handling.md#errortype) from `MMCA.Common.Shared.Abstractions` (imported at `UserOwnershipRule.cs:1`).
 
-- **Concept introduced, the "return the error, do not throw" authorization helper.** `[Rubric §11, Security]` assesses whether authorization is uniform and auditable. The idiom being hoisted here (caller is not the owner and has no bypass role, therefore forbidden) had been written out four times across the two apps, in account deletion and data export in each, which the XML doc records as the motivation (`UserOwnershipRule.cs:9-14`). `[Rubric §2, Design Patterns]`: it is deliberately a **plain static helper**, not a base class or a decorator, because at the time of the hoist the two data-export handlers were expected to stay app-level and still needed the identical decision and the identical error shape. `[Rubric §1, SOLID]`: the role test arrives **already evaluated** as a `bool`, so the helper never learns either app's role vocabulary (`UserRole.IsAdmin`, or whatever the app's privileged role is), and every such test is case-insensitive on the app side because a role claim may carry any casing (`UserOwnershipRule.cs:14-18`). This is the Application-layer counterpart to the API-layer ownership axis of [ADR-033](https://ivanball.github.io/docs/adr/033-resource-ownership-authorization.html); that ADR records the filter and specification forms and does not name this helper.
+- **Concept introduced, the "return the error, do not throw" authorization helper.** `[Rubric §11, Security]` assesses whether authorization is uniform and auditable. The idiom (caller is not the owner and has no bypass role, therefore forbidden) is held once, and the XML doc names its two callers, the account-deletion and data-export base handlers, so both apply the identical decision and the identical error shape (`UserOwnershipRule.cs:9-13`). `[Rubric §2, Design Patterns]`: it is a **plain static helper**, not a base class or a decorator, so each base calls it with its own error code, message and source (`UserOwnershipRule.cs:37-42`). `[Rubric §1, SOLID]`: the role test arrives **already evaluated** as a `bool`, so the helper never learns either app's role vocabulary (`UserRole.IsAdmin`, or whatever the app's privileged role is), and every such test is case-insensitive on the app side because a role claim may carry any casing (`UserOwnershipRule.cs:14-18`). This is the Application-layer counterpart to the API-layer ownership axis of [ADR-033](https://ivanball.github.io/docs/adr/033-resource-ownership-authorization.html); that ADR records the filter and specification forms and does not name this helper.
 
-- **Walkthrough**: one method, `static Error? CheckOwnership(IUserOwnedRequest request, bool callerHasPrivilegedRole, string code, string message, string source)` (`UserOwnershipRule.cs:37-42`). It guards with `ArgumentNullException.ThrowIfNull(request)` (`:45`), then evaluates one conditional expression: if `request.CurrentUserId == request.UserId || callerHasPrivilegedRole`, return `null` (allowed); otherwise return `Error.Forbidden(...)` with the caller-supplied `code`, `message`, and `source`, and with `target` fixed to `nameof(IUserOwnedRequest.UserId)` (`:47-53`). Fixing the target while parameterising code, message, and source is what keeps the error payload identical to the four hand-written copies it replaced, since each of those reported its own handler name as the source.
+- **Walkthrough**: one method, `static Error? CheckOwnership(IUserOwnedRequest request, bool callerHasPrivilegedRole, string code, string message, string source)` (`UserOwnershipRule.cs:37-42`). It guards with `ArgumentNullException.ThrowIfNull(request)` (`:44`), then evaluates one conditional expression: if `request.CurrentUserId == request.UserId || callerHasPrivilegedRole`, return `null` (allowed); otherwise return `Error.Forbidden(...)` with the caller-supplied `code`, `message`, and `source`, and with `target` fixed to `nameof(IUserOwnedRequest.UserId)` (`:46-52`). Fixing the target while parameterising code, message, and source is what keeps the error shape identical across both callers while each reports its own handler name as the source.
 
 - **Why it's built this way**: returning `Error?` rather than throwing keeps the caller on the framework's [Result pattern](group-01-result-error-handling.md#result) ([ADR-013](https://ivanball.github.io/docs/adr/013-result-pattern.html)): the handler wraps it as `Result.Failure(forbidden)` and the API layer maps it to 403 through the usual error mapping, with no exception unwinding on an expected authorization outcome.
 
-- **Where it's used**: both shared account-scoped bases call it first thing in `HandleAsync`. [`DeleteUserHandlerBase<TUser, TCommand>`](#deleteuserhandlerbasetuser-tcommand) passes `HasDeletePrivilege(command.CurrentUserRole)` and the code `"User.DeleteForbidden"` with the message "You can only delete your own account." (`.../DeleteUser/DeleteUserHandlerBase.cs:62-67`); [`ExportUserDataHandlerBase<TUser, TQuery>`](#exportuserdatahandlerbasetuser-tquery) passes `HasExportPrivilege(query.CurrentUserRole)` and the code `"User.ExportForbidden"` with the message "You can only export your own account data." (`.../ExportUserData/ExportUserDataHandlerBase.cs:81-86`). Both pass their own `HandlerName` as the source, so the error still names the concrete app handler.
+- **Where it's used**: both shared account-scoped bases call it first thing in `HandleAsync`. [`DeleteUserHandlerBase<TUser, TCommand>`](#deleteuserhandlerbasetuser-tcommand) passes `HasDeletePrivilege(command.CurrentUserRole)` and the code `"User.DeleteForbidden"` with the message "You can only delete your own account." (`.../DeleteUser/DeleteUserHandlerBase.cs:124-129`); [`ExportUserDataHandlerBase<TUser, TQuery>`](#exportuserdatahandlerbasetuser-tquery) passes `HasExportPrivilege(query.CurrentUserRole)` and the code `"User.ExportForbidden"` with the message "You can only export your own account data." (`.../ExportUserData/ExportUserDataHandlerBase.cs:102-107`). Both pass their own `HandlerName` as the source, so the error still names the concrete app handler.
 
 ---
 
@@ -2028,7 +2140,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Why it's built this way**: a static helper over an interface constraint keeps the framework free of any reference to an app's `User` aggregate while still producing an equality on the stored column, and keeping the repository method `internal` leaves `HasEmail` as the only public surface an app can reuse.
 
-- **Where it's used**: `GetReadRepository<TUser, UserIdentifierType>().FindUntrackedByEmailAsync(...)` is the lookup step in `AuthenticationServiceBase` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:61-63`), [`ForgotPasswordHandlerBase<TUser, TCommand>`](#forgotpasswordhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:114-117`), [`SendEmailConfirmationHandlerBase<TUser, TCommand>`](#sendemailconfirmationhandlerbasetuser-tcommand) (`.../EmailConfirmation/SendEmailConfirmationHandlerBase.cs:115`), [`SendSignInLinkHandlerBase<TUser, TCommand>`](#sendsigninlinkhandlerbasetuser-tcommand) (`.../SignInLinks/SendSignInLinkHandlerBase.cs:119`) and [`RedeemSignInLinkHandlerBase<TUser, TCommand>`](#redeemsigninlinkhandlerbasetuser-tcommand) (`.../SignInLinks/RedeemSignInLinkHandlerBase.cs:187`). Pinned in two halves: `UserEmailLookupTests` compiles the predicate and checks the normalized-address and `null` cases in memory (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/Lookup/UserEmailLookupTests.cs:26`, `:35`), and `UserEmailLookupTranslationTests` runs it on a real SQLite database (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/UserEmailLookupTranslationTests.cs:39`, `:48-50`) and asserts the SQL Server query is an equality on the stored `Email` column (`:61-65`).
+- **Where it's used**: `GetReadRepository<TUser, UserIdentifierType>().FindUntrackedByEmailAsync(...)` is the lookup step in `AuthenticationServiceBase` (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:61-63`), [`ForgotPasswordHandlerBase<TUser, TCommand>`](#forgotpasswordhandlerbasetuser-tcommand) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:114-117`), [`SendEmailConfirmationHandlerBase<TUser, TCommand>`](#sendemailconfirmationhandlerbasetuser-tcommand) (`.../EmailConfirmation/SendEmailConfirmationHandlerBase.cs:115`), [`SendSignInLinkHandlerBase<TUser, TCommand>`](#sendsigninlinkhandlerbasetuser-tcommand) (`.../SignInLinks/SendSignInLinkHandlerBase.cs:120`) and [`RedeemSignInLinkHandlerBase<TUser, TCommand>`](#redeemsigninlinkhandlerbasetuser-tcommand) (`.../SignInLinks/RedeemSignInLinkHandlerBase.cs:188`, `:287`). Pinned in two halves: `UserEmailLookupTests` compiles the predicate and checks the normalized-address and `null` cases in memory (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/Lookup/UserEmailLookupTests.cs:26`, `:35`), and `UserEmailLookupTranslationTests` runs it on a real SQLite database (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Conversions/UserEmailLookupTranslationTests.cs:39`, `:48-50`) and asserts the SQL Server query is an equality on the stored `Email` column (`:61-65`).
 
 ---
 
@@ -2037,15 +2149,15 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **What it is**: the one shared implementation of [`ISoftDeletedUserValidator`](group-08-auth.md#isoftdeleteduservalidator). It answers a single question, "does a row for this user exist **and** is it soft-deleted", in one query that deliberately bypasses the global soft-delete query filter.
 
-- **Depends on**: [`ISoftDeletedUserValidator`](group-08-auth.md#isoftdeleteduservalidator) (the interface it implements, from `MMCA.Common.Application.Interfaces.Infrastructure.Auth`, imported at `SoftDeletedUserValidator.cs:1`), [`IUnitOfWork`](group-07-persistence-ef-core.md#iunitofwork) (injected via primary constructor), [`IRepository<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#irepositorytentity-tidentifiertype) (obtained from the unit of work), and [`AuditableAggregateRootEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype) as the `TUser` constraint (`SoftDeletedUserValidator.cs:3`, `:20`). Its Level 8 position is inherited from that repository and unit-of-work chain, not from any complexity of its own.
+- **Depends on**: [`ISoftDeletedUserValidator`](group-08-auth.md#isoftdeleteduservalidator) (the interface it implements, from `MMCA.Common.Application.Interfaces.Infrastructure.Auth`, imported at `SoftDeletedUserValidator.cs:1`), [`IUnitOfWork`](group-07-persistence-ef-core.md#iunitofwork) (injected via primary constructor), [`IRepository<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#irepositorytentity-tidentifiertype) (obtained from the unit of work), and [`AuditableAggregateRootEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype) as the `TUser` constraint (`SoftDeletedUserValidator.cs:3`, `:21`). Its Level 8 position is inherited from that repository and unit-of-work chain, not from any complexity of its own.
 
 - **Concept introduced, closing a generic over the app's aggregate instead of subclassing.** `[Rubric §11, Security]` assesses whether a revoked principal actually loses access: stateless JWT means a token stays valid until it expires, so [ADR-047](https://ivanball.github.io/docs/adr/047-soft-deleted-user-session-revocation.html) (BR-133, named in the class doc at `SoftDeletedUserValidator.cs:8`) adds a middleware that rejects an authenticated caller whose account has since been soft-deleted, and this class is the lookup behind it. `[Rubric §8, Data Architecture]`: the check must see rows the rest of the application cannot, so it passes `ignoreQueryFilters: true` to punch through the soft-delete global filter for this one predicate. `[Rubric §15, Best Practices & Code Quality]`: because the type is generic over `TUser` rather than abstract, an app supplies only a type argument at registration and needs **no** per-app subclass (`SoftDeletedUserValidator.cs:12-18`).
 
-- **Walkthrough**: a primary-constructor class taking `IUnitOfWork unitOfWork`, constrained `where TUser : AuditableAggregateRootEntity<UserIdentifierType>` (`SoftDeletedUserValidator.cs:20-21`). The single method `Task<bool> IsUserSoftDeletedAsync(UserIdentifierType userId, CancellationToken cancellationToken = default)` (`:23-25`, not `async`) resolves the repository through `unitOfWork.GetRepository<TUser, UserIdentifierType>()` (`:27`), then returns the repository task directly, `repository.ExistsAsync(u => u.Id == userId && u.IsDeleted, ignoreQueryFilters: true, cancellationToken: cancellationToken)` (`:30-33`), with no `await` and so no extra state machine. Note it is `GetRepository` off the unit of work rather than a constructor-injected `IRepository<,>`, which is the framework-wide rule for repository access, and the predicate is written against the open type parameter but closes over the concrete entity at run time, so EF translates it exactly as a hand-written app query would.
+- **Walkthrough**: a primary-constructor class taking `IUnitOfWork unitOfWork`, constrained `where TUser : AuditableAggregateRootEntity<UserIdentifierType>` (`SoftDeletedUserValidator.cs:20-21`). The single method `Task<bool> IsUserSoftDeletedAsync(UserIdentifierType userId, CancellationToken cancellationToken = default)` (`:24-26`, not `async`) resolves the repository through `unitOfWork.GetRepository<TUser, UserIdentifierType>()` (`:28`), then returns the repository task directly, `repository.ExistsAsync(u => u.Id == userId && u.IsDeleted, ignoreQueryFilters: true, cancellationToken: cancellationToken)` (`:31-34`), with no `await` and so no extra state machine. Note it is `GetRepository` off the unit of work rather than a constructor-injected `IRepository<,>`, which is the framework-wide rule for repository access, and the predicate is written against the open type parameter but closes over the concrete entity at run time, so EF translates it exactly as a hand-written app query would.
 
 - **Why it's built this way**: one query answers both halves of the question (exists and is deleted), so the middleware pays a single round trip and cannot mistake "unknown user" for "deleted user" (`SoftDeletedUserValidator.cs:30`). Expressing the predicate against `TUser` keeps the framework free of any reference to an app's `User` aggregate while still producing a fully translated EF query.
 
-- **Where it's used**: registered per app, closed over that app's `User` aggregate: `services.TryAddScoped<ISoftDeletedUserValidator, SoftDeletedUserValidator<User>>()` in `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:37` and `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:43`. The consumer is [`SoftDeletedUserMiddleware`](group-12-api-hosting-mapping.md#softdeletedusermiddleware), which resolves the interface **lazily** per request via `context.RequestServices.GetService<ISoftDeletedUserValidator>()` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:118`, rationale in its own doc at `:43`), so a host that registers no validator degrades to a no-op instead of failing. Each app also pins the behaviour directly, across the deleted, live, unknown, and cancellation cases (`MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.Application.Tests/Users/SoftDeletedUserValidatorTests.cs:14`, tests at `:26`, `:42`, `:58`, and `:74`).
+- **Where it's used**: registered per app, closed over that app's `User` aggregate: `services.TryAddScoped<ISoftDeletedUserValidator, SoftDeletedUserValidator<User>>()` in `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:37` and `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:43`. The consumer is [`SoftDeletedUserMiddleware`](group-12-api-hosting-mapping.md#softdeletedusermiddleware), which resolves the interface **lazily** per request via `context.RequestServices.GetService<ISoftDeletedUserValidator>()` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:118`, rationale in its own doc at `:53-59`), so a host that registers no validator still applies the shared deleted-user marker check and otherwise lets the request through instead of failing (`:119-126`). ADC pins only the cancellation-token pass-through for its closed-over `User` (`MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.Application.Tests/Users/SoftDeletedUserValidatorTests.cs:14`, test at `:24`), and its class doc defers the rest upstream (`:9-12`), where the single filter-ignoring query, the no-row case and the deleted-target predicate are pinned (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/SoftDeletedUserValidatorTests.cs:16`, `:33`, `:43`).
 
 ### SendEmailConfirmationHandlerBase<TUser, TCommand>
 
@@ -2072,7 +2184,8 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   requires no confirmation capability. `TCommand` is an
   [`ICommandWithRequest<out TRequest>`](group-05-cqrs-pipeline.md#icommandwithrequestout-trequest)
   carrying a `SendEmailConfirmationRequest` and also an [`IInternalCommand`](#iinternalcommand)
-  (`:72`), named with an [`InternalCommandNameAttribute`](#internalcommandnameattribute) (`:54-57`).
+  (`SendEmailConfirmationHandlerBase.cs:72`), named with an
+  [`InternalCommandNameAttribute`](#internalcommandnameattribute) (`:54-57`).
   Also uses the [`Email`](group-02-domain-building-blocks.md#email) value object, reads
   [`InternalCommandExecution`](#internalcommandexecution)`.IsActive` to pick the path (`:85`), and logs
   through four private source-generated `[LoggerMessage]` methods (`:210-222`), hence the `partial`
@@ -2132,7 +2245,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
     above.
   - `ComposeSubject()` (`:168`): `protected virtual`,
     `UserEmailResources.Get("EmailConfirmation.Subject")`, resolved in the recipient's culture (the
-    account's stored preference, or the request's culture when it has none), so an override is only
+    account's stored preference, or the culture already in force when it has none), so an override is only
     needed to rebrand.
   - `ComposeBody(string?, string)` (`:178-189`) and `ComposeConfirmationLink(string, string)`
     (`:205-208`): `protected virtual`, carrying both the link and the raw token for the same
@@ -2160,8 +2273,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/EmailConfirmationHandlerBaseTests.cs`.
 
 - **Caveats**: the base never calls `SaveChangesAsync` itself; the queue row is written by
-  `IInternalCommandScheduler`, and the unit of work is present only for the untracked account read
-  (`:113-115`), the same caveat
+  `IInternalCommandScheduler`, and the unit of work is used only for the untracked account read
+  (`:113-115`) and exposed as the protected `UnitOfWork` for app-level extensions (`:74-75`), the
+  same caveat
   [`ForgotPasswordHandlerBase<TUser, TCommand>`](#forgotpasswordhandlerbasetuser-tcommand) carries.
 
 ---
@@ -2201,8 +2315,11 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   supplies its current password and it verifies under the same lockout accounting a password sign-in
   uses (`:210-213`, `:239-250`), or supplies a new password that claims the account: every refresh
   session is revoked, any enrolled second factor is removed and the new password replaces the old one
-  (`:215-220`, `:262-282`, remarks `:35-37`). Otherwise the answer is
-  `EmailConfirmationErrors.PasswordRequired(HandlerName)` and nothing changes (`:227-228`). An account
+  (`:215-220`, `:262-282`, remarks `:35-37`). Otherwise (no password supplied, or a new password the
+  `TUser` cannot take) the answer is `EmailConfirmationErrors.PasswordRequired(HandlerName)` and nothing
+  changes (`:215-228`); a supplied current password gets the lockout refusal when the account is locked,
+  or `Auth.InvalidCredentials` when wrong, which counts as a failed sign-in attempt (`:210-213`,
+  `:232-233`, `:247-249`). An account
   with no stored password credential, or a `TUser` that is not an `IAuthUser`, is confirmed by the token
   alone (`:200-203`). The ADR-116 revision records the rule
   ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)).
@@ -2269,9 +2386,11 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Why it's built this way**: it is the confirmation half of the same email-verification vertical whose
   send side is [`SendEmailConfirmationHandlerBase<TUser, TCommand>`](#sendemailconfirmationhandlerbasetuser-tcommand);
-  the two are separate handlers, not one, because sending is anonymous and always returns success while
-  confirming is the one call in the vertical that actually mutates the aggregate. Deciding the proof
-  (`ProveAccountAsync`, which changes nothing but the lockout counter, `:188-189`) is kept apart from
+  the two are separate handlers, not one, because sending is anonymous and its inline dispatch only
+  schedules an internal command and answers success whatever the address
+  (`SendEmailConfirmationHandlerBase.cs:19-32`), while confirming is the one call in the vertical that
+  actually mutates the aggregate. Deciding the proof
+  (`ProveAccountAsync`, which changes nothing but the lockout counter, `ConfirmEmailHandlerBase.cs:188-189`) is kept apart from
   acting on it (`CompleteAsync`), so a refused request never spends the token and never runs the
   aggregate transition.
 
@@ -2280,7 +2399,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   The `IAccountClaimService` it needs is registered as
   `services.TryAddScoped<IAccountClaimService, AccountClaimService>()`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:98`), which the
-  handler's parameter doc attributes to `AddEmailConfirmation` (`:58-62`). Covered by
+  handler's parameter doc attributes to `AddEmailConfirmation` (`ConfirmEmailHandlerBase.cs:58-62`). Covered by
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/EmailConfirmationHandlerBaseTests.cs` and
   by `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/UseCases/EmailConfirmation/ConfirmEmailAccountProofTests.cs:38`,
   which pins each proof and refusal, including that the verified event is never raised on a refusal
@@ -2289,7 +2408,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Caveats**: the request validator, not this handler, is the only place a malformed request shape can
   produce a 400. A `TUser` that holds a password but does not implement `IPasswordChangeableUser`
   cannot be claimed with a new password: the request falls through to `PasswordRequired` with a
-  Warning log (`:217-224`), so such an app can confirm only by sign-in or current password.
+  Warning log (`ConfirmEmailHandlerBase.cs:217-224`), so such an app can confirm only by sign-in or current password.
 
 ---
 
@@ -2319,7 +2438,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Concept introduced, the caller-safe failure message.** `[Rubric §30, Compliance, Privacy and Data Governance]` assesses whether privacy obligations are met in the product rather than in a policy document: a data-subject access request has a legal deadline, so a partially unavailable package that says so plainly is a better answer than a failed request ([ADR-076](https://ivanball.github.io/docs/adr/076-data-subject-export.html)). `[Rubric §11, Security]` assesses what leaves the trust boundary: this text reaches an end user, so it is deliberately generic and carries no exception message, stack trace, peer address, or connection string; the detail goes to the log instead, through the handler-local `ExportSectionUnavailable` source-generated log message on [`ExportUserDataHandlerBase<TUser, TQuery>`](#exportuserdatahandlerbasetuser-tquery) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/ExportUserDataHandlerBase.cs:235`). `[Rubric §13, Observability and Operability]`: splitting the audience in two (generic sentence out, full exception in) is the pattern, not an oversight.
 
-- **Walkthrough**: one member, `public const string UnavailableReason` (`IUserDataExportSection.cs:112-113`), whose value is "This section could not be retrieved. The data is unchanged; the export can be requested again later." The XML doc records the intent (`IUserDataExportSection.cs:107-111`): the subject learns the section is incomplete and retryable, and learns nothing about the internal failure. `const` rather than `static readonly` because the value is compile-time and callers use it in default-parameter position and in object initializers.
+- **Walkthrough**: one member, `public const string UnavailableReason` (`IUserDataExportSection.cs:112-113`), whose value is "This section could not be retrieved. The data is unchanged; the export can be requested again later." The XML doc records the intent (`IUserDataExportSection.cs:107-111`): the subject learns the section is incomplete and retryable, and learns nothing about the internal failure. `const` rather than `static readonly` because the value is compile-time; its two callers use it as a null-coalescing fallback and in an object initializer.
 
 - **Why it's built this way**: two call sites need the identical wording, and having them share a constant is what keeps a degraded section indistinguishable whether the section itself reported unavailability or the handler caught an exception on its behalf.
 
@@ -2334,13 +2453,13 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: only the enclosing class's `TUser` type parameter and `bool`. No first-party types of its own, which is why it sits at Level 0.
 
-- **Concept introduced, carry the fact forward instead of re-deriving it.** Whether the aggregate's confirm transition ran is known only while the account is being resolved: once the save is done, an account confirmed by this redemption and one that was already confirmed read the same. Returning the flag beside the account lets the handler pass it to the `OnEmailOwnershipProvedAsync` extension point, whose doc states the purpose: it lets an app announce the proof exactly once (`:163-167`). `[Rubric §15, Best Practices & Code Quality]` assesses whether shared behavior has one owner: the flag is set by the framework at the one place the transition runs, not inferred by each app.
+- **Concept introduced, carry the fact forward instead of re-deriving it.** Whether the aggregate's confirm transition ran is known only while the account is being resolved: once the save is done, an account confirmed by this redemption and one that was already confirmed read the same. Returning the flag beside the account lets the handler pass it to the `OnEmailOwnershipProvedAsync` extension point, whose doc states the purpose: it lets an app announce the proof exactly once (`:164-168`). `[Rubric §15, Best Practices & Code Quality]` assesses whether shared behavior has one owner: the flag is set by the framework at the one place the transition runs, not inferred by each app.
 
-- **Walkthrough**: a positional `readonly record struct` with two members, `User` (the tracked or just-saved account) and `ConfirmedByThisRedemption` (`:350-353`). It is built in three places: `false` for an existing account that is already confirmed or whose type does not track confirmation (`:202-205`), `true` once `ConfirmExistingAccountAsync` succeeds (`:207-210`), and, for a newly provisioned account, whether it was unconfirmed before `ConfirmIfNeeded` ran (`:242-243`, `:254`).
+- **Walkthrough**: a positional `readonly record struct` with two members, `User` (the tracked or just-saved account) and `ConfirmedByThisRedemption` (`:384-386`). It is built in three places: `false` for an existing account that is already confirmed or whose type does not track confirmation (`:203-206`), `true` once `ConfirmExistingAccountAsync` succeeds (`:208-211`), and, for a newly provisioned account, whether it was unconfirmed before `ConfirmIfNeeded` ran (`:243-244`, `:281`).
 
-- **Why it's built this way**: private and nested because nothing outside the redeem workflow needs it; it travels inside `Result<ResolvedAccount>` (`:178`) and `HandleAsync` unpacks it at once, using `User` for the session (`:113`, `:118`) and passing the flag to `OnEmailOwnershipProvedAsync` (`:114`).
+- **Why it's built this way**: private and nested because nothing outside the redeem workflow needs it; it travels inside `Result<ResolvedAccount>` (`:179`) and `HandleAsync` unpacks it at once, using `User` for the session (`:114`, `:119`) and passing the flag to `OnEmailOwnershipProvedAsync` (`:115`).
 
-- **Where it's used**: only inside [`RedeemSignInLinkHandlerBase<TUser, TCommand>`](#redeemsigninlinkhandlerbasetuser-tcommand): returned by the private `ResolveAccountAsync` (`:178`) and `ProvisionAccountAsync` (`:223`), consumed by `HandleAsync` (`:107-114`).
+- **Where it's used**: only inside [`RedeemSignInLinkHandlerBase<TUser, TCommand>`](#redeemsigninlinkhandlerbasetuser-tcommand): returned by the private `ResolveAccountAsync` (`:179`) and `ProvisionAccountAsync` (`:224`), consumed by `HandleAsync` (`:108-115`).
 
 ---
 
@@ -2351,7 +2470,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: [`UserDataExportSectionDefaults`](#userdataexportsectiondefaults) (Level 0, for the fallback reason string). BCL only otherwise (`object`, `ArgumentException`). It is the application-layer twin of the wire DTO [`UserDataExportSectionDTO`](group-08-auth.md#userdataexportsectiondto) that the handler copies it into.
 
-- **Concept introduced, "unavailable" as a first-class value rather than an exception.** `[Rubric §29, Resilience, Reliability and Business Continuity]` assesses how a system behaves when a dependency is down. In a fan-out over N contributors, an exception is the wrong currency: it either aborts the whole package or gets swallowed. Modelling the negative outcome as a *value* (`Available = false` plus a reason) means the degraded case is visible in the document the data subject receives, and the caller cannot forget to handle it. `[Rubric §2, Design Patterns]`: the two named static factories are the only construction paths, so an instance is always in one of exactly two legal shapes, the same private-construction discipline value objects use elsewhere in this codebase.
+- **Concept introduced, "unavailable" as a first-class value rather than an exception.** `[Rubric §29, Resilience, Reliability and Business Continuity]` assesses how a system behaves when a dependency is down. In a fan-out over N contributors, an exception is the wrong currency: it either aborts the whole package or gets swallowed. Modelling the negative outcome as a *value* (`Available = false` plus a reason) means the degraded case is visible in the document the data subject receives, and the caller cannot forget to handle it. `[Rubric §2, Design Patterns]`: the two named static factories are the intended construction paths, each producing one of the two legal shapes; the record declares no private constructor, so an object initializer over its `required` and `init` members can still build an instance directly (`IUserDataExportSection.cs:47-67`).
 
 - **Walkthrough**
   - Four `init` members: `required string SectionName` (`IUserDataExportSection.cs:50`), `required bool Available` (`:53`), `object? Data` (`:60`), and `string? UnavailableReason` (`:67`). The two `required` members are the ones a result is meaningless without; the two nullable ones are mutually exclusive in practice.
@@ -2384,18 +2503,20 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/RedeemSignInLink/RedeemSignInLinkCommand.cs:20-24`).
   An interface lets the framework name the members it needs without owning the record.
   `[Rubric §9, API & Contract Design]`: the two extra members are request metadata the controller
-  captures from the HTTP connection, not values the client supplies.
+  reads from the HTTP request (the connection's remote address and the `User-Agent` header), not
+  fields of the request body.
 
-- **Walkthrough**: `IpAddress` (`:13`) and `UserAgent` (`:16`), both `string?`, recorded on the new
-  refresh session. `Request` is inherited from `ICommandWithRequest<RedeemSignInLinkRequest>`.
+- **Walkthrough**: `IpAddress` (`IRedeemSignInLinkCommand.cs:13`) and `UserAgent` (`:16`), both
+  `string?`, recorded on the new refresh session. `Request` is inherited from
+  `ICommandWithRequest<RedeemSignInLinkRequest>`.
 
 - **Where it's used**: the `TCommand` constraint of
   [`RedeemSignInLinkHandlerBase<TUser, TCommand>`](#redeemsigninlinkhandlerbasetuser-tcommand)
   (`RedeemSignInLinkHandlerBase.cs:69`), which passes both members to
-  `IAuthenticationService.SignInVerifiedEmailOwnerAsync` (`:117-119`); the `TRedeemCommand` constraint
+  `IAuthenticationService.SignInVerifiedEmailOwnerAsync` (`:118-120`); the `TRedeemCommand` constraint
   of [`SignInLinkControllerBase<TSendCommand, TRedeemCommand>`](group-12-api-hosting-mapping.md#signinlinkcontrollerbasetsendcommand-tredeemcommand)
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs:43`),
-  which fills them from `ClientIpAddress` and `ClientUserAgent` (`:51`, `:54`, `:121`). Implemented by
+  which fills them from `ClientIpAddress` and `ClientUserAgent` (`:55`, `:58`, `:127`). Implemented by
   ADC's `RedeemSignInLinkCommand` (cited above).
 
 ---
@@ -2416,7 +2537,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Why it's built this way**: the alternative, a central export handler that knows every module's data, would couple the Identity module to every other module and would break the moment one of them was extracted into its own service. Fan-out over an injected `IEnumerable<IUserDataExportSection>` keeps that knowledge inside each module and turns extraction into a change of what the section calls, not of who contributes.
 
-- **Where it's used**: injected as `IEnumerable<IUserDataExportSection>` into [`ExportUserDataHandlerBase<TUser, TQuery>`](#exportuserdatahandlerbasetuser-tquery) (`ExportUserDataHandlerBase.cs:65`). Implemented by [`EngagementUserDataExportSection`](group-24-identity-module.md#engagementuserdataexportsection) and [`NotificationUserDataExportSection`](group-24-identity-module.md#notificationuserdataexportsection), registered in that order (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:66-67`), and by Store's `SalesUserDataExportSection` (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ExportUserData/SalesUserDataExportSection.cs:22`), registered by its Identity module (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/IdentityModule.cs:31`). Two more implementations exist only as test doubles that pin the degradation contract, `ThrowingSection` and `CancellingSection` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/ExportUserDataHandlerBaseTests.cs:415` and `:404`).
+- **Where it's used**: injected as `IEnumerable<IUserDataExportSection>` into [`ExportUserDataHandlerBase<TUser, TQuery>`](#exportuserdatahandlerbasetuser-tquery) (`ExportUserDataHandlerBase.cs:65`). Implemented by Common's own `RefreshSessionUserDataExportSection` (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/RefreshSessionUserDataExportSection.cs:29`, registered at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:208`), by [`EngagementUserDataExportSection`](group-24-identity-module.md#engagementuserdataexportsection), [`NotificationUserDataExportSection`](group-24-identity-module.md#notificationuserdataexportsection) and `ConferenceUserDataExportSection`, registered in that order (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/DependencyInjection.cs:66-68`), and by Store's `SalesUserDataExportSection` (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ExportUserData/SalesUserDataExportSection.cs:22`), registered by its Identity module (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/IdentityModule.cs:31`). Three more implementations exist only as test doubles, `RecordingSection`, `ThrowingSection` and `CancellingSection` (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/ExportUserDataHandlerBaseTests.cs:395`, `:415` and `:430`); the last two pin the degradation contract.
 
 - **Caveats / not-in-source**: whether a given section's peer is reachable in a given environment is a deployment fact, not a source fact. The source settles only that an unreachable peer degrades one section.
 
@@ -2530,7 +2651,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   are delegated to collaborators, so the handler itself contains no cryptographic logic.
 
 - **Walkthrough**: one virtual member and one method.
-  - `HandlerName` (`:51`).
+  - `HandlerName` (`ConfirmTwoFactorEnrollmentHandlerBase.cs:51`).
   - `HandleAsync(TCommand, CancellationToken)` (`:54-108`): null-guard (`:58`); load state and fail on a
     missing/empty secret (`:60-65`); refuse an already-enabled account (`:67-73`); derive the counter key
     (`:75`) and fail with the lockout errors if locked out (`:76-82`); verify the submitted code
@@ -2545,11 +2666,13 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Where it's used**: [`BeginTwoFactorEnrollmentHandlerBase<TCommand>`](#begintwofactorenrollmenthandlerbasetcommand)
   and this type are used together by
-  `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/TwoFactorHandlerBaseTests.cs` through a
-  shared test subclass.
+  `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/TwoFactorHandlerBaseTests.cs`, each
+  through its own test subclass over a shared test command (`TwoFactorHandlerBaseTests.cs:651`,
+  `:703`), and end to end with the real protector by
+  `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Auth/TwoFactor/TwoFactorSecretProtectionEndToEndTests.cs`.
 
-- **Caveats**: a failed `VerifyCode` does not clear the pending secret, so the caller can retry with a
-  fresh code from the same authenticator entry without restarting enrollment.
+- **Caveats**: a failed `VerifyEnrollmentCodeAsync` does not clear the pending secret, so the caller
+  can retry with a fresh code from the same authenticator entry without restarting enrollment.
 
 ---
 
@@ -2573,14 +2696,15 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   `[LoggerMessage]` method, `TwoFactorDisabled` (`:97-98`), hence the `partial` declaration (`:36`).
 
 - **Concept introduced: a distinguishable not-enrolled outcome, behind a lockout.** `ChallengeAsync`
-  returns a `TwoFactorOutcome`, and the handler treats `NotEnrolled` as a distinct failure
+  returns a `Result<TwoFactorOutcome>`, and the handler treats `NotEnrolled` as a distinct failure
   (`TwoFactorErrors.TwoFactorNotEnrolled`, `:79-82`, comment at `:76-78`) rather than an idempotent
   success: the caller just presented a code, and the code was never actually checked against anything,
   so the response says so rather than silently agreeing. Ahead of the challenge the handler consults the
   lockout for the account's counter key (`:54-61`); a challenge failure whose error code is
   `TwoFactorErrors.TwoFactorInvalidCode` increments the counter (`:66-71`), and a good challenge resets it
-  (`:84`). That is the M228 hardening: a wrong code counts against the same budget as a wrong current
-  password in the change-password workflow
+  (`:84`). That is the M228 hardening: a wrong code counts against the per-account second-factor
+  budget, on its own counter, the same way a wrong current password counts in the change-password
+  workflow
   ([ADR-029](https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html)).
   Each counter call passes `clientIpAddress: null` (`:57`, `:70`, `:84`) because the key is the
   signed-in user's id rather than an address anyone can name, so the failures land in the account's
@@ -2606,8 +2730,10 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Where it's used**: covered by
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/TwoFactorHandlerBaseTests.cs`.
 
-- **Caveats**: disabling does not clear previously issued recovery codes from the store on its own; that
-  is `ITwoFactorStore.DisableAsync`'s contract, not visible from this handler.
+- **Caveats**: the handler does not clear previously issued recovery codes itself; clearing the secret
+  and the recovery codes is `ITwoFactorStore.DisableAsync`'s documented contract
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/ITwoFactorStore.cs:62-69`), carried
+  out by the app's store and not visible from this handler.
 
 ---
 
@@ -2623,7 +2749,8 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   [`ITwoFactorService`](group-08-auth.md#itwofactorservice),
   [`ITwoFactorStore`](group-08-auth.md#itwofactorstore),
   [`ILoginProtectionService`](group-08-auth.md#iloginprotectionservice) and an `ILogger`
-  (`:36-41`), the widest primary constructor of the four TwoFactor bases; implements
+  (`:36-41`), the widest primary constructor of the four TwoFactor bases (tied with the
+  confirm-enrollment base); implements
   [`ICommandHandler<in TCommand, TResult>`](group-05-cqrs-pipeline.md#icommandhandlerin-tcommand-tresult)
   over `Result<TwoFactorRecoveryCodesResponse>` (`:41`). `TCommand` is an
   [`IUserScopedCommand<out TRequest>`](#iuserscopedcommandout-trequest) carrying a `TwoFactorCodeRequest`
@@ -2676,11 +2803,11 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: [`RefreshSession`](group-08-auth.md#refreshsession) (the stored row it projects, `:88`), [`PiiAttribute`](group-02-domain-building-blocks.md#piiattribute) (applied as `[property: Pii]`, `:72-80`) and [`UtcDateTimeExtensions`](group-08-auth.md#utcdatetimeextensions) (`AsUtc`, `:96-98`, imported at `:4`).
 
-- **Concept**: the export-side projection that keeps credentials material out of a portability document. It applies the `[Pii]` marking taught in the primer (ADR-005) the same way [`RefreshSession`](group-08-auth.md#refreshsession) does, so a log redactor masks the client and device members (`:50-51`). `[Rubric §30, Compliance, Privacy and Data Governance]` assesses whether personal data is identified and handled deliberately: every member here is either a timestamp, the revocation reason, or a `[Pii]`-marked client or device field, and the token hash and the successor's token hash are simply not members (`:19-20`).
+- **Concept**: the export-side projection that keeps credentials material out of a portability document. It applies the `[Pii]` marking taught in the primer (ADR-005) the same way [`RefreshSession`](group-08-auth.md#refreshsession) does, so a log redactor masks the client and device members (`:50-52`). `[Rubric §30, Compliance, Privacy and Data Governance]` assesses whether personal data is identified and handled deliberately: every member here is either a timestamp, the revocation reason, or a `[Pii]`-marked client or device field, and the token hash and the successor's token hash are simply not members (`:20-21`).
 
 - **Walkthrough**: a positional sealed record of thirteen members (`:67-80`): `CreatedAt`, `ExpiresAt`, nullable `RevokedAt` and `RevocationReason`, then nine nullable `[Pii]` strings (`IpAddress`, `UserAgent`, `DeviceId`, `DeviceName`, `DeviceModel`, `DeviceManufacturer`, `DevicePlatform`, `DeviceFormFactor`, `DeviceType`). The one member is the static factory `From(RefreshSession)` (`:88-109`), which null-guards its argument (`:90`), passes the three instants through `AsUtc()` (`:96-98`), and copies the remaining fields one for one, mapping the row's `ReasonRevoked` onto `RevocationReason` (`:99`). `AsUtc` keeps a UTC value, converts a local one, and stamps an unspecified one as UTC rather than converting it (`MMCA.Common/Source/Core/MMCA.Common.Shared/Time/UtcDateTimeExtensions.cs:20-27`); the nullable overload carries `RevokedAt` through as null while the session is live (`UtcDateTimeExtensions.cs:35`).
 
-- **Why it's built this way**: a dedicated export shape, rather than serializing the stored row, makes "never a secret" structural: a field added to [`RefreshSession`](group-08-auth.md#refreshsession) does not reach the data subject until someone adds it here. The instants are stamped UTC per field because a value read back from SQL Server or SQLite arrives with an unspecified kind and would serialize with no zone marker, leaving the subject unable to tell which clock it is on; it is deliberately not a global converter, since an app's own export sections may hold wall-clock times (comment at `:92-94`, summary at `:82-85`).
+- **Why it's built this way**: a dedicated export shape, rather than serializing the stored row, makes "never a secret" structural: a field added to [`RefreshSession`](group-08-auth.md#refreshsession) does not reach the data subject until someone adds it here. The instants are stamped UTC per field because a value read back from SQL Server or SQLite arrives with an unspecified kind and would serialize with no zone marker, leaving the subject unable to tell which clock it is on; it is deliberately not a global converter, since an app's own export sections may hold wall-clock times (comment at `RefreshSessionUserDataExportSection.cs:92-94`, summary at `:82-85`).
 
 - **Where it's used**: produced only by [`RefreshSessionUserDataExportSection`](#refreshsessionuserdataexportsection) (`RefreshSessionUserDataExportSection.cs:44`); pinned by `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/UseCases/ExportUserData/RefreshSessionUserDataExportSectionTests.cs`.
 
@@ -2689,19 +2816,19 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 ### RefreshSessionUserDataExportSection
 > MMCA.Common.Application · `MMCA.Common.Application.Users.UseCases.ExportUserData` · `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ExportUserData/RefreshSessionUserDataExportSection.cs:29` · Level 7 · class (sealed)
 
-- **What it is**: the framework's own data-subject export section: the account's sign-in sessions, published as the `SignInSessions` section of the export document, so the access and portability export covers the session metadata the framework itself stores (`RefreshSessionUserDataExportSection.cs:8-12`, `:28`, `:31`).
+- **What it is**: the framework's own data-subject export section: the account's sign-in sessions, published as the `SignInSessions` section of the export document, so the access and portability export covers the session metadata the framework itself stores (`RefreshSessionUserDataExportSection.cs:8-12`, `:29`, `:32`).
 
-- **Depends on**: [`IRefreshSessionStore`](group-08-auth.md#irefreshsessionstore) (primary-constructor parameter, `:28`), [`IUserDataExportSection`](#iuserdataexportsection) (the contract it implements), [`UserDataExportSectionResult`](#userdataexportsectionresult) and [`UserSessionExportDTO`](#usersessionexportdto).
+- **Depends on**: [`IRefreshSessionStore`](group-08-auth.md#irefreshsessionstore) (primary-constructor parameter, `:29`), [`IUserDataExportSection`](#iuserdataexportsection) (the contract it implements), [`UserDataExportSectionResult`](#userdataexportsectionresult) and [`UserSessionExportDTO`](#usersessionexportdto).
 
-- **Concept**: a contributor to the best-effort fan-out taught under [`ExportUserDataHandlerBase<TUser, TQuery>`](#exportuserdatahandlerbasetuser-tquery), shipped by the framework rather than an app. `[Rubric §30, Compliance, Privacy and Data Governance]`: it exports every row, revoked and expired included, because a revoked row still carries the IP address, user agent and device fields captured at issue time, so leaving it out would export less than the store holds (`:14-16`); and it never exports a token hash (`:19-20`).
+- **Concept**: a contributor to the best-effort fan-out taught under [`ExportUserDataHandlerBase<TUser, TQuery>`](#exportuserdatahandlerbasetuser-tquery), shipped by the framework rather than an app. `[Rubric §30, Compliance, Privacy and Data Governance]`: it exports every row, revoked and expired included, because a revoked row still carries the IP address, user agent and device fields captured at issue time, so leaving it out would export less than the store holds (`:15-17`); and it never exports a token hash (`:20-21`).
 
 - **Walkthrough**:
-  - `Name` (`:31`): `public const string` `"SignInSessions"`, returned by `SectionName` (`:34`).
-  - `ExportAsync(UserIdentifierType, CancellationToken)` (`:37-44`): reads every session for the account through `IRefreshSessionStore.GetAllByUserAsync` (`:41`; the store contract returns them oldest first, `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs:60-61`), projects each through `UserSessionExportDTO.From`, and returns `UserDataExportSectionResult.Complete` (`:43`). It does no error handling of its own: a store failure propagates and the handler's `RunSectionAsync` degrades the section.
+  - `Name` (`:32`): `public const string` `"SignInSessions"`, returned by `SectionName` (`:35`).
+  - `ExportAsync(UserIdentifierType, CancellationToken)` (`:38-45`): reads every session for the account through `IRefreshSessionStore.GetAllByUserAsync` (`:42`; the store contract returns them oldest first, `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IRefreshSessionStore.cs:60-61`), projects each through `UserSessionExportDTO.From`, and returns `UserDataExportSectionResult.Complete` (`RefreshSessionUserDataExportSection.cs:44`). It does no error handling of its own: a store failure propagates and the handler's `RunSectionAsync` degrades the section.
 
 - **Why it's built this way**: the refresh-session rows are framework data, so the framework contributes their export rather than asking every app to write the same section ([ADR-076](https://ivanball.github.io/docs/adr/076-data-subject-export.html), [ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html)).
 
-- **Where it's used**: registered by `AddInfrastructure` through `AddUserDataExportSection<RefreshSessionUserDataExportSection>()` right after the refresh-session store (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:205-208`), so every host that issues sessions exports them with no app code; the comment notes it is inert on a host with no export handler, because nothing resolves the section there (`:176-177`). Tested by `RefreshSessionUserDataExportSectionTests` and the registration check in `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/DependencyInjectionInfrastructureTests.cs`.
+- **Where it's used**: registered by `AddInfrastructure` through `AddUserDataExportSection<RefreshSessionUserDataExportSection>()` beside the refresh-session store (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:205-208`), so every host that issues sessions exports them with no app code; the comment notes it is inert on a host with no export handler, because nothing resolves the section there (`:206-207`). Tested by `RefreshSessionUserDataExportSectionTests` and the registration check in `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/DependencyInjectionInfrastructureTests.cs`.
 
 ---
 
@@ -2710,30 +2837,30 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **What it is**: the shared data-subject export workflow (GDPR/CCPA access and portability). It authorizes the caller, loads the account read-only, asks the subclass for the app's own snapshot of that account, fans out best-effort over every registered [`IUserDataExportSection`](#iuserdataexportsection), and assembles one JSON-ready package the data subject can be handed.
 
-- **Depends on**: [`IUnitOfWork`](group-07-persistence-ef-core.md#iunitofwork) and, through it, [`IReadRepository<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#ireadrepositorytentity-tidentifiertype); [`IUserDataExportSection`](#iuserdataexportsection) (injected as an `IEnumerable`); [`IUserOwnedRequest`](#iuserownedrequest) (the `TQuery` constraint) and [`UserOwnershipRule`](#userownershiprule); [`AuditableAggregateRootEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype) (the `TUser` constraint); [`IQueryHandler<in TQuery, TResult>`](group-05-cqrs-pipeline.md#iqueryhandlerin-tquery-tresult) (the contract it implements); [`Result`](group-01-result-error-handling.md#result) / [`Error`](group-01-result-error-handling.md#error); the Shared-layer DTOs [`UserDataExportDTO`](group-08-auth.md#userdataexportdto) and [`UserDataExportSectionDTO`](group-08-auth.md#userdataexportsectiondto) (`MMCA.Common/Source/Core/MMCA.Common.Shared/Privacy/UserDataExportDTO.cs:15` and `:61`); and [`UserDataExportSectionDefaults`](#userdataexportsectiondefaults). [`IAuditTrailWriter`](group-05-cqrs-pipeline.md#iaudittrailwriter) is injected through the primary constructor too (`ExportUserDataHandlerBase.cs:66`) and records each completed export (class remarks `:33-39`). Externals: `TimeProvider` and `ILogger` (both injected through the primary constructor, `ExportUserDataHandlerBase.cs:67-68`), plus the `[LoggerMessage]` source generator from `Microsoft.Extensions.Logging` for its one private log method (`:232-233`).
+- **Depends on**: [`IUnitOfWork`](group-07-persistence-ef-core.md#iunitofwork) and, through it, [`IReadRepository<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#ireadrepositorytentity-tidentifiertype); [`IUserDataExportSection`](#iuserdataexportsection) (injected as an `IEnumerable`); [`IUserOwnedRequest`](#iuserownedrequest) (the `TQuery` constraint) and [`UserOwnershipRule`](#userownershiprule); [`AuditableAggregateRootEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype) (the `TUser` constraint); [`IQueryHandler<in TQuery, TResult>`](group-05-cqrs-pipeline.md#iqueryhandlerin-tquery-tresult) (the contract it implements); [`Result`](group-01-result-error-handling.md#result) / [`Error`](group-01-result-error-handling.md#error); the Shared-layer DTOs [`UserDataExportDTO`](group-08-auth.md#userdataexportdto) and [`UserDataExportSectionDTO`](group-08-auth.md#userdataexportsectiondto) (`MMCA.Common/Source/Core/MMCA.Common.Shared/Privacy/UserDataExportDTO.cs:15` and `:61`); and [`UserDataExportSectionDefaults`](#userdataexportsectiondefaults). [`IAuditTrailWriter`](group-05-cqrs-pipeline.md#iaudittrailwriter) is injected through the primary constructor too (`ExportUserDataHandlerBase.cs:66`) and records each completed export (class remarks `:33-39`). Externals: `TimeProvider` and `ILogger` (both injected through the primary constructor, `ExportUserDataHandlerBase.cs:67-68`), plus the `[LoggerMessage]` source generator from `Microsoft.Extensions.Logging` for its one private log method (`:234-235`).
 
-- **Concept introduced, the template-method handler that owns the workflow and delegates only what is genuinely app-specific.** `[Rubric §2, Design Patterns]` assesses deliberate pattern use: this is Template Method applied to a use case, with exactly three extension points (one abstract role check, one abstract projection, one virtual tail) and everything else fixed. `[Rubric §15, Best Practices & Code Quality]`: the workflow, the access record included, lives once in the base, leaving each subclass with the two decisions that actually differ (class remarks `ExportUserDataHandlerBase.cs:19-31`). `[Rubric §30, Compliance, Privacy and Data Governance]`: the assembled document is **PII by design**, so its class doc states it must never be logged or cached, and notes that the caching query decorator is not applicable because the query implements no [`IQueryCacheable`](group-05-cqrs-pipeline.md#iquerycacheable) (`ExportUserDataHandlerBase.cs:57-58`); and every completed export leaves an access record on the audit trail that carries identifiers only, never the exported content (`:33-39`). `[Rubric §29, Resilience]`: the fan-out degrades per section rather than failing, since a data-subject request carries a legal deadline ([ADR-076](https://ivanball.github.io/docs/adr/076-data-subject-export.html)). `[Rubric §14, Testability]`: because authorization arrives inside the query and time arrives as `TimeProvider`, the whole workflow is exercised with mocks and no host (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/ExportUserDataHandlerBaseTests.cs:18`).
+- **Concept introduced, the template-method handler that owns the workflow and delegates only what is genuinely app-specific.** `[Rubric §2, Design Patterns]` assesses deliberate pattern use: this is Template Method applied to a use case, with three workflow extension points (one abstract role check, one abstract projection, one virtual tail), plus the overridable `HandlerName` (`ExportUserDataHandlerBase.cs:92`), and everything else fixed. `[Rubric §15, Best Practices & Code Quality]`: the workflow, the access record included, lives once in the base, leaving each subclass with the two decisions that actually differ (class remarks `ExportUserDataHandlerBase.cs:19-31`). `[Rubric §30, Compliance, Privacy and Data Governance]`: the assembled document is **PII by design**, so its class doc states it must never be logged or cached, and notes that the caching query decorator is not applicable because the query implements no [`IQueryCacheable`](group-05-cqrs-pipeline.md#iquerycacheable) (`ExportUserDataHandlerBase.cs:57-58`); and every completed export leaves an access record on the audit trail that carries identifiers only, never the exported content (`:33-39`). `[Rubric §29, Resilience]`: the fan-out degrades per section rather than failing, since a data-subject request carries a legal deadline ([ADR-076](https://ivanball.github.io/docs/adr/076-data-subject-export.html)). `[Rubric §14, Testability]`: because authorization arrives inside the query and time arrives as `TimeProvider`, the whole workflow is exercised with mocks and no host (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/ExportUserDataHandlerBaseTests.cs:18`).
 
 - **Walkthrough**
   - **Shape and constraints** (`ExportUserDataHandlerBase.cs:63-70`): a primary-constructor `abstract partial` class (partial so the logging source generator can supply the body of its private log method) taking `IUnitOfWork`, `IEnumerable<IUserDataExportSection>`, `IAuditTrailWriter`, `TimeProvider`, and `ILogger`, implementing `IQueryHandler<TQuery, Result<UserDataExportDTO>>`, with `TUser : AuditableAggregateRootEntity<UserIdentifierType>` and `TQuery : IUserOwnedRequest`.
-  - **`CurrentFormatVersion = "1.0"`** (`:74`) is stamped into the envelope. Its doc is precise about scope (`:70-73`): it versions the *envelope only*, so an app changing its own subject or section payloads does not move it.
-  - **`ExportedAuditOperation = "Exported"`** (`:80`) is the operation name written to the audit trail for every completed export, against the exported account's type and id with the caller as the actor (`:76-79`).
-  - **`UnitOfWork`** is exposed `protected` (`:83`) purely so a subject-snapshot override can read further aggregates. **`HandlerName`** is `virtual` and defaults to `GetType().Name` (`:90`), so an app subclass named `ExportUserDataHandler` reports that name in the error payload (`:85-89`).
-  - **`HandleAsync`** (`:93-149`). It null-guards the query (`:97`), then runs the ownership gate through [`UserOwnershipRule.CheckOwnership`](#userownershiprule) with `HasExportPrivilege(query.CurrentUserRole)` and the code `"User.ExportForbidden"` (`:100-109`), failing fast on rejection.
-  - **The read** (`:111-117`): `unitOfWork.GetReadRepository<TUser, UserIdentifierType>()` then `GetByIdAsync`. The class doc gives the reason (`:48-52`): this is a query handler, it never calls the unit of work's `SaveChangesAsync`, and a no-tracking read is the correct choice for a projection that is only read. A missing account returns `Error.NotFound.WithSource(HandlerName).WithTarget(typeof(TUser).Name)` (`:115-116`).
-  - **The subject snapshot** (`:119`): one `await` on the abstract `BuildSubjectSnapshotAsync`.
-  - **The fan-out** (`:121-127`): a plain `foreach` over the injected sections, awaited one at a time. The comment states both reasons (`:121-122`): sections share the scoped unit of work and its `DbContext`, which is not thread-safe, and registration order is the published order of the document. This is the one place where the obvious "parallelize the I/O" instinct is wrong.
-  - **The envelope** (`:129-136`): `FormatVersion`, `GeneratedOn = timeProvider.GetUtcNow()`, `UserId`, the subject, and the section envelopes.
-  - **The access record** (`:138-144`): `auditTrailWriter.RecordAsync` with the account type's full name, the account id formatted invariantly, `ExportedAuditOperation`, and `query.CurrentUserId` as the actor, so an export of someone else's account reads as such. It runs before the package is handed back, and a failure to write it fails the export: the class remarks state that personal data is not released without its access record, that the write is inert in a host whose trail is off, and that a refused or not-found request records nothing (`:33-39`). The trail writer's save is its own, of its own row, so the handler still never saves through the unit of work (`:49-50`).
-  - **The tail** (`:146`): `OnExportCompletedAsync`, then `Result.Success(export)` (`:148`).
-  - **`RunSectionAsync`** (`:194-230`) is the degradation boundary. It calls the section, copies the four result fields into a [`UserDataExportSectionDTO`](group-08-auth.md#userdataexportsectiondto) (`:205-211`), and catches with the filter `when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)` (`:213`), so **only the caller's cancellation is not degradation**: an `OperationCanceledException` while the caller's token is cancelled propagates as cancellation. A section's own timeout (an `HttpClient.Timeout`, or a linked token, surfacing as an `OperationCanceledException` while the caller's token is still live) is a contributor failure like any other and degrades just that section (comment `:215-218`). On any caught exception it logs the full exception through its own private source-generated `ExportSectionUnavailable` (`:221`, declared at `:232-233` at `LogLevel.Warning` with the template "Data-subject export section {Section} unavailable for user {UserId}; export continues with Available=false") and returns an envelope with `Available = false` and the generic [`UserDataExportSectionDefaults.UnavailableReason`](#userdataexportsectiondefaults) (`:223-228`): detail to the log, nothing internal to the subject.
-  - **The three extension points**: `HasExportPrivilege(string?)` (abstract, `:157`), the role that bypasses ownership; `BuildSubjectSnapshotAsync(TUser, TQuery, CancellationToken)` (abstract, `:171-174`), which fields of the account are portable personal data, asynchronous and given the query because an app may need to read a second owned aggregate (`:24-27`); and `OnExportCompletedAsync(...)` (virtual, defaulting to `Task.CompletedTask`, `:187-192`), the app's tail for extras such as a metric or a notification, run after the access record is written, documented as not mutating the export and as owning its own failures because the export has already succeeded (`:176-181`).
+  - **`CurrentFormatVersion = "1.0"`** (`:76`) is stamped into the envelope. Its doc is precise about scope (`:72-75`): it versions the *envelope only*, so an app changing its own subject or section payloads does not move it.
+  - **`ExportedAuditOperation = "Exported"`** (`:82`) is the operation name written to the audit trail for every completed export, against the exported account's type and id with the caller as the actor (`:78-81`).
+  - **`UnitOfWork`** is exposed `protected` (`:85`) purely so a subject-snapshot override can read further aggregates. **`HandlerName`** is `virtual` and defaults to `GetType().Name` (`:92`), so an app subclass named `ExportUserDataHandler` reports that name in the error payload (`:87-91`).
+  - **`HandleAsync`** (`:95-151`). It null-guards the query (`:99`), then runs the ownership gate through [`UserOwnershipRule.CheckOwnership`](#userownershiprule) with `HasExportPrivilege(query.CurrentUserRole)` and the code `"User.ExportForbidden"` (`:101-111`), failing fast on rejection.
+  - **The read** (`:113-119`): `unitOfWork.GetReadRepository<TUser, UserIdentifierType>()` then `GetByIdAsync`. The class doc gives the reason (`:51-54`): this is a query handler, it never calls the unit of work's `SaveChangesAsync`, and a no-tracking read is the correct choice for a projection that is only read. A missing account returns `Error.NotFound.WithSource(HandlerName).WithTarget(typeof(TUser).Name)` (`:117-118`).
+  - **The subject snapshot** (`:121`): one `await` on the abstract `BuildSubjectSnapshotAsync`.
+  - **The fan-out** (`:123-129`): a plain `foreach` over the injected sections, awaited one at a time. The comment states both reasons (`:123-124`): sections share the scoped unit of work and its `DbContext`, which is not thread-safe, and registration order is the published order of the document. This is the one place where the obvious "parallelize the I/O" instinct is wrong.
+  - **The envelope** (`:131-138`): `FormatVersion`, `GeneratedOn = timeProvider.GetUtcNow()`, `UserId`, the subject, and the section envelopes.
+  - **The access record** (`:140-146`): `auditTrailWriter.RecordAsync` with the account type's full name, the account id formatted invariantly, `ExportedAuditOperation`, and `query.CurrentUserId` as the actor, so an export of someone else's account reads as such. It runs before the package is handed back, and a failure to write it fails the export: the class remarks state that personal data is not released without its access record, that the write is inert in a host whose trail is off, and that a refused or not-found request records nothing (`:33-39`). The trail writer's save is its own, of its own row, so the handler still never saves through the unit of work (`:51-52`).
+  - **The tail** (`:148`): `OnExportCompletedAsync`, then `Result.Success(export)` (`:150`).
+  - **`RunSectionAsync`** (`:196-232`) is the degradation boundary. It calls the section, copies the four result fields into a [`UserDataExportSectionDTO`](group-08-auth.md#userdataexportsectiondto) (`:207-213`), and catches with the filter `when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)` (`:215`), so **only the caller's cancellation is not degradation**: an `OperationCanceledException` while the caller's token is cancelled propagates as cancellation. A section's own timeout (an `HttpClient.Timeout`, or a linked token, surfacing as an `OperationCanceledException` while the caller's token is still live) is a contributor failure like any other and degrades just that section (comment `:217-220`). On any caught exception it logs the full exception through its own private source-generated `ExportSectionUnavailable` (`:223`, declared at `:234-235` at `LogLevel.Warning` with the template "Data-subject export section {Section} unavailable for user {UserId}; export continues with Available=false") and returns an envelope with `Available = false` and the generic [`UserDataExportSectionDefaults.UnavailableReason`](#userdataexportsectiondefaults) (`:225-230`): detail to the log, nothing internal to the subject.
+  - **The three extension points**: `HasExportPrivilege(string?)` (abstract, `:159`), the role that bypasses ownership; `BuildSubjectSnapshotAsync(TUser, TQuery, CancellationToken)` (abstract, `:173-176`), which fields of the account are portable personal data, asynchronous and given the query because an app may need to read a second owned aggregate (`:24-27`); and `OnExportCompletedAsync(...)` (virtual, defaulting to `Task.CompletedTask`, `:189-194`), the app's tail for extras such as a metric or a notification, run after the access record is written, documented as not mutating the export and as owning its own failures because the export has already succeeded (`:178-183`).
 
-- **Why it's built this way**: [ADR-076](https://ivanball.github.io/docs/adr/076-data-subject-export.html) records the decision, and the shape deliberately mirrors [`DeleteUserHandlerBase<TUser, TCommand>`](#deleteuserhandlerbasetuser-tcommand): the same ownership gate through the same helper, the same privileged-role hook. The credential fields are excluded from the snapshot by contract (`:159-163`): a password hash and salt and an external-provider key are secrets, not portable personal data. Refresh-token material is not the subject snapshot's concern at all: sign-in sessions reach the export through the framework's own [`RefreshSessionUserDataExportSection`](#refreshsessionuserdataexportsection), which projects every session without its token hash. The degraded-section log is `Warning`, not `Error`, on purpose: a degraded section is an expected, handled outcome of a best-effort fan-out and the request itself still succeeds (`:232`). Declaring that log method on the class itself keeps it next to the only call site, while the log category is whatever `ILogger` the app subclass passes to the primary constructor.
+- **Why it's built this way**: [ADR-076](https://ivanball.github.io/docs/adr/076-data-subject-export.html) records the decision, and the shape deliberately mirrors [`DeleteUserHandlerBase<TUser, TCommand>`](#deleteuserhandlerbasetuser-tcommand): the same ownership gate through the same helper, the same privileged-role hook. The credential fields are excluded from the snapshot by contract (`:161-165`): a password hash and salt and an external-provider key are secrets, not portable personal data. Refresh-token material is not the subject snapshot's concern at all: sign-in sessions reach the export through the framework's own [`RefreshSessionUserDataExportSection`](#refreshsessionuserdataexportsection), which projects every session without its token hash. The degraded-section log is `Warning`, not `Error`, on purpose: a degraded section is an expected, handled outcome of a best-effort fan-out and the request itself still succeeds (`:234`). Declaring that log method on the class itself keeps it next to the only call site, while the log category is whatever `ILogger` the app subclass passes to the primary constructor.
 
-- **Where it's used**: subclassed in each app's Identity Application assembly, where the convention scanner picks the concrete subclass up as an ordinary `IQueryHandler` with no extra registration (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:82`, and the point is spelled out in the export-section registration doc at `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Extensibility.cs:31-36`). ADC's `ExportUserDataHandler` closes it over `User` and `ExportUserDataQuery` and overrides only the two abstract members (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ExportUserData/ExportUserDataHandler.cs:33`, privilege = `UserRole.IsOrganizer` at `:42`, snapshot at `:45`), passing the base all five constructor arguments, `IAuditTrailWriter` included (`ExportUserDataHandler.cs:36`, `:39`). Store's does the same with its own `User` (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ExportUserData/ExportUserDataHandler.cs:40`, base call at `:46`). Behaviour is pinned by `ExportUserDataHandlerBaseTests`, including a section that throws (`.../ExportUserDataHandlerBaseTests.cs:139`), the caller cancelling during a section, which propagates (`:218`), a section timing out on its own while the caller's token is live, which degrades only that section (`:236`), the access record written with the caller as actor (`:254`), and an export that fails when the record cannot be written (`:316`).
+- **Where it's used**: subclassed in the Identity Application assembly of each app that ships the export (Helpdesk has none), where the convention scanner picks the concrete subclass up as an ordinary `IQueryHandler` with no extra registration (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:82`, and the point is spelled out in the export-section registration doc at `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Extensibility.cs:31-36`). ADC's `ExportUserDataHandler` closes it over `User` and `ExportUserDataQuery` and overrides only the two abstract members (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ExportUserData/ExportUserDataHandler.cs:33`, privilege = `UserRole.IsOrganizer` at `:42`, snapshot at `:45`), passing the base all five constructor arguments, `IAuditTrailWriter` included (`ExportUserDataHandler.cs:36`, `:39`). Store's does the same with its own `User` (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ExportUserData/ExportUserDataHandler.cs:40`, base call at `:46`). Behaviour is pinned by `ExportUserDataHandlerBaseTests`, including a section that throws (`.../ExportUserDataHandlerBaseTests.cs:139`), the caller cancelling during a section, which propagates (`:218`), a section timing out on its own while the caller's token is live, which degrades only that section (`:236`), the access record written with the caller as actor (`:254`), and an export that fails when the record cannot be written (`:316`).
 
-- **Caveats / not-in-source**: the framework also ships an abstract `[FeatureGate]`-d endpoint, [`DataExportControllerBase<TQuery>`](group-12-api-hosting-mapping.md#dataexportcontrollerbasetquery) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Privacy/DataExportControllerBase.cs:60-61`), but neither app subclasses it: both kept their own export endpoints on top of this handler base, which the ADR records as an unadopted part of the decision.
+- **Caveats / not-in-source**: the framework also ships an abstract `[FeatureGate]`-d endpoint, [`DataExportControllerBase<TQuery>`](group-12-api-hosting-mapping.md#dataexportcontrollerbasetquery) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Privacy/DataExportControllerBase.cs:60-61`), which ADC's `UsersDataExportController` subclasses over this handler (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/UsersDataExportController.cs:26-29`), supplying only the route (`:24`) and its own query type through the `CreateQuery` override (`:32-35`).
 
 ---
 
@@ -2847,7 +2974,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   base's own. Consumed through the
   closed `ICommandHandler<TRedeemCommand, Result<AuthenticationResponse>>` by
   [`SignInLinkControllerBase<TSendCommand, TRedeemCommand>`](group-12-api-hosting-mapping.md#signinlinkcontrollerbasetsendcommand-tredeemcommand)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs:41`, `:45`).
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs:41`, `:49`).
   Pinned by `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/SignInLinkHandlerBaseTests.cs:34`,
   including an invitation whose insert loses a race and returns the email conflict (`:362`),
   and through test subclasses such as `PasswordAccountRedeemHandler<TUser>` (`:809-817`).
@@ -2856,7 +2983,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   (no account and no invitation profile, a refused password account, an invitation that loses the
   concurrent-insert race) still consumes the link; the caller requests a new one, or signs in to the
   account that now exists. An app that overrides `ProvisionUser` returns an unsaved account: the
-  workflow adds and saves it (`:250`, `:252-276`).
+  workflow adds and saves it (`RedeemSignInLinkHandlerBase.cs:250`, `:252-276`).
 
 ---
 
@@ -2865,97 +2992,111 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 > MMCA.Common.Application · `MMCA.Common.Application.Users.UseCases.SignInLinks` · `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:63` · Level 8 · class (abstract, partial)
 
 - **What it is**: the shared email-me-a-sign-in-link workflow (ADR-116): resolve the account behind
-  the address, mint a short-lived single-use token, and email the link. The handler runs twice per
-  request: the inline dispatch only schedules the command as an internal command (ADR-114) and answers
-  `Result.Success()`, and the scheduled execution does the work (`SendSignInLinkHandlerBase.cs:19-24`,
-  `:58-217`).
+  the address, mint a short-lived single-use token, and email the link. With the feature enabled the
+  handler runs twice per request: the inline dispatch only schedules the command as an internal
+  command (ADR-114) and answers `Result.Success()`, and the scheduled execution does the work
+  (`SendSignInLinkHandlerBase.cs:19-24`, `:63-216`); disabled, it answers success and schedules
+  nothing (`:84-88`).
 
-- **Depends on**: six primary-constructor parameters (`:59-64`):
+- **Depends on**: six primary-constructor parameters (`:63-69`):
   [`IUnitOfWork`](group-07-persistence-ef-core.md#iunitofwork),
   [`ISignInLinkTokenService`](group-08-auth.md#isigninlinktokenservice),
   [`IEmailSender`](group-10-notifications.md#iemailsender),
   [`IInternalCommandScheduler`](#iinternalcommandscheduler),
   `IOptions<`[`SignInLinkSettings`](group-08-auth.md#signinlinksettings)`>` and a plain `ILogger`.
   Implements [`ICommandHandler<in TCommand, TResult>`](group-05-cqrs-pipeline.md#icommandhandlerin-tcommand-tresult)
-  closed over `TCommand` and `Result` (`:64`). Constraints: `TUser` is an
+  closed over `TCommand` and `Result` (`:69`). Constraints: `TUser` is an
   [`AuditableAggregateRootEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditableaggregaterootentitytidentifiertype)
-  over `UserIdentifierType` (`:65`); `TCommand` is an
+  over `UserIdentifierType` that is also an `IEmailIdentifiedUser` (`:70`), so the workflow finds
+  the account by address itself through `UserEmailLookup` (typeparam doc `:49-52`); `TCommand` is an
   [`ICommandWithRequest<out TRequest>`](group-05-cqrs-pipeline.md#icommandwithrequestout-trequest)
   closed over [`SendSignInLinkRequest`](group-08-auth.md#sendsigninlinkrequest) AND an
-  [`IInternalCommand`](#iinternalcommand) (`:66`), because the inline dispatch schedules it; the
+  [`IInternalCommand`](#iinternalcommand) (`:71`), because the inline dispatch schedules it; the
   typeparam doc asks the app to give the record an
-  [`InternalCommandNameAttribute`](#internalcommandnameattribute) (`:48-51`). Reads
+  [`InternalCommandNameAttribute`](#internalcommandnameattribute) (`:53-56`). Reads
   [`InternalCommandExecution`](#internalcommandexecution)`.IsActive` to tell the two runs apart
-  (`:85`). Also uses [`Email`](group-02-domain-building-blocks.md#email),
+  (`:90`). Also uses [`Email`](group-02-domain-building-blocks.md#email),
   [`SignInLinkPurpose`](group-08-auth.md#signinlinkpurpose) and
   [`UserEmailResources`](#useremailresources). Externals: `Microsoft.Extensions.Options`,
-  `Microsoft.Extensions.Logging` (`[LoggerMessage]`, `:204-216`) and `System.Net.WebUtility`.
+  `Microsoft.Extensions.Logging` (`[LoggerMessage]`, `:203-215`) and `System.Net.WebUtility`.
 
 - **Concept introduced: success-always as anti-enumeration, with the work moved off the request.**
   The inline dispatch never looks the address up: with the feature enabled it writes one queue row and
   answers success, and with it disabled it answers success and schedules nothing (class remarks
-  `:25-30`, the same rule `ForgotPasswordHandlerBase` follows). The one failure it can return is a
-  failure to write the row, which does not depend on the address (`:94-98`).
+  `:27-31`, the same rule `ForgotPasswordHandlerBase` follows). The one failure it can return is a
+  failure to write the row, which does not depend on the address (`:98-103`).
   `[Rubric §11: Security]` assesses account-enumeration exposure. Because the lookup, the token and
   the send all happen in the scheduled execution, neither the answer nor its timing carries a signal
-  about which addresses hold accounts. On that path a malformed address (`:107-111`), an address with
-  no account (`:114-119`) and a throttled token request (`:124-128`) complete the row without an
-  email; the no-account extension point runs inside `NotifyNoAccountAsync` (`:192-202`), which
+  about which addresses hold accounts. On that path a malformed address (`:111-116`), an address with
+  no account (`:122-127`) and a throttled token request (`:132-136`) complete the row without an
+  email; the no-account extension point runs inside `NotifyNoAccountAsync` (`:191-201`), which
   swallows and logs anything it throws other than a cancellation; and the audit lines carry no address
   (`:210`, `:214`). The token is issued on the scheduled path because nothing needs it before the
-  response and a queue row must not carry the raw credential (`:36-37`).
+  response and a queue row must not carry the raw credential (`:38-39`).
   `[Rubric §29: Resilience and Business Continuity]` assesses whether a failed side effect is retried
   and surfaced. A failed send is not swallowed: it propagates, so the internal-command processor logs
-  it with the stack, retries the row with backoff and dead-letters it visibly if it never clears
-  (`:133-138`, remarks `:35-36`).
+  it with the stack and retries the row with backoff (`:141-146`, remarks `:37-38`). Each retry calls
+  `IssueAsync` again (`:129-131`), which counts against the per-address throttle before checking it
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/SignInLinks/SignInLinkTokenService.cs:64-70`),
+  and a throttled issue completes the row with no email (`SendSignInLinkHandlerBase.cs:132-135`).
+  With the defaults, `MaxRequestsPerEmail` 3 per `RequestWindowMinutes` 60
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SignInLinks/SignInLinkSettings.cs:49`, `:53`)
+  against `MaxAttempts` 5
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandsSettings.cs:41`),
+  the throttle runs out first, so a row whose send keeps failing completes as throttled rather than
+  being dead-lettered; it is dead-lettered only when the attempts run out before the throttle does.
   `[Rubric §27: i18n]` assesses whether user-facing text follows the user's culture. Subject and
-  body are composed inside `UserEmailResources.InRecipientCulture(user, ...)` (`:135-137`), so the
-  email reads in the account's stored culture rather than the request's.
+  body are composed inside `UserEmailResources.InRecipientCulture(user, ...)` (`SendSignInLinkHandlerBase.cs:143-145`), so the
+  email reads in the account's stored preferred culture when it has one (an `IUserPreferences` with
+  a non-blank `PreferredCulture`), and in the culture already in force otherwise
+  (`UserEmailResources.cs:23`, `:32-35`).
 
-- **Walkthrough**: two protected members, four extension points, one public method and two private
+- **Walkthrough**: two protected members, three extension points, one public method and two private
   paths.
-  - `UnitOfWork` (`:69`, exposed so the lookup override can reach a read repository) and
-    `Settings` (`:72`).
-  - `HandleAsync(TCommand, CancellationToken)` (`:75-88`): null-guards; answers success when
-    `Settings.Enabled` is false or `SignInUrl` is blank (`:79-83`); then branches on
+  - `UnitOfWork` (`SendSignInLinkHandlerBase.cs:74`, exposed for app-level extensions) and
+    `Settings` (`:77`).
+  - `HandleAsync(TCommand, CancellationToken)` (`:80-93`): null-guards; answers success when
+    `Settings.Enabled` is false or `SignInUrl` is blank (`:84-88`); then branches on
     `InternalCommandExecution.IsActive` to `SendAsync` (the scheduled execution) or `ScheduleAsync`
-    (the inline dispatch) (`:85-87`).
-  - `ScheduleAsync` (`:91-101`, private): `scheduler.ScheduleAsync(command, ...)`; on failure logs
-    `SignInLinkScheduleFailed` at `Error` and returns the scheduler's errors (`:94-98`).
-  - `SendAsync` (`:104-142`, private): parses the address (`:106`); looks the account up untracked
-    (`:113`), calling `NotifyNoAccountAsync` when there is none (`:117`); issues a token with
-    `SignInLinkPurpose.SignIn` and no profile (`:121-123`); composes the link with
-    `Settings.ComposeLink` (`:131`); sends the localized HTML email (`:135-138`); and logs the request
-    (`:140`).
-  - `FindUntrackedByEmailAsync` (`:151`, abstract): the app's own no-tracking lookup.
-  - `OnNoAccountAsync` (`:167`, virtual no-op): lets an app re-issue a pending invitation for an
-    address that holds none (remarks `:40-44`).
-  - `ComposeSubject` (`:174`) and `ComposeBody(string)` (`:179-189`): virtual, resource-backed; the
-    body HTML-encodes the link (`:186`) and states the lifetime from `SignInLifetimeMinutes`
-    (`:183`, `:187`).
-  - `NotifyNoAccountAsync` (`:192-202`, private): the exception-swallowing wrapper above.
+    (the inline dispatch) (`:90-92`).
+  - `ScheduleAsync` (`:96-106`, private): `scheduler.ScheduleAsync(command, ...)`; on failure logs
+    `SignInLinkScheduleFailed` at `Error` and returns the scheduler's errors (`:98-103`).
+  - `SendAsync` (`:109-150`, private): parses the address (`:111`); looks the account up untracked
+    (`:118-121`), calling `NotifyNoAccountAsync` when there is none (`:125`); issues a token with
+    `SignInLinkPurpose.SignIn` and no profile (`:129-131`); composes the link with
+    `Settings.ComposeLink` (`:139`); sends the localized HTML email (`:143-146`); and logs the request
+    (`:148`).
+  - The lookup is the framework's own: the read repository's `FindUntrackedByEmailAsync` extension
+    from `UserEmailLookup` (`:118-121`), so an app writes no lookup.
+  - `OnNoAccountAsync` (`:166`, virtual no-op): lets an app re-issue a pending invitation for an
+    address that holds none (remarks `:42-46`).
+  - `ComposeSubject` (`:173`) and `ComposeBody(string)` (`:178-188`): virtual, resource-backed; the
+    body HTML-encodes the link (`:185`) and states the lifetime from `SignInLifetimeMinutes`
+    (`:182`, `:186`).
+  - `NotifyNoAccountAsync` (`:191-201`, private): the exception-swallowing wrapper above.
 
 - **Why it's built this way**: this path never creates an account. Creating one is what an
   invitation does, and the app issues an invitation with `SignInLinkPurpose.Invite` through
-  `ISignInLinkTokenService` directly (remarks `:39-44`). Scheduling the work as an internal command
+  `ISignInLinkTokenService` directly (remarks `:42-44`). Scheduling the work as an internal command
   gives the send durability and retries without a caller to leak the outcome to: the comment at
-  `:133-134` states that there is no caller on the scheduled path, so a send failure can propagate.
+  `:141-142` states that there is no caller on the scheduled path, so a send failure can propagate.
 
 - **Where it's used**: subclassed by ADC's `SendSignInLinkHandler`
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/SendSignInLink/SendSignInLinkHandler.cs:46`),
-  which takes the scheduler as a constructor parameter (`:50`) and overrides
-  `FindUntrackedByEmailAsync` (`:60`) and `OnNoAccountAsync` (`:72`). Consumed through the closed
+  which takes the scheduler as a constructor parameter (`:52`) and overrides only
+  `OnNoAccountAsync` (`:71`); the address lookup is the base's own. Consumed through the closed
   `ICommandHandler<TSendCommand, Result>` by
   [`SignInLinkControllerBase<TSendCommand, TRedeemCommand>`](group-12-api-hosting-mapping.md#signinlinkcontrollerbasetsendcommand-tredeemcommand)
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs:40`, `:38`, `:42`),
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/SignInLinks/SignInLinkControllerBase.cs:40`, `:46`),
   and again by the internal-command processor when the scheduled row is drained. Pinned by
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/SignInLinkHandlerBaseTests.cs:34`
-  through `TestSendSignInLinkHandler` (`:795`) and `NoAccountSendSignInLinkHandler` (`:831`).
+  through `TestSendSignInLinkHandler` (`:839`) and `NoAccountSendSignInLinkHandler` (`:875`).
 
 - **Caveats**: unlike the redeem base it declares no `HandlerName`. Because the inline answer is
   success for every address, the HTTP response cannot be used to diagnose a missing email; read the
-  `Sign-in link request not actioned ({Reason})` audit line (`:211-212`) and, for a failed send, the
-  internal command's retry and dead-letter record instead. A host that does not drain internal
+  `Sign-in link request not actioned ({Reason})` audit line (`SendSignInLinkHandlerBase.cs:210`) and, for a failed send, the
+  internal command's retry record (and its dead-letter record, when the attempts run out before
+  the throttle) instead. A host that does not drain internal
   commands accepts the request and never sends the email.
 
 ---
@@ -2973,7 +3114,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Why it's built this way**: an interlocked latch rather than a plain bool because a handle can be disposed from more than one thread (an `await using` unwind plus an explicit dispose), and the removal has to happen exactly once, or a late second dispose would evict a key a different caller has since acquired.
 
-- **Where it's used**: constructed by `InProcessDistributedLock.TryAcquireAsync` (`InProcessDistributedLock.cs:63`) and returned as the contract's `IAsyncDisposable?`; the API [`IdempotencyFilter`](group-12-api-hosting-mapping.md#idempotencyfilter) is the caller that disposes it.
+- **Where it's used**: constructed by `InProcessDistributedLock.TryAcquireAsync` (`InProcessDistributedLock.cs:63`) and returned as the contract's `IAsyncDisposable?`; the API [`IdempotencyFilter`](group-12-api-hosting-mapping.md#idempotencyfilter) is one of the callers that dispose it.
 
 ---
 
@@ -3001,13 +3142,13 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: `System.Reflection.Assembly` (BCL) only (`AssemblyReference.cs:1`). No first-party dependencies, which is why it sits at Level 0.
 
-- **Concept introduced, assembly-marker types for convention scanning.** `[Rubric §2, Design Patterns]` assesses whether recurring problems use recognised patterns; when a registration or test needs "every type in this assembly", handing the scanner a purpose-built anchor (`typeof(AssemblyReference).Assembly`) is the idiomatic form, far more stable than `typeof(SomeRandomHandler).Assembly` pointing at a real class that might move or be renamed. `[Rubric §1, SOLID]` (DIP): registration code depends on a stable, meaningless token rather than a concrete business type, so refactoring real Infrastructure types never breaks a scan. The same shape (`AssemblyReference` + [`ClassReference`](#classreference-1)) repeats in every layer package (Application, Domain, API, and here in Infrastructure) so each assembly is self-describing without any cross-layer reference.
+- **Concept introduced, assembly-marker types for convention scanning.** `[Rubric §2, Design Patterns]` assesses whether recurring problems use recognised patterns; when a registration or test needs "every type in this assembly", handing the scanner a purpose-built anchor (`typeof(AssemblyReference).Assembly`) is the idiomatic form, far more stable than `typeof(SomeRandomHandler).Assembly` pointing at a real class that might move or be renamed. `[Rubric §1, SOLID]` (DIP): registration code depends on a stable, meaningless token rather than a concrete business type, so refactoring real Infrastructure types never breaks a scan. The same shape (`AssemblyReference` + [`ClassReference`](#classreference-1)) repeats in the Application, API and Infrastructure packages (`MMCA.Common/Source/Core/MMCA.Common.Application/AssemblyReference.cs:5`, `MMCA.Common/Source/Presentation/MMCA.Common.API/AssemblyReference.cs:8`) so each of those assemblies is self-describing without any cross-layer reference.
 
-- **Walkthrough**: two `public static readonly` fields resolved once at type initialization (`AssemblyReference.cs:7-8`): `Assembly` via `typeof(AssemblyReference).Assembly` (`AssemblyReference.cs:7`), and `AssemblyName` via `Assembly.GetName().Name` with a `?? string.Empty` fallback (`AssemblyReference.cs:8`) so the field is never null even when the runtime reports no simple name.
+- **Walkthrough**: two `public static readonly` fields resolved once at type initialization (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/AssemblyReference.cs:7-8`): `Assembly` via `typeof(AssemblyReference).Assembly` (`:7`), and `AssemblyName` via `Assembly.GetName().Name` with a `?? string.Empty` fallback (`:8`) so the field is never null even when the runtime reports no simple name.
 
-- **Why it's built this way**: a purpose-built anchor decouples scanning from any business type, and repeating the identical shape in every package keeps each assembly self-describing without cross-layer references.
+- **Why it's built this way**: a purpose-built anchor decouples scanning from any business type, and repeating the same shape in each package that carries it keeps each of those assemblies self-describing without cross-layer references.
 
-- **Where it's used**: the Scrutor entity-configuration scan inside [`DependencyInjection`](#dependencyinjection-1)`.AddInfrastructure` uses `FromAssemblyOf<ClassReference>()` (the non-static companion, below); the architecture maps pin this assembly through the same anchor.
+- **Where it's used**: nothing in MMCA.Common reads `AssemblyReference.Assembly` or `AssemblyReference.AssemblyName` for this assembly. The entity-configuration scan inside [`DependencyInjection`](#dependencyinjection-1)`.AddInfrastructure` anchors on the non-static companion instead, passing `typeof(ClassReference).Assembly` to `AddAssignableTypes` (`MMCA.Common.Infrastructure/DependencyInjection.cs:147-148`), and the architecture maps pin the Infrastructure assembly through `typeof(ApplicationDbContext).Assembly` (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/CommonArchitectureMap.cs:24`).
 
 ---
 
@@ -3018,11 +3159,11 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: nothing first-party; nothing from the BCL beyond `object`.
 
-- **Concept**: the companion half of the marker pattern taught under [`AssemblyReference`](#assemblyreference-1). C# static classes cannot be used as generic type arguments, so any registration helper constrained to an instantiable reference type (for example Scrutor's `FromAssemblyOf<T>()`) is handed `ClassReference` instead of `AssemblyReference`. `[Rubric §33, Developer Experience]` assesses how conventional the inner loop is: one token stands in for "this assembly" everywhere, so a developer wiring a new scan never has to hunt for a suitable real type.
+- **Concept**: the companion half of the marker pattern taught under [`AssemblyReference`](#assemblyreference-1). C# static classes cannot be used as generic type arguments, so any registration helper that takes the anchor as a type parameter (for example FluentValidation's `AddValidatorsFromAssemblyContaining<ClassReference>()`, which the Application layer runs with its own `ClassReference` at `MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:72`) is handed `ClassReference` instead of `AssemblyReference`; the Infrastructure scan uses `typeof(ClassReference).Assembly`. `[Rubric §33, Developer Experience]` assesses how conventional the inner loop is: one token stands in for "this assembly" everywhere, so a developer wiring a new scan never has to hunt for a suitable real type.
 
 - **Walkthrough**: a single-line body-less type declaration at `AssemblyReference.cs:11` (`public class ClassReference;`). No members.
 
-- **Where it's used**: [`DependencyInjection`](#dependencyinjection-1)`.AddInfrastructure` calls `services.AddAssignableTypes(typeof(ClassReference).Assembly, ...)` (`DependencyInjection.cs:147-151`, the anchor itself at `:148`) to discover every [`IEntityTypeConfigurationBase<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#ientitytypeconfigurationbasetentity-tidentifiertype) in the Infrastructure assembly and register it as its implemented interfaces with a scoped lifetime.
+- **Where it's used**: [`DependencyInjection`](#dependencyinjection-1)`.AddInfrastructure` calls `services.AddAssignableTypes(typeof(ClassReference).Assembly, ...)` (`MMCA.Common.Infrastructure/DependencyInjection.cs:147-151`, the anchor itself at `:148`) to discover every [`IEntityTypeConfigurationBase<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#ientitytypeconfigurationbasetentity-tidentifiertype) in the Infrastructure assembly and register it as its implemented interfaces with a scoped lifetime.
 
 ---
 
@@ -3042,7 +3183,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Why it's built this way**: an attribute keeps the database choice declarative and co-located with the entity configuration rather than buried in a registration method, and `Inherited = true` turns per-module assignment into one annotation instead of one per entity ([ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html), database per microservice).
 
-- **Where it's used**: applied on concrete EF entity type configuration classes in the modules; read up front by the eager [`EntityDataSourceRegistry`](group-07-persistence-ef-core.md#entitydatasourceregistry) so routing does not depend on a model having been built.
+- **Where it's used**: applied by two framework configurations, both as `[UseDatabase("Notification")]` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Configuration/EntityTypeConfiguration/Notifications/PushNotificationConfiguration.cs:15`, `UserNotificationConfiguration.cs:14`); no MMCA.ADC or MMCA.Helpdesk configuration class applies it, so their entities resolve by the namespace convention. Read by the [`EntityDataSourceRegistry`](group-07-persistence-ef-core.md#entitydatasourceregistry), which builds its entity-to-data-source map from the configuration classes lazily on first access (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/EntityDataSourceRegistry.cs:16`, the attribute read at `:168`), so routing does not depend on a model having been built.
 
 ---
 
@@ -3074,29 +3215,33 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `ImplementedInterfaces` (`:11`): one registration per implemented interface, each mapping to the class (`:10`). Each interface resolution activates its own instance.
   - `SelfWithInterfaces` (`:17`): the class registered as itself, plus one registration per interface that forwards to that self registration, so every interface resolves the same instance within its lifetime (`:13-16`). An open generic class gets only its self registration in this mode, because a forwarding factory cannot be open (`ServiceCollectionDecoration.cs:84-86`).
 
-- **Where it's used**: `ScanModuleApplicationServices` picks `ImplementedInterfaces` (singleton) for domain and integration event handlers and (scoped) for command and query handlers, and `SelfWithInterfaces` (scoped) for the mapper, projector, request-mapper and update-applier families (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:55-82`); the Infrastructure and UI composition roots each run one `ImplementedInterfaces` scan (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:145`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:531`). Both modes are exercised for every target and lifetime in `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/DependencyInjection/ServiceCollectionDecorationDifferentialTests.cs:47`.
+- **Where it's used**: `ScanModuleApplicationServices` picks `ImplementedInterfaces` (singleton) for domain and integration event handlers and (scoped) for command and query handlers, and `SelfWithInterfaces` (scoped) for the mapper, projector, request-mapper and update-applier families (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:55-82`); the Infrastructure composition root runs one `ImplementedInterfaces` scan for entity configurations, and the UI's `AddUIModule<TModule>` runs one per UI module for entity services (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:147`, `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:528`). Both modes are exercised for every target under the scoped and singleton lifetimes in `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/DependencyInjection/ServiceCollectionDecorationDifferentialTests.cs:47`.
 
 ---
 
 ### ApplicationNamespace
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Configuration` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/ApplicationNamespace.cs:35` · Level 0 · class (static, partial)
 
-- **What it is**: the single shared value every piece of shared infrastructure is namespaced by:
-  Redis cache keys, distributed-lock keys, distributed rate-limit counter keys, the Redis
-  output-cache `InstanceName`, the SignalR Redis backplane channel prefix, and the message broker's
-  topic prefix (`ApplicationNamespace.cs:7-13`). Never empty, so isolation is automatic rather than
-  a setting a host has to remember to set (`:52-56`). A broker host is the one exception to "never
-  has to set it": there the value must be configured explicitly (`:28-33`).
+- **What it is**: the shared value that namespaces shared infrastructure
+  (`ApplicationNamespace.cs:7-13`). The SignalR Redis backplane channel prefix and the message
+  broker's topic prefix always take it; Redis cache keys (except the cross-service keys, which take
+  `Cache:CrossServiceKeyPrefix` or, by default, the token audience), distributed-lock keys,
+  distributed rate-limit counter keys and the Redis output-cache `InstanceName` take it only when
+  no `Cache:KeyPrefix` is configured (`CacheKeyPrefix.cs:120-130`). Never empty, so isolation is
+  automatic rather than a setting a host has to remember to set (`ApplicationNamespace.cs:52-56`).
+  A broker host is the one exception to "never has to set it": there the value must be configured
+  explicitly (`:28-33`).
 
-- **Depends on**: `IConfiguration` and `IHostEnvironment` (both optional parameters), and its own
-  `[GeneratedRegex]` source-generated partial property (`:49-50`). BCL only.
+- **Depends on**: `IConfiguration` and `IHostEnvironment` (both nullable parameters), and its own
+  `[GeneratedRegex]` source-generated partial property (`:49-50`). No first-party dependency.
 
 - **Concept**: resolution with a fallback chain rather than a required setting. `[Rubric §11,
-  Security]` and `[Rubric §7, Microservices Readiness]`: two applications sharing one broker or one
-  Redis instance used to share every keyspace by default, so a user-targeted push published in one
-  application reached the other application's clients holding the same numeric user id
-  (SEC-Common-53, `ApplicationNamespace.cs:15-21`). This type gives every consumer one namespace
-  they can all agree on without each of them inventing its own default. The broker is where the
+  Security]` and `[Rubric §7, Microservices Readiness]`: without a namespace, two applications
+  sharing one broker or one Redis instance would share every keyspace, so a user-targeted push
+  published in one application would reach the other application's clients holding the same
+  numeric user id (SEC-Common-53, `ApplicationNamespace.cs:15-21`). This type gives every
+  consumer one namespace they can all agree on without each of them inventing its own
+  default. The broker is where the
   fallback stops being safe: the host's application name differs per service, and every service
   of one application must publish and consume on the SAME topics, so a broker host has to state
   the value rather than inherit it (`:28-33`).
@@ -3110,8 +3255,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
     application name to (`HostDefaults.ApplicationKey`, `:43-46`), read directly when no
     `IHostEnvironment` is at hand.
   - `Resolve(configuration, environment)` (`:60-75`): prefers the explicit `ConfigurationKey`
-    (sanitized); otherwise falls back to `environment.ApplicationName`, then to the raw
-    `applicationName` configuration key; otherwise returns `Fallback`. Never returns empty.
+    (sanitized); otherwise falls back to `environment.ApplicationName`, then to the
+    `applicationName` configuration key (either one sanitized, `:74`); otherwise returns
+    `Fallback`. Never returns empty.
   - `Sanitize(name)` (`:84-90`): replaces every run of characters the `UnsafeCharacters` regex flags
     (`[^a-zA-Z0-9_-]+`, `:49`) with `-`, trims leading/trailing `-`, and returns `Fallback` when
     nothing survives, because a Redis key tolerates almost anything while a broker queue or topic
@@ -3126,15 +3272,15 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Where it's used**: read by [CacheKeyPrefixOptions](group-09-caching.md#cachekeyprefixoptions)'s
   `CacheKeyNamespace.From(IServiceProvider)` for the per-application default Redis key namespace
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:126`, with
-  `Sanitize` at `:129`), by the notifications registration for the SignalR channel prefix
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:126`; the
+  cross-service namespace applies `Sanitize` to the token audience at `:160`), by the notifications registration for the SignalR channel prefix
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:80`),
   and by the distributed rate limiter's key namespace
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:184`).
   On the broker path `AddBrokerMessaging` first calls `EnsureApplicationNamespaceConfigured`, which
   throws when `ConfigurationKey` is blank for a broker provider and names the setting to add
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:92`,
-  `:270-278`), then resolves the value and hands it to the
+  `:304-315`), then resolves the value and hands it to the
   [BrokerConsumerBuilder](#brokerconsumerbuilder) and the [BrokerTopology](#brokertopology) that
   prefix every topic (`DependencyInjection.Messaging.cs:93-100`). The keyspace isolation decision is
   [ADR-135](https://ivanball.github.io/docs/adr/135-application-namespace-keyspace-isolation.html).
@@ -3201,23 +3347,23 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Why it's built this way**: [ADR-017](https://ivanball.github.io/docs/adr/017-request-idempotency.html) makes the lock a registration rather than an optional dependency, so a host always resolves *something*; this type is the honest floor of that guarantee. Logging the degradation once, instead of silently behaving like a lock, is what keeps "we have a distributed lock" from becoming a false belief in a multi-replica deployment.
 
-- **Where it's used**: registered by `AddCaching` in the Infrastructure composition root when no `IConnectionMultiplexer` is resolvable (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:129-131`, inside the `IDistributedLock` factory at `:84-98`; see [`DependencyInjection`](#dependencyinjection-1)), which covers MMCA.Helpdesk, local single-process runs, and tests. Behavior is pinned by `InProcessDistributedLockTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Concurrency/InProcessDistributedLockTests.cs:12`).
+- **Where it's used**: registered by `AddCaching` in the Infrastructure composition root when no `IConnectionMultiplexer` is resolvable (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:129-131`, inside the `IDistributedLock` factory at `:118-132`; see [`DependencyInjection`](#dependencyinjection-1)), which covers MMCA.Helpdesk, local single-process runs, and tests. Behavior is pinned by `InProcessDistributedLockTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Concurrency/InProcessDistributedLockTests.cs:12`).
 
 ---
 
 ### UseDataSourceAttribute
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/UseDataSourceAttribute.cs:14` · Level 1 · class (sealed attribute)
 
-- **What it is**: the companion attribute to [`UseDatabaseAttribute`](#usedatabaseattribute). Where that one names the logical database, this one declares the **database engine** ([`DataSource`](group-07-persistence-ef-core.md#datasource): `CosmosDB`, `Sqlite`, or SQL Server) an entity type configuration targets. It is Level 1 rather than Level 0 because, unlike the pure-BCL `UseDatabaseAttribute`, it references the first-party `DataSource` enum.
+- **What it is**: the companion attribute to [`UseDatabaseAttribute`](#usedatabaseattribute). Where that one names the logical database, this one declares the **database engine** ([`DataSource`](group-07-persistence-ef-core.md#datasource): `CosmosDB`, `Sqlite`, `SQLServer`, or `PostgreSQL`) an entity type configuration targets. It is Level 1 rather than Level 0 because, unlike the pure-BCL `UseDatabaseAttribute`, it references the first-party `DataSource` enum.
 
 - **Depends on**: the [`DataSource`](group-07-persistence-ef-core.md#datasource) enum (from `MMCA.Common.Application.Interfaces.Infrastructure.Persistence`, imported at `UseDataSourceAttribute.cs:1`) and `System.Attribute` (BCL).
 
-- **Concept**: engine selection for the multi-engine persistence layer, the sibling of the logical-name routing introduced under [`UseDatabaseAttribute`](#usedatabaseattribute). `[Rubric §8, Data Architecture]` again: the framework supports SQL Server, Cosmos, and SQLite simultaneously, and this attribute is how a configuration announces which engine's rules apply. In practice it is carried on the provider-specific configuration base classes (`EntityTypeConfigurationSQLServer/Cosmos/Sqlite`), so a concrete configuration inherits its engine, while `UseDatabaseAttribute` selects which database on that engine.
+- **Concept**: engine selection for the multi-engine persistence layer, the sibling of the logical-name routing introduced under [`UseDatabaseAttribute`](#usedatabaseattribute). `[Rubric §8, Data Architecture]` again: the framework supports SQL Server, PostgreSQL, Cosmos, and SQLite simultaneously, and this attribute is how a configuration announces which engine's rules apply. In practice it is carried on the provider-specific configuration base classes (`EntityTypeConfigurationSQLServer/PostgreSQL/Cosmos/Sqlite`), so a concrete configuration inherits its engine, while `UseDatabaseAttribute` selects which database on that engine.
 
 - **Walkthrough**:
   - `[AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]` (`UseDataSourceAttribute.cs:13`), same inheritance and single-use semantics as `UseDatabaseAttribute` so a provider base class propagates the engine to derived configurations.
   - Primary-constructor parameter `dataSource` (`UseDataSourceAttribute.cs:14`) of type [`DataSource`](group-07-persistence-ef-core.md#datasource).
-  - `DataSource` get-only property (`UseDataSourceAttribute.cs:17`) exposing the chosen engine. The XML doc (`UseDataSourceAttribute.cs:5-11`) records that it is read by [`DataSourceService`](group-07-persistence-ef-core.md#datasourceservice) at model-building time to populate the entity-to-data-source cache that [`UnitOfWork`](group-07-persistence-ef-core.md#unitofwork) uses to route each entity to the correct [`ApplicationDbContext`](group-07-persistence-ef-core.md#applicationdbcontext).
+  - `DataSource` get-only property (`UseDataSourceAttribute.cs:17`) exposing the chosen engine. The XML doc (`UseDataSourceAttribute.cs:5-11`) records that it is read by [`EntityDataSourceRegistry`](group-07-persistence-ef-core.md#entitydatasourceregistry) (behind [`DataSourceService`](group-07-persistence-ef-core.md#datasourceservice)) when it builds the entity-to-data-source map on first access, the map that [`UnitOfWork`](group-07-persistence-ef-core.md#unitofwork) uses to route each entity to the correct [`ApplicationDbContext`](group-07-persistence-ef-core.md#applicationdbcontext).
 
 - **Why it's built this way**: keeping the engine on an attribute (inherited from a provider base class) means an entity's engine and database are both declarative metadata the registry can scan up front, which is what lets routing happen without first building an EF model ([ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html)).
 
@@ -3232,10 +3378,10 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: [`ScanRegistration`](#scanregistration) and [`DecorationKey`](#decorationkey) (both Level 0, same file). Externals: `Microsoft.Extensions.DependencyInjection` (`ServiceDescriptor`, keyed services, `ActivatorUtilities`) and `System.Reflection`.
 
-- **Concept introduced, decoration by keyed relocation.** A decorator wraps a registered service in another implementation of the same interface; the CQRS pipeline in the primer is built this way ([ADR-014](https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html)). The container has no native "wrap" operation, so this class moves the original registration to a private keyed copy with the same lifetime (the container still owns its creation and disposal) and replaces it in place with a factory that activates the decorator over that copy (`:27-29`). Because the replacement sits at the original's index, "last registration wins" and `IEnumerable<T>` order are unchanged (`:29-30`). Decorating again wraps the previous decorator, so the decorator applied last is the outermost at runtime (`:30-31`), which is why `AddApplicationDecorators` walks its outermost-first list backwards (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:402-413`). `[Rubric §2, Design Patterns]` assesses whether patterns are applied deliberately: here Decorator is realized at the composition root, so handlers never know they are wrapped. `[Rubric §32, Dependency & Supply-Chain]` assesses how much third-party code the product trusts: the class replaces a container-extension package with about 260 lines of owned code, and that package survives only as a test oracle (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/DependencyInjection/ServiceCollectionDecorationDifferentialTests.cs:15-20`).
+- **Concept introduced, decoration by keyed relocation.** A decorator wraps a registered service in another implementation of the same interface; the CQRS pipeline in the primer is built this way ([ADR-014](https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html)). The container has no native "wrap" operation, so this class moves the original registration to a private keyed copy with the same lifetime (the container still owns its creation and disposal) and replaces it in place with a factory that activates the decorator over that copy (`ServiceCollectionDecoration.cs:27-29`). Because the replacement sits at the original's index, "last registration wins" and `IEnumerable<T>` order are unchanged (`:29-30`). Decorating again wraps the previous decorator, so the decorator applied last is the outermost at runtime (`:30-31`), which is why `AddApplicationDecorators` walks its outermost-first list backwards (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:402-413`). `[Rubric §2, Design Patterns]` assesses whether patterns are applied deliberately: here Decorator is realized at the composition root, so handlers never know they are wrapped. `[Rubric §32, Dependency & Supply-Chain]` assesses how much third-party code the product trusts: the class replaces a container-extension package with about 260 lines of owned code, and that package survives only as a test oracle (`MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/DependencyInjection/ServiceCollectionDecorationDifferentialTests.cs:15-20`).
 
 - **Walkthrough**
-  - **`AddAssignableTypes(services, assembly, assignableTo, registration, lifetime)`** (`:59-106`): null-guards its inputs (`:66-68`), then keeps every defined type that passes `IsScannableClass` (public or nested-public, a non-abstract class, not special-name, not compiler-generated, `:251-256`) and `IsAssignableTo` (`:258-279`), where an open generic target matches a closed implementation on the class's interfaces or anywhere up its base-type chain. In `SelfWithInterfaces` mode it runs two passes, every self registration before any interface (`:75-95`), with interface registrations built as forwarding factories through `ForwardTo` (`:90`, `:248-249`); open generic classes skip the interface pass (`:84-86`). In `ImplementedInterfaces` mode each interface maps straight to the class (`:97-103`). `ServiceInterfaces` (`:243-246`) keeps only interfaces whose generic arity matches an open generic class (`HasMatchingGenericArity`, `:281-291`) and registers them by their open definition (`RegistrationType`, `:293-296`). Registrations are appended, never de-duplicated (`:44`).
+  - **`AddAssignableTypes(services, assembly, assignableTo, registration, lifetime)`** (`ServiceCollectionDecoration.cs:59-106`): null-guards its inputs (`:66-68`), then keeps every defined type that passes `IsScannableClass` (public or nested-public, a non-abstract class, not special-name, not compiler-generated, `:251-256`) and `IsAssignableTo` (`:258-279`), where an open generic target matches a closed implementation on the class's interfaces or anywhere up its base-type chain. In `SelfWithInterfaces` mode it runs two passes, every self registration before any interface (`:75-95`), with interface registrations built as forwarding factories through `ForwardTo` (`:90`, `:248-249`); open generic classes skip the interface pass (`:84-86`). In `ImplementedInterfaces` mode each interface maps straight to the class (`:97-103`). `ServiceInterfaces` (`:243-246`) keeps only interfaces whose generic arity matches an open generic class (`HasMatchingGenericArity`, `:281-291`) and registers them by their open definition (`RegistrationType`, `:293-296`). Registrations are appended, never de-duplicated (`:44`).
   - **`TryDecorateWith(services, serviceType, decoratorType)`** (`:115-129`): the type-based overload. An open generic decorator is closed over each matched registration's type arguments (`:123-125`) and activated with `ActivatorUtilities.CreateInstance`, passing the wrapped instance as a constructor argument (`:127`). Returns `true` when at least one registration was decorated.
   - **`TryDecorateWith<TService, TDecorator>()`** (`:136-138`) forwards to the type-based overload; **`TryDecorateWith<TService>(Func<TService, IServiceProvider, TService>)`** (`:145-155`) decorates with a factory instead of a type.
   - **`DecorateWith<TService, TDecorator>()`** (`:166-177`): the strict form, throwing `InvalidOperationException` with "Register the service before decorating it." when nothing matched (`:169-174`).
@@ -3243,7 +3389,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Why it's built this way**: an open generic registration such as `AddScoped(typeof(IHandler<,>), typeof(Handler<,>))` cannot be wrapped, because the container has no open generic factories; it is left untouched and the pipeline's `VerifyDecoratorPipeline` reports it rather than letting it run undecorated (`:34-38`). Linking one internal source file instead of shipping a public helper keeps the mechanism out of every package's public surface.
 
-- **Where it's used**: the CQRS pipeline and profiling pair (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:243-244`, `:407`, see [`ProfilingCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#profilingcommanddecoratortcommand-tresult)); module scanning (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:55-82`); Infrastructure decorations of [`LayeredPermissionRegistry`](group-08-auth.md#layeredpermissionregistry) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:218`), the feature-definition provider (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.FeatureFlags.cs:80`) and [`ImpersonatingCurrentUserService`](#impersonatingcurrentuserservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:330`); and the UI's [`PseudoStringLocalizerFactory`](group-15-common-ui-framework.md#pseudostringlocalizerfactory) via the strict `DecorateWith` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:136`). [`RegistrationGraphSnapshot`](group-29-testing-infrastructure.md#per-project-test-rollup) recognizes its factories by type name, since a linked internal source cannot be matched by assembly (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Registrations/RegistrationGraphSnapshot.cs:152-168`). Its behavior is pinned against the third-party oracle by `ServiceCollectionDecorationDifferentialTests` (scan graphs at `:47`, open generic, closed and factory decoration at `:103`, `:128`, `:147`, the unregistered case at `:162`).
+- **Where it's used**: the CQRS pipeline and profiling pair (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:243-244`, `:407`, see [`ProfilingCommandDecorator<TCommand, TResult>`](group-05-cqrs-pipeline.md#profilingcommanddecoratortcommand-tresult)); module scanning (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:55-82`); the Infrastructure entity-configuration scan (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:147`) and the UI's `AddUIModule<TModule>` scan (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:528`); Infrastructure decorations of [`LayeredPermissionRegistry`](group-08-auth.md#layeredpermissionregistry) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:218`), the feature-definition provider (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.FeatureFlags.cs:80`) and [`ImpersonatingCurrentUserService`](#impersonatingcurrentuserservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:330`); and the UI's `TranslationOverlayStringLocalizerFactory` and [`PseudoStringLocalizerFactory`](group-15-common-ui-framework.md#pseudostringlocalizerfactory) via the strict `DecorateWith` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:134`, `:136`). [`RegistrationGraphSnapshot`](group-29-testing-infrastructure.md#per-project-test-rollup) recognizes its factories by type name, since a linked internal source cannot be matched by assembly (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Registrations/RegistrationGraphSnapshot.cs:152-168`). Its behavior is pinned against the third-party oracle by `ServiceCollectionDecorationDifferentialTests` (scan graphs at `ServiceCollectionDecorationDifferentialTests.cs:47`, open generic, closed and factory decoration at `:103`, `:128`, `:147`, the unregistered case at `:162`).
 
 - **Caveats / not-in-source**: because the file is compiled into three assemblies, each has its own `ServiceCollectionDecoration` type; they are identical by construction, not by a shared reference.
 
@@ -3266,7 +3412,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Why it's built this way**: [ADR-017](https://ivanball.github.io/docs/adr/017-request-idempotency.html) replaced the process-local guard around the idempotency filter's execute-then-store window with this, because a striped semaphore stops serializing anything once a service runs more than one replica. Choosing the one-instance `SET NX PX` lock over Redlock is a stated trade: simpler, dependent on a single Redis, and paired with a contract that tells callers never to lean on it for an invariant persistence can enforce.
 
-- **Where it's used**: selected by `AddCaching` whenever an `IConnectionMultiplexer` is resolvable (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:118-132`, see [`DependencyInjection`](#dependencyinjection-1)), passing the same [`CacheKeyNamespace`](group-09-caching.md#cachekeynamespace) the distributed cache gets (`DependencyInjection.Caching.cs:88`, `:91`). The one in-framework caller is the API [`IdempotencyFilter`](group-12-api-hosting-mapping.md#idempotencyfilter); `RedisDistributedLockTests` covers the acquire and release commands against a mocked `IDatabase`.
+- **Where it's used**: selected by `AddCaching` whenever an `IConnectionMultiplexer` is resolvable (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:118-132`, see [`DependencyInjection`](#dependencyinjection-1)), passing the same [`CacheKeyNamespace`](group-09-caching.md#cachekeynamespace) the two-level cache gets (`CacheKeyNamespace.From(sp)`, `DependencyInjection.Caching.cs:125`, `:232`). The in-framework callers are the API [`IdempotencyFilter`](group-12-api-hosting-mapping.md#idempotencyfilter), `OAuthControllerBase`, `PasswordResetTokenService`, `TwoFactorAuthenticator`, `PasskeyChallenges`, `PermissionRoleEditUnit` and `PeriodicBackgroundService` (the cleanup services' cycle lock); `RedisDistributedLockTests` covers the acquire and release commands against a mocked `IDatabase`.
 
 - **Caveats / not-in-source**: whether a given deployed environment actually supplies the `redis` connection string is an infrastructure/config fact, not a source fact, so "which implementation is live in environment X" is Not determinable from source here; the source only settles that the presence of a registered `IConnectionMultiplexer` decides it.
 
@@ -3323,7 +3469,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
     registered, naming `services.AddMachineClients(configuration)` and the app's
     `IServiceAccountProvisioner`. A missing provisioner is left to the settings validator that call
     registers (`:49-50`).
-  - Audit trail (`:87`, through the private `AddAuditTrailFailure` at `:106-113`): fails when the
+  - Audit trail (`:87`, through the private `AddAuditTrailFailure` at `:107-114`): fails when the
     switch is on and `AuditTrailSaveChangesInterceptor` is not registered (that interceptor is the
     registration the save pipeline looks for), naming `services.AddAuditTrail(configuration)` and,
     for retention, `AddScheduledJobs` with `Scheduler:Enabled`.
@@ -3334,8 +3480,8 @@ in-process graph with no gRPC clients, which is precisely the reversibility
     `MMCA.Common.Gcp`.
   - It returns `Success` when no failure was collected, otherwise `Fail(failures)` (`:97`), so one
     boot reports every missing call at once.
-  - Two private helpers: `IsSwitchedOn` (`:119-120`) is true only when the key parses as `true`, and
-    `IsRegistered<TService>` (`:126-127`) asks `IServiceProviderIsService` without constructing the
+  - Two private helpers: `IsSwitchedOn` (`:120-121`) is true only when the key parses as `true`, and
+    `IsRegistered<TService>` (`:127-128`) asks `IServiceProviderIsService` without constructing the
     service (treating an unanswerable provider as registered).
 
 - **Why it's built this way**: a tripwire must fire on a key that declares intent, so file storage
@@ -3382,42 +3528,42 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 ### DependencyInjection
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:21` · Level 17 · class (static, extension, partial)
 
-- **What it is**: the single composition root for the entire Infrastructure layer. A `static partial class` split across nine files by concern (`DependencyInjection.cs`, `.Auth.cs`, `.Caching.cs`, `.FeatureFlags.cs`, `.Jobs.cs`, `.MachineClients.cs`, `.Messaging.cs`, `.Notifications.cs`, `.Persistence.cs`), each carrying its own C# preview `extension(IServiceCollection services)` block, so the registration surface reads as one type while the methods live next to the settings and services they wire. `DependencyInjection.cs` carries `AddInfrastructure(IConfiguration)` (`DependencyInjection.cs:60`), `AddMultiTenancy(IConfiguration)` (`:366`), `AddServices()` (`:395`), `AddEntityConfigurationAssembly(Assembly)` (`:455`) and `AddStronglyTypedIds(params Assembly[])` (`:483`), plus the internal `AddRawSqlQueryExecutor` helper below its extension block (`:508`); `.Caching.cs` carries `AddCaching(IConfiguration?)` (`DependencyInjection.Caching.cs:29`), `AddCommonHybridCache(Action<HybridCacheOptions>?)` (`:198`), `AddCommonHybridCacheWhenRedisConfigured(IConfiguration, string)` (`:264`) and `AddRedisConfigurationOptionsConfigurator(IRedisConfigurationOptionsConfigurator)` (`:291`), plus the private `EnsureSharedDistributedCacheRegistered` helper (`:312`); `.FeatureFlags.cs` carries `AddReloadableFeatureFlags(IConfiguration, params Assembly[])` (`DependencyInjection.FeatureFlags.cs:49`); `.Jobs.cs` carries `AddScheduledJobs(IConfiguration)` (`DependencyInjection.Jobs.cs:37`), `AddScheduledJob<TJob>()` (`:76`) and `AddAuditTrail(IConfiguration)` (`:113`), plus the private `AddInternalCommands` helper (`:151`); `.MachineClients.cs` carries `AddMachineClients(IConfiguration)` (`DependencyInjection.MachineClients.cs:38`); `.Notifications.cs` carries `AddNotificationInfrastructure(IConfiguration)` (`DependencyInjection.Notifications.cs:29`) and `AddPushNotifications(IConfiguration)` (`:62`); `.Messaging.cs` carries `AddBrokerMessaging(IConfiguration, Action<IBrokerConsumerBuilder>?)` (`DependencyInjection.Messaging.cs:66`) and `AddBrokerTransport(IBrokerTransport)` (`:208`), plus four private static helpers below its extension block (`:233`, `:282`, `:304`, `:327`); `.Persistence.cs` carries `AddNpgsqlDataSourceConfigurator(INpgsqlDataSourceConfigurator)` (`DependencyInjection.Persistence.cs:24`); and `.Auth.cs` carries the five opt-in identity completions (`DependencyInjection.Auth.cs:21-234`). Native push and blob storage registration no longer live here: the vendor implementations are registered by the adapter packages (`DependencyInjection.cs:431-443`, [ADR-134](https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html)).
+- **What it is**: the single composition root for the entire Infrastructure layer. A `static partial class` split across nine files by concern (`DependencyInjection.cs`, `.Auth.cs`, `.Caching.cs`, `.FeatureFlags.cs`, `.Jobs.cs`, `.MachineClients.cs`, `.Messaging.cs`, `.Notifications.cs`, `.Persistence.cs`), each carrying its own C# 14 `extension(IServiceCollection services)` block, so the registration surface reads as one type while the methods live next to the settings and services they wire. `DependencyInjection.cs` carries `AddInfrastructure(IConfiguration)` (`DependencyInjection.cs:60`), `AddMultiTenancy(IConfiguration)` (`:366`), `AddServices()` (`:395`), `AddEntityConfigurationAssembly(Assembly)` (`:455`) and `AddStronglyTypedIds(params Assembly[])` (`:483`), plus the internal `AddRawSqlQueryExecutor` helper below its extension block (`:508`); `.Caching.cs` carries `AddCaching(IConfiguration?)` (`DependencyInjection.Caching.cs:29`), `AddCommonHybridCache(Action<HybridCacheOptions>?)` (`:198`), `AddCommonHybridCacheWhenRedisConfigured(IConfiguration, string)` (`:264`) and `AddRedisConfigurationOptionsConfigurator(IRedisConfigurationOptionsConfigurator)` (`:291`), plus the private `EnsureSharedDistributedCacheRegistered` helper (`:312`); `.FeatureFlags.cs` carries `AddReloadableFeatureFlags(IConfiguration, params Assembly[])` (`DependencyInjection.FeatureFlags.cs:49`); `.Jobs.cs` carries `AddScheduledJobs(IConfiguration)` (`DependencyInjection.Jobs.cs:37`), `AddScheduledJob<TJob>()` (`:76`) and `AddAuditTrail(IConfiguration)` (`:113`), plus the private `AddInternalCommands` helper (`:151`); `.MachineClients.cs` carries `AddMachineClients(IConfiguration)` (`DependencyInjection.MachineClients.cs:38`); `.Notifications.cs` carries `AddNotificationInfrastructure(IConfiguration)` (`DependencyInjection.Notifications.cs:29`) and `AddPushNotifications(IConfiguration)` (`:62`); `.Messaging.cs` carries `AddBrokerMessaging(IConfiguration, Action<IBrokerConsumerBuilder>?)` (`DependencyInjection.Messaging.cs:66`) and `AddBrokerTransport(IBrokerTransport)` (`:208`), plus four private static helpers below its extension block (`:233`, `:282`, `:304`, `:327`); `.Persistence.cs` carries `AddNpgsqlDataSourceConfigurator(INpgsqlDataSourceConfigurator)` (`DependencyInjection.Persistence.cs:24`); and `.Auth.cs` carries the five opt-in identity completions (`DependencyInjection.Auth.cs:21-234`). Native push and blob storage are registered here only as inert defaults: the vendor implementations are registered by the adapter packages (`DependencyInjection.cs:431-443`, [ADR-134](https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html)).
 
-- **Depends on**: nearly every Infrastructure type below it, wired by interface. Persistence: [`DbContextFactory`](group-07-persistence-ef-core.md#dbcontextfactory), [`PhysicalDbContextFactory`](group-07-persistence-ef-core.md#physicaldbcontextfactory), [`DataSourceService`](group-07-persistence-ef-core.md#datasourceservice), [`DataSourceResolver`](group-07-persistence-ef-core.md#datasourceresolver), [`EntityDataSourceRegistry`](group-07-persistence-ef-core.md#entitydatasourceregistry), [`FrameworkTableTargets`](group-07-persistence-ef-core.md#frameworktabletargets), [`DefaultEntityConfigurationAssemblyProvider`](group-07-persistence-ef-core.md#defaultentityconfigurationassemblyprovider), [`EFQueryableExecutor`](group-07-persistence-ef-core.md#efqueryableexecutor), [`SqlServerUniqueConstraintViolationDetector`](group-07-persistence-ef-core.md#sqlserveruniqueconstraintviolationdetector), [`EFRepository<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#efrepositorytentity-tidentifiertype), [`RepositoryFactory`](group-07-persistence-ef-core.md#repositoryfactory), [`UnitOfWork`](group-07-persistence-ef-core.md#unitofwork), [`AuditSaveChangesInterceptor`](group-07-persistence-ef-core.md#auditsavechangesinterceptor), [`DomainEventSaveChangesInterceptor`](group-07-persistence-ef-core.md#domaineventsavechangesinterceptor), [`TenantSaveChangesInterceptor`](group-07-persistence-ef-core.md#tenantsavechangesinterceptor), [`INpgsqlDataSourceConfigurator`](group-07-persistence-ef-core.md#inpgsqldatasourceconfigurator), [`InternalCommandProcessor`](group-07-persistence-ef-core.md#internalcommandprocessor). Messaging/outbox: [`IMessageBus`](group-04-events-outbox.md#imessagebus)/[`InProcessMessageBus`](group-04-events-outbox.md#inprocessmessagebus)/[`BrokerMessageBus`](group-04-events-outbox.md#brokermessagebus), [`IEventBus`](group-04-events-outbox.md#ieventbus)/[`InProcessEventBus`](group-04-events-outbox.md#inprocesseventbus)/[`BrokerEventBus`](group-04-events-outbox.md#brokereventbus), [`OutboxSignal`](group-04-events-outbox.md#outboxsignal), [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor), [`OutboxCleanupService`](group-04-events-outbox.md#outboxcleanupservice), [`OutboxDisabledNoticeService`](group-04-events-outbox.md#outboxdisablednoticeservice), [`OutboxAdministration`](group-04-events-outbox.md#outboxadministration), [`EfInboxStore`](group-04-events-outbox.md#efinboxstore)/[`NoOpInboxStore`](group-04-events-outbox.md#noopinboxstore)/[`InboxDisabledWarningService`](group-04-events-outbox.md#inboxdisabledwarningservice), [`IBrokerTransport`](#ibrokertransport) with [`RabbitMqBrokerTransport`](#rabbitmqbrokertransport)/[`PostgreSqlBrokerTransport`](#postgresqlbrokertransport), [`BrokerTransportContext`](#brokertransportcontext), [`MessageBusProviders`](#messagebusproviders). Cross-cutting: [`ICacheService`](group-09-caching.md#icacheservice) with [`MemoryCacheService`](group-09-caching.md#memorycacheservice)/[`HybridCacheService`](group-09-caching.md#hybridcacheservice), [`CacheKeyNamespace`](group-09-caching.md#cachekeynamespace), [`IDistributedLock`](group-05-cqrs-pipeline.md#idistributedlock) with [`RedisDistributedLock`](#redisdistributedlock)/[`InProcessDistributedLock`](#inprocessdistributedlock), [`IJwksProvider`](group-08-auth.md#ijwksprovider)/[`RsaJwksProvider`](group-08-auth.md#rsajwksprovider), [`TokenService`](group-08-auth.md#tokenservice), [`LoginProtectionService`](group-08-auth.md#loginprotectionservice), [`PasswordResetTokenService`](group-08-auth.md#passwordresettokenservice), [`AuthSessionIssuer`](group-08-auth.md#authsessionissuer), [`UserSessionsAdministrationService`](group-08-auth.md#usersessionsadministrationservice), [`EFRefreshSessionStore`](group-07-persistence-ef-core.md#efrefreshsessionstore) with [`RefreshSessionCleanupService`](group-07-persistence-ef-core.md#refreshsessioncleanupservice), [`TotpTwoFactorService`](group-08-auth.md#totptwofactorservice), [`TwoFactorAuthenticator`](group-08-auth.md#twofactorauthenticator), [`EmailConfirmationTokenService`](group-08-auth.md#emailconfirmationtokenservice), [`IModelContributor`](group-07-persistence-ef-core.md#imodelcontributor)/[`PermissionGrantModelContributor`](group-07-persistence-ef-core.md#permissiongrantmodelcontributor), [`EFPermissionGrantStore`](group-07-persistence-ef-core.md#efpermissiongrantstore), [`PermissionGrantCache`](group-07-persistence-ef-core.md#permissiongrantcache), [`PermissionGrantRefreshService`](group-07-persistence-ef-core.md#permissiongrantrefreshservice), [`StoredPermissionRoleAdministrationService`](group-08-auth.md#storedpermissionroleadministrationservice), [`LayeredPermissionRegistry`](group-08-auth.md#layeredpermissionregistry), [`ClaimBasedUserIdProvider`](group-08-auth.md#claimbaseduseridprovider), [`EventUpcasterStartupValidator`](#eventupcasterstartupvalidator), [`StartupConfigurationSummaryService`](#startupconfigurationsummaryservice), [`CloudAdapterTripwire`](#cloudadaptertripwire) with [`CloudAdapterTripwireOptions`](#cloudadaptertripwireoptions), [`ScheduledJobRunner`](#scheduledjobrunner), [`IAuditTrailReader`](group-05-cqrs-pipeline.md#iaudittrailreader)/[`AuditTrailReader`](group-07-persistence-ef-core.md#audittrailreader), [`AuditTrailCleanupJob`](group-07-persistence-ef-core.md#audittrailcleanupjob), [`TenantContext`](#tenantcontext), [`CorrelationContext`](group-12-api-hosting-mapping.md#correlationcontext), [`NullPushNotificationSender`](group-10-notifications.md#nullpushnotificationsender)/[`NullLiveChannelPublisher`](group-10-notifications.md#nulllivechannelpublisher), [`NullNativePushSender`](#nullnativepushsender), [`NullPushDeviceRegistrar`](#nullpushdeviceregistrar), [`NullFileStorageService`](#nullfilestorageservice). Settings: [`ConnectionStringSettings`](group-07-persistence-ef-core.md#connectionstringsettings) with [`ConnectionStringSettingsValidator`](group-07-persistence-ef-core.md#connectionstringsettingsvalidator), [`DataSourcesSettings`](group-07-persistence-ef-core.md#datasourcessettings)/[`DataSourceEntrySettings`](group-07-persistence-ef-core.md#datasourceentrysettings), [`MessageBusSettings`](#messagebussettings), [`OutboxSettings`](group-04-events-outbox.md#outboxsettings), [`PersistenceSettings`](group-07-persistence-ef-core.md#persistencesettings), [`SmtpSettings`](#smtpsettings), [`JwksSettings`](group-08-auth.md#jwkssettings), [`CacheSettings`](group-09-caching.md#cachesettings), [`QueryCachePipelineSettings`](#querycachepipelinesettings), [`LoginProtectionSettings`](group-08-auth.md#loginprotectionsettings), [`PasswordResetSettings`](group-08-auth.md#passwordresetsettings), [`RefreshSessionSettings`](group-08-auth.md#refreshsessionsettings), [`LegalAcceptanceOptions`](group-08-auth.md#legalacceptanceoptions), [`SchedulerSettings`](#schedulersettings), [`AuditTrailSettings`](group-07-persistence-ef-core.md#audittrailsettings), [`TenancySettings`](group-07-persistence-ef-core.md#tenancysettings) with [`TenancySettingsValidator`](group-07-persistence-ef-core.md#tenancysettingsvalidator), [`PushNotificationSettings`](#pushnotificationsettings). Externals: `RabbitMQ.Client` for the built-in RabbitMQ transport (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/MMCA.Common.Infrastructure.csproj:49`; there is no messaging library between the framework and the broker SDKs since MassTransit was removed in v1.316.0, [ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html)), StackExchange.Redis, `Microsoft.Extensions.Caching.Hybrid`, `Microsoft.AspNetCore.SignalR`, Npgsql. Assembly scanning and decoration use the framework's own linked [`ServiceCollectionDecoration`](#servicecollectiondecoration) rather than a container-extension package. No cloud vendor SDK: those live in the adapter packages ([ADR-134](https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html)).
+- **Depends on**: nearly every Infrastructure type below it, wired by interface. Persistence: [`DbContextFactory`](group-07-persistence-ef-core.md#dbcontextfactory), [`PhysicalDbContextFactory`](group-07-persistence-ef-core.md#physicaldbcontextfactory), [`DataSourceService`](group-07-persistence-ef-core.md#datasourceservice), [`DataSourceResolver`](group-07-persistence-ef-core.md#datasourceresolver), [`EntityDataSourceRegistry`](group-07-persistence-ef-core.md#entitydatasourceregistry), [`FrameworkTableTargets`](group-07-persistence-ef-core.md#frameworktabletargets), [`DefaultEntityConfigurationAssemblyProvider`](group-07-persistence-ef-core.md#defaultentityconfigurationassemblyprovider), [`EFQueryableExecutor`](group-07-persistence-ef-core.md#efqueryableexecutor), [`SqlServerUniqueConstraintViolationDetector`](group-07-persistence-ef-core.md#sqlserveruniqueconstraintviolationdetector), [`EFRepository<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#efrepositorytentity-tidentifiertype), [`RepositoryFactory`](group-07-persistence-ef-core.md#repositoryfactory), [`UnitOfWork`](group-07-persistence-ef-core.md#unitofwork), [`AuditSaveChangesInterceptor`](group-07-persistence-ef-core.md#auditsavechangesinterceptor), [`DomainEventSaveChangesInterceptor`](group-07-persistence-ef-core.md#domaineventsavechangesinterceptor), [`TenantSaveChangesInterceptor`](group-07-persistence-ef-core.md#tenantsavechangesinterceptor), [`INpgsqlDataSourceConfigurator`](group-07-persistence-ef-core.md#inpgsqldatasourceconfigurator), [`InternalCommandProcessor`](group-07-persistence-ef-core.md#internalcommandprocessor). Messaging/outbox: [`IMessageBus`](group-04-events-outbox.md#imessagebus)/[`InProcessMessageBus`](group-04-events-outbox.md#inprocessmessagebus)/[`BrokerMessageBus`](group-04-events-outbox.md#brokermessagebus), [`IEventBus`](group-04-events-outbox.md#ieventbus)/[`InProcessEventBus`](group-04-events-outbox.md#inprocesseventbus)/[`BrokerEventBus`](group-04-events-outbox.md#brokereventbus), [`OutboxSignal`](group-04-events-outbox.md#outboxsignal), [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor), [`OutboxCleanupService`](group-04-events-outbox.md#outboxcleanupservice), [`OutboxDisabledNoticeService`](group-04-events-outbox.md#outboxdisablednoticeservice), [`OutboxAdministration`](group-04-events-outbox.md#outboxadministration), [`EfInboxStore`](group-04-events-outbox.md#efinboxstore)/[`NoOpInboxStore`](group-04-events-outbox.md#noopinboxstore)/[`InboxDisabledWarningService`](group-04-events-outbox.md#inboxdisabledwarningservice), [`IBrokerTransport`](#ibrokertransport) with [`RabbitMqBrokerTransport`](#rabbitmqbrokertransport)/[`PostgreSqlBrokerTransport`](#postgresqlbrokertransport), [`BrokerTransportContext`](#brokertransportcontext), [`MessageBusProviders`](#messagebusproviders). Cross-cutting: [`ICacheService`](group-09-caching.md#icacheservice) with [`MemoryCacheService`](group-09-caching.md#memorycacheservice)/[`HybridCacheService`](group-09-caching.md#hybridcacheservice), [`CacheKeyNamespace`](group-09-caching.md#cachekeynamespace), [`IDistributedLock`](group-05-cqrs-pipeline.md#idistributedlock) with [`RedisDistributedLock`](#redisdistributedlock)/[`InProcessDistributedLock`](#inprocessdistributedlock), [`IJwksProvider`](group-08-auth.md#ijwksprovider)/[`RsaJwksProvider`](group-08-auth.md#rsajwksprovider), [`TokenService`](group-08-auth.md#tokenservice), [`LoginProtectionService`](group-08-auth.md#loginprotectionservice), [`PasswordResetTokenService`](group-08-auth.md#passwordresettokenservice), [`AuthSessionIssuer`](group-08-auth.md#authsessionissuer), [`UserSessionsAdministrationService`](group-08-auth.md#usersessionsadministrationservice), [`EFRefreshSessionStore`](group-07-persistence-ef-core.md#efrefreshsessionstore) with [`RefreshSessionCleanupService`](group-07-persistence-ef-core.md#refreshsessioncleanupservice), [`TotpTwoFactorService`](group-08-auth.md#totptwofactorservice), [`TwoFactorAuthenticator`](group-08-auth.md#twofactorauthenticator), [`EmailConfirmationTokenService`](group-08-auth.md#emailconfirmationtokenservice), [`IModelContributor`](group-07-persistence-ef-core.md#imodelcontributor)/[`PermissionGrantModelContributor`](group-07-persistence-ef-core.md#permissiongrantmodelcontributor), [`EFPermissionGrantStore`](group-07-persistence-ef-core.md#efpermissiongrantstore), [`PermissionGrantCache`](group-07-persistence-ef-core.md#permissiongrantcache), [`PermissionGrantRefreshService`](group-07-persistence-ef-core.md#permissiongrantrefreshservice), [`StoredPermissionRoleAdministrationService`](group-08-auth.md#storedpermissionroleadministrationservice), [`LayeredPermissionRegistry`](group-08-auth.md#layeredpermissionregistry), [`ClaimBasedUserIdProvider`](group-08-auth.md#claimbaseduseridprovider), [`EventUpcasterStartupValidator`](#eventupcasterstartupvalidator), [`StartupConfigurationSummaryService`](#startupconfigurationsummaryservice), [`CloudAdapterTripwire`](#cloudadaptertripwire) with [`CloudAdapterTripwireOptions`](#cloudadaptertripwireoptions), [`ScheduledJobRunner`](#scheduledjobrunner), [`IAuditTrailReader`](group-05-cqrs-pipeline.md#iaudittrailreader)/[`AuditTrailReader`](group-07-persistence-ef-core.md#audittrailreader), [`AuditTrailCleanupJob`](group-07-persistence-ef-core.md#audittrailcleanupjob), [`TenantContext`](#tenantcontext), [`CorrelationContext`](group-12-api-hosting-mapping.md#correlationcontext), [`NullPushNotificationSender`](group-10-notifications.md#nullpushnotificationsender)/[`NullLiveChannelPublisher`](group-10-notifications.md#nulllivechannelpublisher), [`NullNativePushSender`](#nullnativepushsender), [`NullPushDeviceRegistrar`](#nullpushdeviceregistrar), [`NullFileStorageService`](#nullfilestorageservice). Settings: [`ConnectionStringSettings`](group-07-persistence-ef-core.md#connectionstringsettings) with [`ConnectionStringSettingsValidator`](group-07-persistence-ef-core.md#connectionstringsettingsvalidator), [`DataSourcesSettings`](group-07-persistence-ef-core.md#datasourcessettings)/[`DataSourceEntrySettings`](group-07-persistence-ef-core.md#datasourceentrysettings), [`MessageBusSettings`](#messagebussettings), [`OutboxSettings`](group-04-events-outbox.md#outboxsettings), [`PersistenceSettings`](group-07-persistence-ef-core.md#persistencesettings), [`SmtpSettings`](#smtpsettings), [`JwksSettings`](group-08-auth.md#jwkssettings), [`CacheSettings`](group-09-caching.md#cachesettings), [`QueryCachePipelineSettings`](#querycachepipelinesettings), [`LoginProtectionSettings`](group-08-auth.md#loginprotectionsettings), [`PasswordResetSettings`](group-08-auth.md#passwordresetsettings), [`RefreshSessionSettings`](group-08-auth.md#refreshsessionsettings), [`LegalAcceptanceOptions`](group-08-auth.md#legalacceptanceoptions), [`SchedulerSettings`](#schedulersettings), [`AuditTrailSettings`](group-07-persistence-ef-core.md#audittrailsettings), [`TenancySettings`](group-07-persistence-ef-core.md#tenancysettings) with [`TenancySettingsValidator`](group-07-persistence-ef-core.md#tenancysettingsvalidator), [`PushNotificationSettings`](#pushnotificationsettings). Externals: `RabbitMQ.Client` for the built-in RabbitMQ transport (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/MMCA.Common.Infrastructure.csproj:74`; there is no messaging library between the framework and the broker SDKs, [ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html)), StackExchange.Redis, `Microsoft.Extensions.Caching.Hybrid`, `Microsoft.AspNetCore.SignalR.StackExchangeRedis` (SignalR itself comes from the `Microsoft.AspNetCore.App` framework reference), `Npgsql.EntityFrameworkCore.PostgreSQL`. Assembly scanning and decoration use the framework's own linked [`ServiceCollectionDecoration`](#servicecollectiondecoration) rather than a container-extension package. No cloud vendor SDK apart from the exempt `Microsoft.EntityFrameworkCore.Cosmos` database-engine reference (`MMCA.Common.Infrastructure.csproj:59`): the vendor SDKs live in the adapter packages ([ADR-134](https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html)).
 
-- **Concept introduced, the mega-composition-root plus the swap-at-the-edge extraction pattern.** `[Rubric §3, Clean Architecture]` assesses whether wiring lives at the edge rather than in the core: every concrete Infrastructure choice is registered here, not in Application or Domain. `[Rubric §12, Performance & Scalability]` and `[Rubric §7, Microservices Readiness]`: the method bodies are the framework's default posture, and each optional capability (broker, scheduler, audit trail, tenancy, hybrid cache, push, the identity completions) is a separate opt-in method a host layers on, so the same package runs as a monolith or as an extracted service without recompiling the core. The default everywhere is `TryAdd*`, meaning a host can pre-register its own implementation and the framework will not clobber it; the places that deliberately break that rule are the broker swap (`Replace`, `DependencyInjection.Messaging.cs:139` and `:153`), `AddCommonHybridCache` (`RemoveAll`, `DependencyInjection.Caching.cs:226`), and `AddPushNotifications`, which appends the SignalR senders over their null defaults (`DependencyInjection.Notifications.cs:97-98`) and `Replace`s SignalR's own `IUserIdProvider` (`:102`), and each says so in a comment. `[Rubric §17, DevOps]`: registering a capability is consistently NOT the same as enabling it: the scheduler and the audit trail both stay inert until their `Enabled` flag is true (`DependencyInjection.Jobs.cs:32-34`, `:93-96`), and the internal-command processor runs only under `InternalCommands:Enabled` (`:183-193`), so a host ships the registration and an environment turns it on. `[Rubric §15, Best Practices & Code Quality]`: the places where a misconfiguration would be silent instead throw or warn at startup, which is the running theme of this file.
+- **Concept introduced, the mega-composition-root plus the swap-at-the-edge extraction pattern.** `[Rubric §3, Clean Architecture]` assesses whether wiring lives at the edge rather than in the core: every concrete Infrastructure choice is registered here, not in Application or Domain. `[Rubric §12, Performance & Scalability]` and `[Rubric §7, Microservices Readiness]`: the method bodies are the framework's default posture, and each optional capability (broker, scheduler, audit trail, tenancy, hybrid cache, push, the identity completions) is a separate opt-in method a host layers on, so the same package runs as a monolith or as an extracted service without recompiling the core. The default everywhere is `TryAdd*`, meaning a host can pre-register its own implementation and the framework will not clobber it; the main places that deliberately break that rule are the broker swap (`Replace`, `DependencyInjection.Messaging.cs:139` and `:153`), `AddCommonHybridCache` (`RemoveAll`, `DependencyInjection.Caching.cs:226`), and `AddPushNotifications`, which appends the SignalR senders over their null defaults (`DependencyInjection.Notifications.cs:97-98`) and `Replace`s SignalR's own `IUserIdProvider` (`:102`), and each says so in a comment. `[Rubric §17, DevOps]`: registering a capability is consistently NOT the same as enabling it: the scheduler and the audit trail both stay inert until their `Enabled` flag is true (`DependencyInjection.Jobs.cs:32-34`, `:93-96`), and the internal-command processor runs only under `InternalCommands:Enabled` (`:183-193`), so a host ships the registration and an environment turns it on. `[Rubric §15, Best Practices & Code Quality]`: the places where a misconfiguration would be silent instead throw or warn at startup, which is the running theme of this file.
 
 - **Walkthrough** (in registration order):
   - **`AddInfrastructure` (`DependencyInjection.cs:60-334`)** is the entry point. It first hands the configured supported-culture list (ADR-027) to the static `SupportedCultures` source, which the domain's preferred-culture invariant reads without dependency injection (`:62-65`). It registers the model-facing singletons (`:67-68`) and the three EF save interceptors as singletons because they are stateless with per-save state in a `ConditionalWeakTable` keyed by context (`:70-78`), including [`TenantSaveChangesInterceptor`](group-07-persistence-ef-core.md#tenantsavechangesinterceptor), which is registered unconditionally so a host can never leave the write-side tenancy guard half-wired (`:75-78`). It registers [`FrameworkTableTargets`](group-07-persistence-ef-core.md#frameworktabletargets) once (`:104`), the set of databases the framework table sweeps (outbox, internal commands, audit trail) visit, and binds [`SmtpSettings`](#smtpsettings) with validation (`:106-109`). The raw-SQL executor goes through the internal `AddRawSqlQueryExecutor` helper (`:124`), which registers `IRawSqlQueryExecutor` only when the default source is on a relational engine, so a Cosmos-default host fails at resolution rather than on its first statement (`:498-521`); it is scoped because it reaches the scope's own context through `IDbContextFactory`, sharing the caller's connection and any open transaction (`:121-123`). `IConcurrencyConflictDetector`/`EfCoreConcurrencyConflictDetector` is `TryAddSingleton` (`:134`), the sibling classifier to the unique-constraint detector for a save rejected by a moved concurrency token. The explicit audit-trail writer `IAuditTrailWriter` is always registered scoped, inert until `AddAuditTrail` and `AuditTrail:Enabled` put the trail table in the model (`:140-143`). Near the end it calls the private `AddInternalCommands` helper (`:320`, [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html)), then `AddServices()` (`:322`), then decorates `ICurrentUserService` with [`ImpersonatingCurrentUserService`](#impersonatingcurrentuserservice) via `TryDecorateWith` (`:324-331`), guarded on whether [`ScopedUserOverride`](#scopeduseroverride) is already registered so a host whose modules each call `AddInfrastructure` does not stack one decorator per call.
-  - **Settings binding, and the one rule annotations cannot express.** [`ConnectionStringSettings`](group-07-persistence-ef-core.md#connectionstringsettings) binds through `AddOptions(...).ValidateDataAnnotations().ValidateOnStart()` (`:80-83`), then [`ConnectionStringSettingsValidator`](group-07-persistence-ef-core.md#connectionstringsettingsvalidator) is added through `TryAddEnumerable` (`:90-91`) with the reason inline (`:85-89`): "a host must reach some database" spans the `ConnectionStrings` section AND the `DataSources` one, so a SQLite-only host declaring its databases as named sources is legitimate while a host declaring none anywhere is not. The same `TryAddEnumerable` idiom recurs for every validator and startup check in the file, so two modules calling `AddInfrastructure` never run one validation twice.
+  - **Settings binding, and the one rule annotations cannot express.** [`ConnectionStringSettings`](group-07-persistence-ef-core.md#connectionstringsettings) binds through `AddOptions(...).ValidateDataAnnotations().ValidateOnStart()` (`:80-83`), then [`ConnectionStringSettingsValidator`](group-07-persistence-ef-core.md#connectionstringsettingsvalidator) is added through `TryAddEnumerable` (`:90-91`) with the reason inline (`:85-89`): "a host must reach some database" spans the `ConnectionStrings` section AND the `DataSources` one, so a SQLite-only host declaring its databases as named sources is legitimate while a host declaring none anywhere is not. The same `TryAddEnumerable` idiom recurs for every `IValidateOptions` validator class and startup check in the file (inline `Validate` and `ValidateDataAnnotations` calls go through the options builder instead), so two modules calling `AddInfrastructure` never run one validation twice.
   - **The named-data-sources note (`:93-97`)** is load-bearing: [`DataSourcesSettings`](group-07-persistence-ef-core.md#datasourcessettings) is built directly from `configuration.GetSection(...).Get<Dictionary<string, DataSourceEntrySettings>>()` rather than through `AddOptions`, because a root-level dictionary section does not bind through the options pipeline. The resolver and the eager entity registry follow immediately (`:99-100`).
   - **The physical-factory warning (`:111-117`)**: [`DbContextFactory`](group-07-persistence-ef-core.md#dbcontextfactory) is scoped (one per request) and [`PhysicalDbContextFactory`](group-07-persistence-ef-core.md#physicaldbcontextfactory) is a singleton that must **never** be converted to EF context pooling, because each raw context carries per-source constructor state that pooling would silently reuse across databases. Beside them sit the stateless query executor (`:119`) and the unique-constraint classifier (`:126-129`), the latter `TryAdd`ed so a host on another engine can register its own first and keep it.
   - **The assembly scan (`:145-151`)** discovers every [`IEntityTypeConfigurationBase<TEntity, TIdentifierType>`](group-07-persistence-ef-core.md#ientitytypeconfigurationbasetentity-tidentifiertype) in the Infrastructure assembly through the framework's own `AddAssignableTypes` ([`ServiceCollectionDecoration`](#servicecollectiondecoration)) over `typeof(ClassReference).Assembly` (`:147-148`) and registers each as its implemented interfaces ([`ScanRegistration`](#scanregistration)`.ImplementedInterfaces`, `:150`), scoped to match the DbContext lifetime, closing the loop back to [`ClassReference`](#classreference-1). `AddCaching(configuration)` is called immediately after (`:153`), followed by the `PersistenceSettings` and `OutboxSettings` bindings (`:155-165`), the consumer inbox's own `InboxSettings` retention binding (`:167-171`), and one [`InboxPosture`](group-04-events-outbox.md#inboxposture) singleton resolved from the message-bus and inbox settings so the cleanup sweep and the republish guard read the same rule (`:173-177`).
   - **The auth block (`:179-251`)** binds [`LoginProtectionSettings`](group-08-auth.md#loginprotectionsettings), [`PasswordResetSettings`](group-08-auth.md#passwordresetsettings) and [`RefreshSessionSettings`](group-08-auth.md#refreshsessionsettings) with their scoped services, registers [`AuthSessionIssuer`](group-08-auth.md#authsessionissuer) scoped (it issues, rotates and revokes the token pair, `:210-212`) and the administrator's read-only [`UserSessionsAdministrationService`](group-08-auth.md#usersessionsadministrationservice) scoped (`:214-216`), and gates one hosted service: [`RefreshSessionCleanupService`](group-07-persistence-ef-core.md#refreshsessioncleanupservice) is registered only when `RefreshSessions:Enabled` is true (`:247-251`), on the same flag that maps the table. The comment names the failure it avoids (`:243-246`): an unconditional registration would start a periodic sweep (every `CleanupIntervalHours`, default 6) in every service of a modular host, all but one of which has no table to sweep. The same block registers three optional-table model contributors through `TryAddEnumerable` ([ADR-148](https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html)): the refresh-session one (`:199-203`), the view-as grant one beside the always-bound `ViewAsSettings` and the scoped view-as store and service ([ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html), `:218-230`), and the passkey credential one beside the scoped passkey store ([ADR-139](https://ivanball.github.io/docs/adr/139-passkeys-webauthn-opt-in-sign-in.html), `:232-241`), each inert until its own settings enable the table; it also adds the refresh-session section of the data-subject export (`:205-208`). [`MessageBusSettings`](#messagebussettings) and [`JwksSettings`](group-08-auth.md#jwkssettings) with [`RsaJwksProvider`](group-08-auth.md#rsajwksprovider) follow (`:253-262`).
-  - **Four startup checks (`:264-291`)**, each added through `TryAddEnumerable`. [`EventUpcasterStartupValidator`](#eventupcasterstartupvalidator) (`:268-269`) fails the host at start on a duplicate source, a self-map or a cycle rather than dead-lettering the first retired-contract message ([ADR-090](https://ivanball.github.io/docs/adr/090-event-upcaster-registration.html)). `NavigationPopulatorStartupValidator` (`:275-276`, declared at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Navigation/NavigationPopulatorStartupValidator.cs:36`) fails the host at start on a navigation the data source cannot include (cross-database, non-relational, or an unmapped target) that no `INavigationPopulator` loads, instead of every read with includes returning it empty; a host whose navigations all share one relational database resolves nothing (`:271-274`). [`StartupConfigurationSummaryService`](#startupconfigurationsummaryservice) (`:281-282`) writes one Information line per host start naming the resolved posture (version, engines, bus with its `ProvisionTopology` value, cache, tenancy) (`:278-280`). [`CloudAdapterTripwire`](#cloudadaptertripwire) validates [`CloudAdapterTripwireOptions`](#cloudadaptertripwireoptions) on start (`:289-291`): an enabled `NativePush` section whose sender still resolves to the inert core default means the vendor adapter call is missing, so the host fails naming the call instead of running with pushes dropped, and an enabled `Passkeys`, `MachineClients` or `AuditTrail` section without its registration call fails the same way (`:284-288`).
-  - **The outbox is a transport decision (`:293-318`).** [`OutboxSignal`](group-04-events-outbox.md#outboxsignal) is always registered (`:293`). Then the message-bus section is read eagerly (`:301-302`), passed to the private `EnsureOutboxAvailableForProvider` guard (`:303`), and [`MessageBusSettings`](#messagebussettings)`.IsOutboxEnabled` decides between the two hosted outbox services ([`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) plus [`OutboxCleanupService`](group-04-events-outbox.md#outboxcleanupservice), `:305-309`) and a single [`OutboxDisabledNoticeService`](group-04-events-outbox.md#outboxdisablednoticeservice) (`:312`). The comment states the trade in full (`:295-300`): a broker deployment cannot deliver without the outbox, while a single-process host would pay two hosted services, a table and a poll loop for a hop it never takes, and the `OutboxMessages` table stays mapped either way so flipping the flag is never a migration ([ADR-100](https://ivanball.github.io/docs/adr/100-outbox-opt-in-resolved-from-messaging-mode.html)). The operator surface [`OutboxAdministration`](group-04-events-outbox.md#outboxadministration) is scoped, because it creates one child scope per data source it visits (`:315-318`).
-  - **`AddInternalCommands` (`DependencyInjection.Jobs.cs:151-194`)** mirrors the outbox posture. It first registers origin signing through [`OriginSigningRegistration`](#originsigningregistration), here because every `AddInfrastructure` host runs it, so the outbox and internal-command rows a save adds are signed and verified before restore (`:153-155`). It then binds `InternalCommandsSettings` (`:157-161`), registers the signal, the origin capture and [`IInternalCommandScheduler`](#iinternalcommandscheduler) scoped on the caller's own context factory so scheduling is atomic with the aggregate change (`:163-171`), and the operator surface [`IInternalCommandAdministration`](#iinternalcommandadministration) (`:173-176`). Only `InternalCommands:Enabled` adds the origin-signing notice, [`InternalCommandProcessor`](group-07-persistence-ef-core.md#internalcommandprocessor) and its cleanup service; otherwise a disabled-notice service (`:183-193`). The table is mapped unconditionally, so the flag never implies a migration (`:144-147`).
-  - **`AddCaching` (`DependencyInjection.Caching.cs:29-152`)** does two probes in one method, and its `IConfiguration` parameter is optional. With configuration it binds the key-prefix options (with a validator requiring a non-empty prefix to end in `:`) plus [`CacheSettings`](group-09-caching.md#cachesettings) and the Application layer's [`QueryCachePipelineSettings`](#querycachepipelinesettings) (`:43-61`); without it, the last two are registered bare so `IOptions<T>` still resolves to framework defaults instead of failing a host that called the parameterless overload (`:63-67`, with the reasoning at `:33-42`). It post-configures `RedisOutputCacheOptions.InstanceName` to the same key namespace (`CacheKeyNamespace.From(sp)`, `:80`) when the host left it empty, so two applications on one Redis do not share output-cache entries or tag sets (`:69-82`, [ADR-135](https://ivanball.github.io/docs/adr/135-application-namespace-keyspace-isolation.html)). The cache (`:84-105`): `AddCaching` registers only the in-process [`MemoryCacheService`](group-09-caching.md#memorycacheservice), built through `MemoryCacheService.CreateOwned` over a size-limited cache instance of its own (`Cache:MemoryEntryLimit`) rather than the shared `IMemoryCache` (`:100-104`); the keyspace is private to the process, so no prefix is needed. A shared distributed cache is served only by [`HybridCacheService`](group-09-caching.md#hybridcacheservice), which `AddCommonHybridCache` registers in place of this one (`:198-246`), so if an `IDistributedCache` is registered and is not the no-op `MemoryDistributedCache` when this factory runs, it throws an `InvalidOperationException` naming `AddCommonHybridCache` rather than silently falling back to a per-replica cache (`:86-98`). The lock: [`RedisDistributedLock`](#redisdistributedlock) when a multiplexer resolves, keyed by the [`CacheKeyNamespace`](group-09-caching.md#cachekeynamespace) (`:118-127`), [`InProcessDistributedLock`](#inprocessdistributedlock) otherwise (`:129-131`). The comment explains why the lock is registered next to the cache at all (`:107-117`): five in-framework callers pair the two (the API idempotency filter, password-reset token redemption, the two-factor authenticator's last-accepted time step, `OAuthControllerBase`'s read-and-burn of a single-use exchange code, and `PasskeyChallenges`' challenge redemption and passkey deletes), while `PermissionRoleEditUnit` and the periodic cleanup services' cycle lock take it without the cache. The same Redis-or-process choice registers `ICounterStore`, the atomic fixed-window counters behind rate limits and brute-force throttles (`:134-149`).
-  - **`AddCommonHybridCache` (`DependencyInjection.Caching.cs:198-246`)** is the opt-in two-level cache ([ADR-077](https://ivanball.github.io/docs/adr/077-hybridcache-substrate.html)). It first calls the private `EnsureSharedDistributedCacheRegistered` (`:200`), which throws when no shared distributed cache is registered yet, or only the in-memory `MemoryDistributedCache` (`:312-327`), because without a real L2 the shared-store path would always miss (`:167-175`). It calls `AddHybridCache` (`:202`), then configures `HybridCacheOptions` **through the options pipeline** rather than the `AddHybridCache` callback (`:208-222`), because the TTL policy comes from the bound `Cache` section and the callback has no service provider to read it from (`:204-207`); the host's own hook runs last so it can override anything the framework set (`:221`). It then deliberately does `RemoveAll<ICacheService>()` before `AddSingleton` (`:224-243`) so the call wins whether it runs before or after `AddInfrastructure`. The remarks are honest about the cost of that choice (`:184-189`): `RemoveAll` does not distinguish the framework's registration from a host's own custom `ICacheService`, so calling this is a statement that the two-level cache IS the cache. `AddCommonHybridCacheWhenRedisConfigured` (`:264-276`) is the guarded form: it calls `AddCommonHybridCache` only when the named Redis connection string (default `redis`) is set (`:270-273`), so a host where Redis is optional keeps the `MemoryCacheService` fallback instead of hitting the throw (`:252-260`).
+  - **Four startup checks (`:264-291`)**, each added through `TryAddEnumerable`. [`EventUpcasterStartupValidator`](#eventupcasterstartupvalidator) (`:268-269`) fails the host at start on a duplicate source, a self-map or a cycle rather than dead-lettering the first retired-contract message ([ADR-090](https://ivanball.github.io/docs/adr/090-event-upcaster-registration.html)). `NavigationPopulatorStartupValidator` (`:275-276`, declared at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Navigation/NavigationPopulatorStartupValidator.cs:36`) fails the host at start on a navigation the data source cannot include (cross-database, non-relational, or an unmapped target) that no `INavigationPopulator` loads, instead of every read with includes returning it empty; a host whose navigations all share one relational database resolves nothing (`DependencyInjection.cs:271-274`). [`StartupConfigurationSummaryService`](#startupconfigurationsummaryservice) (`:281-282`) writes one Information line per host start naming the resolved posture (version, engines, bus with its `ProvisionTopology` value, cache, tenancy) (`:278-280`). [`CloudAdapterTripwire`](#cloudadaptertripwire) validates [`CloudAdapterTripwireOptions`](#cloudadaptertripwireoptions) on start (`:289-291`): an enabled `NativePush` section whose sender still resolves to the inert core default means the vendor adapter call is missing, so the host fails naming the call instead of running with pushes dropped, and an enabled `Passkeys`, `MachineClients` or `AuditTrail` section without its registration call fails the same way (`:284-288`).
+  - **The outbox is a transport decision (`DependencyInjection.cs:293-318`).** [`OutboxSignal`](group-04-events-outbox.md#outboxsignal) is always registered (`:293`). Then the message-bus section is read eagerly (`:301-302`), passed to the private `EnsureOutboxAvailableForProvider` guard (`:303`), and [`MessageBusSettings`](#messagebussettings)`.IsOutboxEnabled` decides between the two hosted outbox services ([`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) plus [`OutboxCleanupService`](group-04-events-outbox.md#outboxcleanupservice), `:305-309`) and a single [`OutboxDisabledNoticeService`](group-04-events-outbox.md#outboxdisablednoticeservice) (`:312`). The comment states the trade in full (`:295-300`): a broker deployment cannot deliver without the outbox, while a single-process host would pay two hosted services, a table and a poll loop for a hop it never takes, and the `OutboxMessages` table stays mapped either way so flipping the flag is never a migration ([ADR-100](https://ivanball.github.io/docs/adr/100-outbox-opt-in-resolved-from-messaging-mode.html)). The operator surface [`OutboxAdministration`](group-04-events-outbox.md#outboxadministration) is scoped, because it creates one child scope per data source it visits (`:315-318`).
+  - **`AddInternalCommands` (`DependencyInjection.Jobs.cs:151-194`)** mirrors the outbox posture. It first registers origin signing through [`OriginSigningRegistration`](#originsigningregistration), here because every `AddInfrastructure` host runs it, so the outbox and internal-command rows a save adds are signed and verified before restore (`:153-155`). It then binds `InternalCommandsSettings` (`:157-161`), registers the signal as a singleton, and the origin capture and [`IInternalCommandScheduler`](#iinternalcommandscheduler) scoped on the caller's own context factory so scheduling is atomic with the aggregate change (`:163-171`), and the operator surface [`IInternalCommandAdministration`](#iinternalcommandadministration) (`:173-176`). Only `InternalCommands:Enabled` adds the origin-signing notice, [`InternalCommandProcessor`](group-07-persistence-ef-core.md#internalcommandprocessor) and its cleanup service; otherwise a disabled-notice service (`:183-193`). The table is mapped unconditionally, so the flag never implies a migration (`:144-147`).
+  - **`AddCaching` (`DependencyInjection.Caching.cs:29-152`)** does two probes in one method, and its `IConfiguration` parameter is optional. With configuration it binds the key-prefix options (with a validator requiring a non-empty prefix to end in `:`) plus [`CacheSettings`](group-09-caching.md#cachesettings) and the Application layer's [`QueryCachePipelineSettings`](#querycachepipelinesettings) (`:43-61`); without it, the last two are registered bare so `IOptions<T>` still resolves to framework defaults instead of failing a host that called the parameterless overload (`:63-67`, with the reasoning at `:33-42`). It post-configures `RedisOutputCacheOptions.InstanceName` to the same key namespace (`CacheKeyNamespace.From(sp)`, `:80`) when the host left it empty, so two applications on one Redis do not share output-cache entries or tag sets (`:69-82`, [ADR-135](https://ivanball.github.io/docs/adr/135-application-namespace-keyspace-isolation.html)). The cache (`:84-105`): `AddCaching` registers only the in-process [`MemoryCacheService`](group-09-caching.md#memorycacheservice), built through `MemoryCacheService.CreateOwned` over a size-limited cache instance of its own (`Cache:MemoryEntryLimit`) rather than the shared `IMemoryCache` (`:100-104`); the keyspace is private to the process, so no prefix is needed. A shared distributed cache is served only by [`HybridCacheService`](group-09-caching.md#hybridcacheservice), which `AddCommonHybridCache` registers in place of this one (`:198-246`), so if an `IDistributedCache` is registered and is not the in-memory `MemoryDistributedCache` when this factory runs, it throws an `InvalidOperationException` naming `AddCommonHybridCache` rather than silently falling back to a per-replica cache (`:86-98`). The lock: [`RedisDistributedLock`](#redisdistributedlock) when a multiplexer resolves, keyed by the [`CacheKeyNamespace`](group-09-caching.md#cachekeynamespace) (`:118-127`), [`InProcessDistributedLock`](#inprocessdistributedlock) otherwise (`:129-131`). The comment explains why the lock is registered next to the cache at all (`:107-117`): five in-framework callers pair the two (the API idempotency filter, password-reset token redemption, the two-factor authenticator's last-accepted time step, `OAuthControllerBase`'s read-and-burn of a single-use exchange code, and `PasskeyChallenges`' challenge redemption and passkey deletes), while `PermissionRoleEditUnit` and the periodic cleanup services' cycle lock take it without the cache. The same Redis-or-process choice registers `ICounterStore`, the atomic fixed-window counters behind rate limits and brute-force throttles (`:134-149`).
+  - **`AddCommonHybridCache` (`DependencyInjection.Caching.cs:198-246`)** is the opt-in two-level cache ([ADR-077](https://ivanball.github.io/docs/adr/077-hybridcache-substrate.html)). It first calls the private `EnsureSharedDistributedCacheRegistered` (`:200`), which throws when no shared distributed cache is registered yet, or only the in-memory `MemoryDistributedCache` (`:312-329`), because without a real L2 the shared-store path would always miss (`:167-175`). It calls `AddHybridCache` (`:202`), then configures `HybridCacheOptions` **through the options pipeline** rather than the `AddHybridCache` callback (`:208-222`), because the TTL policy comes from the bound `Cache` section and the callback has no service provider to read it from (`:204-207`); the host's own hook runs last so it can override anything the framework set (`:221`). It then deliberately does `RemoveAll<ICacheService>()` before `AddSingleton` (`:224-243`) so the call wins whether it runs before or after `AddInfrastructure`. The remarks are honest about the cost of that choice (`:184-189`): `RemoveAll` does not distinguish the framework's registration from a host's own custom `ICacheService`, so calling this is a statement that the two-level cache IS the cache. `AddCommonHybridCacheWhenRedisConfigured` (`:264-276`) is the guarded form: it calls `AddCommonHybridCache` only when the named Redis connection string (default `redis`) is set (`:270-273`), so a host where Redis is optional keeps the `MemoryCacheService` fallback instead of hitting the throw (`:252-260`).
   - **`AddScheduledJobs` (`DependencyInjection.Jobs.cs:37-55`) and `AddScheduledJob<TJob>` (`:76-82`)** wire the recurring-job feature ([ADR-074](https://ivanball.github.io/docs/adr/074-recurring-job-scheduler.html)). The first binds [`SchedulerSettings`](#schedulersettings) with validation (`:39-42`) and registers [`ScheduledJobRunner`](#scheduledjobrunner) via `TryAddEnumerable` (`:44-48`), so a host or two modules calling it twice cannot run two runners racing for the same rows, plus the job table's [`ScheduledJobModelContributor`](#scheduledjobmodelcontributor), inert until `Scheduler:Enabled` and then only on the Default source ([ADR-148](https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html), `:50-52`). The second registers one job scoped, both as the concrete type and into the accumulating `IEnumerable<IScheduledJob>` (`:79-80`); the doc spells out that the job is scoped because the runner resolves it in a fresh scope per execution and it must hold no state between runs (`:70-74`).
   - **`AddAuditTrail` (`DependencyInjection.Jobs.cs:113-136`)** binds [`AuditTrailSettings`](group-07-persistence-ef-core.md#audittrailsettings) (`:115-118`), registers the trail interceptor as a singleton for the same statelessness reason as the other save interceptors (`:120-122`), the trail table's model contributor (inert until `AuditTrail:Enabled`, then on every relational source, `:124-126`), the scoped reader (`:128`), and, notably, `AddScheduledJob<`[`AuditTrailCleanupJob`](group-07-persistence-ef-core.md#audittrailcleanupjob)`>()` (`:133`). Registering the retention job here rather than in `AddScheduledJobs` keeps the two features independent, and the remarks state the operational consequence plainly (`:102-106`): without the scheduler the trail still records every change and nothing is ever purged, so `AuditTrail:RetentionDays` is inert. The same remarks note that setting `AuditTrail:Enabled` without this call fails startup through the [`CloudAdapterTripwire`](#cloudadaptertripwire) (`:96-99`).
   - **`AddMultiTenancy` (`DependencyInjection.cs:366-386`)** binds [`TenancySettings`](group-07-persistence-ef-core.md#tenancysettings), with an extra `Validate` over the raw section that fails the boot on a resolution-strategy name the enum does not define, since the binder would silently drop it (`:370-379`), and adds [`TenancySettingsValidator`](group-07-persistence-ef-core.md#tenancysettingsvalidator) through `TryAddEnumerable` (`:381-383`). What it switches on is *resolution*, not isolation: the filter, the interceptor and `ITenantContext` are always present and inert until a tenant resolves (`:344-349`), and a `Tenancy:Tenants:{id}:DataSources:{sourceName}` override naming a source that does not exist fails startup rather than silently falling back to the shared database (`:358-363`).
-  - **The five opt-in identity completions ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)), in `DependencyInjection.Auth.cs`.** `AddTwoFactorAuthentication(configuration)` (`DependencyInjection.Auth.cs:49-71`) binds `TwoFactorSettings` and registers `ITwoFactorService`/[`TotpTwoFactorService`](group-08-auth.md#totptwofactorservice) singleton, holding only the bound settings and the clock it judges a code's time step against, with `TimeProvider.System` added through `TryAddSingleton` beside it so a host's own clock is never displaced (`:56-59`), [`ITwoFactorSecretProtector`](group-08-auth.md#itwofactorsecretprotector)/[`DataProtectionTwoFactorSecretProtector`](group-08-auth.md#dataprotectiontwofactorsecretprotector) singleton plus `AddDataProtection()`, so the shared secret reaches the app's store only in protected form and a multi-replica host needs the shared key ring (`:61-64`), then `AddKeyRingPersistenceNotice("two-factor secrets")` ([`KeyRingPersistenceNoticeExtensions`](#keyringpersistencenoticeextensions), `:65`), which records the feature and registers, once however many callers ask, a startup Warning for a host running outside Development with no key-ring persistence configured (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DataProtection/KeyRingPersistenceNotice.cs:19-33`), and `ITwoFactorAuthenticator`/[`TwoFactorAuthenticator`](group-08-auth.md#twofactorauthenticator) scoped (shares the request's unit of work, `:67-68`). It registers no `ITwoFactorStore` deliberately, because the account's secret and recovery hashes belong to the consumer's own `User` aggregate (`:33-36`). Calling it together with registering the app's store arms the sign-in challenge: provided the app registers `AuthenticationValidators` by type, the container builds it with the registered authenticator and `AuthenticationServiceBase` uses it whenever its own `twoFactor` argument is null, with no change to the app's `AuthenticationService` constructor; once called, the store is required, and a host that wants enrollment without the challenge overrides `ChallengeSecondFactorAsync` (`:39-46`). `AddEmailConfirmation(configuration)` (`DependencyInjection.Auth.cs:85-105`) binds `EmailConfirmationSettings` and registers `IEmailConfirmationTokenService`/[`EmailConfirmationTokenService`](group-08-auth.md#emailconfirmationtokenservice) scoped (`:93`), [`IAccountClaimService`](group-08-auth.md#iaccountclaimservice)/[`AccountClaimService`](group-08-auth.md#accountclaimservice) scoped, the account-proof steps `ConfirmEmailHandlerBase` runs for an account that holds a password, scoped like the refresh-session and two-factor stores it writes through, with the app's `ITwoFactorStore` optional (`:95-98`), plus `TimeProvider.System` through `TryAddSingleton` (`:102`), because the token service stamps expiries from the injected clock: `AddServices` registers the same clock (`DependencyInjection.cs:426`), and the `TryAdd` keeps this call self-sufficient without displacing a host's own `TimeProvider`; an unconfirmed account is refused only once `RequireConfirmedEmail` is set AND the app's `User` implements `IEmailConfirmableUser` (`DependencyInjection.Auth.cs:80-83`). `AddSignInLinks(configuration)` (`DependencyInjection.Auth.cs:117-129`) binds [`SignInLinkSettings`](group-08-auth.md#signinlinksettings) with validation (`:119-122`) and registers [`ISignInLinkTokenService`](group-08-auth.md#isigninlinktokenservice)/[`SignInLinkTokenService`](group-08-auth.md#signinlinktokenservice) scoped plus `TimeProvider.System` through `TryAddSingleton` (`:125-126`); it issues nothing on its own, since links are sent and redeemed only once the app wires the handler bases and a controller AND `Authentication:SignInLinks:Enabled` is set (`:114-115`). `AddLegalAcceptance(configuration)` (`DependencyInjection.Auth.cs:150-159`) binds [`LegalAcceptanceOptions`](group-08-auth.md#legalacceptanceoptions) from the `Legal` section and nothing else: it registers no `ILegalAcceptanceService`, because the accepted version and instant belong to the app's own `User` aggregate, so the consumer supplies that implementation plus a controller deriving from `LegalAcceptanceControllerBase`. It deliberately omits `ValidateOnStart`, unlike its siblings, since the single `Legal:CurrentTermsVersion` setting has no invalid value (`:152-154`). The options reach registration through `AuthenticationValidators` as an optional constructor argument, so with the setting unset the call changes nothing. `AddStoredPermissionGrants(configuration)` (`DependencyInjection.Auth.cs:185-232`) binds `PermissionGrantSettings` (`:187-190`); registers [`PermissionGrantModelContributor`](group-07-persistence-ef-core.md#permissiongrantmodelcontributor) as a singleton [`IModelContributor`](group-07-persistence-ef-core.md#imodelcontributor) through `TryAddEnumerable` (`:192-194`), and that registration IS the opt-in: the contributor applies `ApplyPermissionGrantConfiguration` to the model of the one context whose physical source is named by `Authentication:PermissionGrants:DataSourceName`, so no consumer calls that extension by hand and a host that never opts in keeps a byte-identical model (`:177-182`, [ADR-148](https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html)); the scoped [`EFPermissionGrantStore`](group-07-persistence-ef-core.md#efpermissiongrantstore) (`:196`); one [`PermissionGrantCache`](group-07-persistence-ef-core.md#permissiongrantcache) singleton that answers as both `IPermissionGrantCache` and `IPermissionGrantCacheInvalidator`, so an edit and the reads that follow it cannot see two different snapshots (`:198-204`); [`PermissionRoleEditUnit`](group-08-auth.md#permissionroleeditunit) scoped, matching the context factory it runs each edit's transaction on (`:206-207`), then `IRoleAdministrationService`/[`StoredPermissionRoleAdministrationService`](group-08-auth.md#storedpermissionroleadministrationservice) (`:208`); and the [`PermissionGrantRefreshService`](group-07-persistence-ef-core.md#permissiongrantrefreshservice) hosted service through `TryAddEnumerable` (what `AddHostedService` also does), so two modules calling it never start two refresh loops (`:210-213`). It then decorates whatever `IPermissionRegistry` is registered with [`LayeredPermissionRegistry`](group-08-auth.md#layeredpermissionregistry) via the framework's own `TryDecorateWith` ([`ServiceCollectionDecoration`](#servicecollectiondecoration), `:218`), so it belongs AFTER `AddAuthorizationPolicies()`; when `TryDecorateWith` finds nothing it registers a layered registry over an empty compiled one and offers that same empty instance as `IPermissionCatalog`, so the stored layer and the administration surface still work standalone (`:215-229`).
-  - **`AddServices` (`DependencyInjection.cs:395-446`)** registers the small services and encodes a subtle lifetime lesson: [`TokenService`](group-08-auth.md#tokenservice) is a **singleton** (`:416`) with a comment explaining why (`:409-415`): it owns RSA or ECDsa handles disposed in `Dispose`, and a scoped lifetime disposed the key at end-of-request while IdentityModel's static `CryptoProviderCache` still held the cached asymmetric signature provider wrapping it, throwing `ObjectDisposedException` on the next asymmetric sign. `[Rubric §11, Security]` (correct signing-key lifecycle). It registers `IPasswordHasher` as a singleton beside it (`:417`), sets the default [`IEventBus`](group-04-events-outbox.md#ieventbus) to [`InProcessEventBus`](group-04-events-outbox.md#inprocesseventbus) (`:418`) and the default [`IMessageBus`](group-04-events-outbox.md#imessagebus) to [`InProcessMessageBus`](group-04-events-outbox.md#inprocessmessagebus) (`:424`), registers [`ITenantContext`](group-05-cqrs-pipeline.md#itenantcontext) unconditionally with the reasoning inline (`:401-406`), registers `TimeProvider.System` and `SmtpEmailSender` (`:426-427`), and wires the inert no-op defaults for push and the live channel (`:428-429`), native push ([ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html), [`NullNativePushSender`](#nullnativepushsender) and [`NullPushDeviceRegistrar`](#nullpushdeviceregistrar), `:431-436`) and file storage ([ADR-045](https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html), [`NullFileStorageService`](#nullfilestorageservice), `:438-443`). The comments name the vendor adapter calls that swap those defaults (Azure, AWS and GCP packages) and state that image normalization is the application's own concern, because decoding needs a native image library every consumer would otherwise carry (`:438-442`).
-  - **`AddPushNotifications` (`DependencyInjection.Notifications.cs:62-110`)** binds the settings (`:64-67`), adds SignalR (`:69`), adds the Redis backplane only when a `redis` connection string exists (`:71-94`) with `ChannelPrefix` set to the resolved [`ApplicationNamespace`](#applicationnamespace) (`:80-82`), because the channel derives from a hub type every consumer shares, so without it one application's pushes reached another's clients (SEC-Common-53, `:74-79`), and runs every registered `IRedisConfigurationOptionsConfigurator` on the backplane's options before it connects (`:84-93`). It appends the SignalR senders over the null defaults (`:96-98`) and `Replace`s SignalR's `DefaultUserIdProvider` with [`ClaimBasedUserIdProvider`](group-08-auth.md#claimbaseduseridprovider) (`:102`), since a `TryAdd` there never took effect and a principal carrying only the raw `sub` claim got a null `UserIdentifier` (`:99-101`). Last, it adds [`ChannelJoinAuthorizerMissingWarningService`](#channeljoinauthorizermissingwarningservice), one startup Warning naming `IChannelJoinAuthorizer` when none is registered, since channel joins are refused without one (`:104-107`).
-  - **`AddBrokerMessaging` (`DependencyInjection.Messaging.cs:66-195`)** is the extraction pivot. It reads [`MessageBusSettings`](#messagebussettings), falling back to `new MessageBusSettings()` when the section is absent (`:72-73`); on `InProcess` it returns immediately (`:75-78`), leaving the in-process bus in place; otherwise it re-runs the outbox guard (`:83`, with the comment at `:80-82`: a service host that wires the broker without the full infrastructure registration must still fail loudly) and resolves the [`IBrokerTransport`](#ibrokertransport) before anything is registered, so an unregistered provider fails without leaving a half-registered broker behind (`:85-87`). It then requires `Application:Namespace` (`:89-92`, SEC-Common-53): every topic is prefixed with the resolved [`ApplicationNamespace`](#applicationnamespace), so two applications on one broker never publish onto each other's topics, and the value must be explicit because the fallback (the host's own application name) differs per service, which would put publishers and consumers on different topics. The host's consumer callback runs against a [`BrokerConsumerBuilder`](#brokerconsumerbuilder) (`:93-95`), where each service calls `RegisterIntegrationEventConsumer<TEvent>()` (or `RegisterUpcastedIntegrationEventConsumer<TEvent>()` for a retired contract) per event it handles (`:57-60`), and the result becomes one [`BrokerTopology`](#brokertopology) singleton: one queue (`MessageBus:QueueName` or the application name) with one subscription per consumed event (`:97-102`, described at `:44-49`). It registers origin signing and its startup notice through [`OriginSigningRegistration`](#originsigningregistration), so the bus signs, the pipeline verifies, and a host without a key gets one startup Warning outside Development (`:104-107`). It registers one scoped consumer per subscription, resolved by the receive pipeline from a fresh scope per attempt (`:109-114`), and the singleton [`IBrokerReceivePipeline`](#ibrokerreceivepipeline) as [`BrokerReceivePipeline`](#brokerreceivepipeline), handed the transport's `MaxRedeliveryDelay` (`:116`), the resolved `OriginSigner`, and the inbox's dedup horizon from [`InboxPosture`](group-04-events-outbox.md#inboxposture), read from configuration like the `MessageBus` section so a host that wires the broker without `AddInfrastructure` still honours it, with no horizon when the inbox is off (`:118-124`), registered at `:125-135`. It then **`Replace`s** the scoped [`IMessageBus`](group-04-events-outbox.md#imessagebus) with [`BrokerMessageBus`](group-04-events-outbox.md#brokermessagebus) (`:139`) and [`IEventBus`](group-04-events-outbox.md#ieventbus) with [`BrokerEventBus`](group-04-events-outbox.md#brokereventbus) (`:153`), the deliberate exception to the `TryAdd` rule, because the in-process bus must not run alongside the broker ([ADR-066](https://ivanball.github.io/docs/adr/066-broker-transport-selection.html), [ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html)). Last, after the inbox branch below, it calls `transport.Register` with a [`BrokerTransportContext`](#brokertransportcontext) carrying the settings, the resolved connection string, the configuration and the topology (`:184-192`), so the transport sees every framework registration and adds only its [`IBrokerPublisher`](#ibrokerpublisher) and its hosted receiver (`:44-49`), and a transport configuration error throws at startup. [`PostgreSqlBrokerTransport`](#postgresqlbrokertransport) registers its schema migrator inside that `Register` call, ahead of its receiver, because hosted services start in registration order (`Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:75-79`).
+  - **The five opt-in identity completions ([ADR-116](https://ivanball.github.io/docs/adr/116-identity-completions-opt-in.html)), in `DependencyInjection.Auth.cs`.** `AddTwoFactorAuthentication(configuration)` (`DependencyInjection.Auth.cs:49-71`) binds `TwoFactorSettings` and registers `ITwoFactorService`/[`TotpTwoFactorService`](group-08-auth.md#totptwofactorservice) singleton, holding only the bound settings and the clock it judges a code's time step against, with `TimeProvider.System` added through `TryAddSingleton` beside it so a host's own clock is never displaced (`:56-59`), [`ITwoFactorSecretProtector`](group-08-auth.md#itwofactorsecretprotector)/[`DataProtectionTwoFactorSecretProtector`](group-08-auth.md#dataprotectiontwofactorsecretprotector) singleton plus `AddDataProtection()`, so the shared secret reaches the app's store only in protected form and a multi-replica host needs the shared key ring (`:61-64`), then `AddKeyRingPersistenceNotice("two-factor secrets")` ([`KeyRingPersistenceNoticeExtensions`](#keyringpersistencenoticeextensions), `:65`), which records the feature and registers, once however many callers ask, a startup Warning for a host running outside Development with no key-ring persistence configured (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DataProtection/KeyRingPersistenceNotice.cs:19-33`), and `ITwoFactorAuthenticator`/[`TwoFactorAuthenticator`](group-08-auth.md#twofactorauthenticator) scoped (shares the request's unit of work, `DependencyInjection.Auth.cs:67-68`). It registers no `ITwoFactorStore` deliberately, because the account's secret and recovery hashes belong to the consumer's own `User` aggregate (`:33-36`). Calling it together with registering the app's store arms the sign-in challenge: provided the app registers `AuthenticationValidators` by type, the container builds it with the registered authenticator and `AuthenticationServiceBase` uses it whenever its own `twoFactor` argument is null, with no change to the app's `AuthenticationService` constructor; once called, the store is required, and a host that wants enrollment without the challenge overrides `ChallengeSecondFactorAsync` (`:39-46`). `AddEmailConfirmation(configuration)` (`DependencyInjection.Auth.cs:85-105`) binds `EmailConfirmationSettings` and registers `IEmailConfirmationTokenService`/[`EmailConfirmationTokenService`](group-08-auth.md#emailconfirmationtokenservice) scoped (`:93`), [`IAccountClaimService`](group-08-auth.md#iaccountclaimservice)/[`AccountClaimService`](group-08-auth.md#accountclaimservice) scoped, the account-proof steps `ConfirmEmailHandlerBase` runs for an account that holds a password, scoped like the refresh-session and two-factor stores it writes through, with the app's `ITwoFactorStore` optional (`:95-98`), plus `TimeProvider.System` through `TryAddSingleton` (`:102`), because the token service stamps expiries from the injected clock: `AddServices` registers the same clock (`DependencyInjection.cs:426`), and the `TryAdd` keeps this call self-sufficient without displacing a host's own `TimeProvider`; an unconfirmed account is refused only once `RequireConfirmedEmail` is set AND the app's `User` implements `IEmailConfirmableUser` (`DependencyInjection.Auth.cs:80-83`). `AddSignInLinks(configuration)` (`DependencyInjection.Auth.cs:117-129`) binds [`SignInLinkSettings`](group-08-auth.md#signinlinksettings) with validation (`:119-122`) and registers [`ISignInLinkTokenService`](group-08-auth.md#isigninlinktokenservice)/[`SignInLinkTokenService`](group-08-auth.md#signinlinktokenservice) scoped plus `TimeProvider.System` through `TryAddSingleton` (`:125-126`); it issues nothing on its own, since links are sent and redeemed only once the app wires the handler bases and a controller AND `Authentication:SignInLinks:Enabled` is set (`:114-115`). `AddLegalAcceptance(configuration)` (`DependencyInjection.Auth.cs:150-159`) binds [`LegalAcceptanceOptions`](group-08-auth.md#legalacceptanceoptions) from the `Legal` section and nothing else: it registers no `ILegalAcceptanceService`, because the accepted version and instant belong to the app's own `User` aggregate, so the consumer supplies that implementation plus a controller deriving from `LegalAcceptanceControllerBase`. It deliberately omits `ValidateOnStart`, unlike its siblings, since the single `Legal:CurrentTermsVersion` setting has no invalid value (`:152-154`). The options reach registration through `AuthenticationValidators` as an optional constructor argument, so with the setting unset the call changes nothing. `AddStoredPermissionGrants(configuration)` (`DependencyInjection.Auth.cs:185-232`) binds `PermissionGrantSettings` (`:187-190`); registers [`PermissionGrantModelContributor`](group-07-persistence-ef-core.md#permissiongrantmodelcontributor) as a singleton [`IModelContributor`](group-07-persistence-ef-core.md#imodelcontributor) through `TryAddEnumerable` (`:192-194`), and that registration IS the opt-in: the contributor applies `ApplyPermissionGrantConfiguration` to the model of the one context whose physical source is named by `Authentication:PermissionGrants:DataSourceName`, so no consumer calls that extension by hand and a host that never opts in keeps a byte-identical model (`:177-182`, [ADR-148](https://ivanball.github.io/docs/adr/148-model-contributors-for-optional-framework-tables.html)); the scoped [`EFPermissionGrantStore`](group-07-persistence-ef-core.md#efpermissiongrantstore) (`:196`); one [`PermissionGrantCache`](group-07-persistence-ef-core.md#permissiongrantcache) singleton that answers as both `IPermissionGrantCache` and `IPermissionGrantCacheInvalidator`, so an edit and the reads that follow it cannot see two different snapshots (`:198-204`); [`PermissionRoleEditUnit`](group-08-auth.md#permissionroleeditunit) scoped, matching the context factory it runs each edit's transaction on (`:206-207`), then `IRoleAdministrationService`/[`StoredPermissionRoleAdministrationService`](group-08-auth.md#storedpermissionroleadministrationservice) (`:208`); and the [`PermissionGrantRefreshService`](group-07-persistence-ef-core.md#permissiongrantrefreshservice) hosted service through `TryAddEnumerable` (what `AddHostedService` also does), so two modules calling it never start two refresh loops (`:210-213`). It then decorates whatever `IPermissionRegistry` is registered with [`LayeredPermissionRegistry`](group-08-auth.md#layeredpermissionregistry) via the framework's own `TryDecorateWith` ([`ServiceCollectionDecoration`](#servicecollectiondecoration), `:218`), so it belongs AFTER `AddAuthorizationPolicies()`; when `TryDecorateWith` finds nothing it registers a layered registry over an empty compiled one and offers that same empty instance as `IPermissionCatalog`, so the stored layer and the administration surface still work standalone (`:215-229`).
+  - **`AddServices` (`DependencyInjection.cs:395-446`)** registers the small services and encodes a subtle lifetime lesson: [`TokenService`](group-08-auth.md#tokenservice) is a **singleton** (`:416`) with a comment explaining why (`:409-415`): it owns RSA or ECDsa handles disposed in `Dispose`, and a scoped lifetime would dispose the key at end-of-request while IdentityModel's static `CryptoProviderCache` still holds the cached asymmetric signature provider wrapping it, throwing `ObjectDisposedException` on the next asymmetric sign. `[Rubric §11, Security]` (correct signing-key lifecycle). It registers `IPasswordHasher` as a singleton beside it (`:417`), sets the default [`IEventBus`](group-04-events-outbox.md#ieventbus) to [`InProcessEventBus`](group-04-events-outbox.md#inprocesseventbus) (`:418`) and the default [`IMessageBus`](group-04-events-outbox.md#imessagebus) to [`InProcessMessageBus`](group-04-events-outbox.md#inprocessmessagebus) (`:424`), registers [`ITenantContext`](group-05-cqrs-pipeline.md#itenantcontext) unconditionally with the reasoning inline (`:401-406`), registers `TimeProvider.System` and `SmtpEmailSender` (`:426-427`), and wires the inert no-op defaults for push and the live channel (`:428-429`), native push ([ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html), [`NullNativePushSender`](#nullnativepushsender) and [`NullPushDeviceRegistrar`](#nullpushdeviceregistrar), `:431-436`) and file storage ([ADR-045](https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html), [`NullFileStorageService`](#nullfilestorageservice), `:438-443`). The comments name the vendor adapter calls that swap those defaults (Azure, AWS and GCP packages) and state that image normalization is the application's own concern, because decoding needs a native image library every consumer would otherwise carry (`:438-442`).
+  - **`AddPushNotifications` (`DependencyInjection.Notifications.cs:62-110`)** binds the settings (`:64-67`), adds SignalR (`:69`), adds the Redis backplane only when a `redis` connection string exists (`:71-94`) with `ChannelPrefix` set to the resolved [`ApplicationNamespace`](#applicationnamespace) (`:80-82`), because the channel derives from a hub type every consumer shares, so without it one application's pushes would reach another's clients (SEC-Common-53, `:74-79`), and runs every registered `IRedisConfigurationOptionsConfigurator` on the backplane's options before it connects (`:84-93`). It appends the SignalR senders over the null defaults (`:96-98`) and `Replace`s SignalR's `DefaultUserIdProvider` with [`ClaimBasedUserIdProvider`](group-08-auth.md#claimbaseduseridprovider) (`:102`), since `AddSignalR` already registered SignalR's own provider, so a `TryAdd` there would never take effect and a principal carrying only the raw `sub` claim would get a null `UserIdentifier` (`:99-101`). Last, it adds [`ChannelJoinAuthorizerMissingWarningService`](#channeljoinauthorizermissingwarningservice), one startup Warning naming `IChannelJoinAuthorizer` when none is registered, since channel joins are refused without one (`:104-107`).
+  - **`AddBrokerMessaging` (`DependencyInjection.Messaging.cs:66-195`)** is the extraction pivot. It reads [`MessageBusSettings`](#messagebussettings), falling back to `new MessageBusSettings()` when the section is absent (`:72-73`); on `InProcess` it returns immediately (`:75-78`), leaving the in-process bus in place; otherwise it re-runs the outbox guard (`:83`, with the comment at `:80-82`: a service host that wires the broker without the full infrastructure registration must still fail loudly) and resolves the [`IBrokerTransport`](#ibrokertransport) before anything is registered, so an unregistered provider fails without leaving a half-registered broker behind (`:85-87`). It then requires `Application:Namespace` (`:89-92`, SEC-Common-53): every topic is prefixed with the resolved [`ApplicationNamespace`](#applicationnamespace), so two applications on one broker never publish onto each other's topics, and the value must be explicit because the fallback (the host's own application name) differs per service, which would put publishers and consumers on different topics. The host's consumer callback runs against a [`BrokerConsumerBuilder`](#brokerconsumerbuilder) (`:93-95`), where each service calls `RegisterIntegrationEventConsumer<TEvent>()` (or `RegisterUpcastedIntegrationEventConsumer<TEvent>()` for a retired contract) per event it handles (`:57-60`), and the result becomes one [`BrokerTopology`](#brokertopology) singleton: one queue (`MessageBus:QueueName` or the application name) with one subscription per consumed event (`:97-102`, described at `:44-49`). It registers origin signing and its startup notice through [`OriginSigningRegistration`](#originsigningregistration), so the bus signs, the pipeline verifies, and a host without a key gets one startup Warning outside Development (`:104-107`). It registers one scoped consumer per subscription, resolved by the receive pipeline from a fresh scope per attempt (`:109-114`), and the singleton [`IBrokerReceivePipeline`](#ibrokerreceivepipeline) as [`BrokerReceivePipeline`](#brokerreceivepipeline), handed the transport's `MaxRedeliveryDelay` (`:116`), the resolved `OriginSigner`, and the inbox's dedup horizon from [`InboxPosture`](group-04-events-outbox.md#inboxposture), read from configuration like the `MessageBus` section so a host that wires the broker without `AddInfrastructure` still honours it, with no horizon when the inbox is off (`:118-124`), registered at `:125-135`. It then **`Replace`s** the scoped [`IMessageBus`](group-04-events-outbox.md#imessagebus) with [`BrokerMessageBus`](group-04-events-outbox.md#brokermessagebus) (`:139`) and [`IEventBus`](group-04-events-outbox.md#ieventbus) with [`BrokerEventBus`](group-04-events-outbox.md#brokereventbus) (`:153`), the deliberate exception to the `TryAdd` rule, because the in-process bus must not run alongside the broker ([ADR-066](https://ivanball.github.io/docs/adr/066-broker-transport-selection.html), [ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html)). Last, after the inbox branch below, it calls `transport.Register` with a [`BrokerTransportContext`](#brokertransportcontext) carrying the settings, the resolved connection string, the configuration and the topology (`:184-192`), so the transport sees every framework registration and adds only its [`IBrokerPublisher`](#ibrokerpublisher) and its hosted receiver (`:44-49`), and a transport configuration error throws at startup. [`PostgreSqlBrokerTransport`](#postgresqlbrokertransport) registers its schema migrator (under `MessageBus:PostgreSql:MigrateOnStartup`, on by default) inside that `Register` call, ahead of its receiver, because hosted services start in registration order (`Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:79-83`).
   - **The inbox branch (`DependencyInjection.Messaging.cs:160-182`)** chooses the consumer-side dedup store from `settings.IsInboxEnabled`, the resolved posture rather than the raw flag (unset means ON for a broker, `:155-159`): [`EfInboxStore`](group-04-events-outbox.md#efinboxstore) scoped when on (`:162`), beside the scoped [`IInboxRecorder`](group-05-cqrs-pipeline.md#iinboxrecorder)/[`EfInboxRecorder`](group-04-events-outbox.md#efinboxrecorder), the atomic half of the per-handler inbox that `ScopedIntegrationEventHandlerBase` resolves per delivery so the handler's own save commits its row, left unregistered when the inbox is off so the base stages nothing (`:164-168`, [ADR-021](https://ivanball.github.io/docs/adr/021-consumer-inbox-idempotency.html)), with `TimeProvider.System` `TryAdd`ed for the store's `ProcessedOn` stamp (`:170-172`); and when off the singleton [`NoOpInboxStore`](group-04-events-outbox.md#noopinboxstore) (`:176`) **plus** an [`InboxDisabledWarningService`](group-04-events-outbox.md#inboxdisabledwarningservice) hosted service (`:181`). That second registration is the whole point of the branch: a disabled dedup store looks exactly like an enabled one until a duplicate side effect reaches a customer, so the posture costs one startup Warning to make visible (`:178-180`).
   - **`AddBrokerTransport` (`DependencyInjection.Messaging.cs:208-220`)** is how an adapter package (or a host with a transport of its own) makes a provider name selectable: it rejects an empty `Name` (`:212-215`) and adds the instance through `TryAddEnumerable` (`:217`), so registering the same adapter twice is harmless, and when two transports share a name the last one registered wins. It must run BEFORE `AddBrokerMessaging`, which picks the transport while registering the broker services (`:197-204`).
   - **The four private helpers (`DependencyInjection.Messaging.cs:223-336`)** sit outside the extension block. `ResolveBrokerTransport` (`:233-266`) returns the built-in [`RabbitMqBrokerTransport`](#rabbitmqbrokertransport) or [`PostgreSqlBrokerTransport`](#postgresqlbrokertransport) for those names (`:235-243`), else the LAST adapter transport registered under the name, read straight off the collection because no provider exists yet (`:245-255`); with no match it throws naming the adapter package and its registration call when [`MessageBusProviders`](#messagebusproviders) knows one, and the available providers (`:257-265`). `EnsureOutboxAvailableForProvider` (`:282-289`) throws when a broker transport is paired with an explicitly disabled outbox, and the message says why in operational terms: the outbox is the only publish path a broker deployment has, so the alternative is every cross-service event vanishing while the service looks healthy. `EnsureApplicationNamespaceConfigured` (`:304-315`) throws when `Application:Namespace` is missing or blank, and its message carries the fix (the same value on every service, with an `appsettings.json` and an environment-variable example). `ResolveBrokerConnectionString` (`:327-336`) applies an explicit precedence: `MessageBus:ConnectionString`, then `ConnectionStrings:rabbitmq` (what Aspire injects), then `ConnectionStrings:messaging`; without that fallback a transport would keep its own default host (RabbitMQ's `localhost:5672`) and never reach the Aspire-allocated container port (`:317-326`).
-  - **Retry, redelivery and dead-lettering live in one receive pipeline; the transports only apply its verdict.** `[Rubric §29, Resilience & Business Continuity]`: [`BrokerReceivePipeline`](#brokerreceivepipeline)`.ProcessAsync` (`Messaging/Consumers/BrokerReceivePipeline.cs:108`) dead-letters a message that cannot be read as its event type without retrying it (`:114-118`, `:184-199`), runs the consumer up to `RetryLimit` + 1 times, each attempt in a fresh scope, waiting [`BrokerTransportPolicies`](#brokertransportpolicies)`.RetryDelay` between attempts (`BrokerReceivePipeline.cs:244-256`, `Messaging/Transports/BrokerTransportPolicies.cs:38`), then returns a `Redeliver` disposition on the next second-level interval (`BrokerReceivePipeline.cs:216-220`), the intervals coming from `BuildRedeliveryIntervals` clamped to the transport's `MaxRedeliveryDelay` (`BrokerReceivePipeline.cs:97`, `BrokerTransportPolicies.cs:76`), and a `DeadLetter` once they are spent (`BrokerReceivePipeline.cs:223-230`). Backpressure is the one policy each transport applies itself, reading `MessageBusSettings.PrefetchCount` (`Messaging/MessageBusSettings.cs:230`) and `ConcurrentMessageLimit` (`:240`) directly, with no shared policy in `BrokerTransportPolicies` (`BrokerTransportPolicies.cs:7-9`); RabbitMQ defaults the concurrency to the processor count and the prefetch to twice the concurrency (`Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs:107-108`, `:117-118`). The Azure Service Bus transport lives in the `MMCA.Common.Azure` adapter package (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:37`) and Amazon SQS in `MMCA.Common.Aws` (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:40`), the one transport with a redelivery cap (15 minutes, `:65`).
+  - **Retry, redelivery and dead-lettering live in one receive pipeline; the transports only apply its verdict.** `[Rubric §29, Resilience & Business Continuity]`: [`BrokerReceivePipeline`](#brokerreceivepipeline)`.ProcessAsync` (`Messaging/Consumers/BrokerReceivePipeline.cs:111`) dead-letters a message that cannot be read as its event type without retrying it (`:117-121`, `:170-210`), runs the consumer up to `RetryLimit` + 1 times, each attempt in a fresh scope, waiting [`BrokerTransportPolicies`](#brokertransportpolicies)`.RetryDelay` between attempts (`BrokerReceivePipeline.cs:244-289`, `Messaging/Transports/BrokerTransportPolicies.cs:38`), then returns a `Redeliver` disposition on the next second-level interval (`BrokerReceivePipeline.cs:222-227`), the intervals coming from `BuildRedeliveryIntervals` clamped to the transport's `MaxRedeliveryDelay` (`BrokerReceivePipeline.cs:100`, `BrokerTransportPolicies.cs:76`), and a `DeadLetter` once they are spent (`BrokerReceivePipeline.cs:229-231`). Backpressure is the one policy each transport applies itself, reading `MessageBusSettings.PrefetchCount` (`Messaging/MessageBusSettings.cs:230`) and `ConcurrentMessageLimit` (`:240`) directly, with no shared policy in `BrokerTransportPolicies` (`BrokerTransportPolicies.cs:7-9`); RabbitMQ defaults the concurrency to the processor count and the prefetch to twice the concurrency (`Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs:107-108`, `:117-118`). The Azure Service Bus transport lives in the `MMCA.Common.Azure` adapter package (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusTransport.cs:37`) and Amazon SQS in `MMCA.Common.Aws` (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsTransport.cs:40`), the one transport with a redelivery cap (15 minutes, `:65`).
   - **`AddNpgsqlDataSourceConfigurator` (`DependencyInjection.Persistence.cs:24-37`)** registers an [`INpgsqlDataSourceConfigurator`](group-07-persistence-ef-core.md#inpgsqldatasourceconfigurator) through `TryAddEnumerable` (`:28`) and a keyed `NpgsqlDataSource` singleton per distinct connection string (`:32-34`), so the PostgreSQL contexts and the readiness check share one data source; adapter packages call it from their own registration method (for example `AddAwsRdsIamAuthentication`), and it is order-independent relative to `AddInfrastructure` (`:12-20`).
 
-- **Why it's built this way**: the `extension(IServiceCollection)` syntax keeps every Infrastructure registration on one type without a proliferation of static helper classes ([ADR-106](https://ivanball.github.io/docs/adr/106-extension-members-as-public-di-surface.html)), and pushing all concrete choices into one composition root at the layer edge is what keeps Application and Domain free of framework references ([ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html) for the database-per-service wiring, [ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html)/[ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html) for the broker/extraction path). Vendor-specific transports, push senders and storage are registered by the adapter packages against the extension points here (`AddBrokerTransport`, `AddNpgsqlDataSourceConfigurator`, the `Null*` defaults), which keeps the core free of any cloud SDK ([ADR-134](https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html)). See the DI-sequence note in `MMCA.Common/AGENTS.md`: hosts call `AddApplicationDecorators()` last so the decorators (applied through [`ServiceCollectionDecoration`](#servicecollectiondecoration)) wrap handlers already registered, but the relative position of `AddInfrastructure` is not otherwise ordering-sensitive, and `AddCommonHybridCache` is explicitly documented as order-independent in both directions (`DependencyInjection.Caching.cs:177-183`).
+- **Why it's built this way**: the `extension(IServiceCollection)` syntax keeps every Infrastructure registration on one type without a proliferation of static helper classes ([ADR-106](https://ivanball.github.io/docs/adr/106-extension-members-as-public-di-surface.html)), and pushing all concrete choices into one composition root at the layer edge is what keeps Application and Domain free of framework references ([ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html) for the database-per-service wiring, [ADR-007](https://ivanball.github.io/docs/adr/007-grpc-extraction.html)/[ADR-008](https://ivanball.github.io/docs/adr/008-service-extraction-topology.html) for the broker/extraction path). Vendor-specific transports, push senders and storage are registered by the adapter packages against the extension points here (`AddBrokerTransport`, `AddNpgsqlDataSourceConfigurator`, the `Null*` defaults), which keeps the core free of any cloud SDK other than the Cosmos database engine ([ADR-134](https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html)). See the DI-sequence note in `MMCA.Common/AGENTS.md`: hosts call `AddApplicationDecorators()` last so the decorators (applied through [`ServiceCollectionDecoration`](#servicecollectiondecoration)) wrap handlers already registered, but the relative position of `AddInfrastructure` is not otherwise ordering-sensitive, and `AddCommonHybridCache` is explicitly documented as order-independent in both directions (`DependencyInjection.Caching.cs:177-183`).
 
-- **Where it's used**: called from each service host's `Program.cs` (the reference apps and the extracted `MMCA.ADC.*` service hosts) after `AddApplication()`; the optional methods (`AddScheduledJobs`, `AddAuditTrail`, `AddMultiTenancy`, `AddCommonHybridCache` or `AddCommonHybridCacheWhenRedisConfigured`, `AddBrokerMessaging`, `AddPushNotifications`, the identity completions) are added by the specific hosts that need those capabilities. `AddScheduledJobsTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Scheduling/AddScheduledJobsTests.cs:15`) pins the double-registration behavior of the scheduler pair.
+- **Where it's used**: `AddInfrastructure` is called by the composed service host's `AddMmcaServiceHost` (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:146`), before `AddAPI` and before `AddMmcaApplicationPipeline`, which runs `AddApplication()` (`:147`, `:158`), so the extracted `MMCA.ADC.*` service hosts reach it through that call rather than from their own `Program.cs`; the Helpdesk reference app calls it directly in the same position (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:104`). The optional methods (`AddScheduledJobs`, `AddAuditTrail`, `AddMultiTenancy`, `AddCommonHybridCache` or `AddCommonHybridCacheWhenRedisConfigured`, `AddBrokerMessaging`, `AddPushNotifications`, the identity completions) are added by the specific hosts that need those capabilities. `AddScheduledJobsTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Scheduling/AddScheduledJobsTests.cs:15`) pins the double-registration behavior of the scheduler pair.
 
-- **Caveats / not-in-source**: the exact set of consuming `Program.cs` files is in the downstream apps (MMCA.ADC / MMCA.Store / MMCA.Helpdesk), not in this repository, so the precise call sites are Not determinable from source here.
+- **Caveats / not-in-source**: the exact set of consuming `Program.cs` files is in the downstream apps (MMCA.ADC / MMCA.Store / MMCA.Helpdesk), not in this repository. The four ADC service hosts call `AddMmcaServiceHost` (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88`, `MMCA.ADC.Engagement.Service/Program.cs:59`, `MMCA.ADC.Identity.Service/Program.cs:76`, `MMCA.ADC.Notification.Service/Program.cs:58`), and the Helpdesk call is cited above.
 
 ### BrokerMetrics
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Messaging` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:20` · Level 0 · class (internal, static)
@@ -3426,7 +3572,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: `System.Diagnostics.Metrics` (BCL) only (`BrokerMetrics.cs:1`). Nothing first-party. It is the exact same shape as [`SchedulerMetrics`](#schedulermetrics), for a different feature.
 
-- **Concept**: the one-meter-per-feature instrument holder, taught under [`SchedulerMetrics`](#schedulermetrics). What is worth teaching here is *which numbers* were chosen. `[Rubric §13, Observability & Operability]` assesses whether a running system can be understood from outside: broker delivery is asynchronous and out of band, so a consumer that keeps failing produces no failed HTTP response anywhere, and the only evidence is a message quietly landing in the dead-letter location. `broker.fault.count` is therefore the natural alert target for consumer health (`BrokerMetrics.cs:30-37`), and its `reason` tag separates a handler that keeps failing from a message refused before any handler ran. The other choice worth noticing is what is kept *out* of a tag: the event name a message carries is a header the publisher controls, so using it as a tag value would make the number of metric series unbounded, and `event_type` is the subscribed CLR type name or the constant `unknown` instead (`BrokerMetrics.cs:78-82`). `broker.settle.failure.count` covers the step after the decision: an ack, delete, redelivery or dead-letter write that did not go through is offered again after `BrokerTransportPolicies.SettleFailureBackoff`, so a steady rate means the transport cannot settle at all (a permission or dead-letter location problem) and the same messages keep coming back (`BrokerMetrics.cs:43-49`). `broker.dead_letter.depth` turns the fault count into a backlog: a depth that keeps rising is events nobody has triaged (`BrokerMetrics.cs:55-59`). The circuit counter exists because the class doc insists on a distinction an operator would otherwise have to infer: a publish rejected by an open circuit **never reached the broker at all** (`BrokerMetrics.cs:65-71`), which is different from a publish that reached it and failed. `[Rubric §29, Resilience & Business Continuity]`: those rejected rows stay leased and are retried on a later cycle, so the counter measures fail-fast behavior working as designed rather than data loss.
+- **Concept**: the one-meter-per-feature instrument holder, taught under [`SchedulerMetrics`](#schedulermetrics). What is worth teaching here is *which numbers* were chosen. `[Rubric §13, Observability & Operability]` assesses whether a running system can be understood from outside: broker delivery is asynchronous and out of band, so a consumer that keeps failing produces no failed HTTP response anywhere, and the only evidence is a message quietly landing in the dead-letter location. `broker.fault.count` is therefore the natural alert target for consumer health (`BrokerMetrics.cs:30-37`), and its `reason` tag separates a handler that keeps failing from a message refused before any handler ran. The other choice worth noticing is what is kept *out* of a tag: the event name a message carries is a header the publisher controls, so using it as a tag value would make the number of metric series unbounded, and `event_type` is the subscribed CLR type name or the constant `unknown` instead (`BrokerMetrics.cs:78-82`). `broker.settle.failure.count` covers the step after the decision: an ack, delete, redelivery or dead-letter write that did not go through is offered again after `BrokerTransportPolicies.SettleFailureBackoff`, so a steady rate means the transport cannot settle at all (a permission or dead-letter location problem) and the same messages keep coming back (`BrokerMetrics.cs:43-49`). `broker.dead_letter.depth` turns the fault count into a backlog: a depth that keeps rising is events nobody has triaged (`BrokerMetrics.cs:55-59`). The circuit counter exists because the counter's own doc insists on a distinction an operator would otherwise have to infer: a publish rejected by an open circuit **never reached the broker at all** (`BrokerMetrics.cs:65-71`), which is different from a publish that reached it and failed. `[Rubric §29, Resilience & Business Continuity]`: those rejected rows stay leased and are retried on a later cycle, so the counter measures fail-fast behavior working as designed rather than data loss.
 
 - **Walkthrough**:
   - `MeterName = "MMCA.Common.Broker"` (`BrokerMetrics.cs:23`) and the single static `Meter` built from it (`:25`). The doc carries the same never-create-a-second-meter warning as the scheduler (`BrokerMetrics.cs:15-17`), with the failure mode spelled out: a duplicate instance publishes a parallel set of instruments under one name, and a listener enabling one silently misses the measurements recorded on the other.
@@ -3437,9 +3583,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `CircuitOpenCounter` (`BrokerMetrics.cs:72-75`), `broker.circuit.open.count`, same unit, tagged by `event_type` only.
   - `CountDeadLetter(eventType, queue, reason)` (`BrokerMetrics.cs:85-90`), the one way to record a fault: it adds 1 with the three tags and substitutes `UnknownEventType` when `eventType` is null.
 
-- **Why it's built this way**: `static readonly` instruments created once at type initialization means the recording sites resolve nothing from DI. The meter name is duplicated as a **literal** in MMCA.Common.Aspire (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:65`) because that package has no reference to Infrastructure, and the doc records that duplication rather than letting the next reader discover it (`BrokerMetrics.cs:10-13`). The instruments only move in a host that runs a broker transport, since the in-process bus has no receive pipeline and no broker publish path.
+- **Why it's built this way**: `static readonly` instruments created once at type initialization means the recording sites resolve nothing from DI. The meter name is duplicated as a **literal** in MMCA.Common.Aspire (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:65`) because that package has no reference to Infrastructure, and the doc records that duplication rather than letting the next reader discover it (`BrokerMetrics.cs:10-13`). The fault, settle-failure and dead-letter-depth instruments only move in a host that runs a broker transport, since the in-process bus has no receive pipeline. `CircuitOpenCounter` can move on a monolith too: the breaker wraps the `IMessageBus` publish, and the default in-process bus runs the integration-event handlers inside it, so failing handlers can open it (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:195-200`).
 
-- **Where it's used**: [`BrokerReceivePipeline`](#brokerreceivepipeline) calls `CountDeadLetter` from its private `DeadLetter` helper, the one place the pipeline creates a dead-letter disposition, so no reason can be added there without being counted (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:234-242`). The reasons it passes are `unknown-event`, `poison`, `handler-failed`, `past-inbox-horizon` and `origin-unverified` (`BrokerReceivePipeline.cs:34-50`). [`PostgreSqlReceiver`](#postgresqlreceiver) calls it with `delivery-limit` when a row reaches its delivery limit before any consumer decided on it, resolving the event type through the topology so an unsubscribed name is counted as `unknown` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs:280-295`), and adds to `SettleFailureCounter` when a settle throws, before backing the message off (`PostgreSqlReceiver.cs:270-275`); [`RabbitMqReceiver`](#rabbitmqreceiver) does the same with the `transport` tag `rabbitmq` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqReceiver.cs:227-231`). [`PostgreSqlDeadLetterCleanupService`](#postgresqldeadlettercleanupservice) records `DeadLetterDepthGauge` after each purge with the queue's remaining count (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupService.cs:77-81`). [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) adds to `CircuitOpenCounter` when a publish is short-circuited (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Retry.cs:62`), and its dispatch path carries the comment that the per-row signal stays on the metric while the log line is per cycle (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:99-100`).
+- **Where it's used**: [`BrokerReceivePipeline`](#brokerreceivepipeline) calls `CountDeadLetter` from its private `DeadLetter` helper, the one place the pipeline creates a dead-letter disposition, so no reason can be added there without being counted (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:234-242`). The reasons it passes are `unknown-event`, `poison`, `handler-failed`, `past-inbox-horizon` and `origin-unverified` (`BrokerReceivePipeline.cs:34-50`). [`PostgreSqlReceiver`](#postgresqlreceiver) calls it with `delivery-limit` when a row reaches its delivery limit before any consumer decided on it, resolving the event type through the topology so an unsubscribed name is counted as `unknown` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs:280-295`), and adds to `SettleFailureCounter` when a settle throws, before backing the message off (`PostgreSqlReceiver.cs:270-275`); [`RabbitMqReceiver`](#rabbitmqreceiver) does the same with the `transport` tag `rabbitmq` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqReceiver.cs:227-231`). [`PostgreSqlDeadLetterCleanupService`](#postgresqldeadlettercleanupservice) records `DeadLetterDepthGauge` with the queue's remaining count on every hourly cycle, after the purge when retention is on and also when it is off (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupService.cs:66-82`). [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) adds to `CircuitOpenCounter` when a publish is short-circuited (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Retry.cs:62`), and its dispatch path carries the comment that the per-row signal stays on the metric while the log line is written once per batch (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:98-101`).
 
 ---
 
@@ -3475,9 +3621,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Walkthrough**: two static fields then eight `{ get; init; }` members.
   - `SectionName = "Smtp"` (`SmtpSettings.cs:12`) and `DefaultSmtpPort = 25` (`:15`).
   - `Host` (`:18`), `Port` (`:22`), `Username` (`:25`), `Password` (`:28`), `EnableSsl` (`:41`, a plain `bool`, so `false` when unbound), `From` (`:44`), `To` (`:47`), `TimeoutSeconds` (`:60`, `[Range(1, 600)]` at `:59`, default `30`). Every string defaults to `string.Empty`, so an absent section binds cleanly; only `Port` and `TimeoutSeconds` are range-checked. `To` is documented as the default recipient used by the `SendAsync` overload that takes no recipient (`:46`).
-  - `EnableSsl` is only the bound value, and the framework does not decide TLS from it: an unset key and an explicit `false` bind to the same value here, so [SmtpTransportSecurity](#smtptransportsecurity) reads the `Smtp:EnableSsl` key itself and turns TLS on outside Development when the key is unset (SEC-Common-54). Setting the key to `false` is meant only for a relay that offers no TLS, and costs one startup warning naming the key (`:30-40`).
-  - `TimeoutSeconds` exists because the .NET default of 100 seconds outlives most callers' own budget: a relay that accepts the TCP connection and then stops answering (a hung or throttling provider) holds the request for the full 100s, and a notification burst holds one per message; 30 seconds keeps a stalled relay inside the caller's timeout instead of outliving it, and the startup range check makes a zero or a typo a boot failure rather than an instant abort or an unbounded wait (`:52-56`).
-  - The consumer is deliberately plain: [SmtpEmailSender](group-10-notifications.md#smtpemailsender) takes `IOptions<SmtpSettings>` in its constructor, snapshots `.Value` into a readonly field and resolves the TLS decision once through `SmtpTransportSecurity` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Mail/SmtpEmailSender.cs:28-37`), builds each `MailMessage` from `From` (`:48`), and creates the `SmtpClient` from `Host`/`Port`, a `NetworkCredential` over `Username`/`Password`, the resolved TLS decision and `TimeoutSeconds` (`:76-86`).
+  - `EnableSsl` is only the bound value, and the framework does not decide TLS from it: an unset key and an explicit `false` bind to the same value here, so [SmtpTransportSecurity](#smtptransportsecurity) reads the `Smtp:EnableSsl` key itself and turns TLS on outside Development when the key is unset (SEC-Common-54). Setting the key to `false` is meant only for a relay that offers no TLS, and, in a host outside Development with `Smtp:Host` set, costs a warning naming the key each time a sender is constructed (`:30-40`, `SmtpTransportSecurity.cs:70-76`, `SmtpEmailSender.cs:36`; the sender is registered transient at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:427`).
+  - `TimeoutSeconds` exists because the .NET default of 100 seconds outlives most callers' own budget: a relay that accepts the TCP connection and then stops answering (a hung or throttling provider) holds the request for the full 100s, and a notification burst holds one per message; 30 seconds keeps a stalled relay inside the caller's timeout instead of outliving it, and the startup range check makes a zero or a typo a boot failure rather than an instant abort or an unbounded wait (`SmtpSettings.cs:52-56`).
+  - The consumer is deliberately plain: [SmtpEmailSender](group-10-notifications.md#smtpemailsender) takes `IOptions<SmtpSettings>` in its constructor, snapshots `.Value` into a readonly field and resolves the TLS decision once per sender instance (the sender is transient) through `SmtpTransportSecurity` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Mail/SmtpEmailSender.cs:28-37`), builds each `MailMessage` from `From` (`:48`), and creates the `SmtpClient` from `Host`/`Port`, a `NetworkCredential` over `Username`/`Password`, the resolved TLS decision and `TimeoutSeconds` (`:76-86`).
 
 - **Why it's built this way**: annotations plus `ValidateOnStart` cost one line at registration and move an entire class of misconfiguration from run time to boot, the contract [ADR-070](https://ivanball.github.io/docs/adr/070-fail-fast-configuration-contract.html) describes. Resolving TLS through [SmtpTransportSecurity](#smtptransportsecurity) instead of a hard-coded default keeps the failure mode fail-closed outside Development ([ADR-122](https://ivanball.github.io/docs/adr/122-dev-only-relaxations-fail-closed.html)).
 
@@ -3508,18 +3654,18 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 ### TransportFailure
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Diagnostics` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Diagnostics/TransportFailure.cs:17` · Level 0 · class (internal, static)
 
-- **What it is**: the one classification of a cloud SDK call that failed before the service answered, shared by the cloud adapter packages (MMCA.Common.Aws, MMCA.Common.Azure, MMCA.Common.Gcp) so every adapter maps the same exception to the same outcome (`TransportFailure.cs:3-7`).
+- **What it is**: the one classification of a cloud SDK call that failed before the service answered, shared by the cloud adapter packages (MMCA.Common.Aws, MMCA.Common.Azure, MMCA.Common.Gcp) so every storage and push-registration adapter maps the same transport exception to the same outcome (`TransportFailure.cs:3-7`); the push senders keep their own exception filters.
 
 - **Depends on**: BCL only: `HttpRequestException`, `IOException`, `TimeoutException`, `OperationCanceledException` and `CancellationToken` (`TransportFailure.cs:23-25`). Nothing first-party.
 
-- **Concept introduced: a transport failure is not the caller's cancellation.** `[Rubric §29, Resilience & Business Continuity]` assesses whether a dependency outage degrades into a handled failure instead of an unhandled exception. A connect or DNS failure, a dropped connection, or a timeout after the client's own retries escapes the cloud SDKs unwrapped, so an adapter that only caught the vendor's service exception would let a network blip crash the request; this type tells the adapter to handle those like a service failure (a failed `Result`, a counted push failure) (`TransportFailure.cs:9-12`). The other half of the rule is what keeps it honest: once the caller's token is cancelled, nothing is a transport failure, whatever the aborted call threw, so a cancelled request propagates on every adapter instead of turning into a failed result on some of them (`:12-15`). The subtle case is `OperationCanceledException`: one the caller did not request (an SDK client timeout surfaces this way) is transient, one the caller did request is not, and only the token can tell them apart. `[Rubric §15, Best Practices & Code Quality]`: one predicate in the package every adapter already references, rather than three hand-copied exception lists that drift one type at a time.
+- **Concept introduced: a transport failure is not the caller's cancellation.** `[Rubric §29, Resilience & Business Continuity]` assesses whether a dependency outage degrades into a handled failure instead of an unhandled exception. A connect or DNS failure, a dropped connection, or a timeout after the client's own retries escapes the cloud SDKs unwrapped, so an adapter that only caught the vendor's service exception would let a network blip crash the request; this type tells the adapter to handle those like a service failure (a failed `Result`) (`TransportFailure.cs:9-12`). The other half of the rule is what keeps it honest: once the caller's token is cancelled, `TransportFailure` classifies nothing as transient, whatever the aborted call threw, so a cancelled transport failure propagates on every adapter (`:12-15`); a vendor service exception is still reported by each adapter's own arm (`AwsCallFailure.cs:14-15`, `:24`). The subtle case is `OperationCanceledException`: one the caller did not request (an SDK client timeout surfaces this way) is transient, one the caller did request is not, and only the token can tell them apart. `[Rubric §15, Best Practices & Code Quality]`: one predicate in the package every adapter already references, rather than three hand-copied exception lists that drift one type at a time.
 
 - **Walkthrough**:
   - `IsTransient(exception, cancellationToken)` (`TransportFailure.cs:23-25`): `false` as soon as `cancellationToken.IsCancellationRequested` (`:24`); otherwise `true` when the exception is an `HttpRequestException`, `IOException`, `TimeoutException` or `OperationCanceledException` (`:25`). The `is ... or ...` type pattern matches derived types too, so any subclass of those four (for example `TaskCanceledException`, an `OperationCanceledException`) also counts.
 
 - **Why it's built this way**: the type is `internal` and reaches the adapters through `InternalsVisibleTo` for `MMCA.Common.Aws`, `MMCA.Common.Azure` and `MMCA.Common.Gcp` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/MMCA.Common.Infrastructure.csproj:43-45`), so the shared rule is not public API a consumer could start depending on. Returning a `bool` for use in an exception filter (`catch ... when`) means a non-matching exception is never caught at all, so its stack and the caller's cancellation flow through untouched.
 
-- **Where it's used**: as one arm of the exception filter on the storage adapters, which log the exception and return a failed `Result` built from `Error.Unavailable`: [`AzureBlobFileStorageService`](group-28-common-cloud-provider-adapters.md#azureblobfilestorageservice) ORs it with `RequestFailedException` and a credential failure inside its private `IsReported` predicate (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Storage/AzureBlobFileStorageService.cs:95-98`), which filters both calls (`:59`, `:78`), and [`GcsFileStorageService`](group-28-common-cloud-provider-adapters.md#gcsfilestorageservice) ORs it with `GoogleApiException` inline (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Storage/GcsFileStorageService.cs:69`, `:93`). The AWS adapter folds it into one shared predicate, `AwsCallFailure.IsReported`, beside `AmazonServiceException` and `AmazonClientException` (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsCallFailure.cs:23-26`), so a service error and a transport error take the same failed-`Result` path in [`S3FileStorageService`](group-28-common-cloud-provider-adapters.md#s3filestorageservice) (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3FileStorageService.cs:79`, `:101`) and [`SnsPushDeviceRegistrar`](group-28-common-cloud-provider-adapters.md#snspushdeviceregistrar) (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsPushDeviceRegistrar.cs:70`, `:110`, `:145`, `:268`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Diagnostics/TransportFailureTests.cs`, whose theory data runs an HTTP, IO, timeout, client-timeout and unrequested-cancellation failure (`TransportFailureTests.cs:13`) both before and after the caller cancels (`:26`, `:31`), plus any other exception (`:41`).
+- **Where it's used**: as one arm of the exception filter on the storage adapters, which log the exception and return a failed `Result` built from `Error.Unavailable`: [`AzureBlobFileStorageService`](group-28-common-cloud-provider-adapters.md#azureblobfilestorageservice) ORs it with `RequestFailedException` and a credential failure inside its private `IsReported` predicate (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Storage/AzureBlobFileStorageService.cs:95-98`), which filters both calls (`:59`, `:78`), and [`GcsFileStorageService`](group-28-common-cloud-provider-adapters.md#gcsfilestorageservice) ORs it with `GoogleApiException` inline (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Storage/GcsFileStorageService.cs:69`, `:93`). The GCP push adapter `FcmPushDeviceRegistrar` uses the same filter shape with `RpcException` (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Notifications/FcmPushDeviceRegistrar.cs:68`, `:96`, `:121`). The AWS adapter folds it into one shared predicate, `AwsCallFailure.IsReported`, beside `AmazonServiceException` and `AmazonClientException` (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsCallFailure.cs:23-26`), so a service error and a transport error take the same failed-`Result` path in [`S3FileStorageService`](group-28-common-cloud-provider-adapters.md#s3filestorageservice) (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Storage/S3FileStorageService.cs:79`, `:101`) and [`SnsPushDeviceRegistrar`](group-28-common-cloud-provider-adapters.md#snspushdeviceregistrar) (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsPushDeviceRegistrar.cs:70`, `:110`, `:145`); the registrar's best-effort removal of an orphaned endpoint uses the same predicate but only logs a Warning (`:268-272`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Diagnostics/TransportFailureTests.cs`, whose theory data runs an HTTP, IO, timeout, client-timeout and unrequested-cancellation failure (`TransportFailureTests.cs:13`) both before and after the caller cancels (`:26`, `:31`), plus any other exception (`:41`).
 
 ---
 
@@ -3553,7 +3699,8 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   which queue this host receives on and whether the transport may create its own broker entities,
   how hard to retry a failing consumer, how much work to take on at once, and whether the two
   store-and-forward guards (the transactional outbox and the consumer-side idempotency inbox) are
-  on (`MessageBusSettings.cs:6-13`). Despite the name it is the single switch for the whole event
+  on (`MessageBusSettings.cs:6-13` for the section and the transport, the members below for the
+  rest). Despite the name it is the single switch for the whole event
   delivery posture, not just for the wire protocol.
 
 - **Depends on**: [MessageBusProviders](#messagebusproviders), the string constants and
@@ -3599,7 +3746,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:244-262`),
   waiting the exponential delay [BrokerTransportPolicies](#brokertransportpolicies)`.RetryDelay`
   computes from the floor and the cap
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:38-44`).
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:38-50`).
   `RedeliveryIntervalsSeconds` drives the second tier: once the in-process attempts are spent, the
   pipeline schedules the next redelivery on the host's queue while one is left, and dead-letters
   only after the last (`BrokerReceivePipeline.cs:212-233`).
@@ -3607,7 +3754,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   `[Rubric §7, Microservices Readiness]` assesses whether several services can share infrastructure
   without colliding. Each host receives on ONE queue of its own, derived from its application name,
   and every event it consumes is bound to that queue, so two services consuming the same event each
-  get their own copy instead of competing for one (`:57-63`). Topic names are separately prefixed
+  get their own copy instead of competing for one (`MessageBusSettings.cs:57-63`). Topic names are separately prefixed
   with [ApplicationNamespace](#applicationnamespace), which a broker host must set.
 
 - **Walkthrough**: two static members, thirteen `init` properties, and two computed properties.
@@ -3618,17 +3765,18 @@ in-process graph with no gRPC clients, which is precisely the reversibility
     [IBrokerTransport](#ibrokertransport) an adapter package registers before
     `AddBrokerMessaging` (for example `AzureServiceBus` from `MMCA.Common.Azure` through
     `AddAzureServiceBusTransport()`) (`:19-25`). When nothing is registered under the name,
-    `AddBrokerMessaging` fails naming `AddBrokerTransport(...)` as the fix
-    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:262`).
+    `AddBrokerMessaging` fails naming the fix: the adapter package and its registration call for
+    a known adapter name, otherwise `AddBrokerTransport(...)`
+    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:260-265`).
     The transport-selection decision is
     [ADR-066](https://ivanball.github.io/docs/adr/066-broker-transport-selection.html), and the
     move of vendor brokers into adapter packages is
     [ADR-134](https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html).
-  - `ConnectionString` (`:34`): nullable, and only the first of three sources.
+  - `ConnectionString` (`MessageBusSettings.cs:34`): nullable, and only the first of three sources.
     `ResolveBrokerConnectionString` prefers it, then falls back to `ConnectionStrings:rabbitmq` and
     `ConnectionStrings:messaging`, which is what Aspire injects via `WithReference(broker)`
     (`DependencyInjection.Messaging.cs:321-335`).
-  - `EmulatorAdminEndpoint` (`:55`) with `[StringLength(2048)]` (`:54`): the base address of the
+  - `EmulatorAdminEndpoint` (`MessageBusSettings.cs:55`) with `[StringLength(2048)]` (`:54`): the base address of the
     Azure Service Bus emulator's HTTP management plane. The emulator serves the data plane (AMQP)
     and the management plane (HTTP) on two different ports, so the administration client that
     provisions topics, subscriptions and queues cannot be derived from `ConnectionString` alone
@@ -3643,8 +3791,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
     `mmca-adc-engagement` (`:57-63`). `AddBrokerMessaging` hands it with the host's
     `applicationName` to [BrokerNaming](#brokernaming)`.Queue`
     (`DependencyInjection.Messaging.cs:99`). Set it explicitly only to pin a name that must survive
-    a host rename; replicas share the queue as competing consumers anyway, because they run under
-    the same application name (`:65-66`). A configured value is converted to kebab case but
+    a host rename, or when two hosts of the same service must share one queue as competing
+    consumers; replicas share the queue anyway, because they run under the same application name
+    (`MessageBusSettings.cs:65-67`). A configured value is converted to kebab case but
     never trimmed; a transport whose broker limits name length shortens it deterministically
     (`:67-68`).
   - `ProvisionTopology` (`:85`), default `true`: whether the transport creates the topic per event,
@@ -3664,10 +3813,10 @@ in-process graph with no gRPC clients, which is precisely the reversibility
     [NoOpInboxStore](group-04-events-outbox.md#noopinboxstore) plus a startup
     [InboxDisabledWarningService](group-04-events-outbox.md#inboxdisabledwarningservice) when it is
     false, so an opt-out is recorded in the log rather than passing silently
-    (`DependencyInjection.Messaging.cs:160-162`, `:157-162`). That branch only runs for a broker
-    transport, because the in-process provider has already returned (`:72`, `:136-140`). The `InboxMessages` table is part of
+    (`DependencyInjection.Messaging.cs:160-162`, `:174-182`). That branch only runs for a broker
+    transport, because the in-process provider has already returned (`:75-78`, `:155-156`). The `InboxMessages` table is part of
     the shared relational model created by the standard migrations (Cosmos hosts skip it), so
-    turning it on for a migrated relational host needs no schema work (`:113-116`).
+    turning it on for a migrated relational host needs no schema work (`MessageBusSettings.cs:113-116`).
   - `EnableOutbox` (`:179`) and `IsOutboxEnabled` (`:187`). `AddInfrastructure` reads the resolved
     value to decide whether to run [OutboxProcessor](group-04-events-outbox.md#outboxprocessor) and
     [OutboxCleanupService](group-04-events-outbox.md#outboxcleanupservice) or the single
@@ -3692,9 +3841,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
     cannot be expressed in configuration); an interval longer than the transport's
     `MaxRedeliveryDelay` is shortened to it, which matters on Amazon SQS with its 15 minute cap
     (`:204-208`). `BuildRedeliveryIntervals` applies all three rules
-    (`BrokerTransportPolicies.cs:76-82`), and `AddBrokerMessaging` passes the transport's
+    (`BrokerTransportPolicies.cs:76-86`), and `AddBrokerMessaging` passes the transport's
     `MaxRedeliveryDelay` into the pipeline that calls it (`DependencyInjection.Messaging.cs:116`,
-    `:117-124`). Every transport honors the result: RabbitMQ through per-interval delay queues (no
+    `:125-135`). Every transport honors the result: RabbitMQ through per-interval delay queues (no
     broker plugin), PostgreSQL through the row's visibility time, Azure Service Bus and Amazon SQS
     through their native scheduling (`MessageBusSettings.cs:215-217`).
   - `PrefetchCount` (`:230`) and `ConcurrentMessageLimit` (`:240`): both nullable `int`, both
@@ -3704,16 +3853,16 @@ in-process graph with no gRPC clients, which is precisely the reversibility
     function sits between them and the transport: each transport reads the two values directly,
     because an invalid one has already failed startup
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:7-9`).
-    RabbitMQ falls back to the processor count for concurrency and twice that for the prefetch
-    window (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs:107-108`, `:117-118`);
+    RabbitMQ falls back to the processor count for concurrency and to twice the resolved
+    concurrency for the prefetch window (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs:107-108`, `:117-118`);
     PostgreSQL clamps its claim batch to the concurrency
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiverOptions.cs:52-53`).
     `PrefetchCount` caps how many messages the transport holds locally ahead of the consumer; a
     window larger than the work a consumer can finish inside its lock or lease is what turns a
-    slow consumer into redeliveries, while a window of one serializes the queue (`:225-226`).
+    slow consumer into redeliveries, while a window of one serializes the queue (`MessageBusSettings.cs:223-226`).
     `ConcurrentMessageLimit` caps how many messages are consumed at once from the host's queue,
     the backpressure knob for how many database connections and downstream calls a burst of events
-    can open (`:234-237`).
+    can open (`MessageBusSettings.cs:233-236`).
 
 - **Why it's built this way**: resolving both guards from the transport rather than shipping fixed
   defaults is what lets one settings class serve the monolith and the extracted-service topology at
@@ -3730,37 +3879,42 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Where it's used**: bound with `.ValidateDataAnnotations().ValidateOnStart()` in
   `AddInfrastructure` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:253-256`),
   then read eagerly in the same method to run `EnsureOutboxAvailableForProvider` and gate the
-  outbox hosted services (`:294-298`). The same method resolves the bound instance into the
+  outbox hosted services (`:301-313`). The same method resolves the bound instance into the
   [InboxPosture](group-04-events-outbox.md#inboxposture) singleton, so the cleanup sweep and the
-  republish guard read one inbox rule (`:167-171`).
+  republish guard read one inbox rule (`:173-177`).
   `AddBrokerMessaging` reads it again, falling back to `new MessageBusSettings()` when the section
   is absent (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:73`),
-  short-circuits on the in-process provider (`:72`), and otherwise builds the
-  [BrokerTopology](#brokertopology) (`:94-97`), registers the receive pipeline with these settings
-  and the inbox horizon an `InboxPosture` derives from them (`:113-124`), and replaces
+  short-circuits on the in-process provider (`:75-78`), and otherwise builds the
+  [BrokerTopology](#brokertopology) (`:97-102`), registers the receive pipeline with these settings
+  and the inbox horizon an `InboxPosture` derives from them (`:121-135`), and replaces
   [IMessageBus](group-04-events-outbox.md#imessagebus) with
-  [BrokerMessageBus](group-04-events-outbox.md#brokermessagebus) (`:128`) and
+  [BrokerMessageBus](group-04-events-outbox.md#brokermessagebus) (`:139`) and
   [IEventBus](group-04-events-outbox.md#ieventbus) with
-  [BrokerEventBus](group-04-events-outbox.md#brokereventbus) (`:134`), so
+  [BrokerEventBus](group-04-events-outbox.md#brokereventbus) (`:153`), so
   [OutboxProcessor](group-04-events-outbox.md#outboxprocessor) becomes the only delivery channel.
   [InProcessEventBus](group-04-events-outbox.md#inprocesseventbus) reads the resolved outbox flag
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:62`), and
   [OutboxCleanupService](group-04-events-outbox.md#outboxcleanupservice) purges inbox rows only
-  when `IsInboxEnabled` is true, reading it through the injected `InboxPosture`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/InboxPosture.cs:23`). The vendor receivers
+  when `IsInboxEnabled` is true, reading it through the injected `InboxPosture`,
+  whose `RetentionDays` is `0` when the inbox is off
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/InboxPosture.cs:23-24`,
+  `OutboxCleanupService.cs:54`, `:74`). The vendor receivers
   ([AzureServiceBusTransport](group-28-common-cloud-provider-adapters.md#azureservicebustransport),
   [AmazonSqsTransport](group-28-common-cloud-provider-adapters.md#amazonsqstransport)) read the same
   instance (for example `MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsReceiver.cs`). [StartupConfigurationSummaryService](#startupconfigurationsummaryservice)
   logs the resolved `Provider` and `ProvisionTopology` at start. Covered by
-  `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Settings/MessageBusSettingsTests.cs` and
+  `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Settings/MessageBusSettingsTests.cs`,
+  `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/MessageBusSettingsTests.cs`
+  (the `[Range]` checks on the two backpressure knobs) and
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Transports/BrokerTransportPoliciesTests.cs`.
 
 - **Caveats**: no broker library sits underneath any of these settings: MassTransit is banned from
   the framework ([ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html),
   enforced by `MassTransit_MustNotBeReferenced` in
-  `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:13`
-  and the banned-assembly list in
-  `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.Transport.cs:16`)
+  `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/DependencyVersionTestsBase.cs:13`;
+  the `TransportDependencies` list in
+  `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.Transport.cs:16`
+  also keeps it, with the broker clients, out of Domain, Application and Shared, `:26-35`)
   and the transports are framework code, so every knob here is honored by
   MMCA.Common's own receive pipeline and transports rather than translated into a library's API.
 
@@ -3812,7 +3966,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Where it's used**: [SmtpSettings](#smtpsettings)`.EnableSsl`'s XML doc references it as the
   resolver of record (`SmtpSettings.cs:32`, `:36`); called once from the
   [SmtpEmailSender](group-10-notifications.md#smtpemailsender) constructor to decide the `SmtpClient`'s TLS
-  posture (`SmtpEmailSender.cs:36`), and from `SensitiveDataLoggingGate` for the analogous decision on a different setting.
+  posture (`SmtpEmailSender.cs:36`); `SensitiveDataLoggingGate` does not call it, its XML doc only names it as the precedent for treating an unknown environment as production (`SensitiveDataLoggingGate.cs:21`).
   Covered by
   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Mail/SmtpTransportSecurityTests.cs`.
 
@@ -3832,7 +3986,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - The XML doc names the framework callers and invites a host to call it for its own feature that keeps protected data beyond one request, such as a protected token stored in a database (`:27-32`).
   - The class carries a `CA1708` suppression: a false positive on the compiler-generated grouping members of `extension(T)` blocks (`:11-14`).
 
-- **Why it's built this way**: placing the call inside each feature's own registration means a host that never enables two-factor sign-in or webhooks never sees a warning about them, and the warning text lists exactly the features the host wired.
+- **Why it's built this way**: placing the call inside each feature's own registration means a host that never calls `AddTwoFactorAuthentication` or `AddWebhooks` never sees a warning about them, and the warning text lists exactly the features the host wired.
 
 - **Where it's used**: `AddTwoFactorAuthentication` records "two-factor secrets" (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:65`), `AddWebhooks` records "webhook signing secrets" (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookServiceCollectionExtensions.cs:92`), and the API layer records "session cookies" (`MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:212`).
 
@@ -3855,7 +4009,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Why it's built this way**: the options are a shared reference rather than a copy, so a change to one hop's options cannot leave the other behind (`BrokerWire.cs:30-31`); `OutboxMessage` keeps its instance `internal` precisely so the broker wire can serialize with it (`OutboxMessage.cs:25-26`). The source name is a literal that MMCA.Common.Aspire subscribes by name, because that package has no reference to Infrastructure (`BrokerWire.cs:16-17`, `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:90`).
 
-- **Where it's used**: `BrokerMessageBus` starts the Producer span, stamps `messaging.system` and serializes the body with `JsonOptions` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs:76`, `:73`, `:83`); `BrokerReceivePipeline` deserializes with the same options and starts the Consumer span named after the host's queue (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:192`, `:282`, `:285`).
+- **Where it's used**: `BrokerMessageBus` starts the Producer span, stamps `messaging.system` and serializes the body with `JsonOptions` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs:76`, `:79`, `:89`); `BrokerReceivePipeline` deserializes with the same options and starts the Consumer span named after the host's queue, stamping `messaging.system` on it too (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:192`, `:322`, `:325`).
 
 ---
 
@@ -3877,9 +4031,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **What it is**: the closed set of outcomes the framework receive pipeline hands back to a transport for one delivered message: complete it, redeliver it later, or dead-letter it.
 - **Depends on**: [`BrokerHeaders`](#brokerheaders) (the redelivery-count header the `Redeliver` case documents, `BrokerDisposition.cs:18`).
 - **Concept introduced, the disposition as a value.** `[Rubric §10, Messaging & Integration]` assesses whether delivery, retry and poison handling are explicit and consistent across transports; here the decision about a message is made once, in transport-neutral code, and returned as data, so every transport (RabbitMQ, PostgreSQL, Azure Service Bus, Amazon SQS) only has to *apply* a verdict it did not compute. The type's summary names the one exception: the PostgreSQL receiver's delivery limit, where a row claimed too often without a decision is dead-lettered by the receiver itself (`BrokerDisposition.cs:5-6`), as `delivery-limit` after more than `MaxUnexplainedClaims` claims (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs:18-21,34`). `[Rubric §2, Design Patterns]`: an abstract record with nested sealed records is the C# shape of a discriminated union; consumers `switch` on the three cases.
-- **Walkthrough**: `Complete` (`BrokerDisposition.cs:11`) is a shared singleton [`Completed`](#completed) instance; the three nested cases are [`Completed`](#completed) (`:14`), [`Redeliver`](#redeliver) (`:24`) and [`DeadLetter`](#deadletter) (`:35`). The doc comments define the contract each transport implements: `Redeliver` enqueues a delayed copy with every other header and the body unchanged, then acknowledges the original (`BrokerDisposition.cs:16-21`); `DeadLetter` covers a poison message, an unknown event, an event past the host's inbox horizon, exhausted retries and redeliveries, and (on PostgreSQL only) a row claimed too many times without a decision, and moves the message to the dead-letter location with reason and detail "where the broker allows", then acknowledges it (`BrokerDisposition.cs:26-32`).
+- **Walkthrough**: `Complete` (`BrokerDisposition.cs:11`) is a shared singleton [`Completed`](#completed) instance; the three nested cases are [`Completed`](#completed) (`:14`), [`Redeliver`](#redeliver) (`:24`) and [`DeadLetter`](#deadletter) (`:35`). The doc comments define the contract each transport implements: `Redeliver` enqueues a delayed copy with every other header and the body unchanged, then acknowledges the original (`BrokerDisposition.cs:16-21`), except on PostgreSQL, whose applier keeps the original row on the queue, hidden until the delay passes, with the redelivery-count header set (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlDispositionApplier.cs:10-12,37-44`); `DeadLetter` covers a poison message, an unknown event, an event past the host's inbox horizon, exhausted retries and redeliveries, and (on PostgreSQL only) a row claimed too many times without a decision, and moves the message to the dead-letter location with reason and detail "where the broker allows", then acknowledges it (`BrokerDisposition.cs:26-32`).
 - **Why it's built this way**: retry, redelivery and dead-lettering live once in the framework pipeline and `BrokerTransportPolicies`, shared by every transport (`MMCA.Common/AGENTS.md`, Microservices Extraction Boundaries); the poison and redelivery policy is [ADR-087](https://ivanball.github.io/docs/adr/087-broker-poison-message-handling.html), and the native-transport extension point is [ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html).
-- **Where it's used**: produced by [`BrokerReceivePipeline`](#brokerreceivepipeline) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:131,141,151,183,197,204,226,231`) and, for the delivery limit only, by [`PostgreSqlReceiver`](#postgresqlreceiver) (`PostgreSqlReceiver.cs:280,290`); applied by [`RabbitMqDispositionApplier`](#rabbitmqdispositionapplier), [`PostgreSqlDispositionApplier`](#postgresqldispositionapplier) and the cloud adapters' delivery handlers (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusDeliveryHandler.cs`, `MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsDeliveryHandler.cs`, per the brief's usage sites).
+- **Where it's used**: produced by [`BrokerReceivePipeline`](#brokerreceivepipeline) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:131,141,151,183,197,204,226,231`) and, for the delivery limit only, by [`PostgreSqlReceiver`](#postgresqlreceiver) (`PostgreSqlReceiver.cs:280,290`); applied by [`RabbitMqDispositionApplier`](#rabbitmqdispositionapplier), [`PostgreSqlDispositionApplier`](#postgresqldispositionapplier) and the cloud adapters' delivery handlers (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusDeliveryHandler.cs:71-83`, `MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsDeliveryHandler.cs:97-110`).
 
 ### BrokerHeaders
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Messaging.Broker` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerHeaders.cs:8` · Level 0 · class (static)
@@ -3888,9 +4042,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Depends on**: nothing first-party.
 - **Concept**: a shared wire vocabulary. `[Rubric §9, API & Contract Design]` assesses whether a contract is explicit and stable; here the message envelope is a fixed set of named headers independent of any broker SDK, so a publisher on one transport and the receive pipeline agree on names by construction.
 - **Walkthrough**: `EventName = "mmca-event-name"` (`BrokerHeaders.cs:11`, the receiver resolves the subscription and CLR type from it); `MessageId = "mmca-message-id"` (`:14`, the key the inbox dedupes on); `RedeliveryCount = "mmca-redelivery-count"` (`:17`, absent means none); `ContentType = "content-type"` (`:20`) with `JsonContentType = "application/json"` (`:23`, the only body type the framework writes); `TraceParent = "traceparent"` (`:26`) and `TraceState = "tracestate"` (`:29`) for W3C trace context.
-- **Why it's built this way**: the inbox key and the redelivery counter must survive any broker, so they travel as plain string headers rather than broker-native properties; inbox dedupe is [ADR-021](https://ivanball.github.io/docs/adr/021-consumer-inbox-idempotency.html).
+- **Why it's built this way**: the inbox key and the redelivery counter must survive any broker, so they travel as string-valued headers that each transport writes unchanged (as application properties, message attributes or columns), and a broker that widens or retypes properties cannot change what the receiver reads (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/OutgoingBrokerMessage.cs:5-6`, `BrokerHeaders.cs:5-6`); inbox dedupe is [ADR-021](https://ivanball.github.io/docs/adr/021-consumer-inbox-idempotency.html).
 - **Where it's used**: [`BrokerMessageBus`](group-04-events-outbox.md#brokermessagebus) writes `EventName`, `MessageId`, `ContentType` and the trace headers (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs:72-74,126,129`); [`IncomingBrokerMessage`](#incomingbrokermessage) reads `EventName` and `RedeliveryCount` (`IncomingBrokerMessage.cs:18,25`); [`BrokerReceivePipeline`](#brokerreceivepipeline) names the header in its unknown-event detail (`BrokerReceivePipeline.cs:186`).
-- **Caveats / not-in-source**: the `MMCA-*` ambient-origin headers restored by the consumer are not declared here; they belong to [`AmbientOrigin`](#ambientorigin).
+- **Caveats / not-in-source**: the `MMCA-*` ambient-origin headers restored by the consumer are not declared here: their names are `MessageHeaders` constants (`MMCA.Common/Source/Core/MMCA.Common.Shared/Messaging/MessageHeaders.cs:22`, as the type's summary notes at `BrokerHeaders.cs:4-5`), and restoring them belongs to [`AmbientOrigin`](#ambientorigin).
 
 ### Completed
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Messaging.Broker` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerDisposition.cs:14` · Level 0 · record (sealed, nested in `BrokerDisposition`)
@@ -3899,7 +4053,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Depends on**: [`BrokerDisposition`](#brokerdisposition).
 - **Concept**: see [`BrokerDisposition`](#brokerdisposition).
 - **Walkthrough**: no members; callers use the shared `BrokerDisposition.Complete` instance (`BrokerDisposition.cs:11`) rather than allocating one.
-- **Where it's used**: returned when the consumer succeeds (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:151`), then matched by each transport's disposition applier.
+- **Where it's used**: returned when the consumer succeeds (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:151`). The built-in appliers handle it as their fallback: PostgreSQL deletes the row in its default branch (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlDispositionApplier.cs:46`) and RabbitMQ only acknowledges (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqDispositionApplier.cs:72`); the vendor delivery handlers match it explicitly (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusDeliveryHandler.cs:71`, `MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsDeliveryHandler.cs:97`).
 - **Caveats / not-in-source**: several usage sites the inventory lists for the name `Completed` (for example `UsersAdminControllerBase.cs`, `OfflineWriteQueueTests.cs`) are unrelated identifiers that share the name, not this record.
 
 ### OutgoingBrokerMessage
@@ -3910,7 +4064,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Concept**: the transport-neutral publish envelope; its receive-side twin is [`IncomingBrokerMessage`](#incomingbrokermessage).
 - **Walkthrough**: a positional record; `Body` is already-serialized bytes and `Headers` carries the [`BrokerHeaders`](#brokerheaders) entries. `EventName` and `MessageId` duplicate header values as typed fields so a transport need not parse them back.
 - **Why it's built this way**: the serializer and header stamping run once in [`BrokerMessageBus`](group-04-events-outbox.md#brokermessagebus) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs:99`), so each publisher only maps an envelope onto its SDK.
-- **Where it's used**: the only argument of [`IBrokerPublisher`](#ibrokerpublisher)`.PublishAsync` (`IBrokerPublisher.cs:20`), and of the PostgreSQL message store ([`IPostgreSqlMessageStore`](#ipostgresqlmessagestore)).
+- **Where it's used**: the message argument of [`IBrokerPublisher`](#ibrokerpublisher)`.PublishAsync` (`IBrokerPublisher.cs:20`), and of the PostgreSQL message store's `PublishAsync` ([`IPostgreSqlMessageStore`](#ipostgresqlmessagestore), `IPostgreSqlMessageStore.cs:28`), each beside a `CancellationToken`.
 
 ### BrokerSubscription
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Messaging.Broker` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerSubscription.cs:11` · Level 1 · record (sealed)
@@ -3948,7 +4102,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Depends on**: [`BrokerHeaders`](#brokerheaders).
 - **Concept**: the receive-side envelope, the twin of [`OutgoingBrokerMessage`](#outgoingbrokermessage).
 - **Walkthrough**: `EventName` (`IncomingBrokerMessage.cs:18`) reads the `mmca-event-name` header or returns `null`. `RedeliveryCount` (`IncomingBrokerMessage.cs:24-28`) parses the `mmca-redelivery-count` header with `NumberStyles.None` and the invariant culture, so an absent or malformed value (including a sign) reads as zero.
-- **Why it's built this way**: tolerant parsing means a tampered or foreign header degrades to "first attempt" rather than throwing inside the receive loop. `BrokerMessageId` is kept separate from the event's own `MessageId` header because it is only used for logging the broker-side delivery (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:182,196`).
+- **Why it's built this way**: tolerant parsing means a tampered or foreign header degrades to "first attempt" rather than throwing inside the receive loop. `BrokerMessageId` is kept separate from the event's own `MessageId` header because it is only used for logging the broker-side delivery (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:182,196,203`).
 - **Where it's used**: built by each transport receiver (for example [`RabbitMqReceiver`](#rabbitmqreceiver), [`PostgreSqlReceiver`](#postgresqlreceiver)) and the vendor message mappings, then passed to [`IBrokerReceivePipeline`](#ibrokerreceivepipeline).
 
 ### Redeliver
@@ -3959,7 +4113,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Concept**: second-level redelivery per [ADR-087](https://ivanball.github.io/docs/adr/087-broker-poison-message-handling.html): after in-process retries fail, the message leaves the consumer and comes back later, instead of holding the delivery.
 - **Walkthrough**: [`BrokerReceivePipeline`](#brokerreceivepipeline) returns it while `redeliveryCount < _redeliveryIntervals.Length`, taking the delay from the interval at the current count and incrementing the count (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:222-226`); the count read comes from [`IncomingBrokerMessage`](#incomingbrokermessage)`.RedeliveryCount` (`BrokerReceivePipeline.cs:155`).
 - **Where it's used**: applied by the transport appliers and vendor delivery handlers, each with its own delay mechanism.
-- **Caveats / not-in-source**: the redelivery interval values come from settings and the transport's `MaxRedeliveryDelay` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:116-129`); the defaults are not shown in these files.
+- **Caveats / not-in-source**: the redelivery intervals are built once, in the pipeline's constructor (`BrokerReceivePipeline.cs:100`), by `BrokerTransportPolicies.BuildRedeliveryIntervals` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:76-85`): `MessageBus:RedeliveryIntervalsSeconds`, or the default `[60, 600, 3600]` seconds (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:197`), each clamped to the transport's `MaxRedeliveryDelay`, which `AddBrokerMessaging` passes in (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:116-129`).
 
 ### BrokerNaming
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Messaging.Broker` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/BrokerNaming.cs:13` · Level 2 · class (static)
@@ -3970,7 +4124,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Walkthrough**:
   - `EventName(Type)` (`BrokerNaming.cs:25-30`): kebab-case of the declared `[EventName]` when present, otherwise the CLR full name, so equal short names in different modules never share a topic.
   - `Topic(applicationNamespace, eventName)` (`BrokerNaming.cs:36-42`): `{kebab(namespace)}-{eventName}`.
-  - `Queue(configured, applicationName)` (`BrokerNaming.cs:53-69`): the configured `MessageBus:QueueName` when set, else the kebab application name with a trailing `-service` trimmed (only when derived, and only if something remains); throws `InvalidOperationException` when neither yields a name.
+  - `Queue(configured, applicationName)` (`BrokerNaming.cs:53-69`): the configured `MessageBus:QueueName` (kebab-cased) when set, else the kebab application name with a trailing `-service` trimmed (only when derived, and only if something remains); throws `InvalidOperationException` when neither yields a name.
   - `Fit(name, maxLength)` (`BrokerNaming.cs:80-92`): returns a name within the limit unchanged; otherwise keeps the prefix and appends `-` plus the first 8 lowercase hex digits of its SHA-256. `maxLength` must be at least 16 (`:83`).
   - `Kebab(value)` (`BrokerNaming.cs:97-130`): lowercases ASCII letters and digits, collapses every other run to one `-`, and also breaks at a lower-to-upper boundary (`UserRegistered` becomes `user-registered`, `:110-113`).
 - **Why it's built this way**: topics are prefixed with the application namespace so two applications sharing a broker never publish onto each other's topics (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:89-92`). The hash suffix in `Fit` keeps two long names distinct and identical on every host (`BrokerNaming.cs:71-75`).
@@ -3984,16 +4138,16 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Concept**: declarative subscription. `[Rubric §10, Messaging & Integration]`: a host lists its consumed events once, and the topology, the per-subscription consumer registration and the broker bindings are all derived from that list.
 - **Walkthrough**: `RegisterIntegrationEventConsumer<TEvent>()` (`IBrokerConsumerBuilder.cs:26-27`) delivers each message to every `IIntegrationEventHandler<TEvent>` in the host through the inbox. `RegisterUpcastedIntegrationEventConsumer<TEvent>()` (`IBrokerConsumerBuilder.cs:40-41`) drains a retired contract, upcasting it to its terminal successor and delivering to that contract's handlers; pair it with `AddEventUpcaster<TEvent, TNew, TUpcaster>()` and a plain registration for the current contract, never register both kinds for the same type, and with no upcaster registered it degrades to ordinary dispatch (`IBrokerConsumerBuilder.cs:30-35`). Both throw `InvalidOperationException` when the type is already registered (`:25,39`).
 - **Why it's built this way**: registering the same event both ways would bind two consumers to one wire name; the builder rejects it by type or by wire name (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerConsumerBuilder.cs:51-58`). Upcasting is [ADR-090](https://ivanball.github.io/docs/adr/090-event-upcaster-registration.html).
-- **Where it's used**: implemented by [`BrokerConsumerBuilder`](#brokerconsumerbuilder), passed to the `configureConsumers` callback of `AddBrokerMessaging` (`DependencyInjection.Messaging.cs:94-95`); ADC's per-service registrations (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs`, `EngagementBrokerConsumers.cs`, `IdentityBrokerConsumers.cs`) call it.
+- **Where it's used**: implemented by [`BrokerConsumerBuilder`](#brokerconsumerbuilder), passed to the `configureConsumers` callback of `AddBrokerMessaging` (`DependencyInjection.Messaging.cs:94-95`); ADC's per-service registrations (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/ConferenceBrokerConsumers.cs`, `MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/EngagementBrokerConsumers.cs`, `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/IdentityBrokerConsumers.cs`) call it.
 
 ### IBrokerReceivePipeline
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Messaging.Broker` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/IBrokerReceivePipeline.cs:16` · Level 2 · interface
 
 - **What it is**: the transport-neutral handling of one delivered message: `ProcessAsync(IncomingBrokerMessage, CancellationToken)` returning a [`BrokerDisposition`](#brokerdisposition) (`IBrokerReceivePipeline.cs:22`).
 - **Depends on**: [`IncomingBrokerMessage`](#incomingbrokermessage), [`BrokerDisposition`](#brokerdisposition).
-- **Concept**: the split between "decide" and "apply". `[Rubric §14, Testability]` assesses whether behavior can be verified without infrastructure; because the decision is a pure function of message and handler outcome returning a value, the pipeline is unit-tested without a broker and each transport is tested only on how it applies the three dispositions.
+- **Concept**: the split between "decide" and "apply". `[Rubric §14, Testability]` assesses whether behavior can be verified without infrastructure; because the decision is returned as a value, the pipeline is unit-tested without a broker, and a transport's tests can check how it applies each of the three dispositions.
 - **Walkthrough**: one method; the cancellation token fires when the host is stopping (`IBrokerReceivePipeline.cs:20`).
-- **Why it's built this way**: the framework pipeline owns trace context, origin restore, inbox, retry and dead-lettering, and a transport only receives and applies (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:47-49`; `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs:13,39-41`).
+- **Why it's built this way**: the framework pipeline owns trace context, origin restore, inbox, retry and dead-lettering, and a transport only receives and applies (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:47-49`; `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/IBrokerTransport.cs:11-14,39-41`).
 - **Where it's used**: registered as a singleton [`BrokerReceivePipeline`](#brokerreceivepipeline) (`DependencyInjection.Messaging.cs:125`); called by [`RabbitMqReceiver`](#rabbitmqreceiver), [`PostgreSqlReceiver`](#postgresqlreceiver), and the Azure and AWS delivery handlers.
 
 ### BrokerTopology
@@ -4004,7 +4158,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Concept**: one immutable description that every transport provisions from and the receive pipeline routes by. `[Rubric §13, Observability & Operability]` (as configuration safety): a duplicate subscription fails at startup, not as a silently misrouted message.
 - **Walkthrough**: the constructor (`BrokerTopology.cs:19-41`) guards its arguments, rejects two subscriptions with the same event name with an `InvalidOperationException` naming both registration methods (`:25-34`), and indexes the rest in an ordinal dictionary (`:36`). `ApplicationNamespace`, `QueueName` and `Subscriptions` (registration order) are read-only properties (`:44,47,50`). `TopicFor(Type)` composes [`BrokerNaming`](#brokernaming)`.Topic` and `.EventName` (`:55`). `TryGetSubscription(eventName, out subscription)` is the per-message lookup (`:61-62`).
 - **Why it's built this way**: [`BrokerConsumerBuilder`](#brokerconsumerbuilder) already rejects duplicates (`BrokerConsumerBuilder.cs:51-58`); the constructor repeats the check because the topology is public and can be built directly (as tests do).
-- **Where it's used**: built once and registered as a singleton by `AddBrokerMessaging` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:97-102`), which also registers one scoped consumer per subscription (`:103-106`). Read by [`BrokerReceivePipeline`](#brokerreceivepipeline) (`BrokerReceivePipeline.cs:179`), [`BrokerMessageBus`](group-04-events-outbox.md#brokermessagebus), [`BrokerTransportContext`](#brokertransportcontext), and every receiver and provisioner.
+- **Where it's used**: built once and registered as a singleton by `AddBrokerMessaging` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:97-102`), which also registers one scoped consumer per subscription (`:111-114`). Read by [`BrokerReceivePipeline`](#brokerreceivepipeline) (`BrokerReceivePipeline.cs:179`), [`BrokerMessageBus`](group-04-events-outbox.md#brokermessagebus), [`BrokerTransportContext`](#brokertransportcontext), and every receiver and provisioner.
 
 ### MessageBusProviders
 
@@ -4021,9 +4175,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `KnownAdapterTransports` (`:35-40`) is an `OrdinalIgnoreCase` dictionary of `(Package, Registration)` pairs: `AzureServiceBus` maps to `MMCA.Common.Azure` and `services.AddAzureServiceBusTransport()` (`:38`), `AmazonSqs` to `MMCA.Common.Aws` and `services.AddAmazonSqsTransport()` (`:39`).
   - `IsInProcess(provider)` (`:45-46`) is true for a null, empty or whitespace value as well as for `InProcess`, which is what makes in-process dispatch the zero-configuration default. `IsRabbitMq` (`:51-52`) and `IsPostgreSql` (`:57-58`) are plain case-insensitive equality checks.
 
-- **Why it's built this way**: keeping the names as constants in one place means the selection logic, the outbox default and the startup summary compare against the same strings. Keeping the adapter table internal and descriptive (a package name plus a call, never a type reference) is what lets the core package name a cloud transport in an error message without referencing its SDK, which [ADR-134](https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html) forbids.
+- **Why it's built this way**: keeping the names as constants in one place means the selection logic and the inbox and outbox defaults compare against the same strings. Keeping the adapter table internal and descriptive (a package name plus a call, never a type reference) is what lets the core package name a cloud transport in an error message without referencing its SDK, which [ADR-134](https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html) forbids.
 
-- **Where it's used**: `AddBrokerMessaging` returns before registering any broker service when `IsInProcess` holds (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:75`). `ResolveBrokerTransport` (`DependencyInjection.Messaging.cs:233`) returns [RabbitMqBrokerTransport](#rabbitmqbrokertransport) or [PostgreSqlBrokerTransport](#postgresqlbrokertransport) for the built-in names (`:235-243`), and otherwise builds its failure from these members: the available list starts with the three constants (`:257-259`) and the remedy quotes the `KnownAdapterTransports` entry when one matches (`:260-261`). [MessageBusSettings](#messagebussettings) resolves `IsInboxEnabled` and the `IsOutboxEnabled` default from `IsInProcess` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:149`, `:187`), and each built-in transport returns its constant as its `Name`. [StartupConfigurationSummaryService](#startupconfigurationsummaryservice) also references the type.
+- **Where it's used**: `AddBrokerMessaging` returns before registering any broker service when `IsInProcess` holds (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:75`), and `EnsureOutboxAvailableForProvider` tests `IsInProcess` before it refuses a disabled outbox (`DependencyInjection.Messaging.cs:284`). `ResolveBrokerTransport` (`DependencyInjection.Messaging.cs:233`) returns [RabbitMqBrokerTransport](#rabbitmqbrokertransport) or [PostgreSqlBrokerTransport](#postgresqlbrokertransport) for the built-in names (`:235-243`), and otherwise builds its failure from these members: the available list starts with the three constants (`:257-259`) and the remedy quotes the `KnownAdapterTransports` entry when one matches (`:260-261`). [MessageBusSettings](#messagebussettings) defaults `Provider` to `InProcess` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:26`) and resolves `IsInboxEnabled` and the `IsOutboxEnabled` default from `IsInProcess` (`:149`, `:187`), and each built-in transport returns its constant as its `Name`. [StartupConfigurationSummaryService](#startupconfigurationsummaryservice) logs the bound `MessageBusSettings.Provider` (`InProcess` when unset) and does not reference the type (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/StartupConfigurationSummaryService.cs:70`).
 
 - **Caveats / not-in-source**: `KnownAdapterTransports` carries only the Azure and AWS entries; a provider name for any other adapter falls through to the generic "register an `IBrokerTransport` named ..." remedy (`DependencyInjection.Messaging.cs:262`).
 
@@ -4136,24 +4290,24 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Messaging.Transports` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:18` · Level 2 · class (public static)
 
-- **What it is**: the receive-side policies every broker transport shares, as pure functions of [MessageBusSettings](#messagebussettings): the exponential in-process retry delay, the second-level redelivery intervals (clamped to a transport's delay cap), and the back-off before a message whose settle failed is offered again (`BrokerTransportPolicies.cs:18-87`). The two backpressure knobs are deliberately not here: each transport reads `PrefetchCount` and `ConcurrentMessageLimit` directly, and a value below 1 has already failed the host at start (`:7-9`).
+- **What it is**: the receive-side policies every broker transport shares, as pure functions of [MessageBusSettings](#messagebussettings): the exponential in-process retry delay, the second-level redelivery intervals (clamped to a transport's delay cap), and the back-off before a message whose settle failed is offered again (`BrokerTransportPolicies.cs:18-87`). The two backpressure knobs are deliberately not here: each transport reads `PrefetchCount` and `ConcurrentMessageLimit` directly, and on an `AddInfrastructure` host a value below 1 has already failed the host at start (`:7-9`).
 
 - **Depends on**: [MessageBusSettings](#messagebussettings) only. No transport library.
 
-- **Concept introduced, one failure policy across interchangeable transports.** `[Rubric §10, Messaging and Integration]` assesses whether poison and transient failures are handled deliberately rather than by each transport's defaults, and `[Rubric §29, Resilience and Business Continuity]` assesses whether a transient fault is absorbed before it becomes a dead letter. Because [IBrokerTransport](#ibrokertransport) lets an adapter package supply the transport, the retry and redelivery numbers would otherwise be re-derived (and drift) per broker. This class is the single definition: the framework receive pipeline reads the retry delay and redelivery intervals from it. In-process retry absorbs a blip measured in seconds; second-level redelivery re-enqueues the message over one minute, ten minutes and one hour by default (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:197`), so an outage measured in minutes or hours does not dead-letter the event, and every in-process retry is exhausted before a redelivery is asked for (`:11-17`). Poison-message handling is [ADR-087](https://ivanball.github.io/docs/adr/087-broker-poison-message-handling.html); the library policy that keeps the transports as framework code is [ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html).
+- **Concept introduced, one failure policy across interchangeable transports.** `[Rubric §10, Messaging and Integration]` assesses whether poison and transient failures are handled deliberately rather than by each transport's defaults, and `[Rubric §29, Resilience and Business Continuity]` assesses whether a transient fault is absorbed before it becomes a dead letter. Because [IBrokerTransport](#ibrokertransport) lets an adapter package supply the transport, the retry and redelivery numbers would otherwise be re-derived (and drift) per broker. This class is the single definition: the framework receive pipeline reads the retry delay and redelivery intervals from it. In-process retry absorbs a blip measured in seconds; second-level redelivery re-enqueues the message over one minute, ten minutes and one hour by default (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:197`), so an outage measured in minutes or hours does not dead-letter the event, and every in-process retry is exhausted before a redelivery is asked for (`BrokerTransportPolicies.cs:11-17`). Poison-message handling is [ADR-087](https://ivanball.github.io/docs/adr/087-broker-poison-message-handling.html); the library policy that keeps the transports as framework code is [ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html).
 
 - **Walkthrough**
   - `SettleFailureBackoff` (`BrokerTransportPolicies.cs:27`) is an internal 30-second wait before a message whose settle failed (the pipeline decided, but the ack, delete, redelivery or dead-letter write did not go through) is offered again. Without it a settle that fails every time (a missing permission, a broken dead-letter location) would re-deliver the message at once in a hot loop (`:20-26`).
   - `RetryDelay(settings, retryNumber)` (`:38-51`) rejects a retry number below 1 (`:41`), doubles `RetryMinIntervalSeconds` per retry and caps the result at `RetryMaxIntervalSeconds` (`:43-48`), with the exponent capped at 30 (`:47`). With the defaults (1 and 30 seconds) the five retries wait 1, 2, 4, 8 and 16 seconds (`:32-33`); `RetryLimit` defaults to `5` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:95`).
-  - `BuildRedeliveryIntervals(settings)` (`:63-64`) delegates to the two-argument overload with no cap.
+  - `BuildRedeliveryIntervals(settings)` (`BrokerTransportPolicies.cs:63-64`) delegates to the two-argument overload with no cap.
   - `BuildRedeliveryIntervals(settings, maxRedeliveryDelay)` (`:76-86`) falls back to `MessageBusSettings.DefaultRedeliveryIntervalsSeconds` when nothing is configured (`:82`), drops non-positive entries (`:83`), and shortens every interval longer than the cap to the cap (`:85`). A null or non-positive cap means no cap (`:80`). A zero interval is dropped because it would redeliver immediately, which is what the in-process retry already does, and an empty result turns second-level redelivery off (`:56-59`).
-  - The backpressure knobs have no function here. `PrefetchCount` and `ConcurrentMessageLimit` carry `[Range(1, int.MaxValue)]` and are validated when the host starts, so a value below 1 never reaches a transport (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:226-230`, `:230-233`); each transport applies its own default to a null value.
+  - The backpressure knobs have no function here. `PrefetchCount` and `ConcurrentMessageLimit` carry `[Range(1, int.MaxValue)]` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:229-230`, `:239-240`), which `AddInfrastructure` validates when the host starts (`MMCA.Common.Infrastructure/DependencyInjection.cs:253-256`); `AddBrokerMessaging` binds the section without validation (`DependencyInjection.Messaging.cs:72`), and the built-in transports clamp both knobs to at least 1 themselves. Each transport applies its own default to a null value.
 
 - **Why it's built this way**: as pure functions with no transport type in their signatures, the policies can be shared by transports that have nothing else in common (an AMQP channel, a PostgreSQL table, a cloud SDK receiver), and they are trivially unit-tested. Backpressure needs no shared policy once startup validation rejects a non-positive value: what is left is each broker's own default for an unset knob, which differs per transport and so belongs to the transport.
 
-- **Where it's used**: [BrokerReceivePipeline](#brokerreceivepipeline) builds its intervals with the transport's `MaxRedeliveryDelay` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:100`) and waits `RetryDelay` between attempts (`:197`). [PostgreSqlReceiver](#postgresqlreceiver) hides a row whose settle failed for `SettleFailureBackoff` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs:306`) and [RabbitMqReceiver](#rabbitmqreceiver) waits it out before the message is offered again (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqReceiver.cs:251`); both count the failure on [BrokerMetrics](#brokermetrics)' `SettleFailureCounter` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:50`). No transport calls it for backpressure: [PostgreSqlReceiverOptions](#postgresqlreceiveroptions) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiverOptions.cs:52-53`), [RabbitMqBrokerTransport](#rabbitmqbrokertransport) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs:108`, `:105`), `AmazonSqsReceiver` (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsReceiver.cs:74`, `:80`) and `AzureServiceBusReceiver` (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusReceiver.cs:87-88`) each read the two settings directly. Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Transports/BrokerTransportPoliciesTests.cs`.
+- **Where it's used**: [BrokerReceivePipeline](#brokerreceivepipeline) builds its intervals with the transport's `MaxRedeliveryDelay` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:100`) and waits `RetryDelay` between attempts (`:262`). [PostgreSqlReceiver](#postgresqlreceiver) hides a row whose settle failed for `SettleFailureBackoff` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiver.cs:306`) and [RabbitMqReceiver](#rabbitmqreceiver) waits it out before the message is offered again (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqReceiver.cs:251`); both count the failure on [BrokerMetrics](#brokermetrics)' `SettleFailureCounter` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:50`). No transport calls it for backpressure: [PostgreSqlReceiverOptions](#postgresqlreceiveroptions) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlReceiverOptions.cs:52-53`), [RabbitMqBrokerTransport](#rabbitmqbrokertransport) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqBrokerTransport.cs:108`, `:118`), `AmazonSqsReceiver` (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Messaging/AmazonSqsReceiver.cs:74`, `:80`) and `AzureServiceBusReceiver` (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Messaging/AzureServiceBusReceiver.cs:87-88`) each read the two settings directly. Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Transports/BrokerTransportPoliciesTests.cs`.
 
-- **Caveats / not-in-source**: the cap clamps rather than rejects, so a configured interval longer than a broker allows (Amazon SQS caps a delay at 15 minutes, `:70-71`) runs at the cap without an error. `SettleFailureBackoff` is a fixed constant, not a configuration key.
+- **Caveats / not-in-source**: the cap clamps rather than rejects, so a configured interval longer than a broker allows (Amazon SQS caps a delay at 15 minutes, `BrokerTransportPolicies.cs:70-71`) runs at the cap without an error. `SettleFailureBackoff` is a fixed constant, not a configuration key.
 
 ---
 
@@ -4188,7 +4342,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: [MessageBusSettings](#messagebussettings), [BrokerTopology](#brokertopology) and `Microsoft.Extensions.Configuration.IConfiguration`.
 
-- **Concept**: `[Rubric §1, SOLID]` assesses whether a contract can grow without breaking its implementers. Bundling the inputs into one class keeps `IBrokerTransport.Register` at two parameters, so the framework can hand transports more context (as it did with `Topology`) without changing a signature that adapter packages implement. The transport abstraction itself is taught at [IBrokerTransport](#ibrokertransport).
+- **Concept**: `[Rubric §1, SOLID]` assesses whether a contract can grow without breaking its implementers. Bundling the inputs into one class keeps `IBrokerTransport.Register` at two parameters, so the framework can hand transports more context without changing a signature that adapter packages implement. The transport abstraction itself is taught at [IBrokerTransport](#ibrokertransport).
 
 - **Walkthrough**
   - The constructor (`BrokerTransportContext.cs:18-32`) null-guards `settings`, `configuration` and `topology` (`:24-26`) but deliberately not `connectionString`, which is nullable.
@@ -4251,7 +4405,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Messaging.OriginSigning` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs:33` · Level 7 · class (internal sealed partial)
 
-- **What it is**: the HMAC-SHA256 signer and verifier of an [OriginEnvelope](#originenvelope). It signs on the write side, verifies before a background hop restores an identity, counts and logs every checked origin, and returns the [OriginVerdict](#originverdict) the hop acts on (`OriginSigner.cs:33-238`).
+- **What it is**: the HMAC-SHA256 signer and verifier of an [OriginEnvelope](#originenvelope). It signs on the write side, verifies before a background hop restores an identity, counts every checked origin, logs a tolerated or rejected one, and returns the [OriginVerdict](#originverdict) the hop acts on (`OriginSigner.cs:33-238`).
 
 - **Depends on**: [OriginSigningSettings](#originsigningsettings), [OriginEnvelope](#originenvelope), [OriginVerdict](#originverdict), [OriginSigningMetrics](#originsigningmetrics), [OriginClaims](#originclaims); BCL `HMACSHA256`, `CryptographicOperations.FixedTimeEquals`, `Base64Url`, `TimeProvider`, `ILogger<T>`.
 
@@ -4264,14 +4418,14 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `Sign(envelope)` (`:84-94`) returns null when inactive or the envelope carries nothing (`:86-89`), else `v1.{keyId}.{base64url MAC}` (`:93`).
   - `Verify(envelope, signature)` (`:104-129`) returns `NotChecked` for the same two cases (`:106-109`), `Verified` on a match (`:113-117`), `Rejected` with an Error when enforcing (`:119-124`), and otherwise `Tolerated` with a Warning (`:126-128`). Each checked origin adds one count.
   - `Check` (`:131-162`) yields the outcome tag: `unsigned` (`:133-136`), `malformed` for a wrong shape or version (`:139-142`), `unknown-key` (`:144-147`), `malformed` again for a MAC that is not valid base64url of 32 bytes, checked with `IsValid` first because the decoder throws on a foreign character and the signature is attacker-supplied (`:149-154`), then a constant-time comparison giving `verified` or `mismatch` (`:159-161`).
-  - `ComputeMac` (`:164-189`) writes the domain, version, hop wire name, subject id and type, payload hash, user, roles, the permission count and each permission, the view-as actor and grant, tenant and correlation id, then takes `HMACSHA256` (`:188`). Every field is length-prefixed with a little-endian `int` (`:203-213`), and an empty value signs like a missing one because transports drop empty headers (`:191-201`).
+  - `ComputeMac` (`:164-189`) writes the domain, version, hop wire name, subject id and type, payload hash, user, roles, the permission count and each permission, the view-as actor and grant, tenant and correlation id, then takes `HMACSHA256` (`:188`). Each present string and byte field is prefixed with its length as a little-endian `int`, and the permission count is a bare `int` (`:177`, `:203-213`); an empty or missing string is written as `-1` with no bytes, so an empty value signs like a missing one because transports drop empty headers (`:191-201`).
   - `LogTolerated` (`:222-232`) and `LogRejected` (`:234-237`) are source-generated log messages; the Error text tells the operator to check every service's key configuration first.
 
-- **Why it's built this way**: length-prefixed framing makes the MAC input unambiguous (no two field lists serialize to the same bytes), and the domain and hop in the input keep a signature from one context from verifying in another. Verifying against every configured key while signing with one is what makes rotation possible without a flag day.
+- **Why it's built this way**: length-prefixed framing makes the MAC input unambiguous (no two field lists serialize to the same bytes), and the domain and hop in the input keep a signature from one context from verifying in another. Accepting a signature from any configured key, picked by the key id it carries, while signing with one is what makes rotation possible without a flag day.
 
 - **Where it's used**: registered as a singleton by [OriginSigningRegistration](#originsigningregistration) and handed to the broker side as an optional property (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:134`, `:146`). [BrokerMessageBus](group-04-events-outbox.md#brokermessagebus) signs outgoing messages (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMessageBus.cs:93`) and [BrokerReceivePipeline](#brokerreceivepipeline) verifies them (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:159-164`); [OriginSigningSaveChangesInterceptor](group-07-persistence-ef-core.md#originsigningsavechangesinterceptor) signs new rows and [AmbientOrigin](#ambientorigin) verifies them before restore (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:299-305`). [InternalCommandProcessor](group-07-persistence-ef-core.md#internalcommandprocessor) signs pending rows that carry no signature yet (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.OriginSigning.cs:92-96`). [OriginSigningNoticeService](#originsigningnoticeservice) reads `IsActive`. Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/OriginSigning/OriginSignerTests.cs` and `BrokerOriginSigningTests.cs`, with the row hops in `OutboxOriginSigningTests.cs` and `InternalCommandOriginSigningTests.cs`.
 
-- **Caveats / not-in-source**: keys are used as the UTF-8 bytes of the configured string, not decoded from base64 (`OriginSigner.cs:58-60`), so their strength is that of the string. The legacy-row signing in `InternalCommandProcessor` is described by its log message as running inside the enforcement grace window (`InternalCommandProcessor.OriginSigning.cs:98`); the gating call itself is outside this unit's reads.
+- **Caveats / not-in-source**: keys are used as the UTF-8 bytes of the configured string, not decoded from base64 (`OriginSigner.cs:58-60`), so their strength is that of the string. The legacy-row signing in `InternalCommandProcessor` is described by its log message as running inside the enforcement grace window (`InternalCommandProcessor.OriginSigning.cs:98`); it runs once per processor and only while `IsGraceOpen` holds (`:26-38`), and signs only pending rows scheduled at or after the cutoff (`:67`).
 
 ---
 
@@ -4279,7 +4433,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Messaging.OriginSigning` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningNoticeService.cs:14` · Level 8 · class (internal sealed partial)
 
-- **What it is**: an `IHostedService` that logs one startup Warning when origin signing is inactive on a non-Development host that restores origins from a broker or internal-command rows (`OriginSigningNoticeService.cs:14-37`).
+- **What it is**: an `IHostedService` that logs one startup Warning when origin signing is inactive on a non-Development host that registers broker messaging or drains internal commands (`OriginSigningNoticeService.cs:14-37`).
 
 - **Depends on**: [OriginSigner](#originsigner), [OriginSigningSettings](#originsigningsettings); `IHostedService`, `ILogger<T>`, optional `IHostEnvironment`.
 
@@ -4310,7 +4464,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `AddOriginSigning(services, configuration)` (`OriginSigningRegistration.cs:20-35`) returns early when an `OriginSigner` is already registered (`:22-25`), binds `MessageBus:OriginSigning` with `ValidateOnStart` (`:27-29`), adds the validator with `TryAddEnumerable` (`:30-31`), and `TryAdd`s `TimeProvider.System` (`:32`), the `OriginSigner` singleton (`:33`) and the `OriginSigningSaveChangesInterceptor` singleton (`:34`).
   - `AddOriginSigningNotice(services)` (`:42-43`) adds the hosted notice with `TryAddEnumerable`, so it is idempotent.
 
-- **Why it's built this way**: two composition roots need signing, and either may run alone. `AddInternalCommands` registers it on every `AddInfrastructure` host so outbox and internal-command rows are signed (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:153-155`), and `AddBrokerMessaging` registers it again for the broker hop (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:104-107`); the early return makes the second call a no-op. The notice is split out so only a host that actually restores origins (a broker consumer, or an internal-command drainer, `DependencyInjection.Jobs.cs:183-185`) warns.
+- **Why it's built this way**: two composition roots need signing, and either may run alone. `AddInternalCommands` registers it on every `AddInfrastructure` host so outbox and internal-command rows are signed (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:153-155`), and `AddBrokerMessaging` registers it again for the broker hop (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:104-107`); the early return makes the second call a no-op. The notice is split out so only a host that registers broker messaging (consuming or not) or drains internal commands (`DependencyInjection.Jobs.cs:183-185`) warns; a host that drains only an in-process outbox restores row origins (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:128-130`) without it.
 
 - **Where it's used**: `DependencyInjection.Jobs.cs:155`, `:185` and `DependencyInjection.Messaging.cs:106-107`.
 
@@ -4348,16 +4502,16 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Walkthrough**
   - `SectionPath = "MessageBus:PostgreSql"` (`PostgreSqlTransportSettings.cs:11`) and `DefaultName = "transport"` (`:14`), the default for both the schema and the role.
-  - `Schema` (`:21`) and `Role` (`:28`) are nullable; their docs state the identifier rule (a letter or underscore, then letters, digits or underscores, at most 63 characters, `:18-19`, `:27`). `EffectiveSchema` (`:50`) and `EffectiveRole` (`:53`) fall back to `DefaultName` when the configured value is null or whitespace.
+  - `Schema` (`:21`) and `Role` (`:28`) are nullable; their docs state the identifier rule (a letter or underscore, then letters, digits or underscores, at most 63 characters, `:18-19`, `:26`). `EffectiveSchema` (`:50`) and `EffectiveRole` (`:53`) fall back to `DefaultName` when the configured value is null or whitespace.
   - `Role` is the role the migration creates when missing, grants to the connecting user, and makes the owner of the schema and its tables, so every service that connects as a member of it can use the transport (`:23-27`).
   - `MigrateOnStartup` (`:36`) defaults to `true`.
-  - `DeadLetterRetentionDays` (`:44`) defaults to `DefaultDeadLetterRetentionDays`, 30 (`:47`): how many days a dead letter stays in `dead_letters`, counted from when it was dead-lettered, before the hourly sweep deletes it. Zero or less keeps dead letters forever, and the sweep still records the depth gauge; the sweep runs on the consuming hosts, over each host's own queue, on one replica per hour (`:38-43`).
+  - `DeadLetterRetentionDays` (`:44`) defaults to `DefaultDeadLetterRetentionDays`, 30 (`:47`): how many days a dead letter stays in `dead_letters`, counted from when it was dead-lettered, before the hourly sweep deletes it. Zero or less keeps dead letters forever, and the sweep still records the depth gauge; the sweep runs on the consuming hosts, over each host's own queue, on one replica per hour (`:38-43`) when an `IDistributedLock` is registered (`PostgreSqlBrokerTransport.cs:99-101`, `:106`).
 
 - **Why it's built this way**: the doc on `MigrateOnStartup` names the constraint directly (`PostgreSqlTransportSettings.cs:30-35`): creating a role and a schema is a privilege an application user often lacks, so a deployment needs a way to run the migration once from a host that has it. The type is `internal` because only the transport reads it.
 
-- **Where it's used**: [PostgreSqlBrokerTransport](#postgresqlbrokertransport) reads it through `ReadSettings`, which falls back to a default instance when the section is absent (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:114-116`). `Register` feeds `EffectiveSchema` and `EffectiveRole` into [PostgreSqlTransportSql](#postgresqltransportsql) (`:71`), uses `MigrateOnStartup` to decide whether to register [PostgreSqlSchemaMigrator](#postgresqlschemamigrator) and whether the publisher and receiver ensure the schema first (`:72`, `:76`, `:79-82`, `:89`), and passes `DeadLetterRetentionDays` to [PostgreSqlDeadLetterCleanupService](#postgresqldeadlettercleanupservice) (`:104`). Also read by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests/PostgreSqlBrokerTransportTests.cs`.
+- **Where it's used**: [PostgreSqlBrokerTransport](#postgresqlbrokertransport) reads it through `ReadSettings`, which falls back to a default instance when the section is absent (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:114-116`). `Register` feeds `EffectiveSchema` and `EffectiveRole` into [PostgreSqlTransportSql](#postgresqltransportsql) (`:72`), uses `MigrateOnStartup` to decide whether to register [PostgreSqlSchemaMigrator](#postgresqlschemamigrator) and whether the publisher and receiver ensure the schema first (`:73`, `:77`, `:80-83`, `:90`), and passes `DeadLetterRetentionDays` to [PostgreSqlDeadLetterCleanupService](#postgresqldeadlettercleanupservice) (`:105`). Also read by the PostgreSQL transport tests: `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests/PostgreSqlBrokerTransportTests.cs` and `PostgreSqlLeaseRenewalTests.cs` in the same project, and `PostgreSqlBrokerTransportTests.cs` and `PostgreSqlDeadLetterCleanupServiceTests.cs` under `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Transports/PostgreSql/`.
 
-- **Caveats / not-in-source**: the section carries no validation attributes and is read with `Get<T>()`; the identifier rule is enforced later, when [PostgreSqlTransportSql](#postgresqltransportsql) is constructed during `Register` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlTransportSql.cs:35-36`), so a bad name fails at startup rather than at bind time.
+- **Caveats / not-in-source**: the section carries no validation attributes and is read with `Get<T>()`; the identifier rule is enforced when [PostgreSqlTransportSql](#postgresqltransportsql) is constructed (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlTransportSql.cs:35-36`), on the statement right after `Register` binds the section (`PostgreSqlBrokerTransport.cs:71-72`), so a bad name throws while `AddBrokerMessaging` registers services, before the host is built (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:186`).
 
 ---
 
@@ -4390,7 +4544,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Messaging.Transports.PostgreSql` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupService.cs:20` · Level 2 · class (internal sealed partial)
 
-- **What it is**: the PostgreSQL transport's dead-letter retention sweep: every hour, on one replica of the host, it deletes the host queue's `dead_letters` rows older than the configured retention in batches, oldest first, and records the queue's remaining dead-letter depth on a gauge (`PostgreSqlDeadLetterCleanupService.cs:7-20`). Without it the table only grows, and nothing reports how many events are waiting for triage (`:12`).
+- **What it is**: the PostgreSQL transport's dead-letter retention sweep: every hour (on one replica of the host when an `IDistributedLock` is registered) it deletes the host queue's `dead_letters` rows older than the configured retention in batches, oldest first, and records the queue's remaining dead-letter depth on a gauge (`PostgreSqlDeadLetterCleanupService.cs:7-20`). Without it the table only grows, and nothing reports how many events are waiting for triage (`:12`).
 
 - **Depends on**: [PeriodicBackgroundService](#periodicbackgroundservice) (its base), [IPostgreSqlMessageStore](#ipostgresqlmessagestore), [IDistributedLock](group-05-cqrs-pipeline.md#idistributedlock) (optional), [BrokerMetrics](#brokermetrics), [PostgreSqlTransportSettings](#postgresqltransportsettings) (the source of the retention); BCL `TimeProvider`.
 
@@ -4401,8 +4555,8 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - The constructor (`:40-57`) takes the store, the queue (null or whitespace throws, `:50`), the retention in days, an optional cycle lock, a `TimeProvider` and a logger, and hands the clock and logger to the base (`:47`).
   - `Interval` is one hour (`:60`); `CycleLock` returns the injected lock (`:63`), which is what runs the cycle on one replica per interval.
   - `ExecuteCycleAsync` (`:66-82`) purges only when the retention is positive (`:68-70`), logs a Warning with the count when it deleted anything (`:73`), then counts the queue's dead letters (`:77`) and records the count on `BrokerMetrics.DeadLetterDepthGauge` tagged `transport=postgresql` and the queue name (`:78-81`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:60`).
-  - `PurgeAsync` (`:84-96`) calls `PurgeDeadLettersAsync` in `BatchSize` batches until a batch comes back short or the host stops (`:93`).
-  - `LogPurged` (`:98-99`) is a Warning, because the deletion destroys the only record that those events failed (`:16-17`).
+  - `PurgeAsync` (`PostgreSqlDeadLetterCleanupService.cs:84-96`) calls `PurgeDeadLettersAsync` in `BatchSize` batches until a batch comes back short or the host stops (`:93`).
+  - `LogPurged` (`PostgreSqlDeadLetterCleanupService.cs:98-99`) is a Warning, because the deletion destroys the only record that those events failed (`:16-17`).
 
 - **Why it's built this way**: batching keeps each delete statement bounded (the purge statement walks the `(queue, dead_lettered_at)` index, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlTransportSql.cs:150-154`), so a first sweep over a large backlog does not hold one long transaction. Scoping each sweep to the host's own queue keeps one service's retention from deleting another service's evidence.
 
@@ -4426,7 +4580,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `ApplyAsync(store, message, disposition, cancellationToken)` (`PostgreSqlDispositionApplier.cs:25-48`) null-guards its three references (`:31-33`) and switches on the disposition (`:35`).
   - `Redeliver` calls `RedeliverAsync` with the redelivery delay and a copy of the row's headers in which `BrokerHeaders.RedeliveryCount` is set to the new count (`:37-44`).
   - `DeadLetter` calls `DeadLetterAsync` with the reason and detail (`:45`); anything else completes the row (`:46`).
-  - The result is the store's: `false` means the lease had already been lost and another claim owns the row (`:22`).
+  - The result is the store's: `false` means the lease had already been lost and another claim owns the row (`:24`).
 
 - **Why it's built this way**: carrying the redelivery count in the row's headers is what lets the next delivery's pipeline know which redelivery interval comes next, since the row itself is re-used rather than re-published. Keeping the mapping in a static function makes every branch testable without a receiver.
 
@@ -4487,7 +4641,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - Positional members (`PostgreSqlReceiverOptions.cs:12-18`).
   - `MaxUnexplainedClaims` is 10 (`:29`): the most claims of one row that no redelivery explains before the receiver dead-letters it with `PostgreSqlReceiver.DeliveryLimitReason`. A claim is explained when the pipeline asked for a second-level redelivery (counted in `mmca-redelivery-count`); any other re-claim means the previous claim ended without a decision (the process died or hung on the message, the host stopped mid-message, or a settle failed), and ten leaves room for a run of deploys and settle blips a healthy message also sees (`:20-28`).
   - `DefaultLease` is 60 seconds, "long enough to ride out a renewal missed to a database blip" (`:31-32`); `DefaultRenewInterval` is 20 seconds, a third of the lease, so one missed renewal does not lose the claim (`:34-35`); `DefaultPollInterval` is 5 seconds, the fallback when no notification arrives (`:37-38`).
-  - `From(settings, migrateOnStartup)` (`:48-63`): concurrency is `MessageBus:ConcurrentMessageLimit` read directly from the settings, else `Environment.ProcessorCount`, at least 1 (`:52`); the claim batch is `MessageBus:PrefetchCount`, else the concurrency, clamped to `[1, concurrency]` (`:53`). Neither value can arrive below 1, because the settings fail the host at start on one (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:229`, `:232`); `ProvisionTopology` comes from the shared settings (`:59`), which default it to `true` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:85`).
+  - `From(settings, migrateOnStartup)` (`:48-63`): concurrency is `MessageBus:ConcurrentMessageLimit` read directly from the settings, else `Environment.ProcessorCount`, at least 1 (`:52`); the claim batch is `MessageBus:PrefetchCount`, else the concurrency, clamped to `[1, concurrency]` (`:53`). Neither value can come out below 1, because `Math.Max` and `Math.Clamp` floor both at 1 (`PostgreSqlReceiverOptions.cs:52-53`), and a host that called `AddInfrastructure` also fails at start on a configured value below 1 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:229`, `:239`, validated through `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:253-256`); `ProvisionTopology` comes from the shared settings (`PostgreSqlReceiverOptions.cs:59`), which default it to `true` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:85`).
 
 - **Why it's built this way**: a batch larger than the concurrency would claim rows no worker can start, and their leases would tick while they wait, so the clamp keeps every claimed row immediately runnable. The three timings are not configuration keys; only a test adjusts them, through the internal constructor of [PostgreSqlBrokerTransport](#postgresqlbrokertransport).
 
@@ -4546,7 +4700,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Why it's built this way**: borrowing a shared data source (`ownsDataSource: false`) lets a host's PostgreSQL authentication customization reach the broker connection, the migration included, while a store that created its own data source still cleans it up.
 
-- **Where it's used**: registered as a singleton by [PostgreSqlBrokerTransport](#postgresqlbrokertransport) through `CreateStore` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:76`, `:117-123`) and resolved by the publisher, migrator, receiver and dead-letter sweep. Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Transports/PostgreSql/PostgreSqlMessageStoreTests.cs` and, against a real server, `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests/PostgreSqlLeaseRenewalTests.cs`.
+- **Where it's used**: registered as a singleton by [PostgreSqlBrokerTransport](#postgresqlbrokertransport) through `CreateStore` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:76`, `:118-124`) and resolved by the publisher, migrator, receiver and dead-letter sweep. Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Transports/PostgreSql/PostgreSqlMessageStoreTests.cs` and, against a real server, `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests/PostgreSqlLeaseRenewalTests.cs`.
 
 ---
 
@@ -4565,19 +4719,19 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - State: a `SemaphoreSlim` sized to `Concurrency` (`:80`), an in-flight map by row id (`:53`), and a one-slot wake channel that drops extra writes (`:54`).
   - `ExecuteAsync` (`:91-115`) runs `PrepareAsync`, starts the listen and renew loops (`:98-99`), runs the receive loop, and on stop drains in-flight rows for up to `DrainTimeout` (`:112`, `:417-426`).
   - `PrepareAsync` (`:130-165`) ensures the schema when `MigrateOnStartup` (`:136-139`) and subscribes the queue to the distinct topics of the topology when `ProvisionTopology` (`:141-147`), retrying on failure (`:155-163`).
-  - `ReceiveLoopAsync` (`:167-212`) waits for one free slot, takes up to `ClaimBatchSize` more without waiting (`:171-176`), claims that many rows (`:181`), returns unused slots (`:196-199`), starts one task per row (`:201-205`), and waits for work when nothing was claimed (`:207-210`).
+  - `ReceiveLoopAsync` (`:167-212`) waits for one free slot, then takes more without waiting until it holds `ClaimBatchSize` slots or none is free (`:171-176`), claims that many rows (`:181`), returns unused slots (`:196-199`), starts one task per row (`:201-205`), and waits for work when nothing was claimed (`:207-210`).
   - `UnexplainedClaims(message)` (`:238-246`) is every claim before the current one minus the second-level redeliveries recorded in the redelivery-count header, never below zero (`:240-245`).
   - `ProcessAsync` (`:248-277`) builds an [IncomingBrokerMessage](#incomingbrokermessage) with the row id as its transport id (`:250`). When `UnexplainedClaims` has reached `PostgreSqlReceiverOptions.MaxUnexplainedClaims` it skips the pipeline and takes the `DeliveryLimitReached` dead-letter disposition; otherwise it runs the pipeline (`:253-255`). It applies the disposition with `CancellationToken.None` so a decided outcome is written even while the host stops (`:257-259`). A lost lease is logged (`:261`); a cancellation releases the claim (`:264-267`); a settle failure is logged with the back-off, counted on `BrokerMetrics.SettleFailureCounter` tagged `transport=postgresql`, and handed to `BackOffQuietlyAsync` (`:268-276`).
-  - `DeliveryLimitReached` (`:280-295`) logs an Error carrying the event name from the message header (`:282-284`), counts the dead letter through [BrokerMetrics](#brokermetrics)`.CountDeadLetter` (`:285-288`), and returns a `DeadLetter` disposition with `DeliveryLimitReason` and a detail naming the claim count and the limit (`:290-294`). `CountDeadLetter` adds one to `broker.fault.count` tagged `event_type`, `queue` and `reason` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:85-90`). The `event_type` passed is the subscribed event's CLR type name, or null (recorded as `unknown`) when this host has no subscription for the header's name (`:286`): the publisher controls that header, so using it as a tag value would leave the number of metric series unbounded (`BrokerMetrics.cs:78-82`).
-  - `BackOffQuietlyAsync` (`:302-314`) redelivers the row with its headers unchanged after `BrokerTransportPolicies.SettleFailureBackoff`, so it spends no redelivery budget and a settle that fails every time cannot re-claim the row in a hot loop (`:297-301`, `:306`); if that write also fails the lease expires on its own (`:309-313`). `ReleaseQuietlyAsync` (`:316-328`) releases the claim on the same terms.
-  - `WaitForWorkAsync` (`:329-360`) sleeps until the sooner of `PollInterval` and the queue's next due row, never less than `MinimumWait` (`:331-347`), and wakes early on a notification (`:353`).
-  - `ListenLoopAsync` (`:362-386`) keeps a `LISTEN` open and restarts it after a failure; polling keeps the queue moving meanwhile (`:377`). `RenewLoopAsync` (`:388-415`) renews every in-flight lease each `RenewInterval`.
+  - `DeliveryLimitReached` (`:280-295`) logs an Error carrying the event name from the message header (`:282-284`), counts the dead letter through [BrokerMetrics](#brokermetrics)`.CountDeadLetter` (`:285-288`), and returns a `DeadLetter` disposition with `DeliveryLimitReason` and a detail naming the claim count and the limit (`:290-294`). `CountDeadLetter` adds one to `broker.fault.count` tagged `event_type`, `queue` and `reason` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:85-90`). The `event_type` passed is the subscribed event's CLR type name, or null (recorded as `unknown`) when this host has no subscription for the header's name (`PostgreSqlReceiver.cs:286`): the publisher controls that header, so using it as a tag value would leave the number of metric series unbounded (`BrokerMetrics.cs:78-82`).
+  - `BackOffQuietlyAsync` (`PostgreSqlReceiver.cs:302-314`) redelivers the row with its headers unchanged after `BrokerTransportPolicies.SettleFailureBackoff`, so it spends no redelivery budget and a settle that fails every time cannot re-claim the row in a hot loop (`:297-301`, `:306`); if that write also fails the lease expires on its own (`:309-313`). `ReleaseQuietlyAsync` (`:316-327`) releases the claim on the same terms.
+  - `WaitForWorkAsync` (`PostgreSqlReceiver.cs:329-360`) sleeps until the sooner of `PollInterval` and the queue's next due row, never less than `MinimumWait` (`:331-347`), and wakes early on a notification (`:353`).
+  - `ListenLoopAsync` (`PostgreSqlReceiver.cs:362-386`) keeps a `LISTEN` open and restarts it after a failure; polling keeps the queue moving meanwhile (`:377`). `RenewLoopAsync` (`:388-415`) renews every in-flight lease each `RenewInterval`.
 
 - **Why it's built this way**: claiming only as many rows as there are free workers keeps every lease running against work that is actually executing, and notification plus polling bounds the latency of a publish to near zero while surviving a dropped listener. Settling outside the host's token avoids reprocessing a message whose handler already succeeded. Counting claims the pipeline did not explain catches the poison message that kills its host, which no handler-level retry can see.
 
 - **Where it's used**: registered as a hosted service by [PostgreSqlBrokerTransport](#postgresqlbrokertransport) only when the topology has subscriptions (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:85-97`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Transports/PostgreSql/PostgreSqlReceiverTests.cs`.
 
-- **Caveats / not-in-source**: the drain waits at most 10 seconds (`:45`); a handler still running after that settles after the receiver is disposed, and its slot release is swallowed (`:223-230`). A settle-failure back-off is itself a re-claim the pipeline did not explain, so a row whose settle keeps failing is eventually dead-lettered as `delivery-limit`.
+- **Caveats / not-in-source**: the drain waits at most 10 seconds (`PostgreSqlReceiver.cs:45`); a handler still running after that settles after the receiver is disposed, and its slot release is swallowed (`:223-230`). A settle-failure back-off is itself a re-claim the pipeline did not explain, so a row whose settle keeps failing is eventually dead-lettered as `delivery-limit`.
 
 ---
 
@@ -4587,23 +4741,23 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **What it is**: the built-in [IBrokerTransport](#ibrokertransport) for `MessageBus:Provider = PostgreSql`: topics, queues and delayed redeliveries kept in three tables of one PostgreSQL database, written on Npgsql, so any PostgreSQL (Cloud SQL, Amazon RDS, Azure Database for PostgreSQL, a container) is the broker (`PostgreSqlBrokerTransport.cs:11-40`).
 
-- **Depends on**: [IBrokerTransport](#ibrokertransport), [BrokerTransportContext](#brokertransportcontext), [PostgreSqlTransportSettings](#postgresqltransportsettings), [PostgreSqlTransportSql](#postgresqltransportsql), [PostgreSqlMessageStore](#postgresqlmessagestore), [PostgreSqlPublisher](#postgresqlpublisher), [PostgreSqlSchemaMigrator](#postgresqlschemamigrator), [PostgreSqlReceiver](#postgresqlreceiver), [PostgreSqlReceiverOptions](#postgresqlreceiveroptions), [MessageBusProviders](#messagebusproviders), [NpgsqlDataSources](group-07-persistence-ef-core.md#npgsqldatasources); Npgsql.
+- **Depends on**: [IBrokerTransport](#ibrokertransport), [BrokerTransportContext](#brokertransportcontext), [PostgreSqlTransportSettings](#postgresqltransportsettings), [PostgreSqlTransportSql](#postgresqltransportsql), [PostgreSqlMessageStore](#postgresqlmessagestore), [PostgreSqlPublisher](#postgresqlpublisher), [PostgreSqlSchemaMigrator](#postgresqlschemamigrator), [PostgreSqlReceiver](#postgresqlreceiver), [PostgreSqlReceiverOptions](#postgresqlreceiveroptions), [PostgreSqlDeadLetterCleanupService](#postgresqldeadlettercleanupservice), [IDistributedLock](group-05-cqrs-pipeline.md#idistributedlock) (optional), [MessageBusProviders](#messagebusproviders), [NpgsqlDataSources](group-07-persistence-ef-core.md#npgsqldatasources); Npgsql.
 
-- **Concept**: the transport strategy is taught at [IBrokerTransport](#ibrokertransport). What is particular here is `[Rubric §7, Microservices Readiness]` without a broker service: a database is the broker, which is why this transport is core rather than an adapter ([ADR-113](https://ivanball.github.io/docs/adr/113-postgresql-as-a-first-class-engine.html), [ADR-134](https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html)). A publish inserts one row per subscribed queue and wakes receivers with `pg_notify`; a receiver claims with `FOR UPDATE SKIP LOCKED` under a renewed lease; a redelivery pushes `visible_after` out, so there is no delay cap; a dead letter moves the row to `{schema}.dead_letters` (`:16-22`). `[Rubric §17, DevOps]` applies to the hosted-service ordering below.
+- **Concept**: the transport strategy is taught at [IBrokerTransport](#ibrokertransport). What is particular here is `[Rubric §7, Microservices Readiness]` without a broker service: a database is the broker, which is why this transport is core rather than an adapter ([ADR-113](https://ivanball.github.io/docs/adr/113-postgresql-as-a-first-class-engine.html), [ADR-134](https://ivanball.github.io/docs/adr/134-cloud-neutral-core-vendor-adapters.html)). A publish inserts one row per subscribed queue and wakes receivers with `pg_notify`; a receiver claims with `FOR UPDATE SKIP LOCKED` under a renewed lease; a redelivery pushes `visible_after` out, so there is no delay cap; a dead letter moves the row to `{schema}.dead_letters` (`:19-23`). `[Rubric §17, DevOps]` applies to the hosted-service ordering below.
 
 - **Walkthrough**
-  - `Name` returns `MessageBusProviders.PostgreSql` (`PostgreSqlBrokerTransport.cs:59`); `MaxRedeliveryDelay` is null (`:61`).
-  - A public parameterless constructor (`:44-46`) and an internal one taking a function that adjusts the resolved [PostgreSqlReceiverOptions](#postgresqlreceiveroptions), which exists only so a test can shorten the lease, renewal and poll interval (`:48-55`).
-  - `Register(services, context)` (`:64-108`) fails a missing connection string first (`:69`), reads [PostgreSqlTransportSettings](#postgresqltransportsettings) (`:70`), builds [PostgreSqlTransportSql](#postgresqltransportsql) from the effective schema and role (`:71`), and registers the store singleton (`:75`) and the [PostgreSqlPublisher](#postgresqlpublisher) as `IBrokerPublisher` (`:76`). When `MigrateOnStartup` holds it adds [PostgreSqlSchemaMigrator](#postgresqlschemamigrator) (`:79-82`). With no subscriptions it stops there, a publish-only host (`:84-87`); otherwise it resolves the receiver options (`:89-90`), adds the [PostgreSqlReceiver](#postgresqlreceiver) hosted service (`:91-96`), and then the [PostgreSqlDeadLetterCleanupService](#postgresqldeadlettercleanupservice) over the host's queue with `DeadLetterRetentionDays`, a resolved (not required) `IDistributedLock` and the registered `TimeProvider` or `TimeProvider.System` (`:98-107`).
-  - `ReadSettings` (`:113-115`) binds `MessageBus:PostgreSql`, defaulting when the section is absent.
-  - `CreateStore` (`:117-123`) asks `NpgsqlDataSources.Resolve` for a shared data source for the connection string; with one the store borrows it (`:121`), without one it creates and owns its own (`:122`).
-  - `RequireConnectionString` (`:125-131`) throws an `InvalidOperationException` telling the operator to set `MessageBus:ConnectionString` (or `ConnectionStrings:messaging`), because unlike RabbitMQ there is no default host (`:127-130`).
+  - `Name` returns `MessageBusProviders.PostgreSql` (`PostgreSqlBrokerTransport.cs:59`); `MaxRedeliveryDelay` is null (`:62`).
+  - A public parameterless constructor (`:45-47`) and an internal one taking a function that adjusts the resolved [PostgreSqlReceiverOptions](#postgresqlreceiveroptions), which exists only so a test can shorten the lease, renewal and poll interval (`:49-56`).
+  - `Register(services, context)` (`:65-109`) fails a missing connection string first (`:70`), reads [PostgreSqlTransportSettings](#postgresqltransportsettings) (`:71`), builds [PostgreSqlTransportSql](#postgresqltransportsql) from the effective schema and role (`:72`), and registers the store singleton (`:76`) and the [PostgreSqlPublisher](#postgresqlpublisher) as `IBrokerPublisher` (`:77`). When `MigrateOnStartup` holds it adds [PostgreSqlSchemaMigrator](#postgresqlschemamigrator) (`:80-83`). With no subscriptions it stops there, a publish-only host (`:85-88`); otherwise it resolves the receiver options (`:90-91`), adds the [PostgreSqlReceiver](#postgresqlreceiver) hosted service (`:92-97`), and then the [PostgreSqlDeadLetterCleanupService](#postgresqldeadlettercleanupservice) over the host's queue with `DeadLetterRetentionDays`, a resolved (not required) `IDistributedLock` and the registered `TimeProvider` or `TimeProvider.System` (`:102-108`).
+  - `ReadSettings` (`:114-116`) binds `MessageBus:PostgreSql`, defaulting when the section is absent.
+  - `CreateStore` (`:118-124`) asks `NpgsqlDataSources.Resolve` for a shared data source for the connection string; with one the store borrows it (`:122`), without one it creates and owns its own (`:123`).
+  - `RequireConnectionString` (`:126-132`) throws an `InvalidOperationException` telling the operator to set `MessageBus:ConnectionString` (or `ConnectionStrings:messaging`), because unlike RabbitMQ there is no default host (`:128-131`).
 
-- **Why it's built this way**: hosted services start in registration order, so registering the migrator before the receiver guarantees the schema exists before the first claim (`:78`). The dead-letter sweep is registered only on a consuming host, so each service purges and gauges its own queue's dead letters (`:29-31`). Resolving a shared data source means a host that registers an `INpgsqlDataSourceConfigurator` (an RDS, Cloud SQL or Entra token provider) runs the transport, migration included, on the same authenticated `NpgsqlDataSource` its PostgreSQL contexts use (`:33-37`).
+- **Why it's built this way**: hosted services start in registration order, so registering the migrator before the receiver guarantees the schema exists before the first claim (`:79`). The dead-letter sweep is registered only on a consuming host, so each service purges and gauges its own queue's dead letters (`:30-32`). Resolving a shared data source means a host that registers an `INpgsqlDataSourceConfigurator` (an RDS, Cloud SQL or Entra token provider) runs the transport, migration included, on the same authenticated `NpgsqlDataSource` its PostgreSQL contexts use (`:35-37`).
 
 - **Where it's used**: instantiated by `ResolveBrokerTransport` when the provider is `PostgreSql` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:240-242`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransportTests.cs` and, against a real server, `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.PostgreSQL.Tests/PostgreSqlBrokerTransportTests.cs`.
 
-- **Caveats / not-in-source**: the startup migration needs rights to create a role and a schema; a host without them sets `MigrateOnStartup` to false and relies on another host or a deployment step to run the idempotent DDL (see [PostgreSqlTransportSettings](#postgresqltransportsettings)). Because `MaxRedeliveryDelay` is null (`:61`), every configured redelivery interval runs unclamped.
+- **Caveats / not-in-source**: the startup migration needs rights to create a role and a schema; a host without them sets `MigrateOnStartup` to false and relies on another host or a deployment step to run the idempotent DDL (see [PostgreSqlTransportSettings](#postgresqltransportsettings)). Because `MaxRedeliveryDelay` is null (`PostgreSqlBrokerTransport.cs:62`), every configured redelivery interval runs unclamped.
 
 ---
 
@@ -4634,7 +4788,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Notifications.Push` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/NativePushPayloads.cs:13` · Level 0 · class (public static)
 
-- **What it is**: the pure helper that builds the two platform-native JSON payloads for OS-level push: the FCM v1 message for Android and the APNs alert for iOS (`NativePushPayloads.cs:13-68`). It holds no state and references no vendor SDK, which is why the payload shapes can be asserted in a unit test and shared by every cloud adapter.
+- **What it is**: the pure helper that builds the two platform-native JSON payloads for OS-level push: the FCM v1 message for Android and the APNs alert for iOS (`NativePushPayloads.cs:13-68`). It holds no state and references no vendor SDK, which is why the payload shapes can be asserted in a unit test and shared by the Notification Hubs and SNS adapters (the FCM adapter maps the same fields itself, `NativePushPayloads.cs:7-9`).
 
 - **Depends on**: `System.Text.Json` for serialization. No first-party service types at all.
 
@@ -4645,9 +4799,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `BuildApnsPayload(title, body, metadata)` (`NativePushPayloads.cs:42-67`) applies the same null guards (`:44-45`), builds the `aps.alert` block (`:47-53`), then lifts each metadata pair to a **top-level** custom key, which is where APNs expects application data. The guard at `:58-62` is the interesting line: a metadata key literally named `aps` is skipped, because writing it would clobber the alert block and produce a notification the device shows as nothing.
   - User tags and audience chunking are not here. Those are Azure Notification Hubs concepts and live in the Azure adapter's [NativePushUserTags](group-28-common-cloud-provider-adapters.md#nativepushusertags).
 
-- **Why it's built this way**: keeping this pure and public means the vendor payload shapes are covered by fast tests that need no notification hub, no credentials and no network, and every adapter package composes against one definition instead of carrying its own copy.
+- **Why it's built this way**: keeping this pure and public means the vendor payload shapes are covered by fast tests that need no notification hub, no credentials and no network, and the adapters that send raw payloads compose against one definition instead of carrying their own copy.
 
-- **Where it's used**: [AzureNotificationHubNativePushSender](group-28-common-cloud-provider-adapters.md#azurenotificationhubnativepushsender) calls both builders for user-targeted sends (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/AzureNotificationHubNativePushSender.cs:35-36`) and for broadcasts (`:37-38`); [SnsPushMessage](group-28-common-cloud-provider-adapters.md#snspushmessage) calls both to fill its per-platform structure (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsPushMessage.cs:29-30`). [FcmPushMessage](group-28-common-cloud-provider-adapters.md#fcmpushmessage) references the type without calling it, as the class doc describes. Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Notifications/Push/NativePushPayloadsTests.cs`, with the FCM equivalence in `MMCA.Common/Tests/Hosting/MMCA.Common.Gcp.Tests/Notifications/FcmNativePushSenderTests.cs`.
+- **Where it's used**: [AzureNotificationHubNativePushSender](group-28-common-cloud-provider-adapters.md#azurenotificationhubnativepushsender) calls both builders once per user-targeted send (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/AzureNotificationHubNativePushSender.cs:35-36`) and sends the two payloads to each user-tag chunk (`:43-56`); [SnsPushMessage](group-28-common-cloud-provider-adapters.md#snspushmessage) calls both to fill its per-platform structure (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsPushMessage.cs:29-30`). [FcmPushMessage](group-28-common-cloud-provider-adapters.md#fcmpushmessage) references the type without calling it, as the class doc describes. Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Notifications/Push/NativePushPayloadsTests.cs`, with the FCM equivalence in `MMCA.Common/Tests/Hosting/MMCA.Common.Gcp.Tests/Notifications/FcmNativePushSenderTests.cs`.
 
 - **Caveats / not-in-source**: the helper takes no options, so a host wanting a different payload shape replaces [INativePushSender](group-07-persistence-ef-core.md#inativepushsender) rather than configuring this.
 
@@ -4696,7 +4850,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Why it's built this way**: one connection per role isolates publishing from consuming, and automatic topology recovery means a broker restart re-opens the connection, its channels and the consumer without transport code (`:24-26`).
 
-- **Where it's used**: [RabbitMqBrokerTransport](#rabbitmqbrokertransport) creates one named `{queue} (publish)` for the publisher and one named `{queue} (receive)` for the receiver (`RabbitMqBrokerTransport.cs:56`, `:56`); [RabbitMqChannelOperations](#rabbitmqchanneloperations) and [RabbitMqReceiver](#rabbitmqreceiver) open channels on it.
+- **Where it's used**: [RabbitMqBrokerTransport](#rabbitmqbrokertransport) creates one named `{queue} (publish)` for the publisher and one named `{queue} (receive)` for the receiver (`RabbitMqBrokerTransport.cs:56`, `:69`); [RabbitMqChannelOperations](#rabbitmqchanneloperations) and [RabbitMqReceiver](#rabbitmqreceiver) open channels on it.
 
 ---
 
@@ -4747,10 +4901,13 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   `[Rubric §15, Best Practices & Code Quality]` shows up in where the default comes from. The property does not
   hard-code a regex: it defaults to `NotificationScopeKey.Pattern`
   (`PushNotificationSettings.cs:37`, the constant `"^(event|session):[0-9]+\z"` at
-  `NotificationScopeKey.cs:36`), the SAME constant the producers `NotificationScopeKey.ForEvent` and
-  `ForSession` format against (`NotificationScopeKey.cs:48`, `:54`). Producer and guard therefore
-  cannot drift apart by editing one of them; a host that overrides the pattern from configuration
-  takes that alignment on itself, which the doc says outright (`PushNotificationSettings.cs:33-34`).
+  `NotificationScopeKey.cs:36`), declared in the SAME class as the producers
+  `NotificationScopeKey.ForEvent` and `ForSession` (`NotificationScopeKey.cs:48`, `:54`). The
+  producers build keys from `EventPrefix` and `SessionPrefix` (`NotificationScopeKey.cs:23`, `:26`)
+  while `Pattern` repeats those literals, so producer and guard stay aligned because they sit side
+  by side in one class, not because they share one constant; a host that overrides the pattern from
+  configuration takes that alignment on itself, which the doc says outright
+  (`PushNotificationSettings.cs:33-34`).
 
   `[Rubric §11, Security]` also covers `MaxConnectionsPerUser`: an `[Authorize]` hub without a
   connection cap lets one authenticated user open unbounded WebSockets and exhaust the replica,
@@ -4780,7 +4937,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
     The compiled regex carries a one-second match timeout (`NotificationHub.cs:59`, `:237`), so a
     pathological configured pattern cannot hang the connection, and the cache means join and leave
     do not recompile per call.
-  - `MaxConnectionsPerUser` (`:50`): `[Range(0, 10_000)]` (`:49`), default `20`; `0` disables the cap
+  - `MaxConnectionsPerUser` (`PushNotificationSettings.cs:50`): `[Range(0, 10_000)]` (`:49`), default `20`; `0` disables the cap
     (`PushNotificationSettings.cs:39-42`). Tagged SEC-ADC-25 in the remarks: `[Authorize]` alone
     does not bound connections, so without this cap (enforced in the hub's `OnConnectedAsync`) a
     single valid user token could open unbounded WebSockets and exhaust the replica, stopping live
@@ -4882,13 +5039,13 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Concept introduced, the null-object default for an optional channel.** `[Rubric §1, SOLID]` assesses whether callers depend on abstractions rather than on the presence of a configured backend, and `[Rubric §15, Best Practices & Code Quality]` assesses whether the "not configured" case costs conditional code at every call site. The alternative to this class is an `INativePushSender?` that every handler null-checks, or a host that throws at resolution time when no hub is configured. Both push a deployment concern into application code. Registering a do-nothing implementation as the default means the third channel **always resolves**, the send handler is written once with no branch, and enabling native push in an environment is purely a configuration change. The same posture appears in [NullFileStorageService](#nullfilestorageservice), [NullPushDeviceRegistrar](#nullpushdeviceregistrar), and, outside this group, [NullPushNotificationSender](group-10-notifications.md#nullpushnotificationsender).
 
-- **Walkthrough**: `SendToUsersAsync` (`NullNativePushSender.cs:15-16`) is an expression-bodied `Task.FromResult(NativePushOutcome.None)`, the outcome of a call that attempted nothing (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/NativePushOutcome.cs:11-12`). Returning an outcome rather than `Task.CompletedTask` keeps the caller's bookkeeping uniform: [SendPushNotificationHandler](group-10-notifications.md#sendpushnotificationhandler) records the per-platform outcome on the notification row, and null counts there mean "not attempted" (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationHandler.cs:136-141`). There is no logging, deliberately: a per-notification "push was skipped" line in a host that never intends to enable the channel is noise, not signal.
+- **Walkthrough**: `SendToUsersAsync` (`NullNativePushSender.cs:15-16`) is an expression-bodied `Task.FromResult(NativePushOutcome.None)`, the outcome of a call that attempted nothing (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Notifications/NativePushOutcome.cs:11-15`). Returning an outcome rather than `Task.CompletedTask` keeps the caller's bookkeeping uniform: [SendPushNotificationHandler](group-10-notifications.md#sendpushnotificationhandler) schedules the first delivery page (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/SendPushNotificationHandler.cs:111`), and the page handler adds the per-platform outcome to the notification row only when it carries counts or a failure, so `None` leaves the row as it is (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/PushNotifications/UseCases/Send/DeliverPushNotificationPageInternalCommandHandler.cs:195-207`); a null pair there means "not attempted" (`MMCA.Common/Source/Core/MMCA.Common.Domain/Notifications/PushNotifications/PushNotification.cs:171-172`). There is no logging, deliberately: a per-notification "push was skipped" line in a host that never intends to enable the channel is noise, not signal.
 
 - **Why it's built this way**: [ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html) records that the framework pipeline ships inert by default and each consumer switches it on through a vendor adapter. This class is that decision expressed in code, and the DI comment above its registration names the three adapters that replace it (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:431-434`).
 
-- **Where it's used**: registered by `AddInfrastructure` through `TryAddTransient` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:435`), immediately alongside [NullPushDeviceRegistrar](#nullpushdeviceregistrar) (`:413`). Each adapter uses plain `AddTransient` for its pair, so the later registration wins: `AddAzureNotificationHubsPush` (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:135-136`), `AddAmazonSnsPush` (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:194-195`) and `AddFirebaseCloudMessagingPush` (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:174-175`). [CloudAdapterTripwire](#cloudadaptertripwire) also tests for this type: it treats a resolved `NullNativePushSender` as "no push adapter registered" (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:90`).
+- **Where it's used**: registered through `TryAddTransient` in `AddServices` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:435`), which `AddInfrastructure` calls (`:322`), immediately alongside [NullPushDeviceRegistrar](#nullpushdeviceregistrar) (`:436`). Each adapter uses plain `AddTransient` for its pair, so the later registration wins: `AddAzureNotificationHubsPush` (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:135-136`), `AddAmazonSnsPush` (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:194-195`) and `AddFirebaseCloudMessagingPush` (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/GcpServiceCollectionExtensions.cs:174-175`). [CloudAdapterTripwire](#cloudadaptertripwire) also tests for this type: it treats a resolved `NullNativePushSender` as "no push adapter registered" (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:90`).
 
-- **Caveats / not-in-source**: because the swap is "last registration wins" rather than a removal, both descriptors remain in the collection when native push is enabled. Anything resolving `IEnumerable<INativePushSender>` would see the no-op as well as the real sender; no first-party code does.
+- **Caveats / not-in-source**: because the swap is "last registration wins" rather than a removal, both descriptors remain in the collection when the adapter call runs after `AddInfrastructure` (when it runs first, `TryAddTransient` adds no no-op at all, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:435`). Anything resolving `IEnumerable<INativePushSender>` would see the no-op as well as the real sender; no first-party code does.
 
 ---
 
@@ -4896,14 +5053,14 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqNames.cs:19` · Level 3 · class (internal static)
 
-- **What it is**: the RabbitMQ entity names and declaration arguments derived from the [BrokerTopology](#brokertopology) (`RabbitMqNames.cs:19-76`): one durable fanout exchange per topic, the host's durable queue, `{queue}-error` for dead letters and `{queue}-delay-{seconds}s` per redelivery interval (`RabbitMqNames.cs:5-17`).
+- **What it is**: the RabbitMQ entity names and declaration arguments derived from the topic and queue-name strings of the [BrokerTopology](#brokertopology) (`RabbitMqNames.cs:19-76`): one durable fanout exchange per topic, the host's durable queue, `{queue}-error` for dead letters and `{queue}-delay-{seconds}s` per redelivery interval (`RabbitMqNames.cs:5-17`).
 
-- **Depends on**: [BrokerNaming](#brokernaming) (`Fit`), [BrokerTopology](#brokertopology); BCL only otherwise.
+- **Depends on**: [BrokerNaming](#brokernaming) (`Fit`); [BrokerTopology](#brokertopology) only by name in a doc reference (`RabbitMqNames.cs:12`), since every member takes plain strings (`:33-75`); BCL only otherwise.
 
 - **Concept introduced, delayed redelivery without a plugin.** `[Rubric §10, Messaging & Integration]` assesses whether retry and poison handling are designed rather than left to the broker's defaults. RabbitMQ has no native delayed delivery; the usual answer is the `rabbitmq_delayed_message_exchange` plugin. This transport instead declares one queue per delay interval whose `x-message-ttl` expires every message after the interval and dead-letters it through the default exchange (`""`) back to the host queue (`RabbitMqNames.cs:70-75`). Because every message in one delay queue has the same time to live, expiry at the head keeps them in order, and because the arguments are a pure function of the name, every host declares the queue identically and a repeated declaration is a no-op (`:60-66`).
 
 - **Walkthrough**
-  - `MaxNameLength = 255` (`RabbitMqNames.cs:22`), RabbitMQ's short-string limit; every name passes through `BrokerNaming.Fit` with it, so a publisher and a consumer in different hosts compute the same entity (`:5-7`).
+  - `MaxNameLength = 255` (`RabbitMqNames.cs:22`), RabbitMQ's short-string limit; every name passes through `BrokerNaming.Fit` with it, so a publisher and a consumer in different hosts compute the same entity (`:7-9`).
   - `DeadLetterReasonHeader` and `DeadLetterDetailHeader` (`:25`, `:28`): `x-mmca-dead-letter-reason` and `x-mmca-dead-letter-detail`.
   - `Exchange(topic)`, `Queue(queueName)` and `ErrorQueue(queueName)` (`:33`, `:38`, `:43`).
   - `DelaySeconds(delay)` (`:51`) rounds up to whole seconds with a floor of one, so a sub-second delay still goes through a delay queue rather than straight back to the host queue.
@@ -4919,19 +5076,19 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Notifications.Push` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/NullPushDeviceRegistrar.cs:14` · Level 4 · class (public sealed)
 
-- **What it is**: the inert default for [IPushDeviceRegistrar](group-07-persistence-ef-core.md#ipushdeviceregistrar). It accepts and discards registrations so a client can call the Devices endpoints unconditionally; nothing is stored until a host enables native push (`NullPushDeviceRegistrar.cs:14-27`).
+- **What it is**: the inert default for [IPushDeviceRegistrar](group-07-persistence-ef-core.md#ipushdeviceregistrar). It accepts and discards registrations so a client can call the Devices endpoints whether or not native push is enabled (the controller still sits behind the `NotificationFeatures.PushNotifications` feature gate, `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Notifications/DevicesController.cs:25`); nothing is stored until a host enables native push (`NullPushDeviceRegistrar.cs:14-27`).
 
 - **Depends on**: [IPushDeviceRegistrar](group-07-persistence-ef-core.md#ipushdeviceregistrar), [DeviceInstallationRequest](group-10-notifications.md#deviceinstallationrequest), and [Result](group-01-result-error-handling.md#result).
 
-- **Concept**: the null-object default introduced at [NullNativePushSender](#nullnativepushsender). Here all three operations return success (`NullPushDeviceRegistrar.cs:17-18`, `:21-22`, `:25-26`), which is the right choice for this contract specifically: a mobile client registers its device at startup as a matter of course, and failing that call in a host without a hub would surface as an error in an app whose user did nothing wrong. `[Rubric §9, API and Contract Design]` applies: the Devices endpoints keep the same response shape whether or not the channel is enabled, so no client needs a capability check.
+- **Concept**: the null-object default introduced at [NullNativePushSender](#nullnativepushsender). Here all three operations return success (`NullPushDeviceRegistrar.cs:17-18`, `:21-22`, `:25-26`), which is the right choice for this contract specifically: a mobile client registers its device at startup as a matter of course, and failing that call in a host without a hub would surface as an error in an app whose user did nothing wrong. `[Rubric §9, API and Contract Design]` applies: the Devices endpoints keep the same response shape whether or not the channel is enabled, so no client needs a native-push capability check (the push-notifications feature flag still gates the controller, `DevicesController.cs:25`).
 
-- **Walkthrough**: `UpsertAsync` (`NullPushDeviceRegistrar.cs:17-18`), `DeleteAsync` (`:21-22`) and `DeleteAllForUserAsync` (`:25-26`) are all expression-bodied `Task.FromResult(Result.Success())`. `DeleteAllForUserAsync` is the account-deletion path: [DeleteUserPushInstallationsInternalCommandHandler](#deleteuserpushinstallationsinternalcommandhandler) calls it (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserPushInstallationsInternalCommandHandler.cs:31`), and with no adapter there is nothing stored to remove, so success is the truthful answer. There is no validation of the platform string here, unlike [AzureNotificationHubDeviceRegistrar](group-28-common-cloud-provider-adapters.md#azurenotificationhubdeviceregistrar), so a request that the real registrar would reject as an unsupported platform is accepted by this one.
+- **Walkthrough**: `UpsertAsync` (`NullPushDeviceRegistrar.cs:17-18`), `DeleteAsync` (`:21-22`) and `DeleteAllForUserAsync` (`:25-26`) are all expression-bodied `Task.FromResult(Result.Success())`. `DeleteAllForUserAsync` is the account-deletion path: [DeleteUserPushInstallationsInternalCommandHandler](#deleteuserpushinstallationsinternalcommandhandler) calls it (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserPushInstallationsInternalCommandHandler.cs:31`), and with no adapter there is nothing stored to remove, so success is the truthful answer. There is no validation of the platform string here, unlike the adapter registrars (Azure, SNS, FCM; for example [AzureNotificationHubDeviceRegistrar](group-28-common-cloud-provider-adapters.md#azurenotificationhubdeviceregistrar)), so a request that an adapter registrar would reject as an unsupported platform is accepted by this one.
 
 - **Why it's built this way**: [ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html) ships the pipeline inert, and both halves of the channel (the sender and the registrar) have to be inert together, which is why they are registered as a pair (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:435-436`) and replaced as a pair by each vendor adapter (for example `MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:135-136`).
 
-- **Where it's used**: registered by `AddInfrastructure` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:436`) and resolved by [DevicesController](group-10-notifications.md#devicescontroller) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Notifications/DevicesController.cs:28`) in any host that has not registered a push adapter (`AddAzureNotificationHubsPush`, `AddAmazonSnsPush` or `AddFirebaseCloudMessagingPush`) with an enabled section.
+- **Where it's used**: registered in `AddServices`, which `AddInfrastructure` calls (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:436`), and resolved by [DevicesController](group-10-notifications.md#devicescontroller) (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Notifications/DevicesController.cs:28`) in any host that has not registered a push adapter (`AddAzureNotificationHubsPush`, `AddAmazonSnsPush` or `AddFirebaseCloudMessagingPush`) with an enabled section.
 
-- **Caveats / not-in-source**: the divergence in validation strictness between this and the real registrar means a test running against the default registration cannot catch an invalid `Platform` value. That behavior is only exercised through [AzureNotificationHubDeviceRegistrar](group-28-common-cloud-provider-adapters.md#azurenotificationhubdeviceregistrar).
+- **Caveats / not-in-source**: the divergence in validation strictness between this and the real registrar means a test running against the default registration cannot catch an invalid `Platform` value. That behavior is only exercised through the adapter registrars: [AzureNotificationHubDeviceRegistrar](group-28-common-cloud-provider-adapters.md#azurenotificationhubdeviceregistrar) (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/Notifications/AzureNotificationHubDeviceRegistrar.cs:28-38`), `SnsPushDeviceRegistrar` (`MMCA.Common/Source/Hosting/MMCA.Common.Aws/Notifications/SnsPushDeviceRegistrar.cs:42-53`) and `FcmPushDeviceRegistrar` (`MMCA.Common/Source/Hosting/MMCA.Common.Gcp/Notifications/FcmPushDeviceRegistrar.cs:38-53`).
 
 ---
 
@@ -4939,11 +5096,11 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqProvisioner.cs:16` · Level 4 · class (internal sealed)
 
-- **What it is**: the part of the transport that creates RabbitMQ entities, once per process and idempotently, honoring `MessageBusSettings.ProvisionTopology` (`RabbitMqProvisioner.cs:16-136`).
+- **What it is**: the part of the transport that creates RabbitMQ entities idempotently, honoring `MessageBusSettings.ProvisionTopology`, and remembers per instance which exchanges and queues it has declared (`RabbitMqProvisioner.cs:16-136`).
 
-- **Depends on**: [IRabbitMqOperations](#irabbitmqoperations), [RabbitMqNames](#rabbitmqnames), [BrokerTopology](#brokertopology), [MessageBusSettings](#messagebussettings); `ConcurrentDictionary`.
+- **Depends on**: [IRabbitMqOperations](#irabbitmqoperations), [RabbitMqNames](#rabbitmqnames), [BrokerTopology](#brokertopology), [MessageBusSettings](#messagebussettings) (only its `ProvisionTopology` flag, which the transport passes in as a `bool`); `ConcurrentDictionary`.
 
-- **Concept introduced, provisioning on or off.** `[Rubric §17, DevOps]` assesses whether infrastructure ownership is explicit. With provisioning on, every entity is declared, and a repeated declaration with the same arguments is a no-op on the broker. With it off, nothing is declared: the host queue, its error queue and every delay queue must already exist, and the receive side checks the queue it is about to publish a copy to passively, so a missing one fails the disposition (and the message is redelivered) instead of the copy being silently dropped as unroutable (`RabbitMqProvisioner.cs:5-12`).
+- **Concept introduced, provisioning on or off.** `[Rubric §17, DevOps]` assesses whether infrastructure ownership is explicit. With provisioning on, every entity is declared, and a repeated declaration with the same arguments is a no-op on the broker. With it off, nothing is declared: the host queue, its error queue and every delay queue must already exist, and the receive side checks the queue it is about to publish a copy to passively, so a missing one fails the disposition (and the message is redelivered) instead of the copy being silently dropped as unroutable (`RabbitMqProvisioner.cs:6-14`).
 
 - **Walkthrough**
   - Two ordinal `ConcurrentDictionary` sets remember declared exchanges and queues (`RabbitMqProvisioner.cs:18-19`); `ProvisionTopology` (`:22`) comes from the primary constructor.
@@ -4953,7 +5110,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Why it's built this way**: a host that runs with least-privilege broker credentials cannot declare entities, so provisioning has to be switchable; the passive check is what keeps that mode from losing messages.
 
-- **Where it's used**: [RabbitMqBrokerTransport](#rabbitmqbrokertransport) creates one for the publisher and one for the receiver (`RabbitMqBrokerTransport.cs:57`, `:57`); consumed by [RabbitMqPublisher](#rabbitmqpublisher), [RabbitMqReceiver](#rabbitmqreceiver) and [RabbitMqDispositionApplier](#rabbitmqdispositionapplier). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Transports/RabbitMq/RabbitMqProvisionerTests.cs`.
+- **Where it's used**: [RabbitMqBrokerTransport](#rabbitmqbrokertransport) creates one for the publisher and one for the receiver (`RabbitMqBrokerTransport.cs:57`, `:70`); consumed by [RabbitMqPublisher](#rabbitmqpublisher), [RabbitMqReceiver](#rabbitmqreceiver) and [RabbitMqDispositionApplier](#rabbitmqdispositionapplier). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Transports/RabbitMq/RabbitMqProvisionerTests.cs`.
 
 ---
 
@@ -4965,7 +5122,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: [IRabbitMqOperations](#irabbitmqoperations), [RabbitMqProvisioner](#rabbitmqprovisioner), [RabbitMqNames](#rabbitmqnames), [IncomingBrokerMessage](#incomingbrokermessage), [BrokerDisposition](#brokerdisposition) with [Redeliver](#redeliver), [DeadLetter](#deadletter) and [Completed](#completed), [BrokerHeaders](#brokerheaders).
 
-- **Concept**: the disposition model is taught at [BrokerDisposition](#brokerdisposition); this is how RabbitMQ realizes it. `[Rubric §10, Messaging & Integration]` applies to the ordering: both copies are published mandatory and confirmed, so the original is acknowledged only once its copy is safely in a queue, and a failure here throws so the receiver returns the original to the queue (`RabbitMqDispositionApplier.cs:16-17`).
+- **Concept**: the disposition model is taught at [BrokerDisposition](#brokerdisposition); this is how RabbitMQ realizes it. `[Rubric §10, Messaging & Integration]` applies to the ordering: both copies are published mandatory and confirmed, so the original is acknowledged only once its copy is safely in a queue, and a failure here throws so the receiver returns the original to the queue (`RabbitMqDispositionApplier.cs:18-19`).
 
 - **Walkthrough**: `ApplyAsync` (`RabbitMqDispositionApplier.cs:31-73`).
   - `Redeliver` (`:44-54`): ensure the delay queue for `RabbitMqNames.DelaySeconds(redeliver.Delay)` (`:46-48`), copy the headers with the new `BrokerHeaders.RedeliveryCount` (`:49-52`), and publish to the delay queue through the default exchange, mandatory (`:53`).
@@ -4980,7 +5137,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Messaging.Transports.RabbitMq` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/RabbitMq/RabbitMqPublisher.cs:10` · Level 5 · class (internal sealed)
 
-- **What it is**: the RabbitMQ [IBrokerPublisher](#ibrokerpublisher): it publishes each message, persistent and confirmed, to its topic's fanout exchange, declaring the exchange first when provisioning. A publish the broker did not confirm throws, so the outbox keeps the row and retries it (`RabbitMqPublisher.cs:3-8`).
+- **What it is**: the RabbitMQ [IBrokerPublisher](#ibrokerpublisher): it publishes each message, persistent and confirmed, to its topic's fanout exchange, declaring the exchange first when provisioning. A publish the broker did not confirm throws, so the outbox keeps the row and retries it (`RabbitMqPublisher.cs:6-8`).
 
 - **Depends on**: [IBrokerPublisher](#ibrokerpublisher), [OutgoingBrokerMessage](#outgoingbrokermessage), [IRabbitMqOperations](#irabbitmqoperations), [RabbitMqProvisioner](#rabbitmqprovisioner), [RabbitMqNames](#rabbitmqnames).
 
@@ -5003,7 +5160,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: `BackgroundService`, [BrokerTopology](#brokertopology), [IBrokerReceivePipeline](#ibrokerreceivepipeline), [RabbitMqConnectionSource](#rabbitmqconnectionsource), [RabbitMqChannelOperations](#rabbitmqchanneloperations), [RabbitMqProvisioner](#rabbitmqprovisioner), [RabbitMqDispositionApplier](#rabbitmqdispositionapplier), [RabbitMqHeaders](#rabbitmqheaders), [RabbitMqNames](#rabbitmqnames), [IncomingBrokerMessage](#incomingbrokermessage), [BrokerTransportPolicies](#brokertransportpolicies) (`SettleFailureBackoff`), [BrokerMetrics](#brokermetrics) (`SettleFailureCounter`); RabbitMQ.Client's `AsyncEventingBasicConsumer`; source-generated `[LoggerMessage]` logging.
 
-- **Concept introduced, a receiver that never stops the host.** `[Rubric §13, Observability & Operability]` assesses whether a service degrades and recovers rather than crashes. When the broker is unreachable at startup, or a channel is lost and not recovered, the receiver logs a Warning and tries again every `ReconnectDelay`; the client's automatic recovery repairs an ordinary connection loss on its own (`RabbitMqReceiver.cs:17-19`). `[Rubric §10, Messaging & Integration]` covers the delivery guarantee: a delivery is acknowledged only after its disposition copy is confirmed, and anything that fails is negatively acknowledged with requeue; a delivery whose settle failed is first held for `BrokerTransportPolicies.SettleFailureBackoff` (`:13-15`).
+- **Concept introduced, a receiver that never stops the host.** `[Rubric §13, Observability & Operability]` assesses whether a service degrades and recovers rather than crashes. When the broker is unreachable at startup, or a channel is lost and not recovered, the receiver logs a Warning and tries again every `ReconnectDelay`; the client's automatic recovery repairs an ordinary connection loss on its own (`RabbitMqReceiver.cs:17-19`). `[Rubric §10, Messaging & Integration]` covers the delivery guarantee: a delivery is acknowledged only after its disposition copy is confirmed, and anything that fails is negatively acknowledged with requeue; a delivery whose settle failed is first held for `BrokerTransportPolicies.SettleFailureBackoff` (`:11-15`).
 
 - **Walkthrough**
   - Timings: `ReconnectDelay` 5 seconds (`RabbitMqReceiver.cs:25`), `ChannelCheckInterval` 10 seconds (`:28`), `DrainTimeout` 10 seconds (`:31`). An `_inFlight` counter tracks deliveries being processed (`:42`).
@@ -5011,16 +5168,16 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `ExecuteAsync` (`:102-128`) loops `RunSessionAsync` (`:108`), returns on cancellation (`:110-113`), logs any other failure (`:114-117`) and waits `ReconnectDelay` before the next session (`:121`).
   - `RunSessionAsync` (`:147-190`) opens the connection, provisions the receive topology (`:149-150`), and when provisioning is off checks the queue passively (`:151-154`). It opens a consume channel with confirms off and `consumerDispatchConcurrency` set to the configured concurrency (`:156-161`), applies the prefetch window with `BasicQosAsync` (`:164`), and starts a consumer with `autoAck: false` (`:166-168`). It then polls every `ChannelCheckInterval`: a channel closed while the connection is open was closed by the broker, which recovery never repairs, so the session ends and a new one starts (`:171-183`). The `finally` drains and closes the channel (`:187-188`).
   - `DrainAsync` (`:192-201`) waits in 50 ms steps, up to `DrainTimeout`, for in-flight deliveries to settle.
-  - `HandleAsync` (`:203-245`) builds an [IncomingBrokerMessage](#incomingbrokermessage) from the body, the decoded headers and the AMQP `MessageId`, falling back to the delivery tag (`:208-211`); runs the pipeline (`:215`); applies the disposition (`:216-217`); then acknowledges (`:218`). A cancellation during shutdown requeues at once (`:220-224`). Any other failure is a failed settle (`:225-239`): it is logged at Error with the backoff (`:227`), counted on `BrokerMetrics.SettleFailureCounter` tagged `transport=rabbitmq` and the queue (`:228-231`), held for `BrokerTransportPolicies.SettleFailureBackoff` (30 seconds, `BrokerTransportPolicies.cs:27`) by `BackOffAsync` (`:237`), then requeued (`:238`). Without the hold, a settle that fails every time (a least-privilege user that may not publish through the default exchange to the delay or error queue, say) would be redelivered at once in a hot loop; holding the delivery also holds its prefetch slot, which slows the consumer while the cause lasts (`:233-236`).
+  - `HandleAsync` (`:203-245`) builds an [IncomingBrokerMessage](#incomingbrokermessage) from the body, the decoded headers and the AMQP `MessageId`, falling back to the delivery tag (`:208-211`); runs the pipeline (`:215`); applies the disposition (`:216-217`); then acknowledges (`:218`). A cancellation during shutdown requeues at once (`:220-224`). Any other failure is a failed settle (`:225-239`): it is logged at Error with the backoff (`:227`), counted on `BrokerMetrics.SettleFailureCounter` tagged `transport=rabbitmq` and the queue (`:228-231`), held for `BrokerTransportPolicies.SettleFailureBackoff` (30 seconds, `BrokerTransportPolicies.cs:27`) by `BackOffAsync` (`RabbitMqReceiver.cs:237`), then requeued (`:238`). Without the hold, a settle that fails every time (a least-privilege user that may not publish through the default exchange to the delay or error queue, say) would be redelivered at once in a hot loop; holding the delivery also holds its prefetch slot, which slows the consumer while the cause lasts (`:233-236`).
   - `BackOffAsync` (`:247-257`) delays for the backoff and swallows the cancellation when the host is stopping, so a stopping host requeues at once. `RequeueQuietlyAsync` (`:259-270`) tolerates a closed channel, which returns unacknowledged deliveries to the queue by itself.
   - `StopAsync` and `Dispose` (`:79-90`, `:93-99`) dispose the operations and the connection; the second disposal is a no-op.
   - Five `[LoggerMessage]` methods (`:272-285`) cover consuming, session failure, channel loss, disposition failure (whose message carries the `{Backoff}`, `:281-282`) and requeue failure.
 
-- **Why it's built this way**: separate connections for publishing and consuming, plus prefetch equal to twice the concurrency by default, keep acknowledgements flowing while the publisher is throttled; acknowledging after the confirmed copy makes a crash between the two produce a duplicate, never a loss, which the inbox absorbs.
+- **Why it's built this way**: separate connections for publishing and consuming keep acknowledgements flowing while the publisher is throttled (`RabbitMqConnectionSource.cs:8-9`), and prefetch equal to twice the concurrency by default refills a finished delivery's slot without a broker round trip (`RabbitMqBrokerTransport.cs:111-112`); acknowledging after the confirmed copy makes a crash between the two produce a duplicate, never a loss, which the inbox absorbs.
 
 - **Where it's used**: registered as a hosted service by [RabbitMqBrokerTransport](#rabbitmqbrokertransport) only when the topology has subscriptions (`RabbitMqBrokerTransport.cs:59-73`).
 
-- **Caveats / not-in-source**: the drain waits at most 10 seconds and then closes the channel anyway; deliveries still in flight at that point (including one held in its 30-second settle-failure backoff) are returned to the queue by the broker and processed again.
+- **Caveats / not-in-source**: the drain waits at most 10 seconds and then closes the channel anyway; deliveries still in flight at that point are returned to the queue by the broker and processed again. On shutdown a delivery held in its 30-second settle-failure backoff does not wait it out: the stopping token ends the backoff and the delivery is requeued at once (`RabbitMqReceiver.cs:237-238`, `:247-256`).
 
 ---
 
@@ -5030,13 +5187,13 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **What it is**: the built-in [IBrokerTransport](#ibrokertransport) for `MessageBus:Provider=RabbitMq`, the broker the Aspire development stack and the cross-service test tier run, written directly on RabbitMQ.Client against the same contract an adapter package implements (`RabbitMqBrokerTransport.cs:8-11`).
 
-- **Depends on**: [IBrokerTransport](#ibrokertransport), [BrokerTransportContext](#brokertransportcontext), [MessageBusProviders](#messagebusproviders), [MessageBusSettings](#messagebussettings), [IBrokerPublisher](#ibrokerpublisher), [IBrokerReceivePipeline](#ibrokerreceivepipeline), and the RabbitMQ types of this part: [RabbitMqPublisher](#rabbitmqpublisher), [RabbitMqChannelOperations](#rabbitmqchanneloperations), [RabbitMqConnectionSource](#rabbitmqconnectionsource), [RabbitMqProvisioner](#rabbitmqprovisioner), [RabbitMqReceiver](#rabbitmqreceiver), [RabbitMqNames](#rabbitmqnames), [RabbitMqConnectionSecurityNoticeService](#rabbitmqconnectionsecuritynoticeservice); `IHostEnvironment` and `ILogger` resolved for the notice.
+- **Depends on**: [IBrokerTransport](#ibrokertransport), [BrokerTransportContext](#brokertransportcontext), [MessageBusProviders](#messagebusproviders), [MessageBusSettings](#messagebussettings), [IBrokerPublisher](#ibrokerpublisher), [IBrokerReceivePipeline](#ibrokerreceivepipeline), and the RabbitMQ types of this part: [RabbitMqPublisher](#rabbitmqpublisher), [RabbitMqChannelOperations](#rabbitmqchanneloperations), [RabbitMqConnectionSource](#rabbitmqconnectionsource), [RabbitMqProvisioner](#rabbitmqprovisioner), [RabbitMqReceiver](#rabbitmqreceiver), [RabbitMqNames](#rabbitmqnames) (named in the class doc only, not used in code), [RabbitMqConnectionSecurityNoticeService](#rabbitmqconnectionsecuritynoticeservice); `IHostEnvironment` and `ILogger` resolved for the notice.
 
 - **Concept**: the transport strategy is taught at [IBrokerTransport](#ibrokertransport); this is its composition root for RabbitMQ. The topology it produces (fanout exchange per topic, one queue per host, `{queue}-error`, TTL delay queues so delayed redelivery needs no plugin, persistent confirmed publishes, automatic recovery) is summarized in the class doc (`RabbitMqBrokerTransport.cs:13-17`) and taught at [RabbitMqNames](#rabbitmqnames). See [ADR-066](https://ivanball.github.io/docs/adr/066-broker-transport-selection.html) and [ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html).
 
 - **Walkthrough**
-  - `Name` returns `MessageBusProviders.RabbitMq` (`RabbitMqBrokerTransport.cs:28`); `MaxRedeliveryDelay` is `null` (`:31`), since a delay queue can hold any interval.
-  - `Register` (`:34-74`) parses the URI and reads the topology and `ProvisionTopology` (`:39-41`). It then asks [RabbitMqConnectionSecurityNoticeService](#rabbitmqconnectionsecuritynoticeservice) `Describe` whether the URI uses default credentials or cleartext `amqp://`, and only when it does registers that notice as a hosted service, resolving `IHostEnvironment` optionally so the Development check runs at host start (`:43-53`); a host with an `amqps://` URI and its own credentials registers nothing there. Next it registers a singleton `IBrokerPublisher`: a [RabbitMqPublisher](#rabbitmqpublisher) over owning [RabbitMqChannelOperations](#rabbitmqchanneloperations) on a connection named `{queue} (publish)` (`:55-57`). A host with no subscriptions stops there (`:59-62`). Otherwise it resolves concurrency and prefetch (`:64-65`) and adds a [RabbitMqReceiver](#rabbitmqreceiver) hosted service on its own `{queue} (receive)` connection with its own provisioner (`:66-73`).
+  - `Name` returns `MessageBusProviders.RabbitMq` (`RabbitMqBrokerTransport.cs:28`); `MaxRedeliveryDelay` is `null` (`:31`), meaning the transport declares no cap (`IBrokerTransport.cs:32-34`); each interval becomes a delay queue's message time to live (`RabbitMqNames.cs:72`).
+  - `Register` (`RabbitMqBrokerTransport.cs:34-74`) parses the URI and reads the topology and `ProvisionTopology` (`:39-41`). It then asks [RabbitMqConnectionSecurityNoticeService](#rabbitmqconnectionsecuritynoticeservice) `Describe` whether the URI uses default credentials or cleartext `amqp://`, and only when it does registers that notice as a hosted service, resolving `IHostEnvironment` optionally so the Development check runs at host start (`:43-53`); a host with an `amqps://` URI and its own credentials registers nothing there. Next it registers a singleton `IBrokerPublisher`: a [RabbitMqPublisher](#rabbitmqpublisher) over owning [RabbitMqChannelOperations](#rabbitmqchanneloperations) on a connection named `{queue} (publish)` (`:55-57`). A host with no subscriptions stops there (`:59-62`). Otherwise it resolves concurrency and prefetch (`:64-65`) and adds a [RabbitMqReceiver](#rabbitmqreceiver) hosted service on its own `{queue} (receive)` connection with its own provisioner (`:66-73`).
   - `ParseConnectionUri` (`:83-99`) returns `null` for a blank string, so the client default `localhost:5672` applies (`:85-88`), accepts an absolute `amqp` or `amqps` URI (`:90-94`), and otherwise throws an `InvalidOperationException` naming `MessageBus:ConnectionString` and `ConnectionStrings:rabbitmq` (`:96-98`). The connection string resolution order is in the class doc (`:20-22`).
   - `ResolveConcurrency` (`:107-108`): reads [MessageBusSettings](#messagebussettings) `ConcurrentMessageLimit` directly (`MessageBus:ConcurrentMessageLimit`), else `Environment.ProcessorCount`, clamped to 1..65535.
   - `ResolvePrefetchCount` (`:117-118`): `MessageBusSettings.PrefetchCount` (`MessageBus:PrefetchCount`), else twice the concurrency, so a finished delivery's slot is refilled without a broker round trip (`:111-112`).
@@ -5052,37 +5209,37 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **What it is**: the result of one attempt to claim a due job row: which row was due, the occurrence it was due at, the cron expression to compute the next occurrence from, and the claim token, which is null when a different replica won the row.
 
-- **Depends on**: nothing first-party. BCL only (`string`, `DateTime`, `Guid?`). It exists solely as the return shape of [`ScheduledJobRunner`](#scheduledjobrunner)`.TryClaimNextDueAsync`.
+- **Depends on**: nothing first-party. BCL only (`string`, `DateTime`, `Guid?`). It exists as the return shape of [`ScheduledJobRunner`](#scheduledjobrunner)`.TryClaimNextDueAsync` and the parameter of `ExecuteClaimedJobGuardedAsync` (`ScheduledJobRunner.cs:417-421`).
 
 - **Concept introduced, three answers in one return value.** A claim attempt has three outcomes, not two: nothing was due, something was due and this replica took it, or something was due and another replica took it first. `[Rubric §15, Best Practices & Code Quality]` assesses whether the code makes illegal states hard to express: the method returns `JobClaim?`, so `null` is "nothing due" and a non-null instance with a null `LockToken` is "lost the race" (`ScheduledJobRunner.cs:444-447`). Collapsing the latter two into one `null` would have cost the caller the ability to mark that name as attempted for this cycle and move on, which is exactly what stops the loop spinning on a row this replica will never own (`ScheduledJobRunner.cs:401-408`). A positional record gets that shape in one line with value equality and no mutable state.
 
-- **Walkthrough**: four positional members, each documented (`ScheduledJobRunner.cs:488-493`): `JobName`, `DueOn` (the occurrence the row was due at, used for the lag metric), `CronExpression` (what the next occurrence is computed from, read from the row rather than recomputed from settings so an in-flight schedule change cannot retarget a run in progress), and `Guid? LockToken`. It is constructed once, at `ScheduledJobRunner.cs:485`, where the token is passed as `claimed == 0 ? null : lockToken`: the count of rows the claiming `ExecuteUpdateAsync` actually matched IS the race result.
+- **Walkthrough**: four positional members, each documented (`ScheduledJobRunner.cs:488-493`): `JobName`, `DueOn` (the occurrence the row was due at, used for the lag metric), `CronExpression` (what the next occurrence is computed from, captured from the row at claim time and used for the post-run `NextRunOn` stamp, `ScheduledJobRunner.cs:556`, `:577`), and `Guid? LockToken`. It is constructed once, at `ScheduledJobRunner.cs:485`, where the token is passed as `claimed == 0 ? null : lockToken`: the count of rows the claiming `ExecuteUpdateAsync` actually matched IS the race result.
 
 - **Why it's built this way**: `private sealed record` keeps a purely internal carrier invisible to the package's public surface, so it costs nothing in API compatibility terms while still giving the claim path a named, immutable shape ([ADR-074](https://ivanball.github.io/docs/adr/074-recurring-job-scheduler.html)).
 
-- **Where it's used**: returned by `TryClaimNextDueAsync` (`ScheduledJobRunner.cs:448-486`) and consumed by `RunDueJobsAsync` (`ScheduledJobRunner.cs:384-410`).
+- **Where it's used**: returned by `TryClaimNextDueAsync` (`ScheduledJobRunner.cs:448-486`) and consumed by `RunDueJobsAsync` (`ScheduledJobRunner.cs:384-410`) and `ExecuteClaimedJobGuardedAsync` (`ScheduledJobRunner.cs:417-427`).
 
 ---
 
 ### ScheduledJobEntry
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Scheduling` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobEntry.cs:21` · Level 0 · class (sealed)
 
-- **What it is**: the persisted schedule and last-run record for one registered [`IScheduledJob`](group-05-cqrs-pipeline.md#ischeduledjob): one row per job name, upserted by [`ScheduledJobRunner`](#scheduledjobrunner) on every cycle. It carries both the schedule (expression, next occurrence) and the claim lease that makes a multi-replica host safe.
+- **What it is**: the persisted schedule and last-run record for one registered [`IScheduledJob`](group-05-cqrs-pipeline.md#ischeduledjob): one row per job name, inserted by [`ScheduledJobRunner`](#scheduledjobrunner) the first time it sees the job and rewritten only when the job's expression changes (`ScheduledJobRunner.cs:298-330`). It carries both the schedule (expression, next occurrence) and the claim lease that makes a multi-replica host safe.
 
 - **Depends on**: nothing first-party and nothing beyond `string`, `DateTime` and `Guid` from the BCL, which is why it is Level 0.
 
-- **Concept introduced, the framework bookkeeping entity.** `[Rubric §4, DDD]` assesses whether the domain model stays a model of the business: this class is deliberately **not** an `IAuditableEntity` and not an aggregate root, exactly like [`OutboxMessage`](group-04-events-outbox.md#outboxmessage), because it is framework bookkeeping rather than domain state (`ScheduledJobEntry.cs:9-15`). The consequences are concrete: no soft-delete flag, so no global query filter applies to it; no audit stamps, so the save interceptors have nothing to write (which is why the runner can call a plain `SaveChangesAsync` with no user id, `ScheduledJobRunner.cs:333-338`); and no concurrency token, because its concurrency control is the explicit claim lease instead. `[Rubric §8, Data Architecture]`: the table is **host-scoped** and lives in the `Default` data source only, unlike the outbox, which exists once per physical source (`ScheduledJobEntry.cs:16-19`). Jobs belong to a host, not to a database. `[Rubric §11, Security]` by omission: it also carries no user data, which is what keeps it in the audit trail's framework-entity exclusion set alongside the outbox and inbox rows (`Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:154-160`, this type at `:159`).
+- **Concept introduced, the framework bookkeeping entity.** `[Rubric §4, DDD]` assesses whether the domain model stays a model of the business: this class is deliberately **not** an `IAuditableEntity` and not an aggregate root, exactly like [`OutboxMessage`](group-04-events-outbox.md#outboxmessage), because it is framework bookkeeping rather than domain state (`ScheduledJobEntry.cs:9-15`). The consequences are concrete: no soft-delete flag, so no global query filter applies to it; no audit stamps, so the save interceptors have nothing to write (which is why the runner can call a plain `SaveChangesAsync` with no user id, `ScheduledJobRunner.cs:333-338`); and no concurrency token, because its concurrency control is the explicit claim lease instead. `[Rubric §8, Data Architecture]`: the table is **host-scoped** and lives in the `Default` data source only, unlike the outbox, which exists once per physical source (`ScheduledJobEntry.cs:16-19`). Jobs belong to a host, not to a database. `[Rubric §11, Security]` by omission: it also carries no user data, and as framework bookkeeping it sits in the audit trail's framework-entity exclusion set, which excludes by CLR type, alongside the trail's own rows and the outbox and inbox rows (`Persistence/AuditTrail/AuditTrailSaveChangesInterceptor.cs:154-160`, this type at `:159`).
 
 - **Walkthrough**, in the order the runner touches them:
   - `JobName` (`ScheduledJobEntry.cs:27`), `required` and `init`-only: the primary key, matching `IScheduledJob.Name`, so a job has exactly one schedule row per host.
-  - `CronExpression` (`ScheduledJobEntry.cs:35`), `required` with a setter: the five-field UTC expression currently in force, which is either the job's code default or the `Scheduler:Jobs:{Name}:Cron` override. The runner compares it against the resolved expression every cycle and recomputes the next occurrence only when it changed.
+  - `CronExpression` (`ScheduledJobEntry.cs:35`), `required` with a setter: the five-field UTC expression currently in force, which is either the job's code default or the `Scheduler:Jobs:{Name}:Cron` override. The runner compares it against the resolved expression every cycle and, in that reconciliation, recomputes the next occurrence only when it changed; each completed run also stamps a fresh next occurrence (`ScheduledJobRunner.cs:555-556`, `:577`).
   - `NextRunOn` (`ScheduledJobEntry.cs:41`): the UTC instant the job next becomes due. A row whose expression cannot be parsed is parked at `DateTime.MaxValue` so it is never claimed, which is how one bad cron string in configuration fails just that job.
   - `LastRunOn` (`:44`), `LastOutcome` (`:51`, one of `Succeeded`, `Failed`, `Skipped`), `LastError` (`:58`, truncated to the column width and cleared on success so the column always describes the LAST outcome rather than the last failure ever seen), and `LastDurationMs` (`:61`): the operator-facing run record.
   - `LockedUntil` (`:69`) and `LockToken` (`:76`): the claim lease. Other replicas skip a row with an unexpired lease, so only one replica holds an occurrence at a time; a lapsed lease (a crash or a failed stamp) lets another replica run it again, which is the at-least-once guarantee ADR-074 records (`ScheduledJobEntry.cs:63-68`). The claiming replica stamps its outcome only on a row still carrying its own token, so a replica whose lease expired mid-execution cannot overwrite the record of the replica that took over (`:71-75`).
 
 - **Why it's built this way**: [ADR-074](https://ivanball.github.io/docs/adr/074-recurring-job-scheduler.html) chose to apply the outbox's proven claim-lease idiom to cron rather than adopt Hangfire or Quartz.NET, so the row shape is deliberately the minimum that idiom needs: a due time, a lease, and a token.
 
-- **Where it's used**: mapped by [`ScheduledJobModelContributor`](#scheduledjobmodelcontributor)`.Configure` (`Scheduling/ScheduledJobModelContributor.cs:30-51`), which is **gated**: `AppliesTo` admits the table only when the host set `Scheduler:Enabled` and the physical source is the `Default` one (`ScheduledJobModelContributor.cs:25-27`), so a host that never opted in has no `ScheduledJobs` table in its model and its migrations never see it (`ScheduledJobModelContributor.cs:13-14`). The mapping sets `ToTable("ScheduledJobs", "dbo")` (`:33`), the `JobName` key (`:34`), column widths matching the entity's documented truncation (`:35-38`), and one index on `NextRunOn` with the two lease columns as included columns through the engine's `IncludeColumns` (`:46-50`), deliberately NOT filtered to unlocked rows, because the poll must also find rows whose lease has expired (that is how a dead replica's work is reclaimed, `ScheduledJobModelContributor.cs:40-45`). Every read and write of the row lives in [`ScheduledJobRunner`](#scheduledjobrunner).
+- **Where it's used**: mapped by [`ScheduledJobModelContributor`](#scheduledjobmodelcontributor)`.Configure` (`Scheduling/ScheduledJobModelContributor.cs:30-51`), which is **gated**: `AppliesTo` admits the table only when the host set `Scheduler:Enabled` and the physical source is the `Default` one (`ScheduledJobModelContributor.cs:25-27`), so a host that never opted in has no `ScheduledJobs` table in its model and its migrations never see it (`ScheduledJobModelContributor.cs:13-14`). The mapping sets `ToTable("ScheduledJobs", "dbo")` (`:33`), the `JobName` key (`:34`), column widths (`:35-38`), of which the 2048-character `LastError` width matches the runner's truncation (`ScheduledJobRunner.cs:64`), and one index on `NextRunOn` with the two lease columns as included columns through the engine's `IncludeColumns` (`:46-50`), deliberately NOT filtered to unlocked rows, because the poll must also find rows whose lease has expired (that is how a dead replica's work is reclaimed, `ScheduledJobModelContributor.cs:40-45`). Every read and write of the row lives in [`ScheduledJobRunner`](#scheduledjobrunner).
 
 ---
 
@@ -5098,11 +5255,11 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Walkthrough**: a single `string? Cron { get; init; }` (`SchedulerSettings.cs:78`). The whole mechanism lives in the reader, not in this type: `ScheduledJobRunner.ResolveCronExpression` looks the job up by name and takes the override only when it is present AND non-blank, otherwise the job's own expression (`ScheduledJobRunner.cs:181-185`). Blank-means-absent matters, because a JSON key set to `""` is a common way to try to clear a value and would otherwise produce an unparseable schedule.
 
-- **Why it's built this way**: the runner treats a changed expression as a schedule rewrite. On each cycle it reads the stored expressions (`ScheduledJobRunner.cs:286-290`), leaves a row untouched when the resolved expression matches (recomputing every cycle would push the next occurrence forward forever and nothing would ever fire, `:290-296`), and otherwise recomputes the next occurrence from the current instant and either updates the row with a schedule-changed log (`:304-309`) or inserts a new one (`:310-322`). The settings themselves are read once: the runner snapshots `IOptions<SchedulerSettings>.Value` at construction (`ScheduledJobRunner.cs:48`), so an operator edit applies when the host restarts, and the first cycle after that restart performs the rewrite (`SchedulerSettings.cs:73-76`, [ADR-074](https://ivanball.github.io/docs/adr/074-recurring-job-scheduler.html)).
+- **Why it's built this way**: the runner treats a changed expression as a schedule rewrite. On each cycle it reads the stored expressions (`ScheduledJobRunner.cs:286-290`), leaves a row untouched when the resolved expression matches (recomputing every cycle would push the next occurrence forward forever and nothing would ever fire, `:298-303`), and otherwise recomputes the next occurrence from the current instant and either updates the row with a schedule-changed log (`:312-317`) or inserts a new one (`:318-330`). The settings themselves are read once: the runner snapshots `IOptions<SchedulerSettings>.Value` at construction (`ScheduledJobRunner.cs:48`), so an operator edit applies when the host restarts, and the first cycle after that restart performs the rewrite (`SchedulerSettings.cs:73-76`, [ADR-074](https://ivanball.github.io/docs/adr/074-recurring-job-scheduler.html)).
 
 - **Where it's used**: [ScheduledJobRunner](#scheduledjobrunner) only, through `SchedulerSettings.Jobs`.
 
-- **Caveats**: an override that does not parse is not rejected at startup, unlike the range-checked scalar settings in this namespace. The runner logs the parse failure (`ScheduledJobRunner.cs:306-310`, message at `:670-671`) and records the job with the skipped outcome and a `DateTime.MaxValue` next run (insert at `:316-317`, update at `:359-368`), so a bad cron string is an observable non-run rather than a failed boot. Editing the value on a running host changes nothing until the restart.
+- **Caveats**: an override that does not parse is not rejected at startup, unlike the range-checked scalar settings in this namespace. The runner logs the parse failure (`ScheduledJobRunner.cs:306-310`, message at `:771-772`) and records the job with the skipped outcome and a `DateTime.MaxValue` next run (insert at `:324-325`, update at `:367-376`), so a bad cron string is an observable non-run rather than a failed boot. Editing the value on a running host changes nothing until the restart.
 
 ---
 
@@ -5113,12 +5270,12 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: `System.Diagnostics.Metrics` (BCL) only (`SchedulerMetrics.cs:1`). Nothing first-party.
 
-- **Concept introduced, the one-meter-per-feature instrument holder.** `[Rubric §13, Observability & Operability]` assesses whether a running system can be understood from outside: a background loop is invisible by construction (no request, no response code), so the only evidence that a schedule is healthy is telemetry. The three instruments here are chosen to answer the three operator questions: is it running, how long does it take, and is it on time. `[Rubric §31, Cost/FinOps]` shows up in the same design: the per-occurrence start and finish lines are logged at `Debug` rather than `Information` precisely because a busy schedule would otherwise double the runner's steady-state log volume (`ScheduledJobRunner.cs:780-787`), and the numbers an operator alerts on come from these metrics instead. A host exports them by registering the `MeterName` meter; the Aspire service defaults (`ConfigureOpenTelemetry`) already do (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:335`), and the doc records that the name is duplicated as a literal there because that package has no reference to Infrastructure (`SchedulerMetrics.cs:5-14`).
+- **Concept introduced, the one-meter-per-feature instrument holder.** `[Rubric §13, Observability & Operability]` assesses whether a running system can be understood from outside: a background loop is invisible by construction (no request, no response code), so the only evidence that a schedule is healthy is telemetry. The three instruments here are chosen to answer the three operator questions: is it running, how long does it take, and is it on time. `[Rubric §31, Cost/FinOps]` shows up in the same design: the per-occurrence start and finish lines are logged at `Debug` rather than `Information` precisely because a busy schedule would otherwise double the runner's steady-state log volume (`ScheduledJobRunner.cs:780-787`), and the numbers an operator alerts on come from these metrics instead. A host exports them by registering the `MeterName` meter; the Aspire service defaults (`ConfigureOpenTelemetry`) already do (the literal in `FrameworkMeterNames` at `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:64`, registered at `Extensions.Telemetry.cs:353`), and the doc records that the name is duplicated as a literal there because that package has no reference to Infrastructure (`SchedulerMetrics.cs:5-14`).
 
 - **Walkthrough**:
   - `MeterName = "MMCA.Common.Scheduler"` (`SchedulerMetrics.cs:19`) and the single static `Meter` built from it (`:21`). The class doc is explicit that one meter serves every scheduler instrument and that a second `Meter` with this name must never be created (`SchedulerMetrics.cs:11-14`), since duplicate meters are a classic source of double-counted telemetry. [`BrokerMetrics`](#brokermetrics) repeats the same shape for the broker transport.
   - `RunCounter` (`SchedulerMetrics.cs:28-31`), `scheduler.job.runs`, unit `runs`, tagged by `job` and `outcome`: the failure rate of a schedule is this counter split by outcome.
-  - `DurationHistogram` (`:39-42`), `scheduler.job.duration` in **seconds**, tagged by `job`, measured around the job's own `ExecuteAsync` only so it excludes claim and bookkeeping cost. The claim lease is renewed while a job runs, so a long duration alone does not cost the claim; the doc says to watch it against the job's schedule interval instead (`SchedulerMetrics.cs:33-38`).
+  - `DurationHistogram` (`:39-42`), `scheduler.job.duration` in **seconds**, tagged by `job`, timed from just before the lease renewal starts to after it stops (`ScheduledJobRunner.cs:516`, `:547`), so it excludes the claim and the outcome stamp but includes the job's scope creation and resolution and the renewal stop (`ScheduledJobRunner.cs:726-728`, `:537-538`). The claim lease is renewed while a job runs, so a long duration alone does not cost the claim; the doc says to watch it against the job's schedule interval instead (`SchedulerMetrics.cs:33-38`).
   - `LagHistogram` (`:51-54`), `scheduler.job.lag` in seconds, the interval between an occurrence becoming due and actually starting. It is floored at zero, and normal lag is about a second because the runner wakes at the earliest due occurrence; sustained lag means a long job held the cycle or cycles are failing (`SchedulerMetrics.cs:44-50`).
 
 - **Why it's built this way**: `internal static readonly` instruments created once at type initialization means the runner records without resolving anything from DI, and keeping the meter name a constant on the same type is what lets a test assert against it. `SchedulerMetricsTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Scheduling/SchedulerMetricsTests.cs:13`) pins the instrument surface.
@@ -5135,7 +5292,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Depends on**: `Microsoft.Extensions.Hosting.BackgroundService` as the base, `TimeProvider` and `ILogger` as its two primary-constructor parameters (`PeriodicBackgroundService.cs:31-33`), [`IDistributedLock`](group-05-cqrs-pipeline.md#idistributedlock) as the type of the optional `CycleLock` (`:55`), its private nested [`CycleTurn`](#cycleturn) for the hold on that lock (`:150`), and the `LoggerMessage` source generator for its four log methods (`:213-223`), which is what makes the class `partial`.
 
-- **Concept introduced, the template method with an injected clock.** `[Rubric §2, Design Patterns]` assesses whether a pattern is used where it carries its weight, and this is a textbook template method: the base owns the invariant algorithm (gate, delay, take the turn, run, catch, wait) and the subclass supplies only the variable parts through `Interval`, `IsEnabled`, `StartupDelay`, `CycleLock`, `CycleLockKey`, `LogCycleFailure`, and `ExecuteCycleAsync`. `[Rubric §29, Resilience and Business Continuity]` assesses whether a background component survives its own failures: the broad `catch` at `:126-131`, under a `CA1031` suppression whose justification reads "One failed cycle must not stop the background service for the life of the process" (`:126`), is the whole answer, because an unhandled exception inside `ExecuteAsync` silently ends a hosted service for the lifetime of the process, and a reconciliation sweep that stops running is a failure nobody notices until the data is wrong. The same section applies to the lock: an unreachable lock store runs the cycle anyway (fail open), which the class doc limits to idempotent work, "where a duplicate sweep costs time, never correctness" (`:24-26`). `[Rubric §13, Observability & Operability]` assesses whether an override can keep its own event id: `LogCycleFailure` is virtual (`:73-74`) precisely so a subclass can log its own message and event id (for a dashboard that keys on it) while still relying on the base loop to call it. `[Rubric §14, Testability]` assesses whether time-dependent code can be tested without waiting: `Task.Delay(..., timeProvider, ...)` (`:91`, `:135`) means a `FakeTimeProvider` advances the loop instantly, which is what `PeriodicBackgroundServiceTests` and its `FakeClockLoop` helper rely on (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Scheduling/PeriodicBackgroundServiceTests.cs`, `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Scheduling/FakeClockLoop.cs`).
+- **Concept introduced, the template method with an injected clock.** `[Rubric §2, Design Patterns]` assesses whether a pattern is used where it carries its weight, and this is a textbook template method: the base owns the invariant algorithm (gate, delay, take the turn, run, catch, wait) and the subclass supplies only the variable parts through `Interval`, `IsEnabled`, `StartupDelay`, `CycleLock`, `CycleLockKey`, `LogCycleFailure`, and `ExecuteCycleAsync`. `[Rubric §29, Resilience and Business Continuity]` assesses whether a background component survives its own failures: the broad `catch` at `:126-131`, under a `CA1031` suppression whose justification reads "One failed cycle must not stop the background service for the life of the process" (`:126`), is the whole answer: the failure is logged through `LogCycleFailure` (`:130`) and the loop goes on to wait out the interval and run again (`:133-140`), because a reconciliation sweep that stops running is a failure nobody notices until the data is wrong. The same section applies to the lock: an unreachable lock store runs the cycle anyway (fail open), which the class doc limits to idempotent work, "where a duplicate sweep costs time, never correctness" (`:24-26`). `[Rubric §13, Observability & Operability]` assesses whether an override can keep its own event id: `LogCycleFailure` is virtual (`:73-74`) precisely so a subclass can log its own message and event id (for a dashboard that keys on it) while still relying on the base loop to call it. `[Rubric §14, Testability]` assesses whether time-dependent code can be tested without waiting: `Task.Delay(..., timeProvider, ...)` (`:91`, `:135`) means a `FakeTimeProvider` advances the loop instantly, which is what `PeriodicBackgroundServiceTests` relies on through its own `AdvanceUntilAsync` and `AdvanceUntilCyclesAsync` helpers (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Scheduling/PeriodicBackgroundServiceTests.cs:160`, `:222`), and what the subclass tests rely on through the shared `FakeClockLoop` helper (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Scheduling/FakeClockLoop.cs:9`).
 
 - **Walkthrough**
   - `Interval` is abstract (`PeriodicBackgroundService.cs:36`): every subclass must state its own cadence, and nothing defaults it. It is also the lock's time-to-live when a `CycleLock` is set (`:166`).
@@ -5152,7 +5309,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Where it's used**: six framework sweeps derive from it: [PermissionGrantRefreshService](group-07-persistence-ef-core.md#permissiongrantrefreshservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/PermissionGrantRefreshService.cs:38`), [RefreshSessionCleanupService](group-07-persistence-ef-core.md#refreshsessioncleanupservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs:59`), [InternalCommandCleanupService](group-07-persistence-ef-core.md#internalcommandcleanupservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs:52`), [OutboxCleanupService](group-04-events-outbox.md#outboxcleanupservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:58`), [NotificationCleanupService](#notificationcleanupservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationCleanupService.cs:52`) and [PostgreSqlDeadLetterCleanupService](#postgresqldeadlettercleanupservice) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlDeadLetterCleanupService.cs:20`). All of them except `PermissionGrantRefreshService` override `CycleLock` (`RefreshSessionCleanupService.cs:72`, `InternalCommandCleanupService.cs:65`, `OutboxCleanupService.cs:85`, `NotificationCleanupService.cs:68`, `PostgreSqlDeadLetterCleanupService.cs:63`). [ScheduledJobRunner](#scheduledjobrunner) is the closest relative and deliberately is **not** a subclass: it derives `BackgroundService` directly and only names this class in a comment (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Scheduling/ScheduledJobRunner.cs`).
 
-- **Caveats / not-in-source**: cross-replica coordination exists only when a subclass returns a `CycleLock`; the default runs the sweep on every replica. The lock is taken with a time-to-live of one `Interval` and no wait (`:166`), and it fails open, so it reduces duplicate sweeps rather than forbidding them. The `CycleTurn` doc states the window plainly: every other replica that wakes inside that one `Interval` skips, and once the time-to-live lapses the turn may pass to another replica (`:144-149`), so a cycle that runs longer than its `Interval` can overlap another replica's. That is acceptable only because the guarded sweeps are idempotent. Contrast [ScheduledJobRunner](#scheduledjobrunner), which coordinates replicas with a database claim lease.
+- **Caveats / not-in-source**: cross-replica coordination exists only when a subclass returns a `CycleLock`; the default runs the sweep on every replica. The lock is taken with a time-to-live of one `Interval` and no wait (`PeriodicBackgroundService.cs:166`), and it fails open, so it reduces duplicate sweeps rather than forbidding them. The `CycleTurn` doc states the window plainly: every other replica that wakes inside that one `Interval` skips, and once the time-to-live lapses the turn may pass to another replica (`PeriodicBackgroundService.cs:144-149`), so a cycle that runs longer than its `Interval` can overlap another replica's. That is acceptable only because the guarded sweeps are idempotent. Contrast [ScheduledJobRunner](#scheduledjobrunner), which coordinates replicas with a database claim lease.
 
 ---
 
@@ -5160,16 +5317,16 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Hosting.Background` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Hosting/Background/PeriodicBackgroundService.cs:150` · Level 1 · class (private sealed, nested in PeriodicBackgroundService)
 
-- **What it is**: one replica's hold on a [`PeriodicBackgroundService`](#periodicbackgroundservice)'s `CycleLock`. It is released and re-taken at the start of each cycle, so the holder keeps the turn while it lives and the lock's time-to-live hands the turn over when it does not (`PeriodicBackgroundService.cs:144-149`).
+- **What it is**: one replica's hold on a [`PeriodicBackgroundService`](#periodicbackgroundservice)'s `CycleLock`. It is released and re-taken at the start of each cycle with a time-to-live of one `Interval`, so every other replica that wakes inside that window skips; once the time-to-live lapses the turn may pass to another replica, and a replica that dies hands it over within one interval (`PeriodicBackgroundService.cs:144-149`).
 
-- **Depends on**: its owning service, passed as the one primary-constructor parameter (`PeriodicBackgroundService.cs:150`), for `CycleLock`, `CycleLockKey`, `Interval` and the private `Logger` (`:156`, `:165`, `:210`); [`IDistributedLock`](group-05-cqrs-pipeline.md#idistributedlock)`.TryAcquireAsync` for the take; `IAsyncDisposable` as the held handle (`:151`); `Interlocked` for the release (`:192`).
+- **Depends on**: its owning service, passed as the one primary-constructor parameter (`PeriodicBackgroundService.cs:150`), for `CycleLock`, `CycleLockKey`, `Interval` and the private `Logger` (`:157`, `:166`, `:211`); [`IDistributedLock`](group-05-cqrs-pipeline.md#idistributedlock)`.TryAcquireAsync` for the take; `IAsyncDisposable` as the held handle (`:152`); `Interlocked` for the release (`:193`).
 
-- **Concept introduced, a turn that is kept, not re-won.** `[Rubric §29, Resilience and Business Continuity]` assesses whether coordination degrades safely. The holder releases its own hold immediately before re-taking it (`:161`), so on a healthy replica the next cycle normally finds the key free and keeps the turn; another replica that wakes inside the interval finds it held and skips. A replica that dies stops renewing, and the time-to-live of one `Interval` frees the key for the others. Both failure paths fail open: a lock store that throws runs the cycle anyway (`:172-178`), and a release that throws is only logged, because the lock expires on its own (`:201-206`). `[Rubric §13, Observability & Operability]`: a skip is a Debug line and an unreachable lock a Warning, both naming the concrete service (`:182`, `:176`, `:205`).
+- **Concept introduced, a turn that lapses, not one that is held.** `[Rubric §29, Resilience and Business Continuity]` assesses whether coordination degrades safely. The holder releases its own hold immediately before re-taking it (`:162`), so it never blocks on its own earlier hold; another replica that wakes inside the interval finds the key held and skips, and once the time-to-live lapses whichever replica asks first takes the turn. A replica that dies stops taking the key, and the time-to-live of one `Interval` frees it for the others. Both failure paths fail open: a lock store that throws runs the cycle anyway (`:173-179`), and a release that throws is only logged, because the lock expires on its own (`:202-207`). `[Rubric §13, Observability & Operability]`: a skip is a Debug line and an unreachable lock a Warning, both naming the concrete service (`:183`, `:177`, `:206`).
 
 - **Walkthrough**
   - `_held` (`PeriodicBackgroundService.cs:152`): the current hold, or null.
-  - `TryTakeAsync(stoppingToken)` (`:154-187`): with no `CycleLock` it returns `true` at once (`:156-159`), so the no-lock default costs nothing. Otherwise it releases any previous hold (`:161`) and calls `TryAcquireAsync(CycleLockKey, Interval, TimeSpan.Zero, stoppingToken)` (`:164-166`): a time-to-live of one interval and no wait. A shutdown cancellation propagates (`:168-171`); any other exception logs `LogCycleLockUnavailable` and returns `true` (`:172-178`). A null handle means another replica holds the turn: it logs `LogCycleSkipped` and returns `false` (`:180-184`).
-  - `ReleaseAsync()` (`:190-207`): swaps `_held` to null with `Interlocked.Exchange` and returns when there was nothing held (`:192-195`), so a double release is harmless; it disposes the handle and logs, never throws, on a failure (`:197-206`).
+  - `TryTakeAsync(stoppingToken)` (`:155-188`): with no `CycleLock` it returns `true` at once (`:157-160`), so the no-lock default costs nothing. Otherwise it releases any previous hold (`:162`) and calls `TryAcquireAsync(CycleLockKey, Interval, TimeSpan.Zero, stoppingToken)` (`:165-167`): a time-to-live of one interval and no wait. A shutdown cancellation propagates (`:169-172`); any other exception logs `LogCycleLockUnavailable` and returns `true` (`:173-179`). A null handle means another replica holds the turn: it logs `LogCycleSkipped` and returns `false` (`:181-185`).
+  - `ReleaseAsync()` (`:191-208`): swaps `_held` to null with `Interlocked.Exchange` and returns when there was nothing held (`:193-196`), so a double release is harmless; it disposes the handle and logs, never throws, on a failure (`:198-207`).
 
 - **Why it's built this way**: keeping the hold in a small object owned by `ExecuteAsync` lets the base release it in one `finally` on shutdown (`PeriodicBackgroundService.cs:98-107`), while the loop itself only asks one question per cycle, `TryTakeAsync` (`:116`).
 
@@ -5240,9 +5397,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Concept introduced: one setting that gates both the behavior and the schema.** Most feature flags
   gate behavior. `Enabled` also decides whether the `ScheduledJobs` table is mapped into the EF model
-  at all: [ScheduledJobModelContributor](#scheduledjobmodelcontributor), the model contributor only
-  `AddScheduledJobs` registers, admits the table in `AppliesTo` only when `Enabled` is true AND the
-  physical source is the default one (`ScheduledJobModelContributor.cs:25-27`), so a host that never
+  at all: [ScheduledJobModelContributor](#scheduledjobmodelcontributor), the model contributor
+  `AddScheduledJobs` registers at runtime (`DependencyInjection.Jobs.cs:52`), admits the table in
+  `AppliesTo` only when `Enabled` is true AND the physical source is the default one (`ScheduledJobModelContributor.cs:25-27`), so a host that never
   called `AddScheduledJobs` has no contributor and no table either. The consequence is the one worth
   learning: a host that leaves the flag false has no `ScheduledJobs` table in its model, so its
   migrations never see the table (`SchedulerSettings.cs:10-14`).
@@ -5255,17 +5412,20 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
   `[Rubric §29, Resilience and Business Continuity]` assesses safe behavior under replication.
   `LeaseSeconds` is what makes multiple replicas safe: a replica claims a job row for that many
-  seconds and other replicas skip claimed rows, so no occurrence runs twice; if the claiming replica
-  dies mid-execution, the row becomes claimable again once the lease expires
-  (`SchedulerSettings.cs:36-46`, applied at `ScheduledJobRunner.cs:470`). While a job runs, the
+  seconds and other replicas skip claimed rows, so only one replica holds an occurrence at a time; if
+  the claiming replica dies mid-execution or fails to stamp its outcome, the row becomes claimable
+  again once the lease expires and runs again, which makes delivery at-least-once
+  (`SchedulerSettings.cs:36-46`, applied at `ScheduledJobRunner.cs:470`; `ScheduledJobRunner.cs:20-21`,
+  `:601-603`). While a job runs, the
   holder renews its lease every half of this value (`ScheduledJobRunner.cs:676`, `:522-523`), so the
-  lease no longer has to outlast the longest job; the trade-off is that a shorter lease frees a dead
+  lease does not have to outlast the longest job; the trade-off is that a shorter lease frees a dead
   replica's row sooner at the cost of more writes and less time to retry a failed renewal before
   another replica can claim a job that is still running (`SchedulerSettings.cs:39-43`).
 
   `[Rubric §31, Cost and FinOps]` assesses idle-cost defaults. `PollingIntervalSeconds` is a BOUND on
   the smart wait, not a hot loop: the runner normally sleeps until the earliest due job and uses this
-  value only to cap that sleep (`SchedulerSettings.cs:27-34`, `ScheduledJobRunner.cs:132-135`). It is
+  value to cap that sleep, and as the whole wait when no job is registered or a cycle threw
+  (`SchedulerSettings.cs:27-34`, `ScheduledJobRunner.cs:132-135`, `:157-170`). It is
   not how a configuration-driven schedule change is picked up: the doc says such a change applies when
   the host restarts (`SchedulerSettings.cs:30-31`), because the runner reads these settings once at
   construction (`ScheduledJobRunner.cs:48`).
@@ -5281,8 +5441,8 @@ in-process graph with no gRPC clients, which is precisely the reversibility
     one `ScheduledJobs` table per host rather than one per source, and this only names the relational
     engine that table lives on; Cosmos DB is not a valid value (`:48-54`). The runner resolves it
     against `DataSourceKey.DefaultName` (`ScheduledJobRunner.cs:234-235`).
-  - `Jobs` (`:63`): a get-only `Dictionary<string, ScheduledJobOverrideSettings>` keyed by
-    [IScheduledJob](group-05-cqrs-pipeline.md#ischeduledjob)`.Name` and bound from
+  - `Jobs` (`SchedulerSettings.cs:63`): a get-only `Dictionary<string, ScheduledJobOverrideSettings>`
+    keyed by [IScheduledJob](group-05-cqrs-pipeline.md#ischeduledjob)`.Name` and bound from
     `Scheduler:Jobs:{Name}`. `ResolveCronExpression` takes the override only when the entry exists
     AND its `Cron` is non-blank, otherwise the job's compiled-in expression stands
     (`ScheduledJobRunner.cs:181-185`). A changed expression applies after a host restart (the runner
@@ -5332,11 +5492,13 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Concept introduced: the one request record in this family that could be shared.** Almost
   everything else in the shared Users use cases keeps its command record app-side, because ADC and
-  Store disagree on the pipeline markers those records carry: both `DeleteUserCommand` records, for
-  instance, implement `ICacheInvalidating` with a `CachePrefix` built from *their own* `User` type
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:13`,
-  `:17`;
-  `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:17`,
+  Store disagree on the pipeline markers those records carry: the ADC `DeleteUserCommand` record, for
+  instance, implements `ITransactional` and `IUserOwnedRequest` and carries its own
+  `[AuthorizationNotRequired]` justification
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:18`,
+  `:19-22`), while the Store record implements `ICacheInvalidating` with a `CachePrefix` built from
+  *its own* `User` type
+  (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:17`,
   `:20`), which is a value no shared record could produce. This query carries **no** markers at all:
   it is not [`ICacheInvalidating`](group-05-cqrs-pipeline.md#icacheinvalidating), not
   `IQueryCacheable`, not
@@ -5353,20 +5515,26 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   `[Rubric §6: CQRS & Event-Driven]` assesses the separation of reads from writes. This is the read
   half of the culture/theme pair; its write counterpart is the app-side `ChangePreferencesCommand`
   handled by [`ChangePreferencesHandlerBase<TUser, TCommand>`](#changepreferenceshandlerbasetuser-tcommand).
-  Because it is a query, it flows through the shorter query pipeline (FeatureGate, Logging, Caching,
-  handler) with no Validating and no Transactional decorator, per
+  Because it is a query, it flows through the shorter query pipeline (FeatureGate, Authorization,
+  Logging, Caching when the host opts in, Validating, Timeout, handler) with no ViewAs and no
+  Transactional decorator
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:187-192`), plus an
+  opt-in outermost Profiling layer when the host calls `AddApplicationProfiling`
+  (`DependencyInjection.cs:241-244`), per
   [ADR-014](https://ivanball.github.io/docs/adr/014-cqrs-decorator-pipeline.html).
 
 - **Walkthrough**: one positional parameter.
   - `UserId` (`GetUserPreferencesQuery.cs:5`): the account to read. Implementing
-    [`IUserScopedRequest`](#iuserscopedrequest) is satisfied by the record's generated property, so
-    the shared handler base can read the target through the interface without knowing the record type
-    (`IUserScopedRequest.cs:11`).
+    [`IUserScopedRequest`](#iuserscopedrequest) is satisfied by the record's generated property
+    (`IUserScopedRequest.cs:11`). The handler base is closed over the concrete record and reads
+    `query.UserId` from it directly (`GetUserPreferencesHandlerBase.cs:20`, `:38`); the framework
+    reads the target through the interface when it scopes a cached query's key to the caller
+    (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/UserCacheKey.cs:38-41`).
 
 - **Why it's built this way**: the query and its
-  [`UserPreferencesResponse`](group-08-auth.md#userpreferencesresponse) reply were byte-identical in
-  both app Identity modules, so the handler base could be made generic in the `User` aggregate alone
-  rather than also in the query type (`GetUserPreferencesHandlerBase.cs:10-13`). Preferences
+  [`UserPreferencesResponse`](group-08-auth.md#userpreferencesresponse) reply are shared types, so
+  the handler base is generic in the `User` aggregate alone rather than also in the query type
+  (`GetUserPreferencesHandlerBase.cs:10-13`). Preferences
   themselves are the persistence side of
   [ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html) (culture) and
   [ADR-028](https://ivanball.github.io/docs/adr/028-dark-theme-mode.html) (theme).
@@ -5377,7 +5545,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   [`GetUserPreferencesHandlerBase<TUser>`](#getuserpreferenceshandlerbasetuser)
   (`GetUserPreferencesHandlerBase.cs:31-33`). Both apps' `AuthController` take the closed handler
   interface as a constructor dependency
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/AuthController.cs:36`,
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/AuthController.cs:39`,
   `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.API/Controllers/AuthController.cs:32`), and
   both architecture suites use it as the *query* specimen when asserting decorator ordering
   (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/DecoratorPipelineOrderTests.cs:33`,
@@ -5389,21 +5557,21 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Notifications` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:252` · Level 2 · class (private sealed, nested in NotificationHub)
 
-- **What it is**: one SignalR connection's channel memberships and channel-join budget inside [`NotificationHub`](group-10-notifications.md#notificationhub). It is locked, because a host may allow a client parallel hub invocations (`NotificationHub.cs:248-251`), and it lives in the connection's `Context.Items` bag, so it ends with the connection (`:32`, `:196-206`).
+- **What it is**: one SignalR connection's channel memberships and channel-join budget inside [`NotificationHub`](group-10-notifications.md#notificationhub). It is locked, because a host may allow a client parallel hub invocations (`NotificationHub.cs:248-251`), and it lives in the connection's `Context.Items` bag, so it ends with the connection (`:32`, `:199-210`).
 
-- **Depends on**: [`PushNotificationSettings`](#pushnotificationsettings) for `ChannelJoinsPerMinute` and `ChannelJoinBurst` (`NotificationHub.cs:262`, `:265`, `:273`); `System.Threading.Lock` as the gate and an ordinal `HashSet<string>` of joined channel keys (`:250-251`).
+- **Depends on**: [`PushNotificationSettings`](#pushnotificationsettings) for `ChannelJoinsPerMinute` and `ChannelJoinBurst` (`NotificationHub.cs:262`, `:269`, `:277`); `System.Threading.Lock` as the gate and an ordinal `HashSet<string>` of joined channel keys (`:254-255`).
 
 - **Concept introduced, bounding a connection on two axes.** `[Rubric §11, Security]` assesses whether an authenticated caller can exhaust a shared resource. The hub's remarks name the two bounds, `MaxChannelsPerConnection` and `ChannelJoinsPerMinute` with `ChannelJoinBurst`, and state why the join budget is spent before any other check: a refused join then costs the same as an accepted one, so a loop of refused joins cannot drive the entitlement check without bound (`NotificationHub.cs:27-33`). `[Rubric §12, Performance & Scalability]`: the budget is a token bucket refilled lazily on each call, so there is no timer per connection.
 
 - **Walkthrough**
   - State (`NotificationHub.cs:254-257`): the `_gate` lock, the `_joined` set, `_tokens` starting at `-1` (meaning "not yet filled") and `_refilledAt`.
-  - `TrySpendJoin(settings, now)` (`:256-285`): always succeeds when `ChannelJoinsPerMinute <= 0`, the limit being off (`:258-261`). Under the lock the first call fills the bucket to `ChannelJoinBurst` (`:266-269`); later calls add the elapsed minutes times the per-minute rate, capped at the burst (`:272-273`). It stamps `_refilledAt` (`:276`), refuses below one token (`:277-280`), and otherwise spends one (`:282-283`).
-  - `TryReserve(channelKey, cap, out reserved)` (`:291-309`): a channel already joined succeeds with `reserved = false`, so a failed re-join does not give back a slot it did not take (`:287-290`, `:296-299`); a positive `cap` that is already reached refuses (`:301-304`); otherwise it adds the key and reports `reserved = true` (`:306-307`).
-  - `Release(channelKey)` (`:312-318`): removes the key under the lock.
+  - `TrySpendJoin(settings, now)` (`:260-289`): always succeeds when `ChannelJoinsPerMinute <= 0`, the limit being off (`:262-265`). Under the lock the first call fills the bucket to `ChannelJoinBurst` (`:267-273`); later calls add the elapsed minutes times the per-minute rate, capped at the burst (`:276-277`). It stamps `_refilledAt` (`:280`), refuses below one token (`:281-284`), and otherwise spends one (`:286-287`).
+  - `TryReserve(channelKey, cap, out reserved)` (`:295-313`): a channel already joined succeeds with `reserved = false`, so a failed re-join does not give back a slot it did not take (`:291-294`, `:300-303`); a positive `cap` that is already reached refuses (`:305-308`); otherwise it adds the key and reports `reserved = true` (`:310-311`).
+  - `Release(channelKey)` (`:316-322`): removes the key under the lock.
 
-- **Why it's built this way**: `JoinChannelAsync` spends the budget first (`NotificationHub.cs:152-156`), validates the key shape (`:154`), then reserves the slot **before** the entitlement check so two concurrent joins on one connection cannot both take the last slot (`:156-161`), and gives the slot back only when this call reserved it and the join did not complete (`:173-177`). Keeping that state per connection, behind one lock, is what makes the reserve-then-check order safe.
+- **Why it's built this way**: `JoinChannelAsync` spends the budget first (`NotificationHub.cs:152-156`), validates the key shape (`:158`), then reserves the slot **before** the entitlement check so two concurrent joins on one connection cannot both take the last slot (`:160-165`), and gives the slot back only when this call reserved it and the join did not complete (`:177-181`). Keeping that state per connection, behind one lock, is what makes the reserve-then-check order safe.
 
-- **Where it's used**: only inside `NotificationHub`: `ChannelsOfConnection()` creates it on a connection's first join or leave and stores it under the `mmca.hub.channels` item key (`NotificationHub.cs:57`, `:196-206`); `JoinChannelAsync` spends, reserves and releases (`:145-177`); `LeaveChannelAsync` releases after removing the group membership (`:192`).
+- **Where it's used**: only inside `NotificationHub`: `ChannelsOfConnection()` creates it on a connection's first join or leave and stores it under the `mmca.hub.channels` item key (`NotificationHub.cs:57`, `:199-210`); `JoinChannelAsync` spends, reserves and releases (`:146-182`); `LeaveChannelAsync` releases after removing the group membership (`:196`).
 
 - **Caveats / not-in-source**: the budget and the cap are per connection, so a user with several connections gets one budget each; the per-user connection cap is a separate static count in the hub (`NotificationHub.cs:64-73`). The default values of the three settings live on `PushNotificationSettings`, not here.
 
@@ -5413,8 +5581,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Application · `MMCA.Common.Application.Users.UseCases.GetPreferences` · `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/GetPreferences/GetUserPreferencesHandlerBase.cs:19` · Level 8 · class (abstract)
 
-- **What it is**: the shared preference-read workflow, and the only query handler among the Users
-  bases. Load the account through the read repository and project its two preference fields into a
+- **What it is**: the shared preference-read workflow, and one of the two query handlers among the
+  Users bases (the other is `ExportUserDataHandlerBase<TUser, TQuery>`,
+  `ExportUserDataHandlerBase.cs:63-68`). Load the account through the read repository and project its two preference fields into a
   [`UserPreferencesResponse`](group-08-auth.md#userpreferencesresponse)
   (`GetUserPreferencesHandlerBase.cs:19`, `:31-43`).
 
@@ -5440,20 +5609,23 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   `SaveChangesAsync`. The class remarks state that the read repository is the correct choice for a
   query handler, which never saves (`:14-17`).
 
-  `[Rubric §12: Performance & Scalability]` assesses avoidable work. The read repository is the
-  no-tracking path, so this query does not materialize an EF change-tracker entry for a preference
-  lookup; the class remarks state it plainly: the read is no-tracking (`:15-16`). Note the related trap the workspace has hit elsewhere: a no-tracking source
-  poisons a whole composed query, which is precisely why mutation handlers such as
-  [`ChangePreferencesHandlerBase<TUser, TCommand>`](#changepreferenceshandlerbasetuser-tcommand) keep
-  using `GetRepository` instead.
+  `[Rubric §12: Performance & Scalability]` assesses avoidable work. The class remarks call the read
+  no-tracking (`:15-16`), but the single-argument `GetByIdAsync` this handler calls reads the
+  tracked `Table`, because `EFRepository` inherits that member and write handlers load, mutate and
+  save through it
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFReadRepository.cs:405-418`),
+  so this preference lookup does create a change-tracker entry, discarded with the request scope.
+  Mutation handlers such as
+  [`ChangePreferencesHandlerBase<TUser, TCommand>`](#changepreferenceshandlerbasetuser-tcommand) use
+  `GetRepository` instead (`ChangePreferencesHandlerBase.cs:56`), because they save.
 
   `[Rubric §15: Best Practices & Code Quality]` assesses consistency of error shape. The not-found
   path produces the identical `Error.NotFound.WithSource(HandlerName).WithTarget(typeof(TUser).Name)`
-  construction the command bases use (`:40-41`), so every account use case reports a missing user the
+  construction the command bases use (`GetUserPreferencesHandlerBase.cs:40-41`), so every account use case reports a missing user the
   same way.
 
 - **Walkthrough**: one protected member and one method.
-  - Primary constructor (`:19`): `unitOfWork` only.
+  - Primary constructor (`GetUserPreferencesHandlerBase.cs:19`): `unitOfWork` only.
   - `HandlerName` (`:28`): the same `GetType().Name` default, so an app subclass named
     `GetUserPreferencesHandler` reports that name as the error `source` (`:23-27`).
   - `HandleAsync(GetUserPreferencesQuery, CancellationToken)` (`:31-43`): null-guards the query
@@ -5463,7 +5635,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
     (`:42`). A ternary, not a branch chain: the whole method is a load and a projection.
 
 - **Why it's built this way**: the query and the response are shared types, so the only decision the
-  base has to make is which repository is correct for a read, and it uses the no-tracking one
+  base has to make is which repository is correct for a read, and it uses the read repository
   (`:10-17`).
   Preferences are read at login to reapply a returning user's culture and theme across devices
   ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html),
@@ -5476,7 +5648,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   Consumed through the closed
   `IQueryHandler<GetUserPreferencesQuery, Result<UserPreferencesResponse>>` interface by
   [`UserAccountAuthControllerBase<TChangePasswordCommand, TChangePreferencesCommand>`](group-12-api-hosting-mapping.md#useraccountauthcontrollerbasetchangepasswordcommand-tchangepreferencescommand)
-  (`UserAccountAuthControllerBase.cs:44`, `:58`, `:150-151`). Pinned by
+  (`UserAccountAuthControllerBase.cs:44`, `:56`, `:148-149`). Pinned by
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/GetUserPreferencesHandlerBaseTests.cs:14`
   through a test subclass (`:87`), and by each app's own handler tests.
 
@@ -5511,7 +5683,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   the table lives in exactly one database, unlike the outbox, which exists once per physical source
   (`:14-16`). `[Rubric §15, Best Practices & Code Quality]` assesses whether adopting a framework
   feature is additive. The same `AppliesTo` also reads `settings.Value.Enabled` (`:26`), so a host
-  that never opted in keeps a model byte-identical to what it was before the scheduler shipped, and its
+  that never opted in keeps the table out of its model, and its
   migrations never see the table (`:12-14`).
 
 - **Walkthrough**:
@@ -5538,7 +5710,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   `TryAddEnumerable(ServiceDescriptor.Singleton<IModelContributor, ScheduledJobModelContributor>())`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:52`, comment
   `:50-51`), beside its sibling
-  [`AuditTrailModelContributor`](group-07-persistence-ef-core.md#audittrailmodelcontributor) (`:125`).
+  [`AuditTrailModelContributor`](group-07-persistence-ef-core.md#audittrailmodelcontributor) (`:126`).
   [`DesignTimeDbContextHelper`](group-07-persistence-ef-core.md#designtimedbcontexthelper) adds it
   when the design-time options enable the scheduler
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:192`).
@@ -5611,10 +5783,11 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   handling and the replica guard in one shared base, leaving this class only the sweep and the choice
   to opt into the lock.
 
-- **Where it's used**: registered by `AddNotificationInfrastructure` with `AddHostedService` only
-  when `Notifications:RetentionEnabled` is set
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:45-47`,
-  comment `:43-44`). Pinned by `NotificationCleanupServiceTests`
+- **Where it's used**: registered by `AddNotificationInfrastructure` with `AddHostedService` unless
+  `Notifications:RetentionEnabled` is false, and the setting defaults to true
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Notifications/NotificationSettings.cs:29`;
+  `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:45-47`,
+  comment `:42-44`). Pinned by `NotificationCleanupServiceTests`
   (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Notifications/NotificationCleanupServiceTests.cs:26`),
   which drive `PurgeAsync` and `RetireAsync` directly.
 
@@ -5653,7 +5826,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Where it's used**: registered by `AddScheduledJobs` through `TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ScheduledJobRunner>())` (`MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:47-48`), deliberately not a plain `Add`, which appends a descriptor per call so two modules calling it would run two runners racing for the same rows (`DependencyInjection.Jobs.cs:44-46`). The framework's own scheduled job is [`AuditTrailCleanupJob`](group-07-persistence-ef-core.md#audittrailcleanupjob), registered by `AddAuditTrail` (`DependencyInjection.Jobs.cs:133`). `ScheduledJobRunnerTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Scheduling/ScheduledJobRunnerTests.cs:21`) drives whole cycles through the internal entry point via a shared `SchedulerTestHarness` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Scheduling/SchedulerTestHarness.cs`), `ScheduledJobRunnerStampRetryTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Scheduling/ScheduledJobRunnerStampRetryTests.cs:18`) covers the stamp retry, `ScheduledJobRunnerLeaseRenewalTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Scheduling/ScheduledJobRunnerLeaseRenewalTests.cs:19`) covers the lease renewal, and `SchedulerModelGateTests` (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Scheduling/SchedulerModelGateTests.cs:27`) pins the model gate.
 
-- **Caveats / not-in-source**: which hosts actually call `AddScheduledJobs` and set `Scheduler:Enabled` lives in the downstream apps, not in this repository, so the set of deployments running a schedule today is Not determinable from source here.
+- **Caveats / not-in-source**: which hosts call `AddScheduledJobs` and set `Scheduler:Enabled` is decided in the downstream apps. In ADC the Conference, Engagement and Identity service hosts call it (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:274`, `MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/Program.cs:125`, `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:199`) and each sets `Scheduler:Enabled` to true in its own `appsettings.json` (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/appsettings.json:79-80`, `MMCA.ADC/Source/Services/MMCA.ADC.Engagement.Service/appsettings.json:102-103`, `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:66-67`); the Notification service host does not call it. The ADC production Bicep sets no `Scheduler__Enabled`; for the scheduler it sets only `Scheduler__PollingIntervalSeconds` to 300 on the identity, conference and engagement apps (`MMCA.ADC/infra/main.bicep:2756`, `:3051`, `:3209`). An out-of-band override outside the Bicep is Not determinable from source.
 
 ---
 
@@ -5666,7 +5839,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Concept introduced, a typed consumer behind a non-generic door.** `[Rubric §10, Messaging & Integration Architecture]` assesses whether the consume path is independent of the transport. The pipeline only learns the event's CLR type at run time (from the event-name header), so it cannot call a generic `ConsumeAsync<TEvent>` directly. Both consumers implement this interface **explicitly** and forward to their own typed method with one cast, so the typed API stays the public face and the pipeline resolves the consumer once per attempt as `(IBrokerMessageConsumer)scope.ServiceProvider.GetRequiredService(consumerType)` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:300`).
 - **Walkthrough**
   - `ConsumeAsync(integrationEvent, headers, cancellationToken)` (`IBrokerMessageConsumer.cs:19`): the task completes when every handler has run and faults when one failed (`:18`); that fault is what drives the pipeline's retry.
-- **Where it's used**: implemented by [`IntegrationEventConsumer<TEvent>`](group-04-events-outbox.md#integrationeventconsumertevent) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/IntegrationEventConsumer.cs:44`, explicit forward at `:138`) and [`UpcastingIntegrationEventConsumer<TEvent>`](#upcastingintegrationeventconsumertevent) (`UpcastingIntegrationEventConsumer.cs:34`, explicit forward at `:140-144`); called by [`BrokerReceivePipeline`](#brokerreceivepipeline).
+- **Where it's used**: implemented by [`IntegrationEventConsumer<TEvent>`](group-04-events-outbox.md#integrationeventconsumertevent) (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/IntegrationEventConsumer.cs:44`, explicit forward at `:102-106`) and [`UpcastingIntegrationEventConsumer<TEvent>`](#upcastingintegrationeventconsumertevent) (`UpcastingIntegrationEventConsumer.cs:34`, explicit forward at `:110-114`); called by [`BrokerReceivePipeline`](#brokerreceivepipeline).
 
 ---
 
@@ -5680,7 +5853,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Walkthrough**
   - `StartAsync` (`EventUpcasterStartupValidator.cs:23-30`) discards the result of `upcasters.ResolveTerminalType(typeof(IIntegrationEvent))` (`:27`) and returns a completed task. The comment at `:25-26` explains why the call exists at all: the real work happened in the injected registry's constructor, and reading one member is what makes the dependency impossible to elide.
   - `StopAsync` (`EventUpcasterStartupValidator.cs:33`) is a completed task. There is nothing to unwind.
-- **Why it's built this way**: the registration is the other half of the design, and its comment is explicit (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:264-269`): `TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, EventUpcasterStartupValidator>())`, **not** `AddHostedService`, because two modules calling `AddInfrastructure` must not run the same validation twice. `TryAddEnumerable` de-duplicates on the implementation type, which `AddHostedService` does not. The class doc adds the cost note (`EventUpcasterStartupValidator.cs:13-17`): a host with no upcasters resolves an empty registry, and the whole mechanism costs one no-op call at start ([ADR-090](https://ivanball.github.io/docs/adr/090-event-upcaster-registration.html)).
+- **Why it's built this way**: the registration is the other half of the design, and its comment is explicit (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:264-269`): `TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, EventUpcasterStartupValidator>())` (the registration `AddHostedService` also performs), because two modules calling `AddInfrastructure` must not run the same validation twice. `TryAddEnumerable` de-duplicates on the implementation type. The class doc adds the cost note (`EventUpcasterStartupValidator.cs:13-17`): a host with no upcasters resolves an empty registry, and the whole mechanism costs one no-op call at start ([ADR-090](https://ivanball.github.io/docs/adr/090-event-upcaster-registration.html)).
 - **Where it's used**: registered once inside `AddInfrastructure` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:268-269`), so every host that calls it gets the check. Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Consumers/EventUpcasterStartupValidatorTests.cs`.
 
 ---
@@ -5707,11 +5880,11 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Application · `MMCA.Common.Application.Users.UseCases.DeleteUser` · `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserPushInstallationsInternalCommand.cs:20` · Level 4 · record (public sealed)
 
-- **What it is**: the durable instruction to delete every native-push installation an erased account owns, so a device still signed in elsewhere stops receiving pushes addressed to it (`DeleteUserPushInstallationsInternalCommand.cs:6-9`). Its whole payload is `UserId` (`:18`).
-- **Depends on**: [`IInternalCommand`](#iinternalcommand) as its contract and [`InternalCommandNameAttribute`](#internalcommandnameattribute), which pins the stable queue name `"MMCA.Users.DeletePushInstallations.v1"` (`DeleteUserPushInstallationsInternalCommand.cs:18`); the `UserIdentifierType` alias.
+- **What it is**: the durable instruction to delete every native-push installation an erased account owns, so a device still signed in elsewhere stops receiving pushes addressed to it (`DeleteUserPushInstallationsInternalCommand.cs:6-9`). Its whole payload is `UserId` (`:20`).
+- **Depends on**: [`IInternalCommand`](#iinternalcommand) as its contract and [`InternalCommandNameAttribute`](#internalcommandnameattribute), which pins the stable queue name `"MMCA.Users.DeletePushInstallations.v1"` (`DeleteUserPushInstallationsInternalCommand.cs:18`); `[AuthorizationNotRequired(...)]`, whose reason is that the command is scheduled only inside an account erasure, which its own command authorizes, and the cleanup must run even when the erased user was the caller (`:19`); the `UserIdentifierType` alias.
 - **Concept**: the internal command introduced at [`IInternalCommand`](#iinternalcommand) ([ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html)), used here for the part of an erasure that lives outside the database. `[Rubric §30, Compliance, Privacy & Data Governance]` assesses whether erasure reaches every copy of personal data. A push installation is held by the push provider ([ADR-044](https://ivanball.github.io/docs/adr/044-native-push-delivery.html)), outside the unit of work, so it cannot be anonymized in the same save; scheduling this command inside the erasure's unit of work makes the instruction commit with the anonymized account or roll back with it, and the processor retries it until the provider answers (`DeleteUserPushInstallationsInternalCommand.cs:10-15`).
-- **Walkthrough**: a positional record with one property; the remarks note that the user id alone round-trips through JSON, as the queue requires (`:14`).
-- **Where it's used**: scheduled by [`DeleteUserHandlerBase<TUser, TCommand>`](#deleteuserhandlerbasetuser-tcommand) when the subclass forwards an [`IInternalCommandScheduler`](#iinternalcommandscheduler) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:195-204`); run by [`DeleteUserPushInstallationsInternalCommandHandler`](#deleteuserpushinstallationsinternalcommandhandler).
+- **Walkthrough**: a positional record with one property; the remarks note that the user id alone round-trips through JSON, as the queue requires (`:15`).
+- **Where it's used**: scheduled by [`DeleteUserHandlerBase<TUser, TCommand>`](#deleteuserhandlerbasetuser-tcommand) on every erasure, through its required [`IInternalCommandScheduler`](#iinternalcommandscheduler) (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:191-197`); run by [`DeleteUserPushInstallationsInternalCommandHandler`](#deleteuserpushinstallationsinternalcommandhandler).
 
 ---
 
@@ -5721,13 +5894,13 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **What it is**: the localization helper behind the default account emails (forgot-password, email-confirmation and sign-in link, `UserEmailResources.cs:9`). It looks up subject and body text from a `.resx` set by key, formats the one/other plural form of the code- or link-lifetime sentence, and can run the composition of an email under the recipient's stored culture (`UserEmailResources.cs:15`, `:29`, `:50-52`, `:64-65`).
 - **Depends on**: `System.Resources.ResourceManager` bound to the class's own resource set (`:17`), `IUserPreferences.PreferredCulture` to read the recipient's stored language, and `SupportedCultures.ResolveClosest` to map it to the nearest supported culture (`:34`).
-- **Concept introduced, the email is written in the recipient's language, not the requester's.** Text that leaves the request (an email sent to someone else's address) should honor that person's locale. `InRecipientCulture<T>(recipient, compose)` (`UserEmailResources.cs:29-44`) saves `CultureInfo.CurrentUICulture`, switches it to the recipient's resolved preference when `recipient` is an `IUserPreferences` with a non-blank `PreferredCulture`, runs `compose`, and restores the previous culture in a `finally`. Without a stored preference the request's culture stays in force. Because it sets the current UI culture, both the default `.resx` text and any app override that reads the current UI culture speak the recipient's language.
+- **Concept introduced, the email is written in the recipient's language, not the requester's.** Text that leaves the request (an email sent to someone else's address) should honor that person's locale. `InRecipientCulture<T>(recipient, compose)` (`UserEmailResources.cs:29-45`) saves `CultureInfo.CurrentUICulture`, switches it to the recipient's resolved preference when `recipient` is an `IUserPreferences` with a non-blank `PreferredCulture`, runs `compose`, and restores the previous culture in a `finally`. Without a stored preference the culture already in force stays. Because it sets the current UI culture, both the default `.resx` text and any app override that reads the current UI culture speak the recipient's language.
 - **Walkthrough**
-  - `InRecipientCulture<T>(object recipient, Func<T> compose)` (`:29-44`): the culture scope described above.
+  - `InRecipientCulture<T>(object recipient, Func<T> compose)` (`:29-45`): the culture scope described above.
   - `Get(key)` (`:50-52`): `ResourceManager.GetString` in the current UI culture, falling back to the neutral English text when a translation is missing, and throwing `InvalidOperationException` naming the key when the key itself is absent.
   - `Plural(key, count, params args)` (`:64-65`): picks `{key}.One` when `count == 1` and `{key}.Other` otherwise, then formats with the invariant culture. It applies the same one/other split `StringLocalizerPluralExtensions` applies to the UI resources ([ADR-027](https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html)).
 - **Why it's built this way**: the account email handlers are framework base classes, so their default copy has to be translatable without each app shipping its own resources; keeping the helper `internal static` keeps the key vocabulary private to the three handler bases while apps override `ComposeSubject` and the body builders when they want their own text.
-- **Where it's used**: `ForgotPasswordHandlerBase` (`ForgotPasswordHandlerBase.cs:133-135`, `:148`, `:163-168`; see [ADR-091](https://ivanball.github.io/docs/adr/091-cache-backed-password-reset.html)), `SendEmailConfirmationHandlerBase` (`SendEmailConfirmationHandlerBase.cs:143-145`, `:168`, `:183-188`) and `SendSignInLinkHandlerBase` (`SendSignInLinkHandlerBase.cs:143`, `:172`, `:183-186`), all three under `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases`.
+- **Where it's used**: `ForgotPasswordHandlerBase` (`ForgotPasswordHandlerBase.cs:133-135`, `:148`, `:163-168`; see [ADR-091](https://ivanball.github.io/docs/adr/091-cache-backed-password-reset.html)), `SendEmailConfirmationHandlerBase` (`SendEmailConfirmationHandlerBase.cs:143-145`, `:168`, `:183-188`) and `SendSignInLinkHandlerBase` (`SendSignInLinkHandlerBase.cs:143`, `:173`, `:184-187`), all three under `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases`.
 - **Caveats / not-in-source**: the `.resx` key list and the set of supported cultures are not read here; whether every key has a translation in every supported culture is not determinable from this source.
 
 ---
@@ -5736,14 +5909,14 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Application · `MMCA.Common.Application.Users.UseCases.DeleteUser` · `MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserPushInstallationsInternalCommandHandler.cs:21` · Level 5 · class (internal sealed partial)
 
-- **What it is**: the handler that runs [`DeleteUserPushInstallationsInternalCommand`](#deleteuserpushinstallationsinternalcommand) by deleting the erased account's installations through the host's [`IPushDeviceRegistrar`](group-07-persistence-ef-core.md#ipushdeviceregistrar) (`DeleteUserPushInstallationsInternalCommandHandler.cs:7-10`).
+- **What it is**: the handler that runs [`DeleteUserPushInstallationsInternalCommand`](#deleteuserpushinstallationsinternalcommand) by deleting the erased account's installations through the host's [`IPushDeviceRegistrar`](group-07-persistence-ef-core.md#ipushdeviceregistrar) (`DeleteUserPushInstallationsInternalCommandHandler.cs:8-11`).
 - **Depends on**: [`IPushDeviceRegistrar`](group-07-persistence-ef-core.md#ipushdeviceregistrar) and `ILogger<T>` as primary-constructor parameters (`:21-23`); implements [`ICommandHandler<in TCommand, TResult>`](group-05-cqrs-pipeline.md#icommandhandlerin-tcommand-tresult) over [`Result`](group-01-result-error-handling.md#result) (`:24`).
 - **Concept**: at-least-once execution demands idempotency. The remarks spell out the contract (`DeleteUserPushInstallationsInternalCommandHandler.cs:12-17`): installations already deleted are simply no longer found, so a rerun is harmless; a failure is returned unchanged so the row stays on the processor's backoff, because a push provider outage is exactly what the durable queue exists to survive.
 - **Walkthrough**
   - `HandleAsync(command, cancellationToken)` (`:27-42`): guards the command (`:29`), calls `registrar.DeleteAllForUserAsync(command.UserId, ...)` (`:31`), logs one line per outcome (`:32-39`), and returns the registrar's result as-is (`:41`).
   - `LogInstallationsDeleted` at Information and `LogInstallationsDeleteFailed` at Warning (`:44-48`), source-generated `[LoggerMessage]` methods (hence `partial`), each carrying the user id only.
 - **Where it's used**: registered by `AddApplication()` with `TryAddScoped` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:77`), so a host needs no registration of its own; the internal-command processor resolves it like any other command handler, so the decorator pipeline applies. Covered by `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/UseCases/DeleteUser/DeleteUserPushInstallationsInternalCommandHandlerTests.cs`.
-- **Caveats / not-in-source**: the command runs on the host that wrote the row. On a host with no push adapter the registrar is the inert [`NullPushDeviceRegistrar`](#nullpushdeviceregistrar) and the command completes having deleted nothing (`:15-17`), so the host that schedules it must be the one that registers the adapter.
+- **Caveats / not-in-source**: the command runs on the host that wrote the row. On a host with no push adapter the registrar is the inert [`NullPushDeviceRegistrar`](#nullpushdeviceregistrar) and the command completes having deleted nothing (`DeleteUserPushInstallationsInternalCommandHandler.cs:15-17`), so the host that schedules it must be the one that registers the adapter.
 
 ---
 
@@ -5756,7 +5929,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   anonymize the account's refresh-session rows, blank its email on the support access log, schedule
   the deletion of its native-push installations, save, write the shared soft-deleted marker that
   revokes the account's already-issued access tokens, then drain a post-save queue
-  (`DeleteUserHandlerBase.cs:14-26`, `:117-222`). It exposes one abstract member and one virtual hook.
+  (`DeleteUserHandlerBase.cs:14-26`, `:117-222`). It exposes one abstract member, one virtual hook and an overridable `HandlerName` (`:114`).
 
 - **Depends on**: six required parameters and one optional one (`:95-102`):
   [`IUnitOfWork`](group-07-persistence-ef-core.md#iunitofwork), an
@@ -5793,7 +5966,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   where that policy becomes a sequence
   ([ADR-005](https://ivanball.github.io/docs/adr/005-soft-delete-vs-erasure.html)).
 
-  **Concept introduced: interface dispatch as a correctness device.** The comment at `:147-149`
+  **Concept introduced: interface dispatch as a correctness device.** The comment at `DeleteUserHandlerBase.cs:147-149`
   states the rule briefly: the base calls `Delete()` through an `IErasableUser` local
   (`:150-151`), so interface dispatch runs the `Delete()` the app type maps onto `IErasableUser`, and
   a `User` that forgets the interface fails the `TUser` constraint at compile time. The reason it
@@ -5802,11 +5975,11 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   members of its **class** constraint, so a bare `user.Delete()` here would bind to
   [`AuditableBaseEntity<TIdentifierType>`](group-02-domain-building-blocks.md#auditablebaseentitytidentifiertype)`.Delete()`
   and silently skip the app's version. The interface's own remarks record the same reasoning from the
-  contract side (`IErasableUser.cs:13-23`), including the deliberate choice not to implement it on the
+  contract side (`IErasableUser.cs:11-21`), including the deliberate choice not to implement it on the
   base entity (`IErasableUser.cs:18-19`).
 
   **Concept introduced: the post-save queue.** `OnAfterSoftDeleteAsync` receives an
-  `ICollection<Func<CancellationToken, Task>> afterCommit` (`:248-253`). Work that must not happen
+  `ICollection<Func<CancellationToken, Task>> afterCommit` (`DeleteUserHandlerBase.cs:248-253`). Work that must not happen
   unless the erasure is actually saved (deleting a blob, notifying another system) is *enqueued* rather
   than run inline, and the base drains the queue in order after the save and the marker write
   (`:214-217`). The override can hand values it captured before anonymization to a post-save closure
@@ -5838,9 +6011,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   (`:243-244`).
 
   **Concept introduced: personal data held beside the account is erased in the same unit.** Three
-  unconditional steps run after the user's own `Anonymize()` and before the save. None of them is
-  guarded by a null check, because every dependency they use is a required constructor parameter
-  (`:99-101`); on a host where refresh sessions or view-as are switched off, the registered store is
+  unconditional steps run after the user's own `Anonymize()` and before the save. The base
+  null-checks none of them, because every store and the scheduler is a required constructor
+  parameter (`:99-101`) and only the clock is optional (`:102`); on a host where refresh sessions or view-as are switched off, the registered store is
   inert rather than absent (`:73-74`, `:80-81`):
   - Refresh sessions (`:171-178`): a session stores the IP address and user agent captured at
     sign-in, on revoked rows as much as live ones. `RefreshSessionRevocation.RevokeAndAnonymizeAllAsync`
@@ -5867,28 +6040,29 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   erasure promise: soft-delete, then irreversible anonymization of the account and the rows beside it,
   persisted in one save (`:14-21`).
 
-  `[Rubric §11: Security]` assesses authorization placement. The very first thing the method does,
-  before it touches the repository, is the ownership check (`:123-133`), so an unauthorized caller
+  `[Rubric §11: Security]` assesses authorization placement. After its argument null guard
+  (`DeleteUserHandlerBase.cs:121`), the first thing the method does, before it touches the
+  repository, is the ownership check (`:123-133`), so an unauthorized caller
   cannot even confirm that an account id exists. The privileged-role test is passed in already
   evaluated because each app owns its own role vocabulary (`UserOwnershipRule.cs:14-18`).
 
   `[Rubric §1: SOLID]` assesses the template-method shape. The invariant order (authorize, load,
   delete, tail, anonymize, session revoke-and-anonymize, view-as forget, push-deletion schedule, save,
-  token revoke, queued actions) is fixed by the base; only the two hooks vary, and no subclass can drop
-  an erasure step by leaving out a constructor argument (`:76-77`).
+  token revoke, queued actions) is fixed by the base; only the two hooks (and the reported `HandlerName`) vary, and no subclass can drop
+  an erasure step by leaving out a constructor argument (`DeleteUserHandlerBase.cs:76-77`).
 
 - **Walkthrough**: two protected members, the handler method, two hooks and two log methods.
-  - Primary constructor (`:95-102`): the required `unitOfWork`, `markerWriter`, `logger`,
+  - Primary constructor (`DeleteUserHandlerBase.cs:95-102`): the required `unitOfWork`, `markerWriter`, `logger`,
     `refreshSessions`, `viewAsGrants` and `internalCommandScheduler`, then the optional
     `timeProvider` last (`:102`). `UnitOfWork` (`:107`) is protected specifically so a tail hook can
     enlist further aggregates.
   - `HandlerName` (`:114`): `GetType().Name` by default, so an app subclass named
     `DeleteUserHandler` reports that name as the error `source` (`:109-113`).
   - `HandleAsync(TCommand, CancellationToken)` (`:117-222`):
-    - Authorization first (`:124-129`) through
+    - Authorization (`:124-129`), the first step after the argument null guard (`:121`), through
       [`UserOwnershipRule.CheckOwnership`](#userownershiprule) (`UserOwnershipRule.cs:37`), with the
       code `"User.DeleteForbidden"` and a message the caller sees; a non-null return is the failure
-      (`:130-133`).
+      (`DeleteUserHandlerBase.cs:130-133`).
     - Load through the write repository (`:135-136`); `Error.NotFound` when absent (`:139`).
     - `IErasableUser erasable = user; erasable.Delete()` (`:150-151`) with the dispatch rationale
       above; a failure returns immediately (`:152-155`). The comment there points forward to the
@@ -5921,22 +6095,25 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:57-88`)
   captures the avatar blob name *before* anonymization clears the URL (`DeleteUserHandler.cs:65`),
   raises the cross-service `UserDeleted` event on the aggregate so its outbox row is written by the
-  very save that commits the erasure (`:71`), and schedules the avatar blob deletion as a durable
-  internal command through [`IInternalCommandScheduler`](#iinternalcommandscheduler) inside the
-  erasure transaction rather than queueing it on `afterCommit`, so an erasure that persists can never
-  lose the instruction to delete the photo (`:73-83`, `:88` onward).
+  very save that commits the erasure (`:73`), and, when a blob name was captured, schedules the avatar
+  blob deletion as a durable internal command through
+  [`IInternalCommandScheduler`](#iinternalcommandscheduler) inside the erasure transaction rather than
+  queueing it on `afterCommit`, so an erasure that persists can never lose the instruction to delete
+  the photo (`:75-85`, `:90` onward); with no blob name the hook returns success without scheduling
+  (`:87`), and a scheduling failure fails the erasure (`:99`).
   Store instead cascades in the same unit of work, erasing the linked `Customer` that holds its
   name/email/address PII and returning the Customer's own failure untouched so nothing is persisted
   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:56-60`, `:62` onward).
   One hook covers both because it can do work inline *and* schedule work for after the save.
 
-- **Where it's used**: subclassed once per app, each supplying its own privileged role to
+- **Where it's used**: subclassed once in ADC and once in Store (MMCA.Helpdesk does not adopt it), each supplying its own privileged role to
   `HasDeletePrivilege` and forwarding every required dependency. ADC
-  (`MMCA.ADC/.../DeleteUser/DeleteUserHandler.cs:37-45`) forwards the marker writer, the refresh-session
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:39-47`)
+  forwards the marker writer, the refresh-session
   store, the view-as grant store and its scheduler, and does not pass a clock to the base (it injects
-  its own `TimeProvider` to stamp the `UserDeleted` event, `:41`, `:71`), with `HasDeletePrivilege`
-  returning `UserRole.IsOrganizer(...)` (`:51-52`); its remarks state that the two stores are required
-  because the base requires them (`:33-35`). Store
+  its own `TimeProvider` to stamp the `UserDeleted` event, `:43`, `:73`), with `HasDeletePrivilege`
+  returning `UserRole.IsOrganizer(...)` (`:53-54`); its remarks state that the two stores are required
+  because the base requires them (`:35-37`). Store
   (`MMCA.Store/.../DeleteUser/DeleteUserHandler.cs:41-48`) forwards the same four, the view-as grant
   store included, with `UserRole.IsAdmin(...)` (`:51-52`); its own doc notes Store registers no push
   adapter, so the push command completes having deleted nothing there (`:36-39`). `AddApplication()` registers the push command's handler
@@ -5947,15 +6124,17 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   the hidden-`Delete()` dispatch rule above is a regression test rather than a comment.
 
 - **Caveats**: queued `afterCommit` actions run after the erasure has been saved, so each one owns its
-  own failure handling; the base does not wrap them (`:214-217`, and see the documented expectation at
+  own failure handling; the base does not wrap them (`DeleteUserHandlerBase.cs:214-217`, and see the documented expectation at
   `:238-245`). Under an `ITransactional` command they, and the marker, run before the commit
   (`:22-25`). The one exception to "not wrapped" is the marker write the base performs itself, which it
-  does wrap (`:205-212`). The class summary still words the session and grant steps conditionally
-  ("when the host registered a session store", "when the subclass forwards the grant store",
-  `:16-18`); the parameter docs (`:72-84`) and the code (`:176-184`) are the current contract, and
-  both steps always run. Both apps' `DeleteUserCommand` records are
-  [`ICacheInvalidating`](group-05-cqrs-pipeline.md#icacheinvalidating), so the cache prefix they carry
-  is invalidated by the decorator after the handler returns success, outside this class.
+  does wrap (`:205-212`). The class summary, the parameter docs (`:72-93`) and the code
+  (`:176-197`) agree that the session, grant and push steps always run, because their dependencies are
+  required (`:18-19`). ADC's `DeleteUserCommand` is `ITransactional` and `IUserOwnedRequest`, not
+  [`ICacheInvalidating`](group-05-cqrs-pipeline.md#icacheinvalidating)
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:19-22`),
+  so no cache prefix is invalidated after an ADC erasure. Store's is `ICacheInvalidating`, so the
+  prefix it carries is invalidated by the decorator after the handler returns success, outside this
+  class.
 
 ---
 
@@ -5980,7 +6159,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Messaging.Consumers` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/InboxHandlerLoop.cs:21` · Level 12 · class (internal static partial)
 
 - **What it is**: the per-handler consume loop both broker consumers share, [`IntegrationEventConsumer<TEvent>`](group-04-events-outbox.md#integrationeventconsumertevent) and [`UpcastingIntegrationEventConsumer<TEvent>`](#upcastingintegrationeventconsumertevent), so the inbox rule lives in one place (`InboxHandlerLoop.cs:7-9`).
-- **Depends on**: [`IInboxStore`](group-04-events-outbox.md#iinboxstore) (`GetProcessedConsumersAsync` and `RecordAsync`), [`EfInboxStore`](group-04-events-outbox.md#efinboxstore) for its `LegacyConsumer` marker (`InboxHandlerLoop.cs:61`; `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/EfInboxStore.cs:45`), [`InboxConsumer`](group-04-events-outbox.md#inboxconsumer) for the per-handler consumer name, [`InboxConsumeScope`](group-04-events-outbox.md#inboxconsumescope) for the ambient marker a handler runs inside, and `Microsoft.Extensions.Logging` for its two source-generated log methods (`InboxHandlerLoop.cs:1-3`).
+- **Depends on**: [`IInboxStore`](group-04-events-outbox.md#iinboxstore) (`GetProcessedConsumersAsync` and `RecordAsync`), [`EfInboxStore`](group-04-events-outbox.md#efinboxstore) for its `LegacyConsumer` marker (`InboxHandlerLoop.cs:61`; `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Inbox/EfInboxStore.cs:45`), [`InboxConsumer`](group-04-events-outbox.md#inboxconsumer) for the per-handler consumer name, [`InboxConsumeScope`](group-04-events-outbox.md#inboxconsumescope) for the ambient marker a handler runs inside, and `Microsoft.Extensions.Logging` for its two source-generated log methods (`InboxHandlerLoop.cs:1-3`, `:108-112`).
 - **Concept introduced, the inbox keyed per handler, not per message.** `[Rubric §10, Messaging & Integration Architecture]` assesses whether at-least-once delivery is made safe at the consumer, and [ADR-021](https://ivanball.github.io/docs/adr/021-consumer-inbox-idempotency.html) is the decision. A message fans out to every registered handler, and they can fail independently. The class doc (`InboxHandlerLoop.cs:10-19`) states what a message-wide key would do instead: a redelivery would either re-run the handlers that had already succeeded or, once an earlier handler's save had committed the message-wide row, skip the failed handler forever (`:16-18`). Keying the row on (message id, handler) means a retry runs only the failed handler and the ones after it, while the handlers before it stay recorded. `[Rubric §12, Performance & Scalability]`: the recorded handlers are read once per message rather than once per handler (`:45-48`).
 - **Walkthrough**
   - `RunAsync<THandler>(inbox, messageId, eventTypeName, handlers, invoke, logger, cancellationToken)` (`InboxHandlerLoop.cs:33-83`) is the one entry point. `messageId` is the integration event's own `MessageId`, the ORIGINAL id on the upcast path (`:26`). `THandler` is constrained to `class` (`:41`), and the handler is invoked through the caller-supplied `invoke` delegate, which is what lets the typed consumer and the reflection-free upcast path (an `object` handler plus a compiled invoker from [`UpcastDispatch`](#upcastdispatch)) share the same loop.
@@ -6012,7 +6191,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - With no upcaster registered for the type, the consumer logs at Information and continues (`UpcastingIntegrationEventConsumer.cs:75-80`). This is the documented degrade path: the registry returns the instance untouched, and handlers for the original type run as usual.
   - `UpcastToTerminal` produces the terminal instance, and a type change is logged at Debug with both contract names (`UpcastingIntegrationEventConsumer.cs:82-88`).
   - Handler dispatch is non-generic because the terminal type is only known at runtime: `UpcastDispatch.For(terminalType)` (`UpcastingIntegrationEventConsumer.cs:90`) returns the closed `IIntegrationEventHandler<>` interface and a compiled invoker, memoized per terminal type in [`UpcastDispatch`](#upcastdispatch), so reflection is paid once per contract instead of once per message. This mirrors what [`DomainEventDispatcher`](group-03-querying-specifications.md#domaineventdispatcher) does for the in-process path.
-  - The handlers resolved for the closed interface are handed to [`InboxHandlerLoop.RunAsync`](#inboxhandlerloop) as `object`s, with a lambda that forwards each one to the compiled invoker on the terminal event (`UpcastingIntegrationEventConsumer.cs:92-99`). The loop owns the per-handler skip, the run inside the inbox consume scope, the record on success, and the log-and-rethrow on failure that hands retry, redelivery or dead-lettering to [`BrokerReceivePipeline`](#brokerreceivepipeline). This consumer no longer carries a dispatch loop, a staged message-wide row, or a handler-failure log of its own.
+  - The handlers resolved for the closed interface are handed to [`InboxHandlerLoop.RunAsync`](#inboxhandlerloop) as `object`s, with a lambda that forwards each one to the compiled invoker on the terminal event (`UpcastingIntegrationEventConsumer.cs:92-99`). The loop owns the per-handler skip, the run inside the inbox consume scope, the record on success, and the log-and-rethrow on failure that hands retry, redelivery or dead-lettering to [`BrokerReceivePipeline`](#brokerreceivepipeline). This consumer carries no dispatch loop, staged message-wide row, or handler-failure log of its own.
   - Zero handlers is an Information log, not an error (`UpcastingIntegrationEventConsumer.cs:101-106`): returning normally completes the message, and the comment states plainly that the broker will not retry.
   - The explicit `IBrokerMessageConsumer.ConsumeAsync` (`UpcastingIntegrationEventConsumer.cs:110-114`) casts the event to `TEvent` and forwards, which is how the non-generic pipeline reaches the typed method.
 - **Why it's built this way**: the alternative to a per-retired-type consumer is version-tolerant handlers, each branching on a schema version, which spreads the migration across every handler and never gets cleaned up. Concentrating it in one registered consumer per retired contract means the retirement is visible in one place in a host's broker registration and can be deleted when the old subscription is drained ([ADR-010](https://ivanball.github.io/docs/adr/010-integration-event-schema-versioning.html) sets the versioning policy, [ADR-090](https://ivanball.github.io/docs/adr/090-event-upcaster-registration.html) ships the mechanism, [ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html) makes the transports framework code).
@@ -6037,7 +6216,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `ConsumerTypeFor(subscription)` (`:36-45`): closes [`UpcastingIntegrationEventConsumer<TEvent>`](#upcastingintegrationeventconsumertevent) for an upcasted subscription and [`IntegrationEventConsumer<TEvent>`](group-04-events-outbox.md#integrationeventconsumertevent) otherwise (`:40-42`) over the subscription's event type.
   - `Add(eventType, kind)` (`:47-62`): resolves the event name (`:49`), then refuses a second registration whose event type **or** event name matches an existing one, throwing `InvalidOperationException` that names both and says to register each event once, current or retired, never both (`:51-57`). Otherwise it appends the subscription with its topic, `BrokerNaming.Topic(applicationNamespace, eventName)` (`:60`).
 - **Why it's built this way**: the duplicate guard turns the pairing trap (a current and a retired consumer for one event would both run its handlers) into a start-up failure. Matching on the name as well as the type also catches two CLR types that declare the same `[EventName]`.
-- **Where it's used**: constructed and invoked by `AddBrokerMessaging` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:94-100`), which then registers `ConsumerTypeFor(subscription)` scoped for every subscription (`:103-106`); [`BrokerReceivePipeline`](#brokerreceivepipeline) builds its dispatch table with `ConsumerTypeFor` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:104-107`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Broker/BrokerTopologyTests.cs`.
+- **Where it's used**: constructed and invoked by `AddBrokerMessaging` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:94-100`), which then registers `ConsumerTypeFor(subscription)` scoped for every subscription (`:111-114`); [`BrokerReceivePipeline`](#brokerreceivepipeline) builds its dispatch table with `ConsumerTypeFor` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:104-107`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Broker/BrokerTopologyTests.cs`.
 
 ---
 
@@ -6047,7 +6226,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **What it is**: the framework's one [`IBrokerReceivePipeline`](#ibrokerreceivepipeline), shared by every transport. Per delivered message it starts a Consumer span parented on the publisher's trace context, resolves the subscription from the event-name header, deserializes the body, and runs the subscription's consumer with in-process retry, each attempt in a fresh DI scope; when every retry fails it asks the transport for a second-level redelivery, and once those are spent it dead-letters the message with one Error log. A message it refuses before any handler runs (an event this host does not consume, a body that does not deserialize, an event older than the inbox horizon of `Inbox:RetentionDays`) is dead-lettered with one Warning. Every dead letter it produces, whatever the reason, counts once on `broker.fault.count`, tagged with that reason (`BrokerReceivePipeline.cs:14-24`). When an [`OriginSigner`](#originsigner) is set, a message whose origin the signer rejects is dead-lettered as `origin-unverified`, also before any handler and before any retry (`:125-135`).
 - **Depends on**: [`BrokerTopology`](#brokertopology), `IServiceScopeFactory`, [`MessageBusSettings`](#messagebussettings), an optional transport redelivery-delay cap, `TimeProvider`, `ILogger<T>` and an optional inbox horizon (`:82-89`); the optional init-only [`OriginSigner`](#originsigner) property (`:52-56`) with [`OriginEnvelope`](#originenvelope), [`OriginVerdict`](#originverdict) and [`MessageHeaders`](group-08-auth.md#messageheaders)`.OriginSignature` for the origin check (`:159-164`); [`BrokerTransportPolicies`](#brokertransportpolicies) for the retry and redelivery schedule; [`BrokerConsumerBuilder`](#brokerconsumerbuilder) for the consumer types; [`IBrokerMessageConsumer`](#ibrokermessageconsumer) to call them; [`IncomingBrokerMessage`](#incomingbrokermessage) in, [`BrokerDisposition`](#brokerdisposition) out ([`DeadLetter`](#deadletter), [`Redeliver`](#redeliver)); [`BrokerHeaders`](#brokerheaders), [`BrokerWire`](#brokerwire) (JSON options, `ActivitySource`) and [`BrokerMetrics`](#brokermetrics). Externals: `System.Text.Json`, `System.Diagnostics`.
-- **Concept introduced, the transport decides how, the pipeline decides what.** `[Rubric §10, Messaging & Integration Architecture]` assesses whether retry, redelivery and dead-lettering are applied uniformly. Each transport only receives a message and applies the disposition this class returns; the policy (how many attempts, which delays, when to give up, what to log and count) lives here once ([ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html)). `[Rubric §29, Resilience & Business Continuity]` assesses whether failures are classified: a delivery no retry can fix (unknown event, undeserializable body, an origin the signer rejects, an event past the inbox horizon) is dead-lettered at once, while a handler failure is retried, then redelivered, then dead-lettered. The pipeline never throws for a handler or payload failure; the only exception it lets out is the `OperationCanceledException` of the host's own token, and the transport then leaves the message unacknowledged so the broker redelivers it after the restart (`:26-28`). `[Rubric §13, Observability & Operability]` assesses whether a failure in production can be seen and explained: each message gets a Consumer span whose status carries the failure, exhausted handlers leave a single Error row, and the `reason` tag on the fault counter separates, for example, a forged origin from a failing handler.
+- **Concept introduced, the transport decides how, the pipeline decides what.** `[Rubric §10, Messaging & Integration Architecture]` assesses whether retry, redelivery and dead-lettering are applied uniformly. Each transport only receives a message and applies the disposition this class returns; the policy (how many attempts, which delays, when to give up, what to log and count) lives here once ([ADR-118](https://ivanball.github.io/docs/adr/118-message-transport-library-policy.html)). `[Rubric §29, Resilience & Business Continuity]` assesses whether failures are classified: a delivery no retry can fix (unknown event, undeserializable body, an origin the signer rejects, an event past the inbox horizon) is dead-lettered at once, while a handler failure is retried, then redelivered, then dead-lettered. The pipeline never throws for a handler or payload failure; the only exception it lets out is the `OperationCanceledException` of the host's own token, and the transport then leaves the message unacknowledged so the broker redelivers it after the restart (`:26-28`). `[Rubric §13, Observability & Operability]` assesses whether a failure in production can be seen and explained: each message gets a Consumer span whose status carries the failure, a message dead-lettered after its handlers fail every retry and redelivery leaves one pipeline Error row (`BrokerReceivePipeline.cs:229-230`), next to the Error the handler loop logs for each failed handler attempt (`InboxHandlerLoop.cs:103`, `:111`), and the `reason` tag on the fault counter separates, for example, a forged origin from a failing handler.
 - **Concept, the inbox horizon.** `[Rubric §8, Data Architecture]` assesses whether retention and correctness agree. The inbox purge deletes a row once its `ProcessedOn` passes the horizon, and a row is never processed before its event occurred, so an event still inside the horizon always finds the rows of any earlier delivery; one outside it may not, and running its handlers could repeat work the inbox can no longer prove was done (`BrokerReceivePipeline.cs:42-47`, `:337-344`). Dead-lettering it keeps [ADR-021](https://ivanball.github.io/docs/adr/021-consumer-inbox-idempotency.html)'s dedup guarantee honest at the edge of retention.
 - **Walkthrough**
   - Constants (`BrokerReceivePipeline.cs:33-59`): the dead-letter reasons `"unknown-event"`, `"poison"`, `"handler-failed"`, `"past-inbox-horizon"` and `"origin-unverified"` (`:50`), and `MaxDetailLength = 1024` (`:59`), because brokers cap the description they store.
@@ -6061,9 +6240,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `ConsumeOnceAsync` (`:291-303`): creates a fresh async scope (`:297`), resolves the consumer as `IBrokerMessageConsumer` (`:300`) and calls it, so the inbox, origin restore and handlers of one attempt never see another attempt's tracked state.
   - `AfterRetriesExhausted` (`:216-232`): while redeliveries remain it logs a Warning and returns `Redeliver(delay, redeliveryCount + 1)` (`:222-227`); otherwise it logs one Error with every exception message in the chain (`Describe`, `:358-367`) and returns a `handler-failed` dead letter (`:229-231`).
   - `DeadLetter(subscription, reason, detail)` (`:238-242`): the one place this class creates a dead-letter disposition, so no reason can be added without being counted (`:234-237`). It calls `BrokerMetrics.CountDeadLetter`, which adds one to `broker.fault.count` tagged with `event_type`, `queue` and `reason` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:85-90`), then returns the [`DeadLetter`](#deadletter). The subscription is null only for `unknown-event`, and the event type is then tagged `unknown` (`BrokerMetrics.cs:28`, `:88`) rather than with the name from the message: a publisher controls that header, so using it as a tag value would make the number of metric series unbounded (`BrokerMetrics.cs:78-82`).
-  - `StartConsumerActivity` (`:310-335`): parses `traceparent`/`tracestate` from the headers into a remote parent (`:312-320`), so the publisher's sampling decision travels with the message, and starts a `"{queue} process"` Consumer span with the OpenTelemetry messaging tags (`:322-332`).
-  - Six source-generated log methods (`:372-388`).
-- **Why it's built this way**: each attempt runs in a fresh scope so a failed attempt's tracked state (a staged inbox row, a dirty unit of work) cannot leak into the next one, and the second-level wait is a transport redelivery rather than an in-process delay, so a long backoff does not hold the receive call open. The origin check and the horizon check both run before the first attempt: no retry can make a forged origin genuine (`:125-126`), and an over-age event never reaches a handler at all. Counting inside the single `DeadLetter` helper, rather than at each rejection, is what keeps the metric complete: a message refused before its handlers is as lost to this host as one whose handlers failed.
+  - `StartConsumerActivity` (`BrokerReceivePipeline.cs:310-335`): parses `traceparent`/`tracestate` from the headers into a remote parent (`:312-320`), so the publisher's sampling decision travels with the message, and starts a `"{queue} process"` Consumer span with the OpenTelemetry messaging tags (`:322-332`).
+  - Six source-generated log methods (`BrokerReceivePipeline.cs:372-388`).
+- **Why it's built this way**: each attempt runs in a fresh scope so a failed attempt's tracked state (a staged inbox row, a dirty unit of work) cannot leak into the next one, and the second-level wait is a transport redelivery rather than an in-process delay, so a long backoff does not hold the receive call open. The origin check and the horizon check both run before the first attempt: no retry can make a forged origin genuine (`BrokerReceivePipeline.cs:125-126`), and an over-age event never reaches a handler at all. Counting inside the single `DeadLetter` helper, rather than at each rejection, is what keeps the metric complete: a message refused before its handlers is as lost to this host as one whose handlers failed.
 - **Where it's used**: registered as the singleton `IBrokerReceivePipeline` by `AddBrokerMessaging` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:125-135`), with the selected transport's `MaxRedeliveryDelay` (`:116`), `TimeProvider.System` when no clock is registered (`:130`), the horizon computed by [`InboxPosture`](group-04-events-outbox.md#inboxposture) from the bound [`InboxSettings`](group-04-events-outbox.md#inboxsettings), read from configuration so a host that wires the broker without `AddInfrastructure` still honours it (`:118-124`), and `OriginSigner` set from `sp.GetService<OriginSigner>()`, so it stays null when no signer is registered (`:134`). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Consumers/BrokerReceivePipelineTests.cs`, `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/OriginSigning/BrokerOriginSigningTests.cs` and `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/DependencyInjectionBrokerMessagingTests.cs`.
 - **Caveats / not-in-source**: the default `RetryLimit`, the delay curve and the redelivery intervals are defined in `MessageBusSettings` and `BrokerTransportPolicies`, and the horizon's value in `InboxPosture`, not read here; when `OriginSigner.Verify` returns `Rejected` rather than a non-enforcing verdict is decided inside `OriginSigner`, not in this class; which transport receivers call `ProcessAsync` was not re-read for this section.
 
@@ -6080,10 +6259,10 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `IsConfigured` returns `false` (`NullFileStorageService.cs:17`), the flag the interface offers so a handler can gate a feature (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Storage/IFileStorageService.cs:17-18`).
   - `UploadAsync(blobName, content, contentType, ct)` and the `FileUploadOptions` overload `UploadAsync(blobName, content, contentType, options, ct)` (`NullFileStorageService.cs:20-21`, `:25-26`) both simply return `NotConfigured()`: the extra options parameter changes nothing about a store that never stores anything. The options overload carries the same grandfathered `RS0026` suppression as its Azure sibling (`:24`), since changing a shipped public signature would be a breaking change.
   - `DeleteAsync` (`NullFileStorageService.cs:29-30`) returns success.
-  - `NotConfigured()` (`NullFileStorageService.cs:32-36`) is the private helper both upload overloads share: a failed [`Result`](group-01-result-error-handling.md#result) carrying `Error.Unexpected` with code `FileStorage.NotConfigured`, a message naming the actual condition ("No file storage is configured for this host"), and `source` set to the type name. `Error.Unexpected` is the factory reserved for a genuine server-side fault the caller cannot fix and a retry will not cure, a misconfigured host among them (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:128-141`), which is exactly what a missing storage adapter is. Factoring it out is what let the second overload's implementation be a one-line forward when `FileUploadOptions` was added to the interface.
+  - `NotConfigured()` (`NullFileStorageService.cs:32-36`) is the private helper both upload overloads share: a failed [`Result`](group-01-result-error-handling.md#result) carrying `Error.Unexpected` with code `FileStorage.NotConfigured`, a message naming the actual condition ("No file storage is configured for this host"), and `source` set to the type name. `Error.Unexpected` is the factory reserved for a genuine server-side fault the caller cannot fix and a retry will not cure, a misconfigured host among them (`MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/Error.cs:128-141`), which is exactly what a missing storage adapter is. Factoring it out keeps the `FileUploadOptions` overload's implementation a one-line forward.
 - **Why it's built this way**: the class doc says it directly (`NullFileStorageService.cs:7-8`), feature endpoints degrade cleanly. Because the failure is a [`Result`](group-01-result-error-handling.md#result) and not an exception ([ADR-013](https://ivanball.github.io/docs/adr/013-result-pattern.html)), an avatar upload in a host with no storage configured returns a structured error with the stable `FileStorage.NotConfigured` code rather than an unhandled exception, and the same code path works whether or not the deployment has provisioned a storage account ([ADR-045](https://ivanball.github.io/docs/adr/045-managed-file-storage-and-avatars.html)). Over HTTP that error surfaces as a 500, since [`ErrorHttpMapping`](group-12-api-hosting-mapping.md#errorhttpmapping) maps `ErrorType.Unexpected` to `Status500InternalServerError` (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:32`): the operator is meant to see a host fault, not a client mistake.
-- **Where it's used**: registered by `AddInfrastructure` through `TryAddTransient` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:443`), replaced by [`AzureBlobFileStorageService`](group-28-common-cloud-provider-adapters.md#azureblobfilestorageservice) when `AddAzureBlobFileStorage` finds a complete `FileStorage` section (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:44-71`); the class doc names the other two adapters that swap it out, `AddS3FileStorage` ([`S3FileStorageService`](group-28-common-cloud-provider-adapters.md#s3filestorageservice)) and `AddGoogleCloudStorage` ([`GcsFileStorageService`](group-28-common-cloud-provider-adapters.md#gcsfilestorageservice)) (`NullFileStorageService.cs:8-12`). [`CloudAdapterTripwire`](#cloudadaptertripwire) deliberately has no file-storage check and relies on this class instead: a host that lost its adapter call fails every upload with `FileStorage.NotConfigured` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:26-30`). It is also the storage the ADC profile E2E suite runs against (`MMCA.ADC/Tests/E2E/MMCA.ADC.E2E.Tests/Workflows/Identity/ProfileManagementTests.cs`), and both upload overloads are exercised by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Storage/FileUploadOptionsOverloadTests.cs`.
-- **Caveats / not-in-source**: nothing inside MMCA.Common reads `IsConfigured`; the two declarations are the ones in this unit (`NullFileStorageService.cs:17` and `AzureBlobFileStorageService.cs:28`). The flag is exercised downstream: MMCA.ADC's [`UploadSessionAssetHandler`](group-18-conference-application.md#uploadsessionassethandler) checks it before touching storage and returns its own `SessionAsset.StorageNotConfigured` failure, whose message steers the user to add a link instead (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/SessionAssets/UseCases/UploadFile/UploadSessionAssetHandler.cs:57-63`). The avatar path still discovers the unconfigured state from the failed upload result.
+- **Where it's used**: registered through `TryAddTransient` in `AddServices` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:395`, `:443`), which `AddInfrastructure` calls (`:322`), replaced by [`AzureBlobFileStorageService`](group-28-common-cloud-provider-adapters.md#azureblobfilestorageservice) when `AddAzureBlobFileStorage` finds a complete `FileStorage` section (`MMCA.Common/Source/Hosting/MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:44-71`); the class doc names the other two adapters that swap it out, `AddS3FileStorage` ([`S3FileStorageService`](group-28-common-cloud-provider-adapters.md#s3filestorageservice)) and `AddGoogleCloudStorage` ([`GcsFileStorageService`](group-28-common-cloud-provider-adapters.md#gcsfilestorageservice)) (`NullFileStorageService.cs:8-12`). [`CloudAdapterTripwire`](#cloudadaptertripwire) deliberately has no file-storage check and relies on this class instead: a host that lost its adapter call fails every upload with `FileStorage.NotConfigured` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Configuration/CloudAdapterTripwire.cs:26-30`). It is also the storage the ADC profile E2E suite runs against (`MMCA.ADC/Tests/E2E/MMCA.ADC.E2E.Tests/Workflows/Identity/ProfileManagementTests.cs`), and both upload overloads are exercised by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Storage/FileUploadOptionsOverloadTests.cs`.
+- **Caveats / not-in-source**: nothing inside MMCA.Common reads `IsConfigured`; it is only declared, by this class and the three adapters (`NullFileStorageService.cs:17`, `AzureBlobFileStorageService.cs:28`, `S3FileStorageService.cs:31`, `GcsFileStorageService.cs:34`). The flag is exercised downstream: MMCA.ADC's [`UploadSessionAssetHandler`](group-18-conference-application.md#uploadsessionassethandler) checks it before touching storage and returns its own `SessionAsset.StorageNotConfigured` failure, whose message steers the user to add a link instead (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/SessionAssets/UseCases/UploadFile/UploadSessionAssetHandler.cs:57-63`). The avatar path still discovers the unconfigured state from the failed upload result.
 
 ---
 
@@ -6099,7 +6278,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `None` (`OriginClaims.cs:181`): the empty value every malformed or absent input maps to.
   - `ToClaims()` (`OriginClaims.cs:185-202`): the iterator described above.
 - **Why it's built this way**: returning one record rather than separate parse methods means the signature check and the principal rebuild read the same parse of the same value, so they cannot disagree about what was stored.
-- **Where it's used**: produced only by `OriginClaims.Parse` (`OriginClaims.cs:126-163`). [`AmbientOrigin`](#ambientorigin) reads its `Permissions` in `ParsePermissions` (`AmbientOrigin.cs:112-113`), calls `ToClaims()` in `BuildPrincipal` (`:166`) and reads its `Signature` in `RestoreRow` (`:302`).
+- **Where it's used**: produced only by `OriginClaims.Parse` (`OriginClaims.cs:126-163`). [`AmbientOrigin`](#ambientorigin) reads its `Permissions` in `ParsePermissions` (`AmbientOrigin.cs:112-113`), calls `ToClaims()` in `BuildPrincipal` (`:166`) and reads its `Signature` in `RestoreRow` (`:302`). The signing side reads the same parse: `OriginEnvelope` (`OriginEnvelope.cs:49`), `OriginSigner` (`OriginSigner.cs:166`), and the `Signature` checks in `OriginSigningSaveChangesInterceptor.cs:85` and `InternalCommandProcessor.OriginSigning.cs:93`.
 - **Caveats / not-in-source**: none beyond the above.
 
 ---
@@ -6118,7 +6297,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `WithSignature(captured, signature)` (`OriginClaims.cs:81-85`): parses what `Flatten` wrote and rewrites it as the object form with the signature, keeping the claims exactly as `Parse` reads them so the signature still verifies (`:73-77`).
   - `WriteObject(...)` (`OriginClaims.cs:87-118`): the `Utf8JsonWriter` that emits `permissions`, the view-as members only when an actor is present, and `sig` only when a signature is given.
   - `Parse(captured)` (`OriginClaims.cs:126-163`): `Captured.None` for null or empty; an array reads as permissions only (`:137-140`); an object reads all four members (`:147-152`); anything else, a `JsonException`, or an `InvalidOperationException` from a non-string element yields `Captured.None` (`:142-145`, `:154-162`), because a malformed value is a writer bug, not a reason to fail the hop (`:120-123`).
-  - `Names` and `StringOrNull` (`OriginClaims.cs:165-171`): tolerant element readers that skip non-strings and empty names.
+  - `Names` and `StringOrNull` (`OriginClaims.cs:165-171`): element readers. `Names` yields nothing for a non-array and skips null and empty names, while a non-string element throws the `InvalidOperationException` that `Parse` turns into `Captured.None` (`:158-162`); `StringOrNull` returns a member only when it is a string.
 - **Why it's built this way**: one class owns both forms, so [`AmbientOrigin`](#ambientorigin), the signer and the interceptor that signs rows all read the value through the same `Parse`; a second reader would be a second chance to restore a view-as row with full write rights.
 - **Where it's used**: [`AmbientOrigin`](#ambientorigin) (`FlattenPermissions`, `ParsePermissions`, `BuildPrincipal`, `RestoreRow`), [`OriginSigner`](#originsigner), [`OriginEnvelope`](#originenvelope), [`OriginSigningSaveChangesInterceptor`](group-07-persistence-ef-core.md#originsigningsavechangesinterceptor) and the `InternalCommandProcessor.OriginSigning.cs` partial of [`InternalCommandProcessor`](group-07-persistence-ef-core.md#internalcommandprocessor), all under `MMCA.Common/Source/Core/MMCA.Common.Infrastructure`. Exercised by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/Processing/InternalCommandOriginSigningTests.cs`, `Messaging/OriginSigning/OriginSignerTests.cs` and `Persistence/Outbox/Processing/OutboxOriginSigningTests.cs` under the same test project.
 - **Caveats / not-in-source**: the rollout loss on view-as rows is stated in the remarks (`OriginClaims.cs:24-25`); whether any deployment ran mixed versions is not determinable from source.
@@ -6148,7 +6327,8 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   `[Rubric §24: Forms, Validation & UX Safety]` assesses whether bad input is rejected early, with a
   stable, client-readable reason. Each rule carries a fixed message and error code
   (`User.Preferences.Required`, `User.PreferredCulture.Invalid`, `User.PreferredTheme.Invalid`,
-  `:31-38`), so a bad culture or theme is turned away before the handler runs instead of surfacing as an
+  `ChangePreferencesCommandValidatorBase.cs:31-38`), so a bad culture or theme is turned away
+  before the handler runs instead of surfacing as an
   aggregate failure after a load. `[Rubric §4: DDD]` assesses whether invariants have one home. The
   validator restates neither rule: `BeASupportedCulture` calls
   `CommonInvariants.EnsurePreferredCultureIsValid` (`:62-67`) and `BeAKnownTheme` calls
@@ -6196,15 +6376,15 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Context` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ScopedUserOverride.cs:28` · Level 5 · class (internal sealed)
 
-- **What it is**: the scoped slot that lets a background scope act as a captured user. `Principal` is null by default, which means "read through to HTTP"; a caller sets it before any handler is resolved, and clears it when a restored origin carries no user (`ScopedUserOverride.cs:28-53`).
-- **Depends on**: `System.Security.Claims.ClaimsPrincipal` (BCL), and [`AmbientOrigin`](#ambientorigin) for the seed value its `Principal` initializer reads (`ScopedUserOverride.cs:31`). It is a two-member holder with no other collaborators.
-- **Concept introduced, the override slot behind a decorator.** `[Rubric §11, Security]` assesses whether identity flows correctly across an async or process boundary rather than defaulting to anonymous or leaking across scopes. HTTP requests already have an ambient identity from the authentication middleware, but background work (the internal command processor, the outbox processor, a broker consumer) runs on a scope with no HTTP context at all. This class is the extension point DI resolves per scope: when nothing has called `Set`, `Principal` stays null and [`ImpersonatingCurrentUserService`](#impersonatingcurrentuserservice) reads through to whatever the inner `ICurrentUserService` would have returned anyway.
+- **What it is**: the scoped slot that lets a background scope act as a captured user. `Principal` starts as the published origin's principal, or null when no origin is published (`ScopedUserOverride.cs:31`), and null means "read through to HTTP"; a caller sets it before any handler is resolved, and clears it when a restored origin carries no user (`ScopedUserOverride.cs:28-53`).
+- **Depends on**: `System.Security.Claims.ClaimsPrincipal` (BCL), and [`AmbientOrigin`](#ambientorigin) for the seed value its `Principal` initializer reads (`ScopedUserOverride.cs:31`). It is a three-member holder (`Principal`, `Set`, `Clear`) with no other collaborators.
+- **Concept introduced, the override slot behind a decorator.** `[Rubric §11, Security]` assesses whether identity flows correctly across an async or process boundary rather than defaulting to anonymous or leaking across scopes. HTTP requests already have an ambient identity from the authentication middleware, but background work (the internal command processor, the outbox processor, a broker consumer) runs on a scope with no HTTP context at all. This class is the extension point DI resolves per scope: when nothing has called `Set` and no origin was published when the scope built it, `Principal` stays null and [`ImpersonatingCurrentUserService`](#impersonatingcurrentuserservice) reads through to whatever the inner `ICurrentUserService` would have returned anyway.
 - **Walkthrough**
-  - `Principal` (`ScopedUserOverride.cs:31`) has a private setter, so `Set` and `Clear` are the only ways to change it after construction. Its initializer is `AmbientOrigin.Current?.BuildPrincipal()`: the scope reads the enclosing hop's published origin once, at construction, and owns its copy from then on (`ScopedUserOverride.cs:21-27`, `:30`). A scope a handler opens for itself from the root factory inside a delivery therefore starts as the original interaction, while an HTTP request (which never publishes an origin) starts null. Nothing is shared or mutated across scopes, which is the leak a live ambient override would have caused.
+  - `Principal` (`ScopedUserOverride.cs:31`) has a private setter, so `Set` and `Clear` are the only ways to change it after construction. Its initializer is `AmbientOrigin.Current?.BuildPrincipal()`: the scope reads the enclosing hop's published origin once, at construction, and owns its copy from then on (`ScopedUserOverride.cs:21-26`, `:31`). A scope a handler opens for itself from the root factory inside a delivery therefore starts as the original interaction, while an HTTP request (which never publishes an origin) starts null. Nothing is shared or mutated across scopes, which is the leak a live ambient override would have caused.
   - `Set(principal)` (`ScopedUserOverride.cs:37-41`) null-guards the argument and assigns it.
-  - `Clear()` (`ScopedUserOverride.cs:52`) sets `Principal` back to null. It is reached through [`AmbientOrigin`](#ambientorigin) when a restored origin carries no user (a row or message raised by the system), and its doc comment names why it is necessary rather than optional (`:42-50`): the outbox processor opens a fresh scope per row, but this override is seeded at construction from whatever origin is flowing at that moment, so without an explicit clear a system-raised row could still act as the principal that flow carried (`:44-49`).
+  - `Clear()` (`ScopedUserOverride.cs:52`) sets `Principal` back to null. It is reached through [`AmbientOrigin`](#ambientorigin) when a restored origin carries no user (a row or message raised by the system, or a row whose origin signature is rejected, `AmbientOrigin.cs:303-304`), via `RestorePrincipal` (`AmbientOrigin.cs:345-348`). `Restore` withdraws the enclosing origin (`AmbientOrigin.cs:229-230`) before `RestorePrincipal` first resolves this carrier (`AmbientOrigin.cs:246`, `:340`), so a carrier first built during the restore (the outbox processor's fresh per-row scope) already starts null; the clear matters for a carrier built earlier in the scope, such as a scope reused across several messages, where one message's user must not answer for the next (`AmbientOrigin.cs:177-179`). The doc comment's outbox rationale (`ScopedUserOverride.cs:46-49`) does not match that order.
 - **Why it's built this way**: [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html) needs internal command handlers to see the identity that originally scheduled the work, through the same `ICurrentUserService` interface every other handler already depends on, rather than a parallel API only background code would use.
-- **Where it's used**: written by [`AmbientOrigin.Restore`](#ambientorigin) (set or cleared on every restore) and read by [`ImpersonatingCurrentUserService`](#impersonatingcurrentuserservice). Registered per scope in `DependencyInjection.cs` (2 references). Exercised directly by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerContextTests.cs` (4), `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Outbox/Processing/OutboxProcessorContextRestoreTests.cs` (4), and `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/InternalCommandTestHarness.cs` (2).
+- **Where it's used**: written by [`AmbientOrigin.Restore`](#ambientorigin) (set or cleared on every restore) and read by [`ImpersonatingCurrentUserService`](#impersonatingcurrentuserservice). Registered per scope in `DependencyInjection.cs` (2 references). Exercised directly by, among others, `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Messaging/Consumers/IntegrationEventConsumerContextTests.cs` (4), `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Outbox/Processing/OutboxProcessorContextRestoreTests.cs` (4), and `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/InternalCommandTestHarness.cs` (2).
 - **Caveats / not-in-source**: like [`TenantContext`](#tenantcontext), it is not thread-safe, but as a scoped service on a single logical unit of work (one HTTP request, one dequeued message, one internal command) that is not a property it needs.
 
 ---
@@ -6216,10 +6396,10 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **What it is**: the shared helper that flattens a capturing principal's roles and permission (and view-as) claims for storage, rebuilds a `ClaimsPrincipal` from what was stored, restores a captured user, tenant, and correlation id onto a fresh scope (after verifying a signed row's origin), and publishes that restored origin on the async flow so scopes opened inside the hop inherit it (`AmbientOrigin.cs:20-376`). It is the one place this logic exists; everything that later replays a captured origin, an internal command row, an outbox row, a broker message, calls into it.
 - **Depends on**: [`ScopedUserOverride`](#scopeduseroverride) and `ITenantContext` (from [`TenantContext`](#tenantcontext)) as the scope services it restores onto; [`OriginSnapshot`](#originsnapshot) as the published value and [`RestoreHandle`](#restorehandle) as the disposable it returns; [`OriginClaims`](#originclaims) (and its [`Captured`](#captured)) for the permissions value; [`OriginSigner`](#originsigner), [`OriginEnvelope`](#originenvelope), [`OriginHop`](#originhop) and [`OriginVerdict`](#originverdict) for the row signature check; `ICorrelationContext` for the correlation id; the `UserIdentifierType` alias; `System.Security.Claims` for `Claim`/`ClaimsIdentity`/`ClaimsPrincipal`; [`AuthClaimTypes`](group-08-auth.md#authclaimtypes) for the subject claim type.
 - **Concept introduced, one flatten/rebuild pair reused across every async boundary.** `[Rubric §11, Security]` assesses whether identity propagation is centralized rather than reimplemented per call site, and `[Rubric §8, Data Architecture]` assesses whether the tenancy invariant holds even off the request path. `MaxRolesLength` (`AmbientOrigin.cs:35-39`, value 512) is the column width shared by `InternalCommands.UserRoles` and `OutboxMessages.UserRoles`; `FlattenRoles` fits the column rather than throw, by keeping only the whole leading roles that fit and dropping the trailing ones (`:79-93`): cutting a name mid-word would restore a role nobody holds and lose the real one. It is also explicitly null-tolerant even though `ICurrentUserService.Roles` is declared non-nullable, because `Roles` is a default interface member that runs against hand-written doubles and mocks that stub only the properties a caller touches (`:46-52`). A null there must read as "no roles", never as a capture that throws inside a save.
-- **Concept, permissions and the view-as marker travel in one value.** Roles alone no longer describe what a principal may do, so `FlattenPermissions` (`AmbientOrigin.cs:96-103`) captures the principal's permission claims and, for a view-as caller, its view-as claims; it is a one-line forward to [`OriginClaims`](#originclaims)`.Flatten`, which owns the format (a JSON array for an ordinary caller, an object for a view-as one) and drops nothing. `ParsePermissions` (`:105-113`) reads back only the permission names through `OriginClaims.Parse`, and a malformed value yields none, so deferred work is authorized by its roles alone, never by more than was captured. `BuildPrincipal` adds back the view-as claims as well (`:164-166`), so a deferred command written during a view-as request is refused by `ViewAsCommandDecorator` exactly as the inline one was ([ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html)).
-- **Concept, the tenant is the one value `Restore` will not overwrite.** `Restore` (`AmbientOrigin.cs:218-263`) documents an explicit asymmetry (`:177-187`): the principal and correlation id are set or cleared on every call, because a scope reused across several messages cannot let one message's user answer for the next, but `ITenantContext` is single-valued for the life of a scope by contract, since a scope whose tenant changed mid-flight has already read rows under the previous one. `RestoreTenant` (`:318-335`) therefore sets the captured tenant on a scope that has not resolved one, leaves a scope that already resolved the same tenant (a database-per-tenant target) as it is, and throws `InvalidOperationException` when the scope already resolved a different tenant (`:326-332`), because running the captured user's work under another tenant's query filter is never right. The throw comes before any principal is installed, and `Restore` catches it only to put the enclosing origin back before rethrowing (`:236-244`), so the flow is left as it was found; the hop then fails the row or message, which is retried and finally dead-lettered where an operator sees it (`:314-315`).
-- **Concept, the restored origin is also published on the async flow.** Integration event handlers are singletons that open their own scope from the root factory, a scope that never sees the `Restore` call. `Restore` therefore also writes an [`OriginSnapshot`](#originsnapshot) into a private `AsyncLocal` (`AmbientOrigin.cs:25`, `:254-260`), exposed read-only as `Current` (`:33`). `TenantContext`, `ScopedUserOverride` and `CorrelationContext` read `Current` once, at construction, and seed themselves from it (`TenantContext.cs:20`, `ScopedUserOverride.cs:31`, `CorrelationContext.cs:13`), so a handler's own scope runs as the original interaction (`:195-204`, the "Scopes opened inside the hop inherit it" remark). The snapshot carries the tenant and correlation id the restored scope ended up with, not the raw captured ones, so a database-per-tenant scope whose tenant was already fixed hands that tenant down (`:258-259`).
-- **Concept, a stored row's origin is verified before it is restored.** `[Rubric §11, Security]` assesses tamper resistance on identity at rest. `RestoreRow` (`AmbientOrigin.cs:284-308`) is the entry point for an outbox or internal-command row (STRIDE-S-001/T-001, `:265-271`): when the scope has an [`OriginSigner`](#originsigner), it verifies an [`OriginEnvelope`](#originenvelope) built from the row's hop, id, type, payload and captured values against the signature carried inside the permissions value (`:299-302`). A `Rejected` verdict restores with no user, roles, permissions or tenant, keeping only the correlation id (`:303-305`); every other verdict, and a scope with no signer registered, restores exactly as `Restore` does (`:307`).
+- **Concept, permissions and the view-as marker travel in one value.** Roles alone do not describe what a principal may do, so `FlattenPermissions` (`AmbientOrigin.cs:96-103`) captures the principal's permission claims and, for a view-as caller, its view-as claims; it is a one-line forward to [`OriginClaims`](#originclaims)`.Flatten`, which owns the format (a JSON array for an ordinary caller, an object for a view-as one) and drops nothing. `ParsePermissions` (`:105-113`) reads back only the permission names through `OriginClaims.Parse`, and a malformed value yields none, so deferred work is authorized by its roles alone, never by more than was captured. `BuildPrincipal` adds back the view-as claims as well (`:164-166`), so a deferred command written during a view-as request is refused by `ViewAsCommandDecorator` exactly as the inline one was ([ADR-137](https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html)).
+- **Concept, the tenant is the one value `Restore` will not overwrite.** `Restore` (`AmbientOrigin.cs:218-263`) documents an explicit asymmetry (`:177-187`): the principal is set or cleared on every call, because a scope reused across several messages cannot let one message's user answer for the next, and the correlation id is overwritten whenever one is carried (`:248-252`), but `ITenantContext` is single-valued for the life of a scope by contract, since a scope whose tenant changed mid-flight has already read rows under the previous one. `RestoreTenant` (`:318-335`) therefore leaves the scope untouched when no tenant was captured (`:320-323`), sets the captured tenant on a scope that has not resolved one, leaves a scope that already resolved the same tenant (a database-per-tenant target) as it is, and throws `InvalidOperationException` when the scope already resolved a different tenant (`:326-332`), because running the captured user's work under another tenant's query filter is never right; `TenantContext.SetTenant` also throws it on a scope already declared all-tenants (`TenantContext.cs:51-58`). Either throw comes before any principal is installed, and `Restore` catches it only to put the enclosing origin back before rethrowing (`AmbientOrigin.cs:236-244`), so the flow is left as it was found; the hop then fails the row or message, which is retried and finally dead-lettered where an operator sees it (`:314-315`).
+- **Concept, the restored origin is also published on the async flow.** Integration event handlers are singletons that open their own scope from the root factory, a scope that never sees the `Restore` call. `Restore` therefore also writes an [`OriginSnapshot`](#originsnapshot) into a private `AsyncLocal` (`AmbientOrigin.cs:25`, `:254-260`), exposed read-only as `Current` (`:33`). `TenantContext`, `ScopedUserOverride` and `CorrelationContext` read `Current` once, at construction, and seed themselves from it (`TenantContext.cs:20`, `ScopedUserOverride.cs:31`, `CorrelationContext.cs:13`), so a handler's own scope runs as the original interaction (`AmbientOrigin.cs:195-204`, the "Scopes opened inside the hop inherit it" remark). The snapshot carries the tenant and correlation id the restored scope ended up with, not the raw captured ones, so a database-per-tenant scope whose tenant was already fixed hands that tenant down (`AmbientOrigin.cs:258-259`).
+- **Concept, a stored row's origin is verified before it is restored.** `[Rubric §11, Security]` assesses tamper resistance on identity at rest. `RestoreRow` (`AmbientOrigin.cs:284-308`) is the entry point for an outbox or internal-command row (STRIDE-S-001/T-001, `:265-271`): when the scope has an [`OriginSigner`](#originsigner), it verifies an [`OriginEnvelope`](#originenvelope) built from the row's hop, id, type, payload and captured values against the signature carried inside the permissions value (`:299-302`). A `Rejected` verdict restores with no user, roles or permissions and sets no captured tenant, keeping the correlation id (`:303-305`), though a scope that already resolved a tenant keeps it and publishes it (`:320-323`, `:258`); every other verdict, and a scope with no signer registered, restores exactly as `Restore` does (`:307`).
 - **Walkthrough**
   - `FlattenRoles(roles)` (`AmbientOrigin.cs:59-94`) joins the roles with a comma, keeps only the whole leading roles that fit `MaxRolesLength`, and returns null for a null or empty source (or when not even the first role fits).
   - `FlattenPermissions(principal)` (`AmbientOrigin.cs:103`) forwards to `OriginClaims.Flatten`; `ParsePermissions(userPermissions)` (`:112-113`) returns `OriginClaims.Parse(...).Permissions`.
@@ -6228,7 +6408,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   - `RestoreRow(services, hop, rowId, rowType, payload, userId, userRoles, userPermissions, tenantId, correlationId, authenticationType)` (`AmbientOrigin.cs:284-308`) null-guards `services` (`:297`), runs the signature check above, and returns the handle `Restore` returns.
   - `Suppress()` (`AmbientOrigin.cs:363-368`) withdraws the published origin until the returned handle is disposed. It exists for the case where an explicit choice must win over an enclosing hop: its doc comment names `TenantDataSourceTargets.CreateTenantScope` (`:357-361`).
 - **Why it's built this way**: centralizing flatten, rebuild, and restore in one internal static class means every caller, the internal command scheduler, the outbox processor, the broker consumers, restores context identically; a divergence in any one of them would have been a silent identity or tenant leak rather than a compile error.
-- **Where it's used**: called by [`ConsumerOriginRestore`](#consumeroriginrestore) (2 references) and directly by `InternalCommandScheduler` (2), `InternalCommandProcessor` (3), `InternalCommandOriginCapture` (3), `TenantDataSourceTargets` (2, the `Suppress` caller), `BrokerMessageBus` (2), `DbContextFactory` (2), and [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor), all under `MMCA.Common/Source/Core/MMCA.Common.Infrastructure`. The seeding readers are [`ScopedUserOverride`](#scopeduseroverride), [`TenantContext`](#tenantcontext) and `CorrelationContext`. Exercised by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Context/TenantScopeInsideARestoredHopTests.cs` (7 references), which pins both tenant outcomes: a restore onto a scope resolved to another tenant throws without installing the principal (`TenantScopeInsideARestoredHopTests.cs:68-76`) and one onto the same tenant succeeds (`:84`); by `AmbientOriginViewAsTests.cs` (7), which pins a view-as capture restoring as a view-as principal (`AmbientOriginViewAsTests.cs:31`), a command restored from one being refused by the view-as decorator (`:63`) and an ordinary capture staying the bare array (`:79`); and by `AmbientOriginFlattenRolesTests.cs` (6), which covers the roles fit and the permissions round trip (`AmbientOriginFlattenRolesTests.cs:17`, `:39`), all in `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Context/`. The row signature path is exercised by the origin-signing tests listed under [`OriginClaims`](#originclaims).
+- **Where it's used**: called by [`ConsumerOriginRestore`](#consumeroriginrestore) (2 references) and directly by `InternalCommandScheduler` (2), `InternalCommandProcessor` (3), `InternalCommandOriginCapture` (3), `TenantDataSourceTargets` (2, the `Suppress` caller), `BrokerMessageBus` (2), `DbContextFactory` (2), and [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor), all under `MMCA.Common/Source/Core/MMCA.Common.Infrastructure`. The seeding readers are [`ScopedUserOverride`](#scopeduseroverride), [`TenantContext`](#tenantcontext) and `CorrelationContext`. Exercised by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Context/TenantScopeInsideARestoredHopTests.cs` (7 references), which pins both tenant outcomes: a restore onto a scope resolved to another tenant throws without installing the principal (`TenantScopeInsideARestoredHopTests.cs:68-76`) and one onto the same tenant succeeds (`:84`); by `AmbientOriginViewAsTests.cs` (7), which pins a view-as capture restoring as a view-as principal (`AmbientOriginViewAsTests.cs:31`), a command restored from one being refused by the view-as decorator (`:63`) and an ordinary capture staying the bare array (`:79`); and by `AmbientOriginFlattenRolesTests.cs` (6), which covers the roles fit and the permissions round trip (`AmbientOriginFlattenRolesTests.cs:17`, `:39`), all in `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Context/`. The list is not exhaustive: `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/InternalCommandOriginWithheldRoleTests.cs:39`, for one, calls `BuildPrincipal` directly. The row signature path is exercised by the origin-signing tests listed under [`OriginClaims`](#originclaims).
 - **Caveats / not-in-source**: not determinable from this source whether a host could reasonably bypass `Restore` and set the three scope services directly; every first-party caller goes through this helper. The `AsyncLocal` is the one ambient value in this design, so a caller that drops the returned handle leaves the origin published for the rest of that async flow.
 
 ---
@@ -6238,10 +6418,10 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Context` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:385` · Level 5 · record (internal sealed)
 
 - **What it is**: the immutable value [`AmbientOrigin`](#ambientorigin) publishes on the async flow while a background hop is running: the user id, roles, permissions, tenant, correlation id and authentication type the hop restored (`AmbientOrigin.cs:385-396`).
-- **Depends on**: the `UserIdentifierType` alias and `System.Security.Claims.ClaimsPrincipal`; its one method calls back into `AmbientOrigin.BuildPrincipal` (`:363`).
+- **Depends on**: the `UserIdentifierType` alias and `System.Security.Claims.ClaimsPrincipal`; its one method calls back into `AmbientOrigin.BuildPrincipal` (`:395`).
 - **Concept introduced, a snapshot instead of a shared carrier.** `[Rubric §11, Security]` assesses whether identity propagation avoids leaking across scopes. Publishing an immutable record rather than the live `ScopedUserOverride` or `TenantContext` means a scope that seeds from it copies values and then owns them; no mutable state is shared between the hop's scope and a scope a handler opens later.
 - **Walkthrough**
-  - Positional members (`AmbientOrigin.cs:385-391`): `UserId` (nullable, null for system-raised work), `UserRoles` (the comma-separated list), `UserPermissions` (the permission claims as a JSON array, or null), `TenantId`, `CorrelationId` (both the values the restored scope ended up with) and a non-null `AuthenticationType`.
+  - Positional members (`AmbientOrigin.cs:385-391`): `UserId` (nullable, null for system-raised work), `UserRoles` (the comma-separated list), `UserPermissions` (the captured value exactly as `Restore` received it: a JSON array of permission names, or the object form for a view-as or signed capture, or null; `AmbientOrigin.cs:257`), `TenantId`, `CorrelationId` (both the values the restored scope ended up with) and a non-null `AuthenticationType`.
   - `BuildPrincipal()` (`AmbientOrigin.cs:395`) rebuilds the principal from the stored id, roles and permissions, or returns null when no user was captured. `ScopedUserOverride` calls it from its initializer (`ScopedUserOverride.cs:31`).
 - **Why it's built this way**: the roles and permissions stay in their flattened string forms so the snapshot carries exactly what the stored row or message header carried, and rebuilding stays in the one helper that already owns that logic.
 - **Where it's used**: only inside `AmbientOrigin` (`Current`, `Restore`) and by the three seeding carriers through `Current`; no other file names the type.
@@ -6254,9 +6434,9 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Context` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:372` · Level 5 · class (private sealed, nested in `AmbientOrigin`)
 
 - **What it is**: the `IDisposable` that `Restore` and `Suppress` hand back; disposing it puts the previously published origin back (`AmbientOrigin.cs:372-375`).
-- **Depends on**: [`OriginSnapshot`](#originsnapshot) (the saved previous value) and the private `CurrentOrigin` `AsyncLocal` of its enclosing [`AmbientOrigin`](#ambientorigin) (`:24`).
-- **Concept introduced, scoped publication through a disposable.** `[Rubric §1, SOLID]` assesses whether a lifetime is expressed by the type system rather than by a convention. The handle makes "publish for the duration of this message or row" a `using`-shaped contract: `Dispose` is the single line `CurrentOrigin.Value = previous` (`:242`), so nesting restores correctly and the next message in a reused scope cannot inherit the last one's origin.
-- **Walkthrough**: a primary constructor capturing `previous` (`AmbientOrigin.cs:372`), and `Dispose` (`:242`) assigning it back. `Restore` passes the origin it displaced (`:187`) and `Suppress` passes the one it withdrew (`:236`).
+- **Depends on**: [`OriginSnapshot`](#originsnapshot) (the saved previous value) and the private `CurrentOrigin` `AsyncLocal` of its enclosing [`AmbientOrigin`](#ambientorigin) (`:25`).
+- **Concept introduced, scoped publication through a disposable.** `[Rubric §1, SOLID]` assesses whether a lifetime is expressed by the type system rather than by a convention. The handle makes "publish for the duration of this message or row" a `using`-shaped contract: `Dispose` is the single line `CurrentOrigin.Value = previous` (`:374`), so nesting restores correctly and the next message in a reused scope cannot inherit the last one's origin.
+- **Walkthrough**: a primary constructor capturing `previous` (`AmbientOrigin.cs:372`), and `Dispose` (`:374`) assigning it back. `Restore` passes the origin it displaced (`:229`, `:262`) and `Suppress` passes the one it withdrew (`:365-367`).
 - **Why it's built this way**: a private nested class keeps the `AsyncLocal` writable only from `AmbientOrigin`, while callers see only `IDisposable`.
 - **Where it's used**: constructed in `Restore` and `Suppress` in the same file; callers hold it as `IDisposable`.
 - **Caveats / not-in-source**: not determinable from source whether every caller disposes it on all paths; that is each caller's responsibility.
@@ -6271,7 +6451,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   command. The inline dispatch (the anonymous endpoint) only schedules the command as an internal
   command and answers `Result.Success()`; the scheduled execution parses the address, resolves the
   account behind it, mints a single-use token and emails it (`ForgotPasswordHandlerBase.cs:19-23`,
-  `:63`, `:80-89`). The email is composed in the recipient's culture (`:133-135`).
+  `:63`, `:80-89`). The email is composed in the recipient's stored culture when the account has one (`:133-135`).
 
 - **Depends on**: [`IUnitOfWork`](group-07-persistence-ef-core.md#iunitofwork),
   [`IPasswordResetTokenService`](group-08-auth.md#ipasswordresettokenservice),
@@ -6287,7 +6467,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/Credentials/IEmailIdentifiedUser.cs:18-21`), and the
   framework's internal `UserEmailLookup.FindUntrackedByEmailAsync` extension finds the account through
   it (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UserEmailLookup.cs:38-43`). Beyond that the
-  workflow reads only `Id` (`:124`) and hands the account to `UserEmailResources.InRecipientCulture` to
+  workflow reads only `Id` (`ForgotPasswordHandlerBase.cs:124`) and hands the account to `UserEmailResources.InRecipientCulture` to
   pick the email culture (`:133-135`); `TCommand` is an
   [`ICommandWithRequest<out TRequest>`](group-05-cqrs-pipeline.md#icommandwithrequestout-trequest)
   carrying a [`ForgotPasswordRequest`](group-08-auth.md#forgotpasswordrequest) and also an
@@ -6307,9 +6487,12 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   Only two things make it answer anything else: the request validator, which inspects the shape of the
   address alone
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Validation/ForgotPasswordRequestValidator.cs:11-16`),
-  and a failure to write the queue row, an infrastructure fault that does not depend on the address
-  and is returned as `Result.Failure(scheduled.Errors)` after an Error-level
-  `PasswordResetScheduleFailed` line (`:95-99`, `:194-195`).
+  and a failure to queue the command, which does not depend on the address either. The scheduler
+  returns a failure only for a null command or a payload it cannot serialize
+  (`InternalCommandScheduler.cs:74-77`, `:92-98`), and the base returns that as
+  `Result.Failure(scheduled.Errors)` after an Error-level `PasswordResetScheduleFailed` line
+  (`ForgotPasswordHandlerBase.cs:95-99`, `:194-195`); a database fault during the write throws out of
+  `SaveChangesAsync` (`InternalCommandScheduler.cs:123`) past both the log line and the `Result` path.
 
   `[Rubric §11: Security]` assesses whether a public endpoint leaks facts about who holds an account.
   On the scheduled execution, the three ways to send nothing all complete the row with
@@ -6320,17 +6503,25 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   Accepted`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:87-98`).
   The rejection log, `PasswordResetRejected`, carries a reason string but no address and no account id,
-  so the log does not become the oracle the response is not (`:197-200`, the comment at `:197-198` says
+  so the log does not become the oracle the response is not (`ForgotPasswordHandlerBase.cs:197-200`, the comment at `:197-198` says
   so). Only `PasswordResetRequested` (`:191-192`), reached after an account resolved and the mail went
   out, logs a user id; `PasswordResetScheduleFailed` logs nothing about the request (`:194-195`).
 
   `[Rubric §29: Resilience & Business Continuity]` assesses what happens when a dependency fails
   mid-workflow. On the scheduled execution a send failure propagates rather than being caught
   (`:131-136`): there is no caller to leak it to, so the processor logs it with the stack and retries
-  the row with backoff, a retry issues a fresh token that replaces the undelivered one, and a row that
-  never clears is dead-lettered, visibly (`:36-38`). A throttle refusal, by contrast, completes the row:
-  every row comes from an anonymous request, so the refusal is the per-address limit doing its job, not
-  work to retry (`:33-36`). The token is issued in the scheduled execution rather than inline because
+  the row with backoff (`InternalCommandProcessor.cs:561`, `:497-511`), and a retry issues a fresh
+  token that replaces the undelivered one. Every execution spends one slot of the per-address request
+  throttle before checking it (`PasswordResetTokenService.cs:69-74`), and a throttled issue completes
+  the row with `Result.Success()` (`ForgotPasswordHandlerBase.cs:125-128`,
+  `InternalCommandProcessor.cs:450-455`). Under the defaults (`MaxRequestsPerEmail` 3 per
+  `RequestWindowMinutes` 60, `PasswordResetSettings.cs:40`, `:44`, against `MaxAttempts` 5 with each
+  backoff capped at `MaxRetryBackoffSeconds` 600, `InternalCommandsSettings.cs:41`, `:89`), a row whose
+  send keeps failing therefore completes as throttled, with no email, by its fourth execution, before
+  it can be dead-lettered; the dead-letter path the class remarks describe
+  (`ForgotPasswordHandlerBase.cs:36-38`) is not reached under those defaults. A throttle refusal, by contrast, completes the row by design: every row comes from an
+  anonymous request, so the refusal is the per-address limit doing its job, not work to retry
+  (`:33-36`). The token is issued in the scheduled execution rather than inline because
   nothing needs it before the response, and carrying it in the queue row would store the raw credential
   the token service keeps out of the database (`:38-40`).
 
@@ -6339,7 +6530,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   through interfaces. Even the address-to-account lookup over an app-owned `User` aggregate is
   framework code: an EF-translated predicate on `IEmailIdentifiedUser.Email`
   (`UserEmailLookup.cs:28-30`), so the base declares no abstract member and the app supplies only the
-  command record and, optionally, the email wording (`:43-46`).
+  command record and, optionally, the email wording (`ForgotPasswordHandlerBase.cs:43-46`).
 
 - **Walkthrough**: two protected properties, the handler method, two private paths, three hooks and
   three log methods.
@@ -6359,13 +6550,16 @@ in-process graph with no gRPC clients, which is precisely the reversibility
     `UserEmailLookup` extension (`:114-117`); `tokenService.IssueAsync(email.Value, user.Id, ...)`
     (`:124`), whose failure (a `TryGetValue` miss at `:125`) means the per-email throttle fired; then one
     `UserEmailResources.InRecipientCulture(user, ...)` call that runs `ComposeSubject()` and
-    `ComposeBody(ComposeResetLink(...), token)` under the account's stored culture and returns the
+    `ComposeBody(ComposeResetLink(...), token)` under the account's stored culture (when it has one) and returns the
     `(subject, body)` pair (`:133-135`), sent as HTML with no surrounding `try` (`:136`); and finally
     the `PasswordResetRequested` log and success (`:138-139`).
   - `ComposeSubject()` (`:148`): `protected virtual`, `UserEmailResources.Get("ForgotPassword.Subject")`.
-    It runs with the current UI culture set to the account's stored preference (the request's culture
-    when the account has none), so the default is localized and an override is only needed to rebrand
-    (`:142-148`).
+    It runs with the current UI culture set to the account's stored preference when the account is an
+    `IUserPreferences` with a non-blank `PreferredCulture` (`UserEmailResources.cs:32-35`), and in the
+    culture already in force otherwise. On the scheduled execution that is the host process's culture,
+    not the request's: the processor restores only the tenant, the principal and the correlation id
+    (`InternalCommandProcessor.cs:530-539`). So the default is localized for an account with a stored
+    preference, and an override is only needed to rebrand (`ForgotPasswordHandlerBase.cs:142-148`).
   - `ComposeBody(string? resetLink, string token)` (`:158-169`): `protected virtual`. It carries the
     link **and** the raw token, because clients without deep linking (the MAUI head) need the token
     typed into the reset page by hand (`:151-153`). Every visible string (link text, intro, the
@@ -6392,13 +6586,20 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   enforced by the token service rather than by this handler
   ([ADR-091](https://ivanball.github.io/docs/adr/091-cache-backed-password-reset.html);
   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/PasswordResetTokenService.cs:59-60`, `:74`,
-  `:169`). That split is why the scheduled execution's only reaction to a throttled request is a log
-  line: it never learns which limit fired. Running the lookup and send as an internal command
+  `:173`). That split is why the scheduled execution's only reaction to a throttled request is a log
+  line: `IssueAsync` refuses in one way only, the per-email throttle, returned as an
+  `Auth.ResetThrottled` error the handler does not inspect (`PasswordResetTokenService.cs:74-83`),
+  while the attempt cap (`:173`) applies when a token is redeemed, not when one is issued. Running the
+  lookup and send as an internal command
   ([ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html)) means a
-  mail outage defers the email instead of losing it
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ForgotPassword/ForgotPasswordCommand.cs:13-18`).
+  mail outage defers the email instead of failing the request
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ForgotPassword/ForgotPasswordCommand.cs:13-18`),
+  but only while the per-address throttle allows a retry: under the defaults described under
+  Resilience, which ADC does not override (its `PasswordReset` section sets only `ResetUrl`,
+  `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:164-166`), an outage that
+  outlasts three executions completes the row with no email.
   The command record stays app-side, matching the ChangePassword hoist, and the base reads it only
-  through `ICommandWithRequest<ForgotPasswordRequest>` (`:43-44`).
+  through `ICommandWithRequest<ForgotPasswordRequest>` (`ForgotPasswordHandlerBase.cs:43-44`).
 
 - **Where it's used**: subclassed once per app
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandler.cs:21`;
@@ -6417,15 +6618,16 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   through a test subclass (`:322`): the scheduled-path rejections, send, fragment and
   unconfigured-`ResetUrl` cases (`:31`, `:46`, `:61`, `:83`, `:100`, `:113`), a throwing send that
   propagates so the row retries (`:129`), the inline dispatch scheduling without lookup, issue or email
-  whether or not the account exists (`:154`), a schedule failure returned (`:172`), and the recipient
-  culture (`:189`, `:210`).
+  whether or not the account exists (`:154`), a schedule failure returned (`:172`), the recipient's
+  stored culture winning over the ambient one (`:189`), and the fallback to the ambient UI culture,
+  set by hand in the test, when no culture is stored (`:210`).
 
 - **Caveats**: the anonymous command carries no user identifier, which is why it implements
   [`ICommandWithRequest<out TRequest>`](group-05-cqrs-pipeline.md#icommandwithrequestout-trequest)
   rather than [`IUserScopedCommand<out TRequest>`](#iuserscopedcommandout-trequest)
   (`ForgotPasswordCommand.cs:22-23`). The base never calls `SaveChangesAsync` itself: the queue row is
   written by `IInternalCommandScheduler`, and the unit of work is present only for the untracked
-  account read (`:114-116`).
+  account read (`ForgotPasswordHandlerBase.cs:114-116`).
 
 ---
 
@@ -6468,30 +6670,30 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   **Concept introduced: one error for every rejection.** Unlike the authenticated change-password
   path, which can afford a specific `Auth.InvalidCurrentPassword`, this anonymous endpoint collapses
   an unknown token, an expired token, a mismatched token, an attempt-capped token and a vanished
-  account into a single `Auth.InvalidResetToken` (`:128-132`, produced at `:83` and `:92`). The private
+  account into a single `Auth.InvalidResetToken` (`ResetPasswordHandlerBase.cs:128-132`, produced at `:83` and `:92`). The private
   `InvalidToken()` factory exists so there is exactly one construction site and no way for a future
   edit to make two branches distinguishable by accident.
 
   `[Rubric §11: Security]` assesses whether an anonymous endpoint leaks account state. Two mechanisms
   do the work here: the uniform error above, and a rejection log that names only a reason string,
   never an address or an account id (`:82`, `:91`, and the declaration with its comment at
-  `:137-140`). The matching controller action turns every failure into the same `401`
+  `:137-140`). The matching controller action passes every failure through `HandleFailure`, so each of those rejections answers the same `401`
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/PasswordResetAuthControllerBase.cs:104-123`).
 
   `[Rubric §29: Resilience & Business Continuity]` assesses whether a user can recover unaided. The
-  final `ResetFailedAttemptsAsync` call (`:122`) is the part that makes a reset actually usable: a user
+  final `ResetFailedAttemptsAsync` call (`ResetPasswordHandlerBase.cs:122`) is the part that makes a reset actually usable: a user
   who reset the password *because* the brute-force lockout locked them out would otherwise still be
   locked out with a brand-new credential. The command carries no client address, so the call passes
   `clientIpAddress: null`: it clears the per-account ceiling and the unknown-network bucket, while a
   per-network lockout simply expires within `MaxLockoutSeconds` (comment at `:119-121`)
   ([ADR-029](https://ivanball.github.io/docs/adr/029-authentication-brute-force-protection.html);
-  `ILoginProtectionService.cs:83`).
+  `ILoginProtectionService.cs:96`).
 
   **Concept introduced: a reset is the remediation for a suspected intruder, so the intruder's session
   has to die with the old password.** Once the token is redeemed and the account loaded, and before the
   new password is even hashed, the handler revokes every live refresh session on the account through
   the required [`IRefreshSessionStore`](group-08-auth.md#irefreshsessionstore), using the shared
-  [`RefreshSessionRevocation`](group-08-auth.md#refreshsessionrevocation) helper (`:106-108`, comment
+  [`RefreshSessionRevocation`](group-08-auth.md#refreshsessionrevocation) helper (`ResetPasswordHandlerBase.cs:106-108`, comment
   at `:95-105`), the same helper
   [`ChangePasswordHandlerBase<TUser, TCommand>`](#changepasswordhandlerbasetuser-tcommand)
   uses ([ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html)). The
@@ -6517,10 +6719,12 @@ in-process graph with no gRPC clients, which is precisely the reversibility
     more than [`ChangePasswordHandlerBase<TUser, TCommand>`](#changepasswordhandlerbasetuser-tcommand),
     because a reset touches the token store, the hasher, the database, the refresh session store and
     the lockout store in one pass.
-  - `UnitOfWork` (`:56`) and `HandlerName` (`:63`): the same two protected members as the other bases,
+  - `UnitOfWork` (`:56`) and `HandlerName` (`:63`): the same two protected members that
+    `ChangePasswordHandlerBase`, `ChangePreferencesHandlerBase`, `DeleteUserHandlerBase`,
+    `ConfirmEmailHandlerBase`, `ExportUserDataHandlerBase` and `RedeemSignInLinkHandlerBase` declare,
     with the same rationale (an app subclass named `ResetPasswordHandler` reports that name as the
     error `source`, `:58-62`).
-  - `HandleAsync(TCommand, CancellationToken)` (`:66-124`): null-guard (`:70`); redeem the token via
+  - `HandleAsync(TCommand, CancellationToken)` (`:66-126`): null-guard (`:70`); redeem the token via
     `ValidateAndConsumeAsync(request.Email, request.Token, ...)` (`:77-79`) and fail generically on
     rejection (`:80-84`); take the account id the token resolved to (`:86`) and load it through the
     **write** repository (`:87-88`), failing with the same generic error if it is gone (`:89-93`);
@@ -6546,15 +6750,17 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **Where it's used**: subclassed once per app as an empty, name-preserving class
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ResetPassword/ResetPasswordHandler.cs:24`,
-  `:24-29`;
+  `:24-41`;
   `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ResetPassword/ResetPasswordHandler.cs:20`,
   `:26-31`). Reached over HTTP through the `POST reset-password` action on
   [`PasswordResetAuthControllerBase<TForgotPasswordCommand, TResetPasswordCommand>`](group-12-api-hosting-mapping.md#passwordresetauthcontrollerbasetforgotpasswordcommand-tresetpasswordcommand)
   (`PasswordResetAuthControllerBase.cs:104-123`), which answers `204 No Content` on success. Pinned by
-  five tests in
+  nine tests in
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/ResetPasswordHandlerBaseTests.cs:20`
-  through a test subclass (`:176-181`), covering both generic-error paths, the happy path, the
-  aggregate rejection and the consume-before-save ordering (`:28`, `:48`, `:64`, `:85`, `:111`).
+  through a test subclass (`:288-295`), covering both generic-error paths, the happy path, the
+  aggregate rejection and the consume-before-save ordering (`:30`, `:50`, `:66`, `:87`, `:113`), and
+  the session revocation: on success, before the password changes, despite an aggregate rejection,
+  and a revoke failure that leaves the password and lockout untouched (`:137`, `:161`, `:184`, `:201`).
 
 - **Caveats**: the command record stays app-side, and the two apps declare it with the same shape:
   ADC's `ResetPasswordCommand` is a plain `ICommandWithRequest<ResetPasswordRequest>`
@@ -6562,14 +6768,16 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   and so is Store's
   (`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ResetPassword/ResetPasswordCommand.cs:12-13`);
   neither implements [`ICacheInvalidating`](group-05-cqrs-pipeline.md#icacheinvalidating). The lockout clear
-  at `:122` runs last, after the revocation and the save, and is not part of the transaction: if
+  at `ResetPasswordHandlerBase.cs:122` runs last, after the revocation and the save, and is not part of the transaction: if
   it throws, the password has already changed. It clears the counter keyed by the request's email
   address (`request.Email`, `:122`), which is the sign-in counter; the separate
   `password-change:{userId}` counter that
   [`ChangePasswordHandlerBase<TUser, TCommand>`](#changepasswordhandlerbasetuser-tcommand) keeps is not
-  touched here. Not determinable from source: whether any deployment configures a
-  `ResetFailedAttemptsAsync` implementation that can fail in a way the caller would notice, since the
-  contract returns a bare `Task` with no result (`ILoginProtectionService.cs:83`).
+  touched here. The contract returns a bare `Task` with no result (`ILoginProtectionService.cs:96`).
+  ADC registers no implementation of its own, so it runs the framework's `LoginProtectionService`
+  (`MMCA.Common.Infrastructure/DependencyInjection.cs:183`, a `TryAddScoped`), which catches a cache
+  outage while clearing each scope and logs it once (`LoginProtectionService.Lockout.cs:111-119`,
+  `:264-277`): only an exception that is not a cache outage reaches the handler.
 
 ---
 
@@ -6620,7 +6828,8 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   that marker also opts the command into automatic
   [`CommandRequestValidator<TCommand, TRequest>`](group-06-validation.md#commandrequestvalidatortcommand-trequest)
   registration, which is a per-app decision (`IUserScopedCommand.cs:6-12`), and the class remarks
-  record the same split (`ChangePasswordHandlerBase.cs:19-24`).
+  record the handler's side of it: the command record is app-side and the base reads it only through
+  `IUserScopedCommand<TRequest>` (`ChangePasswordHandlerBase.cs:19-24`).
 
   `[Rubric §1: SOLID]` assesses open/closed and dependency inversion. The workflow is closed for
   modification and open for extension along exactly two declared axes plus the `HandlerName` hook, and
@@ -6651,21 +6860,27 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   `[Rubric §11: Security]` assesses credential handling. Four properties are visible in the code.
   Repeated guesses are throttled by the lockout above before the hasher is even called (`:104-108`). The
   current password is verified **before** anything is written (`:110`), and the failure is an
-  `Unauthorized` error with a stable code rather than a message that distinguishes "no such user" from
-  "wrong password" at this layer (`:95-99`, `:110-115`). Nothing in the handler ever logs the
+  `Unauthorized` error under one stable code, `Auth.InvalidCurrentPassword`, whether the account holds
+  no credential or the password is wrong, so those two cases cannot be told apart
+  (`:95-99`, `:110-115`); a missing account is a separate `Error.NotFound` (`:86-88`). Nothing in the handler ever logs the
   plaintext, the hash or the salt: the success log carries only the user id (`:149-150`). Hashing
   itself is delegated to [`IPasswordHasher`](group-08-auth.md#ipasswordhasher), whose contract returns
   a hash and a fresh salt as a tuple (`IPasswordHasher.cs:11`), the shape
   [ADR-032](https://ivanball.github.io/docs/adr/032-password-hashing.html) fixes. A successful change
   also revokes every live refresh session on the account through the required
   [`IRefreshSessionStore`](group-08-auth.md#irefreshsessionstore), via the shared
-  [`RefreshSessionRevocation`](group-08-auth.md#refreshsessionrevocation) helper (`:128-130`, comment
+  [`RefreshSessionRevocation`](group-08-auth.md#refreshsessionrevocation) helper (`ChangePasswordHandlerBase.cs:128-130`, comment
   at `:123-127`), so a stolen refresh chain cannot outlive the rotation that was meant to remediate it
   ([ADR-097](https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html)). The
   revocation is persisted **before** the explicit password save (`:132`, the M240 comment at
-  `:125-127`): a revoke failure throws ahead of the save, so the user can simply retry, and that save
-  also carries the already-mutated user. The pair is atomic only when the session store and the user
-  repository share a data source (class remarks, `:25-36`). Only the
+  `:125-127`): a revoke failure throws ahead of the save, so the user can simply retry. When the user
+  holds at least one un-revoked session, the revocation's own save already carries the mutated user,
+  because the helper saves through the session store and the EF session store saves through the
+  shared context factory (`RefreshSessionRevocation.cs:46-57`, `EFRefreshSessionStore.cs:312-313`);
+  with no live session the helper returns before saving, and `ChangePasswordHandlerBase.cs:132` is the
+  save that carries the password. The pair is atomic only when the
+  users and the refresh sessions share a data source; across two sources the password can commit while
+  the session save fails (class remarks, `ChangePasswordHandlerBase.cs:26-35`). Only the
   `timeProvider` parameter defaults to `null`; the base caches it in a private `_timeProvider` field,
   falling back to `TimeProvider.System` (`:65`), and a caller must supply the refresh-session store and
   the lockout service explicitly.
@@ -6673,17 +6888,18 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   `[Rubric §4: DDD]` assesses whether business rules live in the domain. The handler never mutates
   the user's fields: it calls `user.ChangePassword(newHash, newSalt)` (`:120`) and returns whatever
   [`Result`](group-01-result-error-handling.md#result) the aggregate produced, so an aggregate
-  invariant (for example refusing rotation on a deleted account) short-circuits the save without the
-  handler knowing the rule exists.
+  invariant (ADC's `User.ChangePassword` rejects an invalid hash or salt,
+  `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.cs:567-576`) short-circuits the
+  save without the handler knowing the rule exists.
 
 - **Walkthrough**: two protected members, the handler method, and two private helpers.
-  - Primary constructor (`:55-61`): `unitOfWork`, `passwordHasher`, `logger`, the required
+  - Primary constructor (`ChangePasswordHandlerBase.cs:55-61`): `unitOfWork`, `passwordHasher`, `logger`, the required
     `refreshSessions` and `loginProtection`, and the optional `timeProvider`. The logger is typed as
     the non-generic `ILogger` so a subclass can pass its own `ILogger<TAppHandler>` and keep the log
     *category* app-specific while the message text stays in the base's own `[LoggerMessage]`
     declaration (ADC passes `ILogger<ChangePasswordHandler>` at
     `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePassword/ChangePasswordHandler.cs:27`).
-  - `UnitOfWork` (`:68`): a `protected` pass-through over the captured parameter, exposed so an app
+  - `UnitOfWork` (`ChangePasswordHandlerBase.cs:68`): a `protected` pass-through over the captured parameter, exposed so an app
     subclass can enlist further aggregates in the same unit of work.
   - `HandlerName` (`:75`): `protected virtual`, defaulting to `GetType().Name`. Because each app
     keeps a subclass named `ChangePasswordHandler`, that name is what the `source` field of every
@@ -6707,30 +6923,35 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Why it's built this way**: one copy of the workflow, with app variation expressed as generic
   parameters and one virtual hook, keeps the two apps from diverging silently, and it is the standing
   preference for reusable infrastructure in this workspace. Keeping the command record app-side is not
-  a compromise but the correct boundary: the record is where CQRS *pipeline* policy is declared, and
-  that policy is genuinely per app (`ChangePasswordHandlerBase.cs:19-24`).
+  a compromise but the correct boundary: the record is where CQRS *pipeline* policy is declared (ADC's
+  record carries its `[AuthorizationNotRequired]` attribute and its `ICommandWithRequest` validation
+  opt-in itself,
+  `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePassword/ChangePasswordCommand.cs:13-15`),
+  and validator registration is documented as a per-app decision (`IUserScopedCommand.cs:6-12`).
 
 - **Where it's used**: subclassed once per app, each subclass empty apart from the constructor
   forwarding, and both forward the lockout service
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/ChangePassword/ChangePasswordHandler.cs:24`,
-  `:30`;
+  `:36`;
   `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/ChangePassword/ChangePasswordHandler.cs:28`,
   `:34`). Both subclasses are picked up as scoped command handlers by
   `ScanModuleApplicationServices<TAssemblyMarker>()` (see [`DependencyInjection`](#dependencyinjection))
   and are then wrapped by the decorator pipeline. The workflow is pinned directly by
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/ChangePasswordHandlerBaseTests.cs:18`,
   which drives it through a test double subclass that also takes an `ILoginProtectionService`
-  (`:254-260`).
+  (`:301-307`).
 
 - **Caveats**: new-password strength is **not** checked here. Both apps' commands additionally
-  implement `ICommandWithRequest<ChangePasswordRequest>` (`ChangePasswordCommand.cs:13` in ADC, `:13`
+  implement `ICommandWithRequest<ChangePasswordRequest>` (`ChangePasswordCommand.cs:14-15` in ADC, `:13`
   in Store), which routes the payload through the Validating decorator before the handler runs, so
   the base can assume a syntactically valid request. The lockout counter is reset as soon as the
-  current password verifies (`:117`), before the aggregate is asked to accept the new one (`:120`), so
+  current password verifies (`ChangePasswordHandlerBase.cs:117`), before the aggregate is asked to accept the new one (`:120`), so
   an aggregate rejection after a correct password still clears the count. Neither app's command
-  implements `ITransactional`, so the single `SaveChangesAsync` at `:132` is the whole atomic unit for
-  the aggregate write (it runs after the session revocation, `:128-130`); the lockout counter is
-  written through `ILoginProtectionService`, outside it.
+  implements `ITransactional`, so no transaction spans the two saves: when the user holds a live
+  session, the revocation's save (`:128-130`) already persists the mutated user through the same
+  context factory, and the `SaveChangesAsync` at `:132` commits whatever is left
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:101-102`); the lockout
+  counter is written through `ILoginProtectionService`, outside both.
 
 ---
 
@@ -6760,7 +6981,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/ChangePreferencesRequest.cs:3-10`). A naive handler
   that passed both fields straight to the aggregate would clear whichever one the caller omitted. The
   merge therefore happens in exactly one place, at the call into the aggregate:
-  `command.Request.Culture ?? user.PreferredCulture` and the matching line for the theme (`:63-65`).
+  `command.Request.Culture ?? user.PreferredCulture` and the matching line for the theme (`ChangePreferencesHandlerBase.cs:63-65`).
   The domain interface documents the same contract from its side, so an aggregate author knows that
   `UpdatePreferences` always receives both values fully resolved (`IUserPreferences.cs:18-25`).
 
@@ -6775,7 +6996,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   [ADR-028](https://ivanball.github.io/docs/adr/028-dark-theme-mode.html) theme).
 
 - **Walkthrough**: same shape as the password base, with fewer collaborators.
-  - Primary constructor (`:23-25`): `unitOfWork` and `logger`; no hasher, lockout or session store,
+  - Primary constructor (`ChangePreferencesHandlerBase.cs:23-25`): `unitOfWork` and `logger`; no hasher, lockout or session store,
     since nothing here is credential material.
   - `PreferencesRequiredCode` (`:30`): the private `User.Preferences.Required` constant, the same code
     [`ChangePreferencesCommandValidatorBase<TCommand>`](#changepreferencescommandvalidatorbasetcommand)
@@ -6815,7 +7036,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   which builds the app's command through a factory hook and returns `204 No Content` on success
   (`UserAccountAuthControllerBase.cs:124-130`). Covered by
   `MMCA.Common/Tests/Core/MMCA.Common.Application.Tests/Users/UseCases/ChangePreferences/ChangePreferencesHandlerBaseTests.cs:16`
-  through a test subclass (`:108-109`).
+  through a test subclass (`:124-125`).
 
 ---
 
@@ -6823,18 +7044,18 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 > MMCA.Common.Infrastructure · `MMCA.Common.Infrastructure.Context` · `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/TenantContext.cs:14` · Level 6 · class (public sealed)
 
-- **What it is**: the scoped holder of "which tenant is this scope running as". It starts unresolved (unless it is created inside a background hop, below), is set exactly once per scope, and refuses to be changed to a different value afterwards (`TenantContext.cs:6-14`). An unresolved scope reads no tenant-owned rows; a system operation that must see every tenant declares so with `SetAllTenants`, and that declaration is just as final (`TenantContext.cs:8-9`, `:29-44`). A scope created while an outbox row, broker message or internal command is being delivered starts with the tenant that hop restored, so a handler that opens its own scope runs under the original tenant (`TenantContext.cs:20`).
+- **What it is**: the scoped holder of "which tenant is this scope running as". It starts unresolved (unless it is created inside a background hop, below), is set exactly once per scope, and refuses to be changed to a different value afterwards (`TenantContext.cs:6-14`). An unresolved scope reads no tenant-owned rows; a system operation that must see every tenant can declare so with `SetAllTenants` (a capability that no code under `MMCA.Common/Source` or `MMCA.ADC/Source` calls), and that declaration is just as final (`TenantContext.cs:8-9`, `:29-44`), enforced by `SetTenant` throwing once the flag is set (`TenantContext.cs:51-58`). A scope created while an outbox row, broker message or internal command is being delivered starts with the tenant that hop restored, so a handler that opens its own scope runs under the original tenant (`TenantContext.cs:20`).
 - **Depends on**: [`ITenantContext`](group-05-cqrs-pipeline.md#itenantcontext) as the contract, `System.Globalization` for the exception message, and [`AmbientOrigin`](#ambientorigin) for the seed read in the constructor (`TenantContext.cs:20`). Otherwise it is a three-property object with two guarded setters.
 - **Concept introduced, the ambient scope value with a write-once discipline.** `[Rubric §11, Security]` assesses whether an isolation boundary can be crossed by accident, and `[Rubric §8, Data Architecture]` assesses whether the tenancy model is enforced by the infrastructure rather than by convention. Multi-tenancy here ([ADR-073](https://ivanball.github.io/docs/adr/073-multi-tenancy-model.html)) is a shared-schema query filter plus database-per-tenant routing, which means the tenant value silently participates in every read (the named `Tenant` query filter), every write (the save interceptor), every tenant-scoped cache key, and the choice of physical database. Reassigning it mid-scope would therefore be catastrophic in a very quiet way: rows already tracked by the context were fetched under the old tenant, and the next save would attribute them to the new one. The exception message spells out exactly that (`TenantContext.cs:73-79`), and it ends with the remedy rather than just the complaint: start a new scope.
 - **Walkthrough**
   - The public parameterless constructor (`TenantContext.cs:20`) assigns `TenantId = AmbientOrigin.Current?.TenantId`, so the value is read once at construction and null outside a hop (every HTTP request).
   - `TenantId` has a private setter (`TenantContext.cs:23`), so the only way to write it after construction is through `SetTenant`.
   - `IsResolved` is `TenantId is not null` (`TenantContext.cs:26`). Unresolved fails closed: the interface contract says an unresolved tenant reads no tenant-owned rows at all, so "see everything" is always a decision in code and never the accident of a request that carried no tenant (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/ITenantContext.cs:12-16`).
-  - `IsAllTenants` (`TenantContext.cs:29`, private setter) is that decision. `SetAllTenants()` (`TenantContext.cs:32-44`) throws `InvalidOperationException` when a single tenant is already set, because a scope cannot be widened after it has read one tenant's rows (`:34-41`), and otherwise sets the flag (`:43`); calling it again is a no-op. [`DbContextFactory`](group-07-persistence-ef-core.md#dbcontextfactory) wires the flag into the context (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:153`), where the named `Tenant` filter reads `IsAllTenantsScope || TenantId == CurrentTenantId` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:120-126`).
+  - `IsAllTenants` (`TenantContext.cs:29`, private setter) is that decision, available to a caller but not made anywhere in framework or ADC code. `SetAllTenants()` (`TenantContext.cs:32-44`) throws `InvalidOperationException` when a single tenant is already set, because a scope cannot be widened after it has read one tenant's rows (`:34-41`), and otherwise sets the flag (`:43`); calling it again is a no-op. [`DbContextFactory`](group-07-persistence-ef-core.md#dbcontextfactory) wires the flag into the context (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:153`), where the named `Tenant` filter reads `IsAllTenantsScope || TenantId == CurrentTenantId` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.QueryFilters.cs:120-126`).
   - `SetTenant(tenantId)` (`TenantContext.cs:47-80`) has four branches. It null- and whitespace-guards the argument (`:49`); throws when the scope was declared all-tenants, since anything already read saw every tenant (`:51-58`); assigns and returns when nothing is set yet (`:60-64`); returns silently when the same value is re-asserted (`:68-71`); and throws `InvalidOperationException` on a genuine change (`:73-79`).
   - The idempotent same-value branch is the load-bearing one, and the comment at `:66-67` names the scenario: the resolution middleware and a background worker that re-asserts the tenant on the same scope must not fight each other. Same value is a no-op, different value is a hard failure.
-- **Why it's built this way**: the registration comment in `AddServices` (which `AddInfrastructure` calls, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:322`) explains why the class is always registered rather than opted into (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:386-393`): an always-on registration costs one object per scope and removes a whole class of "works until someone forgets the opt-in" bug. That comment still describes an unresolved tenant as "no tenancy", which no longer matches the fail-closed contract on `ITenantContext` (`ITenantContext.cs:12-16`); trust the interface and the class doc (`TenantContext.cs:8-9`). Only `AddMultiTenancy(configuration)` turns resolution at the API edge on.
-- **Where it's used**: written by [`TenantResolutionMiddleware`](group-12-api-hosting-mapping.md#tenantresolutionmiddleware) on the request path (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs:71`), and by the per-tenant background paths that create their own scope: database initialization (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:213`), [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor), [`OutboxCleanupService`](group-04-events-outbox.md#outboxcleanupservice), `OutboxAdministration`, and [`AuditTrailCleanupJob`](group-07-persistence-ef-core.md#audittrailcleanupjob). It is read by [`DbContextFactory`](group-07-persistence-ef-core.md#dbcontextfactory) for routing, by [`TenantSaveChangesInterceptor`](group-07-persistence-ef-core.md#tenantsavechangesinterceptor), and by the caching decorators through [`TenantCacheKey`](group-05-cqrs-pipeline.md#tenantcachekey). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Context/TenantContextTests.cs`, and exercised for routing by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Tenancy/DbContextFactoryTenantTests.cs`.
+- **Why it's built this way**: the registration comment in `AddServices` (which `AddInfrastructure` calls, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:322`) explains why the class is always registered rather than opted into (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:401-406`): every reader (the query filter's accessor, the save interceptor, the caching decorators) can always resolve it, and an always-on registration costs one object per scope and removes a whole class of "works until someone forgets the opt-in" bug. The same comment states that an unresolved tenant is not "no tenancy" but fails closed, matching the contract on `ITenantContext` (`ITenantContext.cs:12-16`) and the class doc (`TenantContext.cs:8-9`). Resolution at the API edge needs both `AddMultiTenancy(configuration)` (`MMCA.Common.Infrastructure/DependencyInjection.cs:366`), which binds and validates the `Tenancy` section, and `Tenancy:Enabled` set to true: it defaults to false (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenancySettings.cs:63-67`), and the middleware passes every request through untouched while it is off (`TenantResolutionMiddleware.cs:63`).
+- **Where it's used**: written by [`TenantResolutionMiddleware`](group-12-api-hosting-mapping.md#tenantresolutionmiddleware) on the request path (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/TenantResolutionMiddleware.cs:71`), by `AmbientOrigin` when a background hop restores its captured tenant onto a scope (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:334`), and by the per-tenant background paths that create their own scope through `TenantDataSourceTargets.CreateTenantScope` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/TenantDataSourceTargets.cs:100-119`, the `SetTenant` call at `:109`): database initialization (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/DatabaseInitializationExtensions.cs:213`), [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor), [`OutboxCleanupService`](group-04-events-outbox.md#outboxcleanupservice), `OutboxAdministration`, the internal command processor, cleanup service and administration, and [`AuditTrailCleanupJob`](group-07-persistence-ef-core.md#audittrailcleanupjob). It is read by [`DbContextFactory`](group-07-persistence-ef-core.md#dbcontextfactory) for routing, by [`TenantSaveChangesInterceptor`](group-07-persistence-ef-core.md#tenantsavechangesinterceptor), and by the caching decorators through [`TenantCacheKey`](group-05-cqrs-pipeline.md#tenantcachekey). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Context/TenantContextTests.cs`, and exercised for routing by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Tenancy/DbContextFactoryTenantTests.cs`.
 - **Caveats / not-in-source**: the class is not thread-safe, and does not need to be as a scoped service on a request path, but two threads sharing one scope and racing on `SetTenant` with different values is not guarded against.
 
 ---
@@ -6845,15 +7066,15 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
 - **What it is**: the `ICurrentUserService` decorator that lets background work answer identity questions as the user who originally triggered it. Every member checks [`ScopedUserOverride.Principal`](#scopeduseroverride) first and falls through to the inner `ICurrentUserService` only when nothing was captured (`ImpersonatingCurrentUserService.cs:22-54`).
 - **Depends on**: `ICurrentUserService inner` and [`ScopedUserOverride`](#scopeduseroverride) as its two primary-constructor parameters (`ImpersonatingCurrentUserService.cs:22-24`), and implements `ICurrentUserService` itself, so it is a drop-in replacement wherever the interface is consumed.
-- **Concept introduced, a decorator that changes the answer, not the pipeline stage.** `[Rubric §11, Security]` assesses whether a component's identity claims are consistent with where the code is actually running. Unlike the CQRS pipeline decorators, which wrap a handler call, this decorator wraps the identity *service* itself: any code that resolves `ICurrentUserService`, whether a handler, a query-cache key builder, or an audit-field stamper, gets the captured identity automatically once [`AmbientOrigin.Restore`](#ambientorigin) has set the override, with no code path needing to know it is running outside an HTTP request.
+- **Concept introduced, a decorator that changes the answer, not the pipeline stage.** `[Rubric §11, Security]` assesses whether a component's identity claims are consistent with where the code is actually running. Unlike the CQRS pipeline decorators, which wrap a handler call, this decorator wraps the identity *service* itself: any code that resolves `ICurrentUserService`, whether a handler, the authorization decorators (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/AuthorizationCommandDecorator.cs:30`), or the audit stamping in `DbContextFactory` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:297`), gets the captured identity automatically once [`AmbientOrigin.Restore`](#ambientorigin) has set the override, with no code path needing to know it is running outside an HTTP request.
 - **Walkthrough**
   - `User` (`ImpersonatingCurrentUserService.cs:26-27`) returns `userOverride.Principal ?? inner.User`.
   - `UserId` (`ImpersonatingCurrentUserService.cs:29-31`) reads `GetUserId()` off the override principal when set, else delegates to `inner.UserId`.
   - `Role` (`ImpersonatingCurrentUserService.cs:33-37`) reads the first `ClaimTypes.Role` claim off the override principal when set, else delegates to `inner.Role`.
-  - `GetClaimValue<T>(claimType)` (`ImpersonatingCurrentUserService.cs:40-54`) delegates outright to `inner.GetClaimValue<T>` when there is no override principal (`:41-44`); otherwise it reads the claim and parses it itself. The comment at `:46-48` records a real trap: claims are machine-written in the invariant culture exactly as the inner `CurrentUserService` reads them, so parsing under the ambient culture would misread decimal and `DateTime` separators.
+  - `GetClaimValue<T>(claimType)` (`ImpersonatingCurrentUserService.cs:40-53`) delegates outright to `inner.GetClaimValue<T>` when there is no override principal (`:43-46`); otherwise it reads the claim and parses it itself under `CultureInfo.InvariantCulture` (`:48-52`). The comment at `:50-51` records a real trap: claims are machine-written in the invariant culture exactly as the inner `CurrentUserService` reads them, so parsing under the ambient culture would misread decimal and `DateTime` separators.
 - **Why it's built this way**: [ADR-114](https://ivanball.github.io/docs/adr/114-internal-commands-durable-job-queue.html) needs internal command handlers, and anything else running on a restored scope, to see the originally scheduling user through the exact same `ICurrentUserService` contract handlers already depend on. A decorator over the interface, rather than a branch inside every consumer of `ICurrentUserService`, keeps that substitution invisible to callers.
-- **Where it's used**: registered in `DependencyInjection.cs` (1 reference) as the decorator over the host's real `ICurrentUserService`. Depends on [`ScopedUserOverride`](#scopeduseroverride) (1 reference, the file that declares it also references this type in return). Exercised by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/InternalCommandTestHarness.cs`.
-- **Caveats / not-in-source**: not determinable from this source whether every host registers this decorator or only those that process internal commands or outbox messages; the registration site itself is the authority on when it is wired in.
+- **Where it's used**: registered in `AddInfrastructure` as the decorator over the host's real `ICurrentUserService`, through `TryDecorateWith` after `AddServices()` has registered the inner service, together with the scoped `ScopedUserOverride` (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:324-331`). Depends on [`ScopedUserOverride`](#scopeduseroverride) (1 reference, the file that declares it also references this type in return). Covered by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Context/ImpersonatingCurrentUserServiceTests.cs:14`, and exercised by `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/InternalCommands/InternalCommandTestHarness.cs:86` and the outbox and broker tests that build it the same way.
+- **Caveats / not-in-source**: the registration is not limited to hosts that process internal commands or outbox messages: every `AddInfrastructure` call wires it, guarded only by whether a `ScopedUserOverride` is already registered, so a host whose modules each call `AddInfrastructure` gets one wrapper rather than one per call (`MMCA.Common.Infrastructure/DependencyInjection.cs:324-331`).
 
 ---
 
@@ -6877,7 +7098,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 - **Concept introduced: a test fixture that has to live in its own assembly.** EF Core does not
   discover migrations by convention over the whole app: it scans one nominated *migrations assembly*
   and matches the migrations in it to a context by the `[DbContext]` attribute each one carries
-  (`:22`). The framework declares exactly one SQLite context class
+  (`CreateMigrationProofTable.cs:22`). The framework declares exactly one SQLite context class
   ([ADR-006](https://ivanball.github.io/docs/adr/006-database-per-service.html)), so any migration
   compiled into `MMCA.Common.Infrastructure.Tests` would immediately be "pending" for every other test
   in that assembly that names it as the migrations assembly. One of those tests,
@@ -6888,7 +7109,7 @@ in-process graph with no gRPC clients, which is precisely the reversibility
 
   There is a second, smaller lesson in what the file does **not** contain. No `.Designer.cs` and no
   model snapshot accompany it: neither is needed to apply a migration at run time, and both exist only
-  so `dotnet ef migrations add` can diff the next one (`:19-21`). The direct consequence shows up in
+  so `dotnet ef migrations add` can diff the next one (`:19-20`). The direct consequence shows up in
   `Up`, where the column types are written out by hand because an empty target model supplies nothing
   (`:37-38`).
 
@@ -6904,15 +7125,17 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   Asserting on both is what separates "EF wrote a history row" from "the schema actually changed".
 
   `[Rubric §17: DevOps]` assesses whether deployment behavior is verified rather than assumed. The
-  `"None"` initialization strategy, which is what a deployed host runs, has to refuse to start when
+  `"None"` initialization strategy, the posture for a deployment that applies migrations out of band
+  (the default, `"Migrate"`, applies them at startup in every environment,
+  `MMCA.Common/Source/Core/MMCA.Common.Application/Settings/ApplicationSettings.cs:38-46`), has to refuse to start when
   the schema is behind the code and has to name the pending migration in the failure so an operator
   knows what to apply. That guard can only be exercised against a genuinely pending, genuinely named
   migration, which is what this type provides
   (`MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Startup/DatabaseInitializationExtensionsTests.cs:145`,
-  `:168`).
+  `:169-170`).
 
 - **Walkthrough**: two attributes, two constants, and the migration pair.
-  - `[DbContext(typeof(SqliteDbContext))]` (`:22`): the binding EF uses to decide which context this
+  - `[DbContext(typeof(SqliteDbContext))]` (`CreateMigrationProofTable.cs:22`): the binding EF uses to decide which context this
     migration belongs to.
   - `[Migration(MigrationId)]` (`:23`): the id EF records and reports. Passing the constant rather
     than a literal is what lets the tests assert on `CreateMigrationProofTable.MigrationId` instead of
@@ -6936,28 +7159,28 @@ in-process graph with no gRPC clients, which is precisely the reversibility
   the assembly is configuration, not code: a data source points at it through
   `DataSourceEntrySettings.SqliteMigrationsAssembly`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/DataSourceEntrySettings.cs:55`), which
-  is exactly how the tests wire this fixture in (`MigrationApplyProofTests.cs:41-42`, `:57-58`).
+  is exactly how the tests wire this fixture in (`MigrationApplyProofTests.cs:41-42`, `:57-61`).
 
 - **Where it's used**: by two test classes, in two different assemblies, for two different halves of
   the same behavior.
   [`MigrationApplyProofTests`](group-29-testing-infrastructure.md#per-project-test-rollup) applies it
   through [`DbContextFactory`](group-07-persistence-ef-core.md#dbcontextfactory) and asserts the
   history row, the created table, and that nothing stays pending
-  (`MigrationApplyProofTests.cs:94-106`); that asking what is pending applies nothing (`:110-120`);
+  (`MigrationApplyProofTests.cs:94-106`); that asking what is pending applies nothing (`:112-122`);
   and that a second `MigrateAsync` over an up-to-date database is a no-op rather than a re-apply whose
-  `CREATE TABLE` would collide (`:124-133`).
+  `CREATE TABLE` would collide (`:124-135`).
   [`DatabaseInitializationExtensionsTests`](group-29-testing-infrastructure.md#per-project-test-rollup)
   uses it for the production guard in
   [`DatabaseInitializationExtensions`](group-12-api-hosting-mapping.md#databaseinitializationextensions):
   the `"None"` strategy must throw naming the pending migration and must apply nothing on the way out
-  (`DatabaseInitializationExtensionsTests.cs:154-155`, `:167-174`).
+  (`DatabaseInitializationExtensionsTests.cs:154-155`, `:169-176`).
   Its deliberate non-consumer is
   [`DbContextFactoryMigrationTargetTests`](group-29-testing-infrastructure.md#per-project-test-rollup),
   which needs a migrations assembly that declares nothing.
 
 - **Caveats**: the assembly is a test fixture, never shipped: `IsPackable=false`
   (`MMCA.Common.Infrastructure.Tests.MigrationsFixture.csproj:3`) and it is listed in
-  `MMCA.Common.slnx` under `Tests/` (`MMCA.Common/MMCA.Common.slnx:37`), so nothing in the published
+  `MMCA.Common.slnx` under `Tests/` (`MMCA.Common/MMCA.Common.slnx:60`), so nothing in the published
   packages carries this migration. Because there is no model snapshot, `dotnet ef migrations add`
   cannot meaningfully extend this assembly: a second migration here would have to be hand-written the
   same way.
