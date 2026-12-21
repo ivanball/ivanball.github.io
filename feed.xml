@@ -56,7 +56,7 @@
     <item>
       <title>Finishing identity</title>
       <link>https://ivanball.github.io/articles/identity-completions.html</link>
-      <guid isPermaLink="true">https://ivanball.github.io/articles/identity-completions.html</guid>
+      <guid isPermaLink="true">https://medium.com/@ivanball76/finishing-identity-second-factor-email-confirmation-and-stored-permission-grants-0669ed62d769</guid>
       <pubDate>Thu, 24 Sep 2026 12:00:00 GMT</pubDate>
       <description>A TOTP second factor, an email-confirmation gate, operator-editable permission grants and versioned Terms of Service acceptance, each arriving as an opt-in extension.</description>
       <category>Auth &amp; the edge</category>
