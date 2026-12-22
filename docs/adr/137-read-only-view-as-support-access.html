@@ -269,7 +269,9 @@
           anchors refreshed after v1.340.0 split <code>ApplicationDbContext</code> into partial files. Revised 2026-12-18:
           the overlay cookie&#39;s value is recorded as DataProtection-protected, the read-only marker as carried
           onto deferred work, the grant-ended marker as a cross-service key, and the short-lived mint as a
-          member every <code>ITokenService</code> must implement.</p>
+          member every <code>ITokenService</code> must implement. Revised 2026-12-22: point 3 no longer says the framework
+          has no audit-event API (<code>IAuditTrailWriter</code> exists; a grant does not use it), and the audit-trail
+          retention anchor is refreshed against v1.349.0.</p>
           <h2 id="context">Context</h2>
           <p>A support or operations user who is asked &quot;why does my screen look like this&quot; cannot see what one
           user sees without that user&#39;s password, and MMCA had no staff access path at all. Writing one raises
@@ -316,8 +318,9 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:165-195</code>). A host
           that enabled view-as but registered no <code>IViewAsSubjectResolver</code> refuses every grant
           (<code>ViewAs.NotConfigured</code>, <code>:82-87</code>).</li>
-          <li><strong>The <code>ViewAsGrant</code> row is the audit record.</strong> There is no separate audit-event API, and the field
-          audit trail (<a href="075-audit-trail.html">ADR-075</a>) fires only on entity changes, so the row
+          <li><strong>The <code>ViewAsGrant</code> row is the audit record.</strong> The field audit trail
+          (<a href="075-audit-trail.html">ADR-075</a>) records entity changes on its own, and its explicit-event writer
+          (<code>IAuditTrailWriter</code>) is never called for a grant, so the row
           (<code>Id</code>, <code>StaffUserId</code>, <code>TargetUserId</code>, <code>Reason</code>, <code>GrantedAt</code>, <code>ExpiresAt</code>, <code>EndedAt</code>;
           <code>ViewAsGrant.cs:32-51</code>; plus the <code>StaffDisplay</code> and <code>TargetDisplay</code> email snapshots, <code>:59</code>, <code>:66</code>,
           see the support access log revision) is it. It is written before the token is minted, so no token exists without
@@ -326,7 +329,7 @@
           (<code>ViewAsGrant.cs:12-15</code>).
           Rows are kept <code>ViewAs:RetentionDays</code> (default 90, <code>[Range(1, 3650)]</code>, <code>ViewAsSettings.cs:55-56</code>),
           matching the audit trail&#39;s default
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSettings.cs:38</code>),
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSettings.cs:50</code>),
           and swept on each new grant rather than by a hosted service (<code>ViewAsService.cs:101</code>).</li>
           <li><strong>The token: no <code>sid</code>, no <code>mfa</code>, at most 15 minutes.</strong> <code>ViewAsService</code> mints through the raw
           <code>ITokenService</code>, not the session-stamping wrapper the sign-in workflow uses, so the token carries
@@ -798,6 +801,25 @@
           <code>:1278-1279</code> (UI); <code>MMCA.Common/CHANGELOG.md:131</code> (the <code>ApplicationDbContext</code> split), <code>:1522</code> (the
           display snapshot).</li>
           </ol>
+          <h2 id="revision-2026-12-22">Revision (2026-12-22)</h2>
+          <p>Re-verified against MMCA.Common v1.349.0. The decision is unchanged: the <code>ViewAsGrant</code> row is still
+          the one record of a view-as access. One statement was false, and one anchor moved.</p>
+          <ol>
+          <li><strong>The framework has an audit-event API; a grant does not use it.</strong> Point 3 said there is no
+          separate audit-event API. <code>IAuditTrailWriter</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IAuditTrailWriter.cs:26</code>) records an
+          event that changed no data on the field audit trail (<code>:4-6</code>), and has since v1.327.0; the
+          personal-data export writes its <code>Exported</code> row through it
+          (<a href="076-data-subject-export.html">ADR-076</a>). Nothing under
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/</code> calls it, so the grant row remains
+          the record, and point 3 now gives that as the reason. The remark on the entity that repeats the
+          old claim (<code>MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ViewAsGrant.cs:7-9</code>) is stale source
+          text, not a different decision.</li>
+          <li>Anchor refreshed: the audit trail&#39;s 90-day retention default is now
+          <code>AuditTrailSettings.cs:50</code> (it moved when v1.348.0 let <code>0</code> turn the purge off). The other anchors in
+          point 3 hold at v1.349.0: <code>ViewAsGrant.cs:12-15</code>, <code>:32-51</code>, <code>:59</code>, <code>:66</code>; <code>ViewAsService.cs:101</code>,
+          <code>:102</code>, <code>:109-115</code>; <code>ViewAsSettings.cs:55-56</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the decorator pipeline the view-as decorator now heads),
           <a href="020-permission-based-authorization.html">ADR-020</a> (the <code>users:view-as</code> permission),
@@ -831,6 +853,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-22">Revision (2026-12-22)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

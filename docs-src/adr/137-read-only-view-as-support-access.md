@@ -11,7 +11,9 @@ rather than `ApplicationDbContext`, and anchors are refreshed against v1.338.0. 
 anchors refreshed after v1.340.0 split `ApplicationDbContext` into partial files. Revised 2026-12-18:
 the overlay cookie's value is recorded as DataProtection-protected, the read-only marker as carried
 onto deferred work, the grant-ended marker as a cross-service key, and the short-lived mint as a
-member every `ITokenService` must implement.
+member every `ITokenService` must implement. Revised 2026-12-22: point 3 no longer says the framework
+has no audit-event API (`IAuditTrailWriter` exists; a grant does not use it), and the audit-trail
+retention anchor is refreshed against v1.349.0.
 
 ## Context
 A support or operations user who is asked "why does my screen look like this" cannot see what one
@@ -59,8 +61,9 @@ their sign-in history; off by default.**
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:165-195`). A host
    that enabled view-as but registered no `IViewAsSubjectResolver` refuses every grant
    (`ViewAs.NotConfigured`, `:82-87`).
-3. **The `ViewAsGrant` row is the audit record.** There is no separate audit-event API, and the field
-   audit trail ([ADR-075](075-audit-trail.md)) fires only on entity changes, so the row
+3. **The `ViewAsGrant` row is the audit record.** The field audit trail
+   ([ADR-075](075-audit-trail.md)) records entity changes on its own, and its explicit-event writer
+   (`IAuditTrailWriter`) is never called for a grant, so the row
    (`Id`, `StaffUserId`, `TargetUserId`, `Reason`, `GrantedAt`, `ExpiresAt`, `EndedAt`;
    `ViewAsGrant.cs:32-51`; plus the `StaffDisplay` and `TargetDisplay` email snapshots, `:59`, `:66`,
    see the support access log revision) is it. It is written before the token is minted, so no token exists without
@@ -69,7 +72,7 @@ their sign-in history; off by default.**
    (`ViewAsGrant.cs:12-15`).
    Rows are kept `ViewAs:RetentionDays` (default 90, `[Range(1, 3650)]`, `ViewAsSettings.cs:55-56`),
    matching the audit trail's default
-   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSettings.cs:38`),
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSettings.cs:50`),
    and swept on each new grant rather than by a hosted service (`ViewAsService.cs:101`).
 4. **The token: no `sid`, no `mfa`, at most 15 minutes.** `ViewAsService` mints through the raw
    `ITokenService`, not the session-stamping wrapper the sign-in workflow uses, so the token carries
@@ -540,6 +543,26 @@ statements were incomplete or superseded, and anchors moved with the releases th
    `:1263-1273` (controller), `:1274-1277` (the older erasure step, superseded by `:355`),
    `:1278-1279` (UI); `MMCA.Common/CHANGELOG.md:131` (the `ApplicationDbContext` split), `:1522` (the
    display snapshot).
+
+## Revision (2026-12-22)
+
+Re-verified against MMCA.Common v1.349.0. The decision is unchanged: the `ViewAsGrant` row is still
+the one record of a view-as access. One statement was false, and one anchor moved.
+
+1. **The framework has an audit-event API; a grant does not use it.** Point 3 said there is no
+   separate audit-event API. `IAuditTrailWriter`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IAuditTrailWriter.cs:26`) records an
+   event that changed no data on the field audit trail (`:4-6`), and has since v1.327.0; the
+   personal-data export writes its `Exported` row through it
+   ([ADR-076](076-data-subject-export.md)). Nothing under
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/` calls it, so the grant row remains
+   the record, and point 3 now gives that as the reason. The remark on the entity that repeats the
+   old claim (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ViewAsGrant.cs:7-9`) is stale source
+   text, not a different decision.
+2. Anchor refreshed: the audit trail's 90-day retention default is now
+   `AuditTrailSettings.cs:50` (it moved when v1.348.0 let `0` turn the purge off). The other anchors in
+   point 3 hold at v1.349.0: `ViewAsGrant.cs:12-15`, `:32-51`, `:59`, `:66`; `ViewAsService.cs:101`,
+   `:102`, `:109-115`; `ViewAsSettings.cs:55-56`.
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the decorator pipeline the view-as decorator now heads),
