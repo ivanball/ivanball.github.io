@@ -725,7 +725,7 @@
           <li><strong>Why it&#39;s built this way</strong>: the attribute lives in <strong>Domain</strong> with no infrastructure reference, so
           the contract identity is declared next to the event it names, while the two places that consume it
           (outbox write, inbox dedupe key) stay in Infrastructure. The decision and its trade-off are recorded
-          in <a href="https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html" target="_blank" rel="noopener">ADR-003</a><span class="cite"><span> (<code>003-outbox-dual-dispatch.md:283-295</code>)</span></span>.</li>
+          in <a href="https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html" target="_blank" rel="noopener">ADR-003</a><span class="cite"><span> (<code>003-outbox-dual-dispatch.md:286-298</code>)</span></span>.</li>
           <li><strong>Where it&#39;s used</strong>: the single reader is
           <a href="group-04-events-outbox.html#eventnameresolver"><code>EventNameResolver</code></a><span class="cite"><span>
           (<code>EventNameResolver.cs:18</code>)</span></span>, which caches the declared name per type including the <code>null</code> &quot;no
@@ -1004,7 +1004,7 @@
           Making it opt-in per event keeps the unordered fast path free: a batch containing no keyed row runs
           the plain claim, with no subquery for the optimizer to prove away<span class="cite"><span>
           (<code>OutboxProcessor.Claim.cs:52-57</code>)</span></span>. The decision is recorded in
-          <a href="https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html" target="_blank" rel="noopener">ADR-003</a><span class="cite"><span> (<code>003-outbox-dual-dispatch.md:223-245</code>)</span></span>.</li>
+          <a href="https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html" target="_blank" rel="noopener">ADR-003</a><span class="cite"><span> (<code>003-outbox-dual-dispatch.md:226-248</code>)</span></span>.</li>
           <li><strong>Where it&#39;s used</strong>: <a href="group-04-events-outbox.html#outboxmessage"><code>OutboxMessage</code></a> copies the key onto
           the row it writes (<span class="cite"><span><code>OutboxMessage.cs:128</code></span></span> for the column, <span class="cite"><span><code>:203</code></span></span> inside <code>FromDomainEvent</code> at <span class="cite"><span><code>:180</code></span></span>).
           <a href="group-04-events-outbox.html#outboxprocessor"><code>OutboxProcessor</code></a> enforces it in two places:

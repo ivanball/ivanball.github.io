@@ -185,7 +185,7 @@
           <p>That is the argument <strong>ADR-138</strong> makes, and its answer is the inverse of the script: the tools sit on top
           of the read path that already exists, and the endpoint carries its own governance on top of that.</p>
           <h2 id="why-it-matters">Why it matters</h2>
-          <p>The record names four forces (<code>ADR-138:23-39</code>). Vendor SDKs stay out of the core packages, so the
+          <p>The record names four forces (<code>ADR-138:24-40</code>). Vendor SDKs stay out of the core packages, so the
           official MCP C# SDK belongs in a package a host opts into. The read path already exists and is governed:
           every module&#39;s reads are query handlers behind the decorator pipeline, and a second read path would need
           its own copy of each concern. A description is an instruction: zero-width and bidirectional control
@@ -195,7 +195,7 @@
           <p>This article is the inbound half of a pair. <a href="governed-llm-boundary.html">The LLM Is a Dependency: A Bounded, Guarded, Metered Boundary for Chat Completions</a> covers
           the outbound direction, where the application calls a model and the framework bounds, guards and meters
           that call. Here the model is the caller: the user&#39;s own AI client calls the application, and the server
-          never calls a model at all (<code>ADR-138:67-68</code>). Both halves sit in the same onboarding group, <strong>G28, Common AI
+          never calls a model at all (<code>ADR-138:73</code>). Both halves sit in the same onboarding group, <strong>G28, Common AI
           Integration</strong>, fifty-six types across levels L0 to L10 (<code>Website/docs-src/onboarding/00-group-taxonomy.md:82</code>).</p>
           <h2 id="the-mmca-answer-one-optional-package-two-calls">The MMCA answer: one optional package, two calls</h2>
           <p><code>MMCA.Common.Mcp</code> is one of the 30 published framework packages (<code>MMCA.Common/FACTS.md:20</code>, listed at
@@ -204,7 +204,7 @@
           <code>ModelContextProtocol.AspNetCore</code> (<code>MMCA.Common.Mcp.csproj:12</code>). Central Package Management declares that
           SDK as a plain <code>Version=&quot;2.4.1&quot;</code> (<code>MMCA.Common/Directory.Packages.props:171</code>), not a bracketed exact range;
           the committed lock files, restored in locked mode in CI, are what hold Common&#39;s own build on it
-          (<code>ADR-138:405-412</code>, <code>:429-437</code>). The comment above the entry gives the reason a bump is never casual: the
+          (<code>ADR-138:434-441</code>, <code>:458-466</code>). The comment above the entry gives the reason a bump is never casual: the
           SDK moved from 1.x to 2.x within a year and its filter and transport surface changed between minors, so a
           bump is a deliberate re-read of the filter API, never a float (<code>Directory.Packages.props:167-170</code>).</p>
           <p>A host opts in with two calls, and both do nothing unless <code>Mcp:Enabled</code> is true
@@ -263,7 +263,7 @@ app.MapCommonMcp();                        <span class="hljs-comment">// /mcp: a
           class in the module&#39;s API project, each method <code>[McpServerTool(ReadOnly = true)]</code> with a
           <code>[Description]</code>, injecting the query handler the HTTP endpoint injects, so the decorator pipeline
           (authorization, caching, validation) applies to a tool call exactly as to a request. That is the whole
-          point of the design. The framework offers no write tools, resources or prompts (<code>ADR-138:67-68</code>); a tool is
+          point of the design. The framework offers no write tools, resources or prompts (<code>ADR-138:73</code>); a tool is
           a new door onto a read the application already performs, not a new read.</p>
           <p>The refusal shape follows from the same thinking. A governance refusal is a tool result with <code>IsError</code>
           set and text of the form <code>code: message</code> (<code>McpToolGovernance.cs:191-195</code>), not an exception, so the model
@@ -354,7 +354,7 @@ app.MapCommonMcp();                        <span class="hljs-comment">// /mcp: a
           joins is <a href="rate-limiting-brute-force-protection.html">Defending the API edge: three controls that cover the whole surface</a>.</p>
           <h2 id="startup-refuses-what-a-reviewer-cannot-see">Startup refuses what a reviewer cannot see</h2>
           <p>Once a tool is listed, a model has read its description, so the only point at which a hidden instruction
-          can be stopped for certain is before the endpoint exists (<code>ADR-138:154-155</code>). <code>MapCommonMcp</code> runs
+          can be stopped for certain is before the endpoint exists (<code>ADR-138:182-183</code>). <code>MapCommonMcp</code> runs
           <code>ToolDescriptionInspector.ThrowIfHiddenText</code> over the server options before mapping
           (<code>McpHostingExtensions.cs:131</code>). It inspects the server instructions, title and description, and for every
           tool its name, title, annotation title, description, and its input and output schema
@@ -387,7 +387,7 @@ app.MapCommonMcp();                        <span class="hljs-comment">// /mcp: a
           every <code>[McpServerTool]</code> method (<code>McpToolPublicAttribute.cs:6-9</code>), so the same mistake can fail a test
           before it fails a deploy.</p>
           <p>Descriptions are the text the host authors. Results are module data, and the framework does not scan them
-          for injected instructions (<code>ADR-138:187-191</code>). For a tool that returns third-party text it offers a cleaner
+          for injected instructions (<code>ADR-138:216-220</code>). For a tool that returns third-party text it offers a cleaner
           instead: <code>McpHiddenText.Strip</code> (<code>McpHiddenText.cs:46-57</code>) removes every tag character, every format
           character and every variation selector except a single presentation selector directly after an emoji, and
           keeps everything else verbatim, an HTML comment opener included, because in a result that opener is
@@ -433,14 +433,14 @@ app.MapCommonMcp();                        <span class="hljs-comment">// /mcp: a
           <code>RateLimiting:Distributed</code> on and a Redis client registered, every replica counts against one shared
           allowance, so the limit is the configured value rather than that value times the replica count; without
           them each instance counts in memory, and N replicas allow up to N times <code>PermitsPerMinute</code> per caller
-          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:252-278</code>; <code>ADR-138:163-167</code>). A Redis fault makes each
+          (<code>WebApplicationBuilderExtensions.RateLimiting.cs:252-278</code>; <code>ADR-138:191-197</code>). A Redis fault makes each
           process count locally for the outage rather than fail open (<code>McpToolRateLimiter.cs:19-21</code>, <code>:46</code>), so
           for that window the bound is per instance again. ADC turns the switch on, with a Redis connection, for
           the Conference service in production (<code>MMCA.ADC/infra/main.bicep:3048</code>, <code>:3050</code>).</li>
           <li><strong>Anonymous callers behind one address share a bucket.</strong> Both limits key the caller the same way and fall
           back to the client address, so users behind one NAT, or on one IPv6 /64, share a public tool&#39;s limit and
           the endpoint limit, and every caller with no user and no remote address shares the one
-          <code>__unattributable-mcp-caller</code> bucket (<code>McpCallerKey.cs:26</code>, <code>:32-36</code>; <code>ADR-138:169-172</code>).</li>
+          <code>__unattributable-mcp-caller</code> bucket (<code>McpCallerKey.cs:26</code>, <code>:32-36</code>; <code>ADR-138:198-201</code>).</li>
           <li><strong>The audit trail counts anonymous use; it does not attribute it.</strong> Every anonymous call is recorded
           under the one caller <code>anonymous</code> (<code>McpToolAudit.cs:58-61</code>), and no arguments are kept
           (<code>McpToolAudit.cs:17-18</code>), so the log answers which public tool was called, when and with what outcome,
@@ -448,14 +448,14 @@ app.MapCommonMcp();                        <span class="hljs-comment">// /mcp: a
           of it.</li>
           <li><strong>Permissioned tools need a client that refreshes its token.</strong> The endpoint is anonymous at HTTP and a
           permissioned tool admits only a caller the host&#39;s bearer handler signed in, so <code>UseAuthentication</code> must
-          run before it (<code>McpHostingExtensions.cs:27-32</code>). Access tokens are short-lived (<code>ADR-138:36-39</code>), so a
+          run before it (<code>McpHostingExtensions.cs:27-32</code>). Access tokens are short-lived (<code>ADR-138:37-40</code>), so a
           token pasted into a desktop client works for minutes. A server-to-server program can hold a machine
-          client and ask for a fresh token (<code>ADR-138:214-222</code>; see
+          client and ask for a fresh token (<code>ADR-138:243-251</code>; see
           <a href="borrowed-and-machine-identities.html">Borrowed and Machine Identities: Read-Only View-As and OAuth Client Credentials</a>); an OAuth 2.1 authorization server for
-          desktop clients acting for a person is deferred (<code>ADR-138:179-183</code>, <code>:223-227</code>).</li>
+          desktop clients acting for a person is deferred (<code>ADR-138:208-212</code>, <code>:252-256</code>).</li>
           <li><strong>The only adopter exercises only the public half.</strong> All six ADC tools are <code>[McpToolPublic]</code>
           (<code>ConferenceMcpTools.cs:33</code>, <code>:52</code>, <code>:72</code>, <code>:90</code>, <code>:109</code>, <code>:127</code>), so the permission filter is proven by
-          the package&#39;s own tests (<code>ADR-138:138-143</code>) rather than by a production tool.</li>
+          the package&#39;s own tests (<code>ADR-138:162-167</code>) rather than by a production tool.</li>
           <li><strong>The tool shape is a convention, and the guarantee is only as good as what a tool injects.</strong> The
           package documents tools that inject the HTTP endpoint&#39;s query handler (<code>McpHostingExtensions.cs:20-26</code>),
           but nothing stops a tool class from injecting a <code>DbContext</code>. ADC&#39;s reader goes through query services and
@@ -463,7 +463,7 @@ app.MapCommonMcp();                        <span class="hljs-comment">// /mcp: a
           careless tool could skip all of that, and the startup checks look only at descriptions and access
           attributes.</li>
           <li><strong>The description check is a denylist of hidden forms.</strong> It stops text a reviewer cannot see; whether
-          the visible words are a sensible instruction stays a code-review matter (<code>ADR-138:175-176</code>).</li>
+          the visible words are a sensible instruction stays a code-review matter (<code>ADR-138:204-205</code>).</li>
           <li><strong>Stripping results has a visible cost.</strong> Removing every Cf character also drops the zero-width joiner,
           so a joined emoji sequence renders as its separate parts (<code>McpHiddenText.cs:51-53</code>). Results are not
           scanned for instructions at all; a host that returns third-party text decides how to mark it, as ADC
@@ -473,11 +473,11 @@ app.MapCommonMcp();                        <span class="hljs-comment">// /mcp: a
           tool (<code>McpToolGovernance.cs:141-143</code>).</li>
           <li><strong>A new public surface per consumer.</strong> Read-only tools, two layers of rate limit and anonymous access
           limited to data already public over HTTP reduce it; it is still one more endpoint to monitor
-          (<code>ADR-138:160-162</code>). The ADR records that Store and Helpdesk leave it off (<code>ADR-138:199-200</code>, <code>:327</code>).</li>
+          (<code>ADR-138:188-190</code>). The ADR records that Store and Helpdesk leave it off (<code>ADR-138:228-229</code>, <code>:356</code>).</li>
           <li><strong>The SDK version is held by lock files, not by an exact range.</strong> <code>ModelContextProtocol.AspNetCore</code> is a
           plain <code>Version=&quot;2.4.1&quot;</code> (<code>Directory.Packages.props:171</code>); the comment above it says &quot;Pinned EXACTLY&quot;
           (<code>:169</code>), but what holds Common&#39;s build on that version is the committed lock file, which requests
-          <code>[2.4.1, )</code>, restored in locked mode in CI (<code>ADR-138:429-437</code>). A protocol SDK that changed major version
+          <code>[2.4.1, )</code>, restored in locked mode in CI (<code>ADR-138:458-466</code>). A protocol SDK that changed major version
           within a year is one package&#39;s upgrade rather than every consumer&#39;s, and every bump is a deliberate
           re-read of the filter API (<code>Directory.Packages.props:167-170</code>).</li>
           </ul>

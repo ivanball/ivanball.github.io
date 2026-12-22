@@ -41,7 +41,7 @@ and without a stable delivery id it cannot tell your retry from a second event.
 
 **ADR-142** is the record of answering all four: stored subscriptions, HMAC-signed delivery scheduled as
 internal commands the framework already had, an outbound address policy enforced at validation time and
-again at connect time, and a dedicated delivery lane (`ADR-142:37-39`). It is the outbound twin of
+again at connect time, and a dedicated delivery lane (`ADR-142:39-41`). It is the outbound twin of
 the inbound webhook edge in Article 49 (`Website/docs-src/articles/saga-compensation-reconciliation.md`),
 and it builds directly on the durable internal commands of Article 51
 (`Website/docs-src/articles/durable-internal-commands.md`), which this article assumes rather than
@@ -85,7 +85,7 @@ One integration event, published under one webhook type name, to whatever subscr
 created. That is the entire adopter surface. Said plainly, because it matters for how much weight to put
 on the rest of this article: Helpdesk is the only adopter, and the record states that nothing has been
 exercised against a real third-party receiver or a Standard Webhooks library on the receiving side; the
-evidence is the framework's unit and integration tiers (`ADR-142:345-347`).
+evidence is the framework's unit and integration tiers (`ADR-142:357-359`).
 
 ## Fan-out: one event, one durable row per subscriber
 
@@ -176,8 +176,8 @@ The obvious place to apply that rule is when the subscription is saved, and MMCA
 target validator is `DnsWebhookTargetValidator` (`WebhookServiceCollectionExtensions.cs:84`), which
 applies the URI rule, resolves the host and refuses when the answer is empty or any address is not public
 (`DnsWebhookTargetValidator.cs:31-34`, `:45`, `:52-54`), and the record places it at create and update
-(`ADR-142:139-142`). But the record is explicit that this answer is **early feedback only**
-(`ADR-142:142`; the validator's own summary says the same, `DnsWebhookTargetValidator.cs:14-15`), because
+(`ADR-142:142-145`). But the record is explicit that this answer is **early feedback only**
+(`ADR-142:145`; the validator's own summary says the same, `DnsWebhookTargetValidator.cs:14-15`), because
 a validation-time check is defeated by DNS rebinding: the name resolves to a public address when you
 check it and to `10.0.0.5` when you connect.
 
@@ -265,7 +265,7 @@ the attempt failed, not from when the scheduler got round to it (`:495-500`, `Op
 
 Why charge? Because the alternative, deferring a cooling receiver's rows for free, lets a permanently
 dead receiver cost one real attempt per cooldown per replica forever, and a subscription receiving
-events faster than that accumulates pending rows without bound (`ADR-142:304-311`). Charging keeps each
+events faster than that accumulates pending rows without bound (`ADR-142:310-317`). Charging keeps each
 row on the normal retry timeline, so a dead receiver's backlog dead-letters on the normal attempt budget.
 
 The obvious objection is that charging could dead-letter a row without ever really trying it. The clamp
@@ -281,7 +281,7 @@ dead-letter, unless the 1-second floor applied (`:93-96`).
 
 - **It has not met a real receiver.** Helpdesk is the only adopter (`Program.cs:118`, `:153`;
   `DependencyInjection.cs:58`), and nothing has been exercised against a real third-party receiver or a
-  Standard Webhooks library on the receiving side (`ADR-142:345-347`). The signature format follows the
+  Standard Webhooks library on the receiving side (`ADR-142:357-359`). The signature format follows the
   scheme as the source documents it; interoperability is asserted, not observed.
 - **The whole event is the payload.** There is no projection step: the fan-out serializes the event as
   it is (`WebhookFanOutHandler.cs:80`), so registering an event publishes every member of its contract to
@@ -290,7 +290,7 @@ dead-letter, unless the 1-second floor applied (`:93-96`).
   each spend a real attempt per window on a failing receiver.
 - **Recovery after an outage costs a window.** Because cooling rows are charged, a row whose receiver
   comes back too close to the row's last attempt can dead-letter without another real try. That is the
-  stated price of the charged fail-fast (`ADR-142:271-273`), and the dead letter is requeue-able from the
+  stated price of the charged fail-fast (`ADR-142:277-279`), and the dead letter is requeue-able from the
   internal-command console.
 - **Only 410 disables a subscription** (`DeliverWebhookInternalCommandHandler.cs:106-111`). A receiver
   that fails forever with a 500 keeps being retried and dead-lettered event by event, bounded by the
@@ -447,7 +447,7 @@ invented sample code calling the real `WebhookSignature.DecodeSecret` (`WebhookS
   are unchanged: each range starts at the member's doc comment.*
 - *Verifier fixes (2026-11-25): cold-open ADR summary softened to the four new pieces the record names
   (subscriptions, signed delivery as internal commands, address policy at validation and connect time,
-  delivery lane), `ADR-142:35-37`; lane settings corrected to `ReceiverCooldownSeconds`,
+  delivery lane), `ADR-142:39-41`; lane settings corrected to `ReceiverCooldownSeconds`,
   `DeliveryConcurrency` and `TimeoutSeconds`, the receiver key stated separately as a selector, not a
   setting, `WebhookDeliveryLane.cs:43-48`; "What we covered" corrected to two further calls, a migration,
   an admin controller and a flag, `WebhookServiceCollectionExtensions.cs:33-39`; series footer titles

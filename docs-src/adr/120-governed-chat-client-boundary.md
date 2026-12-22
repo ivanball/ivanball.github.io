@@ -85,6 +85,8 @@ anchors are refreshed.
 Revised 2026-12-18: the pipeline's logging layer exists only on a Development host, because the
 logging client writes whole prompts and responses (v1.343.0); the Anthropic SDK pin is 13.21.0 and
 `Microsoft.Extensions.AI` is 11.1.0 on net11.0 (v1.346.0), and anchors are refreshed.
+Revised 2026-12-22 (MMCA.Common v1.350.0): an enabled host must register a redactor marked `IPiiRedactor`, or opt out with
+`Ai:RequirePiiRedaction`; see Revision (2026-12-22).
 
 ## Context
 Rubric section 16, AI-Native Application Architecture, asks one question of a product feature that
@@ -271,8 +273,12 @@ start, and the evaluation harness ships beside the package.**
    (`AiSettings.cs:125`), and an enabled host that registered no prompt-injection defense, an
    `IChatGuardrail` or `IChatRequestRedactor` whose implementation type implements the marker
    `IPromptInjectionGuardrail` (`Guardrails/IPromptInjectionGuardrail.cs:21`), is refused at
-   registration with the one-line fix in the message (`DependencyInjection.cs:144-146`, the
-   descriptor test at `:270-284`, both refusals in `RefuseAnUngovernedHost` at `:227`). The framework
+   registration with the one-line fix in the message (the refusals are in `RefuseAnUngovernedHost`,
+   `DependencyInjection.cs:226`, the descriptor test at `:285`). `Ai:RequirePiiRedaction`
+   (`AiSettings.cs:138`, default true) is the independent twin: an enabled host with no registration whose
+   implementation type is marked `IPiiRedactor` (`Guardrails/IPiiRedactor.cs:21`) is refused the same way
+   (`:245-255`), and setting it false is the reviewable statement that the host's prompts carry no
+   personal data. The framework
    ships two content policies. The first,
    `PiiRedactionGuardrail` (`Guardrails/PiiRedactionGuardrail.cs:41`), removes email addresses and
    North American phone numbers from every outgoing message, including reasoning text, tool results
@@ -280,7 +286,7 @@ start, and the evaluation harness ships beside the package.**
    arrive as strings or as `JsonElement` values, where only string values are rewritten and property
    names, numbers, booleans and nulls are copied as they are (`RedactArgument` at `:160-165`, through
    the internal `JsonStringValues` helper both shipped policies share,
-   `Guardrails/JsonStringValues.cs:16`, `Rewrite` at `:40`, `WriteRewritten` at `:52-84`, the copied
+   `Guardrails/Rewriting/JsonStringValues.cs:16`, `Rewrite` at `:40`, `WriteRewritten` at `:52-84`, the copied
    values at `:79-83`).
    Two kinds of item pass through unchanged: a reasoning block that
    carries `ProtectedData` (a signed thinking block) is never rebuilt, because an edited signed
@@ -288,7 +294,7 @@ start, and the evaluation harness ships beside the package.**
    nothing to redact passes through by reference (`:110`, `:157`). A rebuilt item keeps
    `AdditionalProperties`, `Annotations` and a tool item's `InformationalOnly` and `Exception`
    (`:137`, `:149-150`), copied by the internal helper both shipped policies share
-   (`Guardrails/ContentMetadata.cs:22`), but not `RawRepresentation`, the provider's original
+   (`Guardrails/Rewriting/ContentMetadata.cs:9`), but not `RawRepresentation`, the provider's original
    object, which still holds the unredacted text (`:113-116`, `ContentMetadata.cs:13-16`). It
    leaves the application's own `Instructions` alone (`:36-38`), and is registered as one singleton
    under both contracts by `AddPiiRedactionGuardrail()`
@@ -341,7 +347,7 @@ start, and the evaluation harness ships beside the package.**
    registers one singleton under both interfaces (`:74-78`). It is the `IPromptInjectionGuardrail`
    the framework ships (`ContentPolicyGuardrail.cs:82`), so registering it is what satisfies
    `Ai:RequireGuardrail`; the PII policy alone does not, because it strips contact details and lets
-   injected instructions through. `BlockedResponsePatterns` is empty by default
+   injected instructions through. Nor does it satisfy `Ai:RequirePiiRedaction`, which the PII policy does. `BlockedResponsePatterns` is empty by default
    (`ContentPolicySettings.cs:75`) by design: which responses to refuse is a domain judgement, so the
    framework ships the mechanism and each host supplies its patterns or its own response gate (the
    reason is on the type and the property, `:22-30`, `:66-72`). `PiiRedactionGuardrail` ships from
@@ -892,6 +898,13 @@ layer is now composed on a Development host only, two package pins moved, and th
    at `:2543-2548`, casing note at `:2550-2552`, defaults at `:2554-2565`; https rule at `:700`);
    and ADC's wiring (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:243`, `:256`,
    `:258`). The earlier revisions keep their anchors as written.
+
+## Revision (2026-12-22)
+MMCA.Common v1.350.0 makes redaction of prompts the default rather than a choice nobody is asked to
+make. A host could enable the client with the content policy alone, and contact details then left the
+process with no refusal. `Ai:RequirePiiRedaction` (default true) refuses that at registration.
+`PiiRedactionGuardrail` carries the new `IPiiRedactor` marker, and an application's own redactor takes
+it to count. ADC registers the redactor already, so its host starts unchanged.
 
 ## Related
 [ADR-111](111-ai-session-scoring-governance.md) (the record this one extends: every scoring-specific

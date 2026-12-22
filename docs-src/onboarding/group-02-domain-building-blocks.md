@@ -597,7 +597,7 @@ in it.
 - **Why it's built this way**: the attribute lives in **Domain** with no infrastructure reference, so
   the contract identity is declared next to the event it names, while the two places that consume it
   (outbox write, inbox dedupe key) stay in Infrastructure. The decision and its trade-off are recorded
-  in [ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html) (`003-outbox-dual-dispatch.md:283-295`).
+  in [ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html) (`003-outbox-dual-dispatch.md:286-298`).
 - **Where it's used**: the single reader is
   [`EventNameResolver`](group-04-events-outbox.md#eventnameresolver)
   (`EventNameResolver.cs:18`), which caches the declared name per type including the `null` "no
@@ -864,7 +864,7 @@ in it.
   Making it opt-in per event keeps the unordered fast path free: a batch containing no keyed row runs
   the plain claim, with no subquery for the optimizer to prove away
   (`OutboxProcessor.Claim.cs:52-57`). The decision is recorded in
-  [ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html) (`003-outbox-dual-dispatch.md:223-245`).
+  [ADR-003](https://ivanball.github.io/docs/adr/003-outbox-dual-dispatch.html) (`003-outbox-dual-dispatch.md:226-248`).
 - **Where it's used**: [`OutboxMessage`](group-04-events-outbox.md#outboxmessage) copies the key onto
   the row it writes (`OutboxMessage.cs:128` for the column, `:203` inside `FromDomainEvent` at `:180`).
   [`OutboxProcessor`](group-04-events-outbox.md#outboxprocessor) enforces it in two places:

@@ -12,6 +12,7 @@ Revised 2026-11-23: the MAUI host pre-paint now takes the native `MmcaTheme` use
 Revised 2026-12-06: both best-effort theme interop guards now swallow `OperationCanceledException` through the shared `JsInteropFailure.IsUnavailable`, so an interop timeout no longer escapes the startup lifecycle, and anchors are refreshed.
 Revised 2026-12-08: anchors refreshed after `MainPageBase.cs`, Common's `app.css` pre-paint block and the MAUI `DependencyInjection.cs` registration moved.
 Revised 2026-12-18: the Decision 5 login reconciliation is narrowed to sign-ins finished on the Login page (password, second factor or passkey), with external OAuth and emailed-link sign-in recorded as a current limitation, the OS-scheme default is tied to an empty cookie/localStorage rather than the profile, a failed theme write at sign-in is recorded as not best-effort, and the `theme.js` color-mode anchors are refreshed.
+Revised 2026-12-22 (MMCA.Common v1.350.0): every completed sign-in applies the stored theme, and applying it is best effort; see Revision (2026-12-22).
 
 ## Context
 `MMCATheme` (`MMCA.Common.UI/Theme/MMCATheme.cs`) has always defined a complete, brand-tuned `PaletteDark`
@@ -153,20 +154,12 @@ intended end state but is not yet wired for theme on web heads (see Decision 3).
 5. **The choice is persisted to the Identity profile (`User.PreferredTheme`)**, in the *same* migration and
    with the *same* login-reconciliation rule as `User.PreferredCulture` (ADR-027): DB is the cross-device
    source of truth, the cookie is the runtime channel (on MAUI a known native value reseeds it when
-   Blazor initializes, Decision 3); a sign-in finished on the Login page sets the cookie from the
-   profile, an authenticated toggle writes both, anonymous users get cookie/localStorage only. The
-   Login page covers the password sign-in, its second-factor step included
-   (`MMCA.Common.UI/Pages/Auth/Login.razor:368`), and the passkey sign-in (`Login.razor.cs:208-209`);
-   both run `ApplyStoredPreferencesAndNavigateAsync` (`Login.razor:387-407`), which applies a stored
-   theme through `ThemeService.SetDarkModeAsync` (`:391-394`). Only the profile read is best-effort: an
-   empty profile, a non-success status, an `HttpRequestException` or a `TaskCanceledException` reads as
-   no preference (`Services/Preferences/ApiUserPreferenceReader.cs:51-66`) and the page just
-   navigates. The theme write is not guarded (`ThemeService.cs:100-103`), so on the password path a
-   failed write shows the generic login error instead of navigating (`Login.razor:374-377`), although
-   the sign-in itself succeeded. **Current limitation:** the other two ways to sign in do not read the
-   profile. An external OAuth sign-in finishes on `OAuthComplete.razor` (`:104-113`) and an
-   emailed-link sign-in on `SignInLinks/SignInLink.razor.cs` (`:251-256`), and each navigates straight
-   to its destination, so on a new device the stored theme is not applied by those sign-ins.
+   Blazor initializes, Decision 3); every completed sign-in (password, passkey, external provider or
+   emailed link) sets the cookie from the profile through `PostSignInNavigator`
+   (`MMCA.Common.UI/Pages/Auth/Completion/PostSignInNavigator.cs:20`, ADR-027), an authenticated toggle
+   writes both, anonymous users get cookie/localStorage only. Applying it is best effort: a profile read
+   that fails counts as no preference, and a theme the browser cannot store is skipped, so neither holds
+   back or misreports a sign-in that already succeeded.
 
 6. **Helpdesk is brought into line.** Its host's custom `MainLayout` used a bare `<MudThemeProvider />`
    (not even `MMCATheme`); it now renders the framework's `<MmcaThemeProviders />`
@@ -443,6 +436,11 @@ reconciliation, and the `theme.js` color-mode anchors.
 4. Anchors re-verified against current source: the deliberately separate color-mode attribute at
    `theme.js:94-96` (the comment) and `:99` (the `COLOR_MODE_ATTRIBUTE` constant), superseding
    `:91-93` and `:96`.
+
+## Revision (2026-12-22)
+MMCA.Common v1.350.0 removes both gaps Decision 5 recorded: external and emailed-link sign-ins now
+apply the stored theme, and a theme write that fails no longer shows the generic login error to a user
+who is signed in. All sign-in pages leave through `PostSignInNavigator` (ADR-027).
 
 ## Related
 [ADR-027](027-multi-locale-i18n.md) (shares the cookie source-of-truth and the `User` preference migration,

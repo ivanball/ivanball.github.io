@@ -487,7 +487,7 @@ retry sooner on a failed renewal `:605-612`), and the lost-lease cancellation is
 (`:495-499`). Source-prose notes, reported and not edited: `LiveChannelGrpcService.cs:17` and
 `Notification.Contracts/DependencyInjection.cs:43` name the `InternalCaller` policy while `Program.cs:167`
 maps `ServiceCaller` (the body follows the mapping); per the 2026-11-25 audit (not re-read here), ADR-039
-Context (`039-live-channel-push.md:24`) still speaks of seconds of outbox latency and ADR-074
+Context (`039-live-channel-push.md:30`) still speaks of seconds of outbox latency and ADR-074
 (`074-recurring-job-scheduler.md:187-190`) still describes the lease without renewal.
 Flag (2026-11-25): only the anchors marked re-read 2026-11-25 below were re-pinned this run; the rest
 (`NotificationHub`, `PushNotificationSettings`, `NotificationScopeKey`, `NotificationHubService`, the
@@ -499,8 +499,8 @@ claims they back were confirmed by the 2026-11-25 audit, not re-pinned here.
 ADR-052, which is Superseded by ADR-121 (`Website/docs-src/adr/052-background-job-execution.md:4-7`;
 `Website/docs-src/adr/121-ephemeral-in-process-work-queue.md:4`); the header ADR list swaps 052 for 121
 to match. The "two opposite correctness decisions in `FullMode`" framing is restated around ADR-121's two
-modes, `DropOldest` (`121-ephemeral-in-process-work-queue.md:55-57`) and capacity-one `DropWrite`
-(`:66`, `BookmarkCacheEvictionSignal.cs:27-30`), with `Wait` named only as the mode the contract does not
+modes, `DropOldest` (`121-ephemeral-in-process-work-queue.md:73-76`) and capacity-one `DropWrite`
+(`:88`, `BookmarkCacheEvictionSignal.cs:27-30`), with `Wait` named only as the mode the contract does not
 carry; ADR-121 records it as the expensive half of ADR-052 that moved to durable internal commands
 (`:13-20`, ADR-114). No `Wait`-mode channel exists in the three repos (the two ADC `CreateBounded` calls
 are `DropOldest` and `DropWrite`). Re-anchored in place per the audit's list (sampled in source this run:

@@ -82,7 +82,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/007-grpc-extraction.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -157,7 +157,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/022-browser-session-cookie-auth.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -182,12 +182,12 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/027-multi-locale-i18n.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/028-dark-theme-mode.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -302,7 +302,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/051-client-auth-token-lifecycle.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -352,7 +352,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/061-runtime-secret-management.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -392,7 +392,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/069-shared-data-protection-key-ring.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -582,7 +582,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/107-transaction-execution-contract.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -647,7 +647,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/120-governed-chat-client-boundary.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -832,7 +832,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/onboarding/group-02-domain-building-blocks.html</loc>
-    <lastmod>2026-12-19</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -862,7 +862,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/onboarding/group-08-auth.html</loc>
-    <lastmod>2026-12-20</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1032,7 +1032,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/governance/common-RemediationBacklog.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1042,7 +1042,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/governance/store-RemediationBacklog.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1207,7 +1207,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/polyglot-persistence.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1247,7 +1247,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/self-invalidating-cache.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1262,7 +1262,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/live-channel-push.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1292,17 +1292,17 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/generic-entity-controllers.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/resource-ownership-authorization.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/rate-limiting-brute-force-protection.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1322,7 +1322,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/architecture-fitness-functions.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1342,7 +1342,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/i18n-and-theming.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1367,12 +1367,12 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/managed-file-storage-avatars.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/http-api-versioning.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1387,7 +1387,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/security-headers-csp-blazor.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1397,27 +1397,27 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/saga-compensation-reconciliation.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/governed-llm-boundary.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/durable-internal-commands.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/identity-completions.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/cloud-neutral-vendor-adapters.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1427,12 +1427,12 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/app-as-mcp-server.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/articles/outbound-webhooks.html</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <priority>0.6</priority>
   </url>
   <url>

@@ -223,7 +223,7 @@
           <td>AI-Native Application Architecture</td>
           <td>4 / 8</td>
           <td>Implementation</td>
-          <td>Lever not yet identified, name it at the next re-score; mandatory PII redaction of prompts is the recorded open half (TD-09)</td>
+          <td>Lever not yet identified, name it at the next re-score; PII redaction of prompts is on by default since v1.350.0 (TD-09, done)</td>
           </tr>
           <tr>
           <td>2 (I)</td>
@@ -255,7 +255,7 @@
           <td>Developer Experience &amp; Inner Loop</td>
           <td>4 / 8</td>
           <td>Implementation</td>
-          <td>Lever not yet identified, name it at the next re-score; one stale allow-list entry is left to drop (S); the workstation gotchas stay closed</td>
+          <td>Lever not yet identified, name it at the next re-score; the workstation gotchas stay closed</td>
           </tr>
           <tr>
           <td>2 (I)</td>
@@ -345,7 +345,7 @@
           <li><input checked="" disabled="" type="checkbox"> <em>Shipped:</em> the streamed path holds back a bounded window before releasing text (<code>Source/Core/MMCA.Common.AI/Guardrails/ContentPolicySettings.cs:91,117</code>, 128 characters by default), so a match split across two fragments is caught; a match longer than the window can still straddle released text. The deterministic scorers with a pass-rate threshold are above.</li>
           <li><em>Lever (implementation):</em> not yet identified, name it at the next re-score.</li>
           <li><em>Risk at re-score:</em> the injection defense is eight English regular-expression markers (<code>Guardrails/ContentPolicyGuardrail.cs:95-105</code>). If a re-score rules that short of a high standard, the answer is a documented reference detector behind <code>IPromptInjectionGuardrail</code>, not more patterns.</li>
-          <li><input disabled="" type="checkbox"> <strong>TD-09 · PII redaction of AI prompts is opt-in.</strong> <code>Ai:RequireGuardrail</code> accepts only an <code>IPromptInjectionGuardrail</code>, and the refusal text itself says the PII redactor alone does not satisfy it (<code>Source/Core/MMCA.Common.AI/DependencyInjection.cs:232-243</code>); no startup check asks for <code>AddPiiRedactionGuardrail</code> (<code>Source/Core/MMCA.Common.AI/Guardrails/GuardrailServiceCollectionExtensions.cs:34</code>). <em>Blocker:</em> none recorded. <em>Resolution path:</em> a startup requirement for a registered redactor, with an explicit opt-out like <code>Ai:RequireGuardrail</code>. <em>Effort:</em> not estimated. ADC registers the redactor.</li>
+          <li><input checked="" disabled="" type="checkbox"> <strong>TD-09 · PII redaction of AI prompts is on by default (v1.350.0).</strong> <code>Ai:RequirePiiRedaction</code> (default true, <code>Source/Core/MMCA.Common.AI/AiSettings.cs:138</code>) refuses an enabled host with no guardrail or redactor marked <code>IPiiRedactor</code> (<code>Source/Core/MMCA.Common.AI/DependencyInjection.cs:245-255</code>); false is the explicit opt-out. ADC registers the redactor. Counted at the next re-score.</li>
           </ul>
           <h3 id="20--design-system--ui-consistency">[ ] #20 · Design System &amp; UI Consistency</h3>
           <ul>
@@ -374,9 +374,9 @@
           </ul>
           <h3 id="33--developer-experience--inner-loop">[ ] #33 · Developer Experience &amp; Inner Loop</h3>
           <ul>
-          <li><em>Gap:</em> the criteria are met with several small, documented gaps: source mode binds a consumer to Common&#39;s last-built Debug reference assembly and needs a manual rebuild (<code>MMCA.Common/CONTRIBUTING.md:161</code>), contributors are told to expect CI-only analyzer and restore round-trips (<code>CONTRIBUTING.md:178</code>), the AppHost stalls when launched headless, and the agent guardrail hooks live in the workspace harness rather than in Common (Common&#39;s <code>.claude/settings.local.json</code> is an allow-list with one stale entry, a <code>find</code> over a lowercase <code>tests</code> path at <code>:7</code>, and configures no hooks).</li>
+          <li><em>Gap:</em> the criteria are met with several small, documented gaps: source mode binds a consumer to Common&#39;s last-built Debug reference assembly and needs a manual rebuild (<code>MMCA.Common/CONTRIBUTING.md:161</code>), contributors are told to expect CI-only analyzer and restore round-trips (<code>CONTRIBUTING.md:178</code>), the AppHost stalls when launched headless, and the agent guardrail hooks live in the workspace harness rather than in Common (Common&#39;s <code>.claude/settings.local.json</code> is an allow-list and configures no hooks).</li>
           <li><input checked="" disabled="" type="checkbox"> <em>Shipped:</em> <code>Package-mode consumer (pack + local feed)</code> (<code>MMCA.Common/.github/workflows/ci.yml:958</code>) and <code>AppHost integration (Aspire.Hosting.Testing)</code> (<code>:1494</code>) are required checks, thirteen in all (<code>CONTRIBUTING.md:60</code>, matching the live branch-protection API), and the branch-protection reproduce command lists all thirteen (<code>CONTRIBUTING.md:205-233</code>).</li>
-          <li><em>Lever (implementation):</em> not yet identified, name it at the next re-score. One trivial leftover: drop the stale allow-list entry (S); it does not reach 9 by itself.</li>
+          <li><em>Lever (implementation):</em> not yet identified, name it at the next re-score.</li>
           <li><em>Closed, workstation gotchas:</em> the stale Debug reference assembly (documented with a one-command workaround, <code>CONTRIBUTING.md:158-171</code>), the CI-only analyzer and restore round-trips (inherent to source mode, caught by the package-mode job and <code>build/consumer-check/Invoke-ConsumerCheck.ps1</code>), and the headless AppHost stall (Aspire&#39;s behavior). The hooks stay in the workspace harness: they serve four repos, and any contributor&#39;s agent output already passes the same required checks, with <code>AGENTS.md</code> versioned in the repo.</li>
           </ul>
           <h3 id="34--architecture-governance--documentation">[ ] #34 · Architecture Governance &amp; Documentation</h3>
@@ -468,7 +468,7 @@
           <td>AI-Native Application Architecture</td>
           <td>2</td>
           <td>8</td>
-          <td>not yet identified, name it at the next re-score (the streamed hold-back window ships, <code>Source/Core/MMCA.Common.AI/Guardrails/ContentPolicySettings.cs:91,117</code>, and <code>ScoredCorpusTestsBase</code> scores the recordings against a pass-rate threshold, <code>Source/Hosting/MMCA.Common.AI.Testing/ScoredCorpusTestsBase.cs:19</code>; the empty response blocklist is ruled met by design, PII redaction of prompts is opt-in (TD-09) and the injection defense stays pattern-based)</td>
+          <td>not yet identified, name it at the next re-score (the streamed hold-back window ships, <code>Source/Core/MMCA.Common.AI/Guardrails/ContentPolicySettings.cs:91,117</code>, and <code>ScoredCorpusTestsBase</code> scores the recordings against a pass-rate threshold, <code>Source/Hosting/MMCA.Common.AI.Testing/ScoredCorpusTestsBase.cs:19</code>; the empty response blocklist is ruled met by design, PII redaction of prompts is on by default since v1.350.0 (TD-09) and the injection defense stays pattern-based)</td>
           </tr>
           <tr>
           <td>2</td>
@@ -524,7 +524,7 @@
           <td>Developer Experience &amp; Inner Loop</td>
           <td>2</td>
           <td>8</td>
-          <td>not yet identified, name it at the next re-score (one stale allow-list entry is left to drop, <code>.claude/settings.local.json:7</code>); the workstation gotchas stay closed</td>
+          <td>not yet identified, name it at the next re-score; the workstation gotchas stay closed</td>
           </tr>
           <tr>
           <td>2</td>
@@ -763,8 +763,8 @@
           <li>[closed] <strong>FR-4 (§33) - Reconsider the C# preview extension-type DI surface.</strong> DI registration methods use <code>extension(IServiceCollection)</code> blocks (<code>LangVersion: preview</code>). As the public registration surface of a published framework this is an adoption risk: consumers must also build with a preview language version until the feature GAs. Revisit when .NET ships the feature as stable; reverting to classic extension methods is mechanical but wide. <em>(Effort M, watch item.)</em></li>
           <li>[closed] <strong>FR-6 (§14) - <code>MMCA.Common.UI.Maui</code> has zero automated tests.</strong> The one MAUI-TFM package is built and packed by the dedicated windows CI jobs (ADR-042) but nothing exercises it: the capability contracts and fallbacks are tested in <code>MMCA.Common.UI.Tests</code>, while the thin Essentials wrappers are verified only on-device, and the package sits outside <code>CommonArchitectureMap</code> (<code>CommonArchitectureMap.cs:9</code>), so the LSP gate does not cover it either. Options: a windows-job unit tier for the wrapper logic, or a documented on-device smoke checklist. <em>(Effort M.)</em></li>
           </ul>
-          <h3 id="32--deferred-td-10-the-sbom-tool-is-installed-without-a-hash-check">[ ] #32 · Deferred: TD-10, the SBOM tool is installed without a hash check</h3>
-          <p>The release pack jobs install the CycloneDX tool by version only (<code>.github/actions/cyclonedx-sbom/action.yml:55-56</code>), in a workflow that also holds the nuget.org publishing identity. <em>Blocker:</em> none recorded. <em>Resolution path:</em> pin the tool package by hash, or restore it from a locked tool manifest. <em>Effort:</em> not estimated. #32 stays at 4 / 9 in the Resolved table; the publish jobs install the exact pinned SDK (<code>release.yml:230,492</code>).</p>
+          <h3 id="x-32--td-10-the-sbom-tool-is-installed-only-after-a-hash-check-v13500">[x] #32 · TD-10, the SBOM tool is installed only after a hash check (v1.350.0)</h3>
+          <p>The <code>cyclonedx-sbom</code> action downloads the exact CycloneDX package, compares its SHA-512 with the pinned <code>tool-sha512</code> input and installs from that file alone (<code>.github/actions/cyclonedx-sbom/action.yml</code>), so a changed package stops the release before anything runs. ADC and Store get it when they move their pin of the action. #32 stays at 4 / 9 in the Resolved table.</p>
           <h3 id="mostly-consumer-assessed-21-accessibility-26-front-end-security">Mostly consumer-assessed: #21 Accessibility, #26 Front-End Security</h3>
           <p>The shared Common.UI surface is scored here; each app&#39;s concrete posture is scored downstream. For #26, a host may register its own <code>ICspPolicyProvider</code> (first-registered provider wins through <code>TryAddSingleton</code>, <code>Aspire/Security/SecurityHeaders.cs:288</code>), so each app&#39;s concrete CSP is consumer-assessed; for #21, axe breadth covers the gallery&#39;s representative states, and deep consumer states are scored in the consumer repos.</p>
           <h2 id="resolved">Resolved</h2>

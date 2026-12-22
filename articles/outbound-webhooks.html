@@ -187,7 +187,7 @@
           and without a stable delivery id it cannot tell your retry from a second event.</p>
           <p><strong>ADR-142</strong> is the record of answering all four: stored subscriptions, HMAC-signed delivery scheduled as
           internal commands the framework already had, an outbound address policy enforced at validation time and
-          again at connect time, and a dedicated delivery lane (<code>ADR-142:37-39</code>). It is the outbound twin of
+          again at connect time, and a dedicated delivery lane (<code>ADR-142:39-41</code>). It is the outbound twin of
           the inbound webhook edge in Article 49 (<a href="saga-compensation-reconciliation.html">Undo Is a Feature: Saga Compensation and the Reconciliation Backstop</a>),
           and it builds directly on the durable internal commands of Article 51
           (<a href="durable-internal-commands.html">Four Ways to Do Work Later: Channels, Cron, the Outbox and Durable Internal Commands</a>), which this article assumes rather than
@@ -223,7 +223,7 @@ services.AddWebhookEvent&lt;TicketOpenedIntegrationEvent&gt;(<span class="hljs-s
           created. That is the entire adopter surface. Said plainly, because it matters for how much weight to put
           on the rest of this article: Helpdesk is the only adopter, and the record states that nothing has been
           exercised against a real third-party receiver or a Standard Webhooks library on the receiving side; the
-          evidence is the framework&#39;s unit and integration tiers (<code>ADR-142:345-347</code>).</p>
+          evidence is the framework&#39;s unit and integration tiers (<code>ADR-142:357-359</code>).</p>
           <h2 id="fan-out-one-event-one-durable-row-per-subscriber">Fan-out: one event, one durable row per subscriber</h2>
           <p>When the event arrives, <code>WebhookFanOutHandler&lt;TEvent&gt;</code> does four things in order
           (<code>WebhookFanOutHandler.cs:60-123</code>). It returns at once unless webhooks are enabled and the event type is
@@ -297,8 +297,8 @@ services.AddWebhookEvent&lt;TicketOpenedIntegrationEvent&gt;(<span class="hljs-s
           target validator is <code>DnsWebhookTargetValidator</code> (<code>WebhookServiceCollectionExtensions.cs:84</code>), which
           applies the URI rule, resolves the host and refuses when the answer is empty or any address is not public
           (<code>DnsWebhookTargetValidator.cs:31-34</code>, <code>:45</code>, <code>:52-54</code>), and the record places it at create and update
-          (<code>ADR-142:139-142</code>). But the record is explicit that this answer is <strong>early feedback only</strong>
-          (<code>ADR-142:142</code>; the validator&#39;s own summary says the same, <code>DnsWebhookTargetValidator.cs:14-15</code>), because
+          (<code>ADR-142:142-145</code>). But the record is explicit that this answer is <strong>early feedback only</strong>
+          (<code>ADR-142:145</code>; the validator&#39;s own summary says the same, <code>DnsWebhookTargetValidator.cs:14-15</code>), because
           a validation-time check is defeated by DNS rebinding: the name resolves to a public address when you
           check it and to <code>10.0.0.5</code> when you connect.</p>
           <p>So the authoritative check lives in the HTTP client&#39;s <code>ConnectCallback</code>, wired into the primary
@@ -372,7 +372,7 @@ services.AddWebhookEvent&lt;TicketOpenedIntegrationEvent&gt;(<span class="hljs-s
           the attempt failed, not from when the scheduler got round to it (<code>:495-500</code>, <code>OpenCooldown</code> <code>:564-576</code>).</p>
           <p>Why charge? Because the alternative, deferring a cooling receiver&#39;s rows for free, lets a permanently
           dead receiver cost one real attempt per cooldown per replica forever, and a subscription receiving
-          events faster than that accumulates pending rows without bound (<code>ADR-142:304-311</code>). Charging keeps each
+          events faster than that accumulates pending rows without bound (<code>ADR-142:310-317</code>). Charging keeps each
           row on the normal retry timeline, so a dead receiver&#39;s backlog dead-letters on the normal attempt budget.</p>
           <p>The obvious objection is that charging could dead-letter a row without ever really trying it. The clamp
           answers that. <code>ReceiverCooldownSeconds</code> (default 60, range 5 to 120, <code>WebhookSettings.cs:43-50</code>) is not
@@ -386,7 +386,7 @@ services.AddWebhookEvent&lt;TicketOpenedIntegrationEvent&gt;(<span class="hljs-s
           <ul>
           <li><strong>It has not met a real receiver.</strong> Helpdesk is the only adopter (<code>Program.cs:118</code>, <code>:153</code>;
           <code>DependencyInjection.cs:58</code>), and nothing has been exercised against a real third-party receiver or a
-          Standard Webhooks library on the receiving side (<code>ADR-142:345-347</code>). The signature format follows the
+          Standard Webhooks library on the receiving side (<code>ADR-142:357-359</code>). The signature format follows the
           scheme as the source documents it; interoperability is asserted, not observed.</li>
           <li><strong>The whole event is the payload.</strong> There is no projection step: the fan-out serializes the event as
           it is (<code>WebhookFanOutHandler.cs:80</code>), so registering an event publishes every member of its contract to
@@ -395,7 +395,7 @@ services.AddWebhookEvent&lt;TicketOpenedIntegrationEvent&gt;(<span class="hljs-s
           each spend a real attempt per window on a failing receiver.</li>
           <li><strong>Recovery after an outage costs a window.</strong> Because cooling rows are charged, a row whose receiver
           comes back too close to the row&#39;s last attempt can dead-letter without another real try. That is the
-          stated price of the charged fail-fast (<code>ADR-142:271-273</code>), and the dead letter is requeue-able from the
+          stated price of the charged fail-fast (<code>ADR-142:277-279</code>), and the dead letter is requeue-able from the
           internal-command console.</li>
           <li><strong>Only 410 disables a subscription</strong> (<code>DeliverWebhookInternalCommandHandler.cs:106-111</code>). A receiver
           that fails forever with a 500 keeps being retried and dead-lettered event by event, bounded by the

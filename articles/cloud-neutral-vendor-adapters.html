@@ -203,17 +203,17 @@
           <h2 id="the-mmca-answer-the-core-references-no-cloud-sdk">The MMCA answer: the core references no cloud SDK</h2>
           <p>The decision is one sentence: <strong>the core packages reference no cloud SDK; each vendor integration ships
           in an adapter package that references the core, and a host opts in with one registration call per
-          capability</strong> (<code>ADR-134:81-82</code>).</p>
+          capability</strong> (<code>ADR-134:83-84</code>).</p>
           <p>The core ships the abstractions and an inert or neutral default for each. Native push and file storage
           default to <code>Null*</code> implementations that an adapter call replaces: the null storage service fails each
           upload with <code>FileStorage.NotConfigured</code> rather than pretending to succeed (<code>CloudAdapterTripwire.cs:26-30</code>).
           The message bus defaults to in-process dispatch (<code>MessageBusSettings.cs:26</code>). Telemetry export is OTLP,
           switched on by <code>AddServiceDefaults()</code> only when <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> is set
           (<code>Extensions.Telemetry.cs:217-226</code>), which is the one exporter no cloud owns.</p>
-          <p>Then four cloud adapter packages and one test adapter (<code>ADR-134:85-88</code>). Azure ships as two:
+          <p>Then four cloud adapter packages and one test adapter (<code>ADR-134:87-90</code>). Azure ships as two:
           <code>MMCA.Common.Azure.Startup</code> holds the start-up calls (the Key Vault source, the key ring and the Azure
           Monitor exporter), so a gateway that needs only start-up wiring takes them without EF Core
-          (<code>ADR-134:89-94</code>), and <code>MMCA.Common.Azure</code> holds the service-level calls and references the Startup
+          (<code>ADR-134:91-96</code>), and <code>MMCA.Common.Azure</code> holds the service-level calls and references the Startup
           package (<code>MMCA.Common.Azure.csproj:39</code>), so a host that references it gets both. AWS and Google Cloud
           ship one package each.</p>
           <p>Their calls stay inert until configuration or selection asks for them, though not all in the same way.
@@ -292,10 +292,10 @@
           example <code>AzureKeyVaultConfigurationExtensions.cs:80</code>, <code>AzureDataProtectionExtensions.cs:54</code>,
           <code>AwsDataProtectionExtensions.cs:70</code> and <code>GoogleCloudDataProtectionExtensions.cs:77</code>), and the
           service-level calls extend <code>IServiceCollection</code> (for example <code>AzureServiceCollectionExtensions.cs:44</code>).
-          Each adapter binds the framework&#39;s standard configuration sections and keys (<code>ADR-134:217-222</code>), so a
+          Each adapter binds the framework&#39;s standard configuration sections and keys (<code>ADR-134:219-224</code>), so a
           deployment&#39;s environment variables and vault names are the same whichever adapter call reads them.</p>
           <p><code>MMCA.Common.Testing.Azure</code> is the test adapter: the Service Bus emulator fixture lives there, so a test
-          project that never touches Service Bus never restores its emulator stack (<code>ADR-134:214-216</code>).</p>
+          project that never touches Service Bus never restores its emulator stack (<code>ADR-134:216-218</code>).</p>
           <h2 id="the-broker-is-a-string-and-the-core-owns-the-cloud-neutral-one">The broker is a string, and the core owns the cloud-neutral one</h2>
           <p>The transport selection is where a closed list hurts most, so it is the part that opened furthest.</p>
           <p><code>MessageBusSettings.Provider</code> is a <code>string</code> defaulting to <code>InProcess</code> (<code>MessageBusSettings.cs:26</code>).
@@ -339,8 +339,8 @@
           subscribed queue and wakes the receivers with <code>pg_notify</code>; a receiver claims rows with
           <code>FOR UPDATE SKIP LOCKED</code> under a renewed lease and falls back to polling (<code>:19-21</code>). Putting it in
           <code>MMCA.Common.Gcp</code> would make an AWS or self-hosted consumer reference the Google adapter to use a broker
-          that has nothing to do with Google (<code>ADR-134:519-522</code>). It is also the broker a Google Cloud host
-          selects, since the Google adapter ships no transport (<code>ADR-134:212-213</code>).</p>
+          that has nothing to do with Google (<code>ADR-134:521-524</code>). It is also the broker a Google Cloud host
+          selects, since the Google adapter ships no transport (<code>ADR-134:214-215</code>).</p>
           <p>Whichever transport runs, retry, redelivery and dead-letter decisions come from the same receive
           pipeline, with the one exception the contract names: the PostgreSQL receiver&#39;s own delivery limit, for
           a row claimed too often without a decision (<code>IBrokerTransport.cs:8-15</code>). A transport changes the inputs in one place, its delay cap: the
@@ -516,7 +516,7 @@ includes it) and call builder.AddAzureKeyVaultConfiguration() early in Program.c
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
           <ul>
           <li><strong>Every Azure host carries more calls.</strong> The exporter, the transport, the key ring and the vault
-          source are explicit calls in each host (<code>ADR-134:441-443</code>). The tripwire is what keeps a
+          source are explicit calls in each host (<code>ADR-134:443-445</code>). The tripwire is what keeps a
           forgotten line from being a silent regression.</li>
           <li><strong>Registration order matters, twice.</strong> Exporter after <code>AddServiceDefaults()</code>, transport before
           <code>AddBrokerMessaging</code>. <code>AddMmcaServiceHost</code> fixes both for a service, and both fail at startup with the

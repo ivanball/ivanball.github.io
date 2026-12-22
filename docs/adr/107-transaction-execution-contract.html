@@ -292,7 +292,9 @@
           <code>TicketCreateRequest</code> are added, and anchors are refreshed after the v1.338.0 release.
           Revised 2026-12-08: anchors refreshed after the v1.340.0 release (the <code>ApplicationDbContext</code> key-fix-up save now
           lives in its <code>SaveChanges</code> partial file).
-          Revised 2026-12-18: anchors refreshed after the v1.346.0 release.</p>
+          Revised 2026-12-18: anchors refreshed after the v1.346.0 release.
+          Revised 2026-12-22 (MMCA.Common v1.350.0): a unit that finds no open context starts on a source an entity maps to, not always the
+          default one; see Revision (2026-12-22).</p>
           <h2 id="context">Context</h2>
           <p>Explicit transactional writes in this workspace funnel through one method, with the two framework exceptions
           described below. <code>IUnitOfWork.ExecuteInTransactionAsync</code>
@@ -353,9 +355,13 @@
           <code>:163</code>).</p>
           </li>
           <li><p><strong>The whole delegate is the retriable unit, and each attempt starts from a clean change tracker.</strong> The strategy
-          comes from the first transaction-capable context, or from a default context created on the spot so one exists
-          before the handler&#39;s first repository call; that default context&#39;s engine goes through the data-source resolver
-          (<code>ResolveLogical</code>) rather than being taken literally as SQL Server (<code>:598-599</code>), so in a host that does not
+          comes from the first transaction-capable context, or from a context created on the spot so one exists
+          before the handler&#39;s first repository call. That context is on a source the host uses
+          (<code>.../Persistence/DbContexts/Factory/DbContextFactory.TransactionStart.cs:22</code>): the default source when an
+          entity maps to it, otherwise the first transaction-capable source an entity maps to, by engine and then name,
+          and the default when there is no such source. A host that maps every entity to a named source therefore needs
+          no default database. The default&#39;s engine goes through the data-source resolver
+          (<code>ResolveLogical</code>) rather than being taken literally as SQL Server, so in a host that does not
           configure SQL Server it is the engine the host does configure
           (<code>.../Persistence/DataSources/DataSourceResolver.cs:97</code>, <code>:110-118</code>). Every relational engine is
           transaction-capable (<code>DbContextFactory.cs:899-900</code>), and that includes SQLite
@@ -850,6 +856,12 @@
           <code>054-saga-compensation-and-reconciliation.md:302-303</code>. The anchors restated in the dated revisions above stay
           as written.</li>
           </ol>
+          <h2 id="revision-2026-12-22">Revision (2026-12-22)</h2>
+          <p>MMCA.Common v1.350.0 changes which database an <code>ITransactional</code> unit opens when no context exists yet
+          (Decision item 3). It was always the default source, so a host that mapped every entity elsewhere failed
+          unless an otherwise unused default database existed. The unit now starts on a source an entity maps to.
+          The order is fixed (engine, then name), so the same host always opens the same one. The re-entrant,
+          retriable, commit-once and ambiguity rules are unchanged.</p>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the Transactional decorator that is the main caller, and whose
           2026-07-19 revision decided the failed-<code>Result</code> rollback this record implements),
@@ -890,6 +902,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-22">Revision (2026-12-22)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -2,6 +2,7 @@
 
 ## Status
 Accepted (2026-06-27, amended 2026-07-02, 2026-07-03, 2026-07-09, 2026-07-29, and 2026-09-15: the MudBlazor localization interceptor is replaced so no dependency assigns the current culture on a hybrid head; corrected 2026-08-01: the pseudo-locale CI gate is required on all three browser engines, and the hybrid applier sets only the thread defaults; revised 2026-10-01: four statements corrected to match the code; revised 2026-10-06: displayed times follow the viewer's clock except a conference schedule, which follows the event's own time zone (Decision 11), and client-synthesized HTTP failures localize by error code; revised 2026-10-07: when the caller supplies a localizer, a code-keyed client failure resolves from the framework's own `SharedResource` pair before the English fallback, and the stale "only coverage collection is chromium-only" note on the pseudo-locale gate is removed). Revised 2026-10-21: Decision 10 names the server-side account-email caller of `SupportedCultures.ResolveClosest`, the `Http.{status}` key count is corrected to eleven, and anchors are refreshed. Revised 2026-10-26: the pseudo-locale sentinel check is no longer retried (the test sets the culture cookie and waits for network idle), Decision 11 states that formatted times render empty rather than in UTC until the viewer's zone resolves, and anchors are refreshed. Revised 2026-10-28: anchors refreshed after the `ci.yml` and `Directory.Packages.props` line shifts. Revised 2026-11-23: Decision 8 states that the `ui-e2e` run step is skipped on a docs-only change, the MudBlazor key-mirror gap is recorded against the 9.14.0 pin, and anchors are refreshed. Revised 2026-11-28: Decision 5 states that the WASM bootstrap falls back to the browser languages when no culture cookie is set, matching the server render, and that the culture cookie is Secure on HTTPS. Revised 2026-12-06: Decision 9 names the malformed-response and file-too-large client failures among the code-keyed ones, Decision 8 states the `ui-e2e` floor of 145 expected tests per engine, and anchors are refreshed. Revised 2026-12-08: Decisions 1 and 8 state that a host widens the supported cultures through `Localization:SupportedCultures`, that Common's coverage gate covers the framework's own cultures, and that a culture a host adds is gated only once the host subclasses `AddedCultureTranslationTestsBase` (no consumer does yet), Decision 10 names the `sensitiveFileStagingFolderName` argument of `UseMauiDeviceCapabilities`, and anchors are refreshed. Revised 2026-12-18: Decision 6 states that the stored culture is applied only by sign-ins that finish on the login page (external and emailed-link sign-in do not apply it), Decision 8 names Helpdesk among the consumers that run the completeness gate, Decision 9 records the 21 MudBlazor keys the translation pair does not mirror, and the Related notes on ADR-015 and ADR-028 are corrected. **Supersedes [ADR-011](011-single-locale-i18n.md)** (single-locale by design).
+Revised 2026-12-22 (MMCA.Common v1.350.0): every completed sign-in applies the stored culture, external and emailed-link sign-in included; see Revision (2026-12-22).
 
 ## Context
 ADR-011 recorded single-locale (en-US) as a deliberate, *revisitable* non-goal and sketched what
@@ -74,16 +75,14 @@ machine `Code`, which makes server-side error localization a keyed lookup rather
    Blazor Hybrid head has no request pipeline for any of it to run in, which is Decision 10.
 
 6. **A user's chosen culture is persisted to the Identity profile (`User.PreferredCulture`).** The DB value
-   is the cross-device source of truth; the cookie is the runtime channel. A sign-in that
-   finishes on the login page (password or passkey) applies the stored culture through
-   `ApplyStoredPreferencesAndNavigateAsync`
-   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Login.razor:387-407`), which on a web
-   head sets the cookie when the stored culture differs from the current one; an authenticated switch
-   persists to both DB and cookie; anonymous users get the cookie only. **Current limitation:** external sign-in and emailed-link sign-in finish on their own
-   pages (`.../MMCA.Common.UI/Pages/Auth/OAuthComplete.razor:113`,
-   `.../MMCA.Common.UI/Pages/Auth/SignInLinks/SignInLink.razor.cs:256`) and navigate on without reading
-   the stored preference, so on a new device those users keep the culture that device resolved until they
-   use the switcher or sign in on the login page.
+   is the cross-device source of truth; the cookie is the runtime channel. Every completed sign-in
+   (password, passkey, external provider or emailed link) leaves its page through one internal service,
+   `PostSignInNavigator`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Auth/Completion/PostSignInNavigator.cs:20`),
+   which applies the stored culture before it lands the user on the page's own destination: on a web
+   head it sets the cookie when the stored culture differs from the current one. A preference read that
+   fails counts as no preference, because the tokens are already stored by then. An authenticated switch
+   persists to both DB and cookie; anonymous users get the cookie only.
 
 7. **Display formatting is culture-aware; machine boundaries stay invariant.** UI rendering of dates /
    numbers uses `CurrentCulture`. `InvariantCulture` is retained where the string is a machine contract
@@ -646,6 +645,12 @@ two statements, and two Related notes are corrected.
    `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:147` (the 2026-12-08 `:146`
    is stale); the MudBlazor pin at `MMCA.Common/Directory.Packages.props:275` (the 2026-12-08 `:269`
    is stale).
+
+## Revision (2026-12-22)
+MMCA.Common v1.350.0 removes the limitation Decision 6 recorded: external sign-in
+(`OAuthComplete.razor:114`) and emailed-link sign-in (`SignInLink.razor.cs:257`) now apply the stored
+culture and theme too, through the same `PostSignInNavigator` the login page uses (`Login.razor:369`,
+`Login.razor.cs:209`), so a new device picks them up whichever way the user signs in.
 
 ## Related
 [ADR-011](011-single-locale-i18n.md) (superseded), [ADR-013](013-result-pattern.md) (the `Error.Code`

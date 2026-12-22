@@ -35,6 +35,8 @@ the framework's second `ITransactional` command, its `PermissionRoleEditUnit` di
 Revised 2026-12-08: anchors refreshed after the v1.340.0 release (the `ApplicationDbContext` key-fix-up save now
 lives in its `SaveChanges` partial file).
 Revised 2026-12-18: anchors refreshed after the v1.346.0 release.
+Revised 2026-12-22 (MMCA.Common v1.350.0): a unit that finds no open context starts on a source an entity maps to, not always the
+default one; see Revision (2026-12-22).
 
 ## Context
 Explicit transactional writes in this workspace funnel through one method, with the two framework exceptions
@@ -100,9 +102,13 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
    `:163`).
 
 3. **The whole delegate is the retriable unit, and each attempt starts from a clean change tracker.** The strategy
-   comes from the first transaction-capable context, or from a default context created on the spot so one exists
-   before the handler's first repository call; that default context's engine goes through the data-source resolver
-   (`ResolveLogical`) rather than being taken literally as SQL Server (`:598-599`), so in a host that does not
+   comes from the first transaction-capable context, or from a context created on the spot so one exists
+   before the handler's first repository call. That context is on a source the host uses
+   (`.../Persistence/DbContexts/Factory/DbContextFactory.TransactionStart.cs:22`): the default source when an
+   entity maps to it, otherwise the first transaction-capable source an entity maps to, by engine and then name,
+   and the default when there is no such source. A host that maps every entity to a named source therefore needs
+   no default database. The default's engine goes through the data-source resolver
+   (`ResolveLogical`) rather than being taken literally as SQL Server, so in a host that does not
    configure SQL Server it is the engine the host does configure
    (`.../Persistence/DataSources/DataSourceResolver.cs:97`, `:110-118`). Every relational engine is
    transaction-capable (`DbContextFactory.cs:899-900`), and that includes SQLite
@@ -594,6 +600,13 @@ direct-caller list are unchanged; only anchors and the Store package pin moved.
    version); the ADR-006 trade-off is at `006-database-per-service.md:94` and the ADR-054 premise at
    `054-saga-compensation-and-reconciliation.md:302-303`. The anchors restated in the dated revisions above stay
    as written.
+
+## Revision (2026-12-22)
+MMCA.Common v1.350.0 changes which database an `ITransactional` unit opens when no context exists yet
+(Decision item 3). It was always the default source, so a host that mapped every entity elsewhere failed
+unless an otherwise unused default database existed. The unit now starts on a source an entity maps to.
+The order is fixed (engine, then name), so the same host always opens the same one. The re-entrant,
+retriable, commit-once and ambiguity rules are unchanged.
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the Transactional decorator that is the main caller, and whose

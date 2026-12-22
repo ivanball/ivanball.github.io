@@ -58,7 +58,7 @@ module, unusable by the next consumer and untestable. ADR-045 splits the job alo
 every app needs and what only an image-handling app needs. The framework ships the storage port and a
 dependency-free magic-byte validator; the re-encode is the application's own processor. The port carries
 more than avatars: ADR-045's avatar-only scope statement is superseded by ADR-123
-(`045-managed-file-storage-and-avatars.md:9-11`, `:166-168`), which publishes speaker session materials
+(`045-managed-file-storage-and-avatars.md:9-11`, `:172-174`), which publishes speaker session materials
 through the same `IFileStorageService`.
 
 **`IFileStorageService`** (`IFileStorageService.cs:15`) is the storage boundary: `UploadAsync` takes a
@@ -214,7 +214,7 @@ client-declared content types as advisory only. The blob name is
 leaves a freshly uploaded blob with no row pointing at it, schedules a durable
 `DeleteAvatarBlobInternalCommand` (ADR-114) rather than deleting the blob inline. The URL lives on the
 user entity as `[Pii]`: nulled on anonymize with the blob delete scheduled in the same transaction, and
-included in the GDPR data export (`045-managed-file-storage-and-avatars.md:120-128`). That last part is why
+included in the GDPR data export (`045-managed-file-storage-and-avatars.md:126-134`). That last part is why
 this article carries a §30 (data privacy) tie alongside the §8 (data access) and §11 (security) ones: the
 avatar is treated as personal data from the moment it lands to the moment it is erased.
 
@@ -286,9 +286,9 @@ they are real design choices rather than oversights.
   staleness is bounded by cache TTLs and self-heals; there is no cache-busting dance to get right.
 - **Avatar blob deletion is eventual, not synchronous.** A replaced or deleted avatar has its blob
   deleted at least once, through the internal-command processor and within its retry budget
-  (`045-managed-file-storage-and-avatars.md:135-137`). Only erasure schedules inside its own transaction;
+  (`045-managed-file-storage-and-avatars.md:141-143`). Only erasure schedules inside its own transaction;
   replace and remove schedule after the save commits, so a host death in between, or a failed schedule,
-  leaves an orphaned blob that is only logged for manual removal (`:215-219`,
+  leaves an orphaned blob that is only logged for manual removal (`:221-225`,
   `SetUserAvatarHandler.cs:162-165`).
 - **`DefaultAzureCredential` needs a data-plane role, not a secret.** In production the storage account
   requires a `Storage Blob Data Contributor` grant for the app identity. That is a bicep-level infrastructure
@@ -420,8 +420,8 @@ grant, and an app-owned processor whose native image library stays out of every 
 *HISTORY: the anchors this block shares with the 2026-12-11 entry above are superseded there): one*
 *contract addition plus anchors; no behavior change in the storage port, the Null default, the adapter guards or*
 *the processor. Body change: the avatar contract sentence names the fourth delete path, a failed save that*
-*leaves a freshly uploaded blob with no row pointing at it, per ADR-045 (`045-managed-file-storage-and-avatars.md:100-108`,*
-*fourth path `:104-106`, Status `:23`). SkiaSharp is 4.157.0 on all three pins*
+*leaves a freshly uploaded blob with no row pointing at it, per ADR-045 (`045-managed-file-storage-and-avatars.md:126-134`,*
+*fourth path `:130-132`, Status `:23`). SkiaSharp is 4.157.0 on all three pins*
 *(`MMCA.ADC/Directory.Packages.props:85-87`; comment with ~490 MB and "Bump all three together" at `:80-84`).*
 *Re-anchored this run, each re-read: `AddAzureBlobFileStorage` `:41` -> `:44`, ContainerName guard `:49-52` -> `:52-55`,*
 *empty-string `ServiceUri` comment and absolute check `:54-55` -> `:57-58`, neither-credential guard `:56-59` -> `:59-62`,*

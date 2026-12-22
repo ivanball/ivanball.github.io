@@ -278,7 +278,8 @@
           Revised 2026-12-02 (MMCA.Common v1.329.0, <code>MMCA.Common/CHANGELOG.md:13</code>): <code>MMCA.Common.Azure</code> no longer type-forwards <code>AzureDataProtectionExtensions</code>; the class lives only in <code>MMCA.Common.Azure.Startup</code>, which <code>MMCA.Common.Azure</code> references, so the call and its keys are unchanged and only a binary compiled against an older <code>MMCA.Common.Azure</code> is rebuilt (<code>MMCA.Common/UPGRADING.md:39</code>). The Decision&#39;s package bullet is corrected in place; the Amendment (2026-11-12) note above records the state on that date.
           Revised 2026-12-06: neither template declares the key-ring data-plane grant any more (Store&#39;s readiness flag and role guard and ADC&#39;s <code>grantAvatarStorageRole</code> are gone, the operator&#39;s <code>bootstrap-identities.ps1</code> makes the grant, and Store&#39;s blob URI is unconditional with gate 2 on <code>hasDataProtectionKek</code> alone), ADC&#39;s template no longer creates the gate-2 key, the AWS retired-key tripwire is gone, and anchors refreshed throughout. See Revision (2026-12-06).
           Revised 2026-12-08: anchors refreshed after the ADC infrastructure template, ADC deploy workflow, ADC <code>bootstrap-identities.ps1</code> and MMCA.Common <code>Directory.Packages.props</code> moved. See Revision (2026-12-08).
-          Revised 2026-12-18: a host whose two-factor, webhook or session-cookie features run on an unpersisted key ring logs one startup Warning outside Development, Store&#39;s own key-ring access alert and ADC&#39;s per-app identity switch-on are recorded, ADC&#39;s alert also covers anonymous reads, and anchors refreshed. See Revision (2026-12-18).</p>
+          Revised 2026-12-18: a host whose two-factor, webhook or session-cookie features run on an unpersisted key ring logs one startup Warning outside Development, Store&#39;s own key-ring access alert and ADC&#39;s per-app identity switch-on are recorded, ADC&#39;s alert also covers anonymous reads, and anchors refreshed. See Revision (2026-12-18).
+          Revised 2026-12-22: <code>USE_PER_APP_IDENTITIES</code> is <code>true</code> for Store as well; the Decision&#39;s production note is corrected in place.</p>
           <h2 id="context">Context</h2>
           <p>ASP.NET Core&#39;s DataProtection default keeps the key ring <strong>in memory, per process</strong>. That is correct
           for a single-process host and wrong for a scaled-out one: every replica generates its own keys, so an
@@ -389,7 +390,7 @@
           symbols <code>:2285-2287</code>, <code>:2300-2302</code>). The deploy workflow turns that mode on when the
           <code>USE_PER_APP_IDENTITIES</code> repository variable is <code>true</code>
           (<code>MMCA.ADC/.github/workflows/deploy.yml:1839</code>, <code>:2080-2081</code>). That is repository configuration, not
-          source: as read on 2026-12-18 it is <code>true</code> for ADC and not set for Store. How the shared apps
+          source: it is <code>true</code> for ADC (set 2026-12-08) and for Store (set 2026-12-22). How the shared apps
           identity, which both apps use on default parameters, holds its grant is recorded in the
           disaster-recovery runbook rather than the template or the script
           (<code>MMCA.ADC/infra/DISASTER-RECOVERY.md:188</code>): a one-time manual Storage Blob Data Contributor grant

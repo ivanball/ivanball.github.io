@@ -186,7 +186,7 @@
           administration API, and a record of which version of the Terms of Service each user accepted. Each
           of them is easy to write and dangerous to insert. <strong>ADR-116</strong> is the record of inserting them anyway,
           without changing the behavior of anything already deployed. The same ADR records a sixth completion
-          of the same shape, emailed sign-in links (item 14, <code>ADR-116:356</code>), which this article leaves to the
+          of the same shape, emailed sign-in links (item 14, <code>ADR-116:370</code>), which this article leaves to the
           ADR; passkeys (<strong>ADR-139</strong>) are a further opt-in of the shape and get their own section below.</p>
           <p>The series has already covered the pieces these plug into: Article 16 for cross-service token
           validation, Article 24 for permission-based authorization and its compiled registry, Article 27 for
@@ -205,7 +205,7 @@
           not a feature in a library, it is a behavior change in somebody else&#39;s production, delivered by a
           version bump. The framework&#39;s own history is the argument: the 1.188.0 release needed an
           <code>UPGRADING.md</code> section with eight items, one of which (a fallback authorization policy) broke
-          unannotated endpoints (<code>ADR-116:77-81</code>).</p>
+          unannotated endpoints (<code>ADR-116:80-84</code>).</p>
           <p>So the question is not &quot;how do I implement TOTP.&quot; It is &quot;how do I ship TOTP so that the app which
           does not want it cannot possibly be affected by it.&quot;</p>
           <h2 id="the-mmca-answer-the-unadopted-path-is-unreachable-not-merely-disabled">The MMCA answer: the unadopted path is unreachable, not merely disabled</h2>
@@ -352,7 +352,7 @@
           <p>This is the same trade the framework already made for password material and for user lookups, and
           ADR-116 states the reason plainly: the two deployed apps model users differently, and a
           framework-owned user table would either be too thin to use or force columns an app has no place for
-          (<code>ADR-116:70-75</code>). Every consumer that wants two-factor writes one class. That is deliberate
+          (<code>ADR-116:73-78</code>). Every consumer that wants two-factor writes one class. That is deliberate
           duplication, bought on purpose.</p>
           <p>The settings carry the RFC 6238 defaults every authenticator app assumes: six digits, a thirty-second
           step (<code>TwoFactorSettings.cs:34</code>), one step of tolerated skew on each side, which widens the accepted
@@ -362,7 +362,7 @@
           against one period cannot read codes minted with another (<code>:9-14</code>).</p>
           <p>Email confirmation reuses the password-reset design rather than inventing one, down to the record
           shape, the hashing, the attempt cap and the throttle, under its own key prefix so issuing a
-          confirmation link cannot invalidate an outstanding reset link (<code>ADR-116:143-154</code>). And
+          confirmation link cannot invalidate an outstanding reset link (<code>ADR-116:146-159</code>). And
           <code>RequireConfirmedEmail</code> defaults to false, with the reason written next to it: turning it on locks
           out every existing account whose address was never confirmed, so a host backfills its rows as
           confirmed first and flips the flag afterwards (<code>EmailConfirmationSettings.cs:47-55</code>). With it off the
@@ -375,7 +375,7 @@
           <code>ConfirmEmailHandlerBase&lt;TUser, TCommand&gt;</code> (<code>:63</code>). The last one treats the link as proof of the
           mailbox, not of the account: when the unconfirmed account holds a password, the token alone confirms
           nothing, and the caller must also be signed in as that account, supply its current password, or
-          supply a new one that claims it (<code>ConfirmEmailHandlerBase.cs:27-42</code>, <code>ADR-116:761-771</code>).</p>
+          supply a new one that claims it (<code>ConfirmEmailHandlerBase.cs:27-42</code>, <code>ADR-116:786-796</code>).</p>
           <h2 id="stored-grants-operator-editable-and-structurally-unable-to-deny">Stored grants: operator-editable, and structurally unable to deny</h2>
           <p>Article 24 covered the compiled permission registry: a frozen role-to-permission map, consulted by
           the CQRS authorization decorators and the <code>[HasPermission]</code> policy. It has one operational weakness.
@@ -386,7 +386,7 @@
           order-tolerant fallback at <code>:215-229</code>). The union is the security property: <strong>there is no deny row.</strong>
           A stored edit can only widen a role, so the effective permission set never depends on evaluation
           order, and a data change can never disable an endpoint the code guarantees. Removing a compiled
-          capability stays a code change (<code>ADR-116:453-455</code>).</p>
+          capability stays a code change (<code>ADR-116:471-473</code>).</p>
           <p>Two more decisions hold this up.</p>
           <p><strong>The opt-in is a registration, and it is what maps the table.</strong> <code>AddStoredPermissionGrants</code>
           registers an internal <code>PermissionGrantModelContributor</code> as an <code>IModelContributor</code>
@@ -437,7 +437,7 @@
           replaces the whole stored list, so checking the full set would stop an operator from keeping or
           removing a permission they do not hold. The ceiling binds wherever a <code>ManageRoles</code> holder does not
           already hold every catalog permission, and it makes the two administration surfaces answer the same
-          question the same way (<code>ADR-116:753-754</code>).</p>
+          question the same way (<code>ADR-116:778-779</code>).</p>
           <p>Everything else about the write is deliberately boring, which is the compliment: a set is a diff
           rather than a truncate-and-insert, so only changed permissions are written, an unchanged submission
           writes nothing, and the <code>GrantedAt</code> stamps of untouched rows survive (<code>:41-45</code>, writes at <code>:212-231</code>).
@@ -596,9 +596,9 @@
           defaults are a 30-minute lifetime, five attempts and three requests per address per hour
           (<code>PasswordResetSettings.cs:29-44</code>).</p>
           <p>Single use is why the credential is stored at all: a signed token that has not expired stays valid
-          however many times it is presented (<code>ADR-091:37-39</code>, <code>:174</code>). So the read, compare and remove run as
-          one critical section under an <code>IDistributedLock</code> on <code>lock:{key}</code> (<code>:108-113</code>), and a redemption that
-          cannot take the lock within five seconds is answered as an invalid token (<code>:45</code>, <code>:114-117</code>).</p>
+          however many times it is presented (<code>ADR-091:40-42</code>, <code>:192</code>). So the read, compare and remove run as
+          one critical section under an <code>IDistributedLock</code> on <code>lock:{key}</code> (<code>:115-120</code>), and a redemption that
+          cannot take the lock within five seconds is answered as an invalid token (<code>:45</code>, <code>:121-124</code>).</p>
           <p>That lock is the one structural difference from the confirmation token.
           <code>EmailConfirmationTokenService</code> (<code>EmailConfirmationTokenService.cs:42</code>) takes no lock (<code>:33-35</code>) and
           relies on the shared-store read alone (<code>:123</code>); its record lives a day rather than half an hour
@@ -611,12 +611,12 @@
           <code>PasswordResetAuthControllerBase</code> (<code>API/Controllers/PasswordResetAuthControllerBase.cs:45</code>) exposes
           both endpoints anonymous, idempotent and behind the per-IP auth limiter (<code>:80-83</code>, <code>:104-107</code>). The
           cost is the cache&#39;s: an eviction or a restart silently kills live links, and the user requests
-          another (<code>ADR-091:179</code>).</p>
+          another (<code>ADR-091:197</code>).</p>
           <h2 id="passkeys-a-second-factor-in-one-gesture-kept-in-its-own-package">Passkeys: a second factor in one gesture, kept in its own package</h2>
           <p><strong>ADR-139</strong> adds passkey (WebAuthn) sign-in as one more opt-in of the same shape, with one twist: the
           verification library never reaches a host that does not ask for it. WebAuthn verification is CBOR,
           COSE keys, signature formats and origin binding, and the maintained .NET library for it pulls a native
-          dependency (<code>ADR-139:42-44</code>), so it lives in its own package, <code>MMCA.Common.Passkeys</code>. The core
+          dependency (<code>ADR-139:44-46</code>), so it lives in its own package, <code>MMCA.Common.Passkeys</code>. The core
           contract is <code>IPasskeyCeremony</code> (<code>Application/Auth/Passkeys/IPasskeyCeremony.cs:19</code>).
           <code>AddPasskeys(configuration)</code> (<code>Passkeys/PasskeysServiceCollectionExtensions.cs:37</code>) binds the
           <code>Passkeys</code> section with startup validation (<code>:41-44</code>), registers the Fido2-backed
@@ -640,21 +640,21 @@
           <p><strong>Adding or removing a way into the account needs a recent sign-in, judged by <code>auth_time</code>.</strong> Planting
           its own passkey is the most valuable thing a stolen session could do, so both registration actions
           and passkey deletion ask <code>PasskeyStepUp.IsSatisfiedBy</code> first (<code>PasskeysControllerBase.cs:81</code>, <code>:132</code>,
-          <code>:225</code>; <code>ADR-139:127-137</code>), and the same rule gates starting and confirming two-factor enrollment
+          <code>:225</code>; <code>ADR-139:134-148</code>), and the same rule gates starting and confirming two-factor enrollment
           (<code>PasskeyStepUp.cs:6-9</code>). It admits a caller whose <code>auth_time</code> claim (<code>AuthClaimTypes.cs:112</code>, the
           sign-in instant) is at most <code>MaxSignInAge</code> old, ten minutes (<code>PasskeyStepUp.cs:23</code>, <code>:32-36</code>); a
           token with no <code>auth_time</code> never qualifies. The claim is the right test because a refresh carries it
           over unchanged (<code>AuthenticationServiceBase.Sessions.cs:70-73</code>): a token&#39;s age and the presence of
           <code>mfa</code> both ride every refresh, so either would let a stolen refresh token stay fresh enough to
-          register a passkey indefinitely (<code>ADR-139:209-211</code>). The signature counter must also advance, or the
-          assertion reads as a cloned key (<code>ADR-139:111-116</code>).</p>
+          register a passkey indefinitely (<code>ADR-139:220-222</code>). The signature counter must also advance, or the
+          assertion reads as a cloned key (<code>ADR-139:118-123</code>).</p>
           <p><strong>It ships off in ADC production.</strong> MMCA.ADC is the one consumer that carries the code path: its
           Identity service calls <code>AddPasskeys</code> (<code>MMCA.ADC/.../MMCA.ADC.Identity.Service/Program.cs:174</code>), and
           its base <code>appsettings.json</code> sets <code>Passkeys:Enabled</code> to false (<code>appsettings.json:130-131</code>). Only the
           Development settings and the AppHost turn it on, and nothing under ADC&#39;s infrastructure sets it, so
-          in production every passkey route answers 404 (<code>ADR-139:224-235</code>). Turning it on waits on a decision
+          in production every passkey route answers 404 (<code>ADR-139:237-248</code>). Turning it on waits on a decision
           about ADC&#39;s production domain, because a passkey is bound to its relying-party id
-          (<code>ADR-139:252-255</code>). MMCA.Store and MMCA.Helpdesk leave it off (<code>:255</code>).</p>
+          (<code>ADR-139:265-268</code>). MMCA.Store and MMCA.Helpdesk leave it off (<code>:268</code>).</p>
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
           <ul>
           <li><strong>Two-factor has one adopter, and it is opt-in per account there.</strong> MMCA.Store&#39;s Identity service
@@ -682,7 +682,7 @@
           first sign-in (<code>AuthenticationServiceBase.cs:135-136</code>).</li>
           <li><strong>Passkeys ship off in production, and the relying-party id is why.</strong> ADC carries the whole code
           path and the table, with the switch off, because a passkey registered against one domain cannot be
-          moved to another (<code>ADR-139:252-255</code>). The feature is real, tested framework code, and in production
+          moved to another (<code>ADR-139:265-268</code>). The feature is real, tested framework code, and in production
           it answers 404.</li>
           <li><strong>Registering a service is not the same as changing behavior, and that is a documentation burden.</strong>
           Adopting two-factor takes the DI call and the app&#39;s <code>ITwoFactorStore</code>, and it arms the challenge
@@ -713,22 +713,22 @@
           (<code>:28-30</code>).</li>
           <li><strong>A stored grant reaches another service only through a token claim.</strong> Where modules run as separate
           services, the host that mints tokens is the one that holds the grants, so a permission granted by a
-          row lands on the holder&#39;s next sign-in rather than within <code>CacheSeconds</code> (<code>ADR-116:494-497</code>). That
+          row lands on the holder&#39;s next sign-in rather than within <code>CacheSeconds</code> (<code>ADR-116:519-522</code>). That
           is the same latency a role change has always had, and it is the price of keeping the grant table in
           one host instead of replicating it.</li>
           <li><strong>Adopting the table is a migration in the consumer, and it joins the hard-delete allowlist.</strong> The
           grant store hard-deletes a revoked grant, which makes it an exception to the framework&#39;s
           soft-delete default, and consumers running the same fitness rule have to add the type to their own
-          allowlist when they upgrade (<code>ADR-116:483-486</code>).</li>
+          allowlist when they upgrade (<code>ADR-116:506-509</code>).</li>
           <li><strong>Three pages ship; the rest stays with the consumers.</strong> <code>MMCA.Common.UI</code> ships three pages of
           ADR-116: the anonymous email confirmation landing page at <code>/confirm-email</code>
           (<code>ConfirmEmail.razor:1-3</code>), the sign-in link page, and the two-factor account page at
           <code>/profile/two-factor</code> (<code>TwoFactor/TwoFactorAccount.razor:1</code>), which covers set-up with a QR code,
           recovery codes shown once and turning it off, and is routable only in a host that calls
-          <code>AddTwoFactorUI()</code>; MMCA.Store is the one consumer that does (<code>ADR-116:232-244</code>). The Terms gate
+          <code>AddTwoFactorUI()</code>; MMCA.Store is the one consumer that does (<code>ADR-116:246-258</code>). The Terms gate
           ships as a layout component the host adds, and the administration surface ships as routeless
-          components the app routes, authorizes and links for itself (<code>ADR-116:250-268</code>), promoted under the
-          framework&#39;s rule for shared components: two consumers wanting the same one (<code>:254-255</code>).</li>
+          components the app routes, authorizes and links for itself (<code>ADR-116:264-282</code>), promoted under the
+          framework&#39;s rule for shared components: two consumers wanting the same one (<code>:268-269</code>).</li>
           </ul>
           <h2 id="apply-this-even-without-mmca">Apply this even without MMCA</h2>
           <p>The identity mechanics here are standard. What is worth copying is the shape of the extension.</p>

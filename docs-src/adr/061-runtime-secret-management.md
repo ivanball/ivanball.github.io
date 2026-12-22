@@ -24,6 +24,7 @@ Revised 2026-12-02 (MMCA.Common v1.329.0, `MMCA.Common/CHANGELOG.md:13`): MMCA.C
 Revised 2026-12-06: both templates now write the previous RSA public key for JWKS rotation as a vault secret (twenty-one ADC and sixteen Store secrets, eight and six `unused` placeholders), and the anchors are re-pointed after the ADC and Store `main.bicep` and `deploy.yml` growth. See Revision (2026-12-06) at the end.
 Revised 2026-12-08: ADR-045's avatar-storage grant is recorded as absent from the ADC template (the operator bootstrap script creates it) rather than behind a default-false flag, and the anchors are refreshed after the ADC `main.bicep` and `deploy.yml` growth and MMCA.Common's `ci.yml`, CHANGELOG, UPGRADING, cloud-provider and sample shifts. See Revision (2026-12-08) at the end.
 Revised 2026-12-18: the production state of two staged flags is recorded (managed-identity SQL on in ADC and Store, per-app identities on in ADC only), each vault also holds a generated origin-signing key ([ADR-150](150-authenticated-origin-on-background-hops.md)) that no template parameter or GitHub secret carries, and the anchors are re-pointed after the ADC and Store `main.bicep` growth. See Revision (2026-12-18) at the end.
+Revised 2026-12-22: per-app identities are on in Store production too, so neither production uses the shared identity or the host-side vault read. See Revision (2026-12-22) at the end.
 ## Context
 A Container App can hold a credential two ways: as a literal value in the app's own `secrets`
 collection, or as a reference to a Key Vault secret that the platform resolves at runtime through an
@@ -241,11 +242,10 @@ model: off in both template defaults, on in production in both apps.
 **Adoption boundary.** The secret-reference half is shipped and identical in both deployed apps, and
 the configuration-source half is now shipped on every deployable in both (see the 2026-09-10 revision;
 the Gateway difference recorded here is closed) and active under the default shared identity only.
-The per-app-identity and Entra-only stages are opt-in and off by default in both templates. ADC
-production has opted in to per-app identities: `USE_PER_APP_IDENTITIES` is `true` for MMCA.ADC (set
-2026-12-08) and not set for MMCA.Store (both read 2026-12-18), so ADC production deploys with
-`KeyVault__Uri` empty and the host-side vault read off, while Store keeps the shared identity and the
-host-side read. The SQL half is staged in both and off in both template defaults, so with the default
+The per-app-identity and Entra-only stages are opt-in and off by default in both templates. Both
+productions have opted in to per-app identities: `USE_PER_APP_IDENTITIES` is `true` for MMCA.ADC (set
+2026-12-08) and MMCA.Store (set 2026-12-22), so both deploy with `KeyVault__Uri` empty and the
+host-side vault read off. The SQL half is staged in both and off in both template defaults, so with the default
 parameters every app-to-database connection string still carries `User ID` and `Password`
 (`MMCA.ADC/infra/main.bicep:277`, `MMCA.Store/infra/main.bicep:196`). That password is itself a vault
 secret and never app configuration, so what remains is a shared SQL login, not an exposed one.
@@ -309,8 +309,8 @@ consumer-by-consumer state is named.
   `scripts/security/bootstrap-identities.ps1` (`MMCA.ADC/infra/main.bicep:38`,
   `MMCA.Store/infra/main.bicep:2330-2335`), at two costs: several more out-of-band identities and
   grants, and the host-side vault configuration source, which needs a vault-wide list and is switched
-  off under that flag. ADC production runs with the flag on, so this trade-off applies to Store and to
-  the template defaults.
+  off under that flag. Both productions run with the flag on, so this trade-off applies to the template
+  defaults only.
 - **The template alone does not stand up an environment.** The vault, the identity, its AcrPull grant
   and both Key Vault roles must already exist; `main.bicep` references them
   (`MMCA.ADC/infra/main.bicep:2271-2273`, `:2363-2365`) and cannot report that a grant is missing. The
@@ -349,7 +349,7 @@ consumer-by-consumer state is named.
   `MMCA.Store/infra/main.bicep:2341-2345`). Neither template sets `KeyVault:ReloadIntervalMinutes`, so
   the vault is read once at startup and a rotated secret reaches those hosts on their next restart
   (`AzureKeyVaultConfigurationExtensions.cs:39-41`, `:100-111`). Where `usePerAppIdentities` is on, as in
-  ADC production, the read is off and this dependency does not apply.
+  both productions, the read is off and this dependency does not apply.
 - **The staged SQL half is inert until an operator acts.** The template default still composes the
   shared SQL admin login, and a new environment stays on it until the per-database
   `CREATE USER ... FROM EXTERNAL PROVIDER` grants are run and the flag is set. Both production
@@ -1019,6 +1019,16 @@ references, and the ADC and Store `main.bicep` grew, so the live anchors moved w
      `MMCA.Common/UPGRADING.md:387-393`; the Revision (2026-10-07) purge-protection steps are
      `MMCA.ADC/infra/DISASTER-RECOVERY.md:103` and `:127`, and
      `MMCA.Store/infra/DISASTER-RECOVERY.md:143`, `:163` and `:177`.
+
+## Revision (2026-12-22)
+
+Per-app identities are on in Store production. `USE_PER_APP_IDENTITIES`, `USE_ENTRA_REDIS` and
+`USE_ENTRA_SERVICE_BUS` are `true` for MMCA.Store (set 2026-12-22), and each of its five container apps
+runs as its own `mmca-prod-uami-<app>` identity, which resolves only that app's vault secrets. Store
+production therefore deploys with `KeyVault__Uri` empty, as ADC production does, and the vault-wide-read
+and hard-startup-dependency trade-offs that Revision (2026-12-18) item 2 recorded for Store now apply to
+the template defaults only. The Adoption boundary is corrected in place. The one-way stages (Redis access
+keys off, Service Bus local authentication off, Entra-only SQL) are not set in Store.
 
 ## Related
 ADR-037 (`037-field-level-encryption-at-rest.md` directs a consumer to keep the
