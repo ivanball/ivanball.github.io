@@ -275,7 +275,8 @@
           delete, and anchors refreshed after MMCA.Common v1.340.0 moved the convention registration into the
           <code>ApplicationDbContext.Model.cs</code> partial. Revised 2026-12-18: the Context list adds the PostgreSQL broker
           transport&#39;s raw SQL deletes, and anchors refreshed after MMCA.Common v1.343.0 moved the convention
-          registration.</p>
+          registration. Revised 2026-12-22: the audit trail retention delete anchor refreshed after
+          MMCA.Common v1.348.0 moved it.</p>
           <h2 id="context">Context</h2>
           <p>EF Core picks a delete behavior for you. A required relationship gets <code>Cascade</code>, an optional one gets
           <code>ClientSetNull</code>, and neither choice appears anywhere a reviewer reads. The consequence is a database
@@ -295,7 +296,7 @@
           (<a href="005-soft-delete-vs-erasure.html">ADR-005</a>), so at runtime today no cascade ever fires from ordinary
           application code. The genuine hard deletes are narrow and deliberate: the framework&#39;s own cleanup
           jobs against leaf tables (audit trail retention at
-          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailCleanupJob.cs:119</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailCleanupJob.cs:132</code>,
           refresh sessions at <code>.../Persistence/Auth/RefreshSessionCleanupService.cs:141</code>, internal commands at
           <code>.../Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs:123</code> and <code>:164</code>,
           outbox and inbox messages at <code>.../Persistence/Outbox/Administration/OutboxCleanupService.cs:187</code>,
@@ -578,6 +579,20 @@
           registration at <code>:141</code> (degrade <code>:128</code>, soft-delete unique index <code>:134</code>). The earlier dated
           revisions keep the anchors that were accurate on their own dates.</li>
           </ol>
+          <h2 id="revision-2026-12-22">Revision (2026-12-22)</h2>
+          <p>Re-verified the Context list&#39;s hard-delete anchors against MMCA.Common v1.349.0. Nothing changed but
+          one line number.</p>
+          <ol>
+          <li>The audit trail retention delete is now <code>AuditTrailCleanupJob.cs:132</code>: v1.348.0 added the early
+          return that turns the purge off when <code>AuditTrail:RetentionDays</code> is <code>0</code>, ahead of the batched delete.
+          With the purge on, it still deletes only from the leaf <code>AuditTrailEntries</code> table through
+          <code>BatchedDelete</code>.</li>
+          <li>The other Context anchors hold at v1.349.0: <code>RefreshSessionCleanupService.cs:141</code>;
+          <code>InternalCommandCleanupService.cs:123</code>, <code>:164</code>; <code>OutboxCleanupService.cs:187</code>, <code>:207</code>, <code>:225</code>;
+          <code>BatchedDelete.cs:128</code>, <code>:87-91</code>; <code>EFPermissionGrantStore.cs:145</code>; <code>EFViewAsGrantStore.cs:109</code>;
+          <code>EFPasskeyCredentialStore.cs:79</code>; <code>InternalCommandAdministration.cs:229</code>;
+          <code>EfInboxRecorder.cs:77-80</code>.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="006-database-per-service.html">ADR-006</a> (one context class per engine over one abstract base, which is
           what makes this a single registration),
@@ -611,6 +626,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-22">Revision (2026-12-22)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>
