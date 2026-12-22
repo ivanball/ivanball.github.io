@@ -344,7 +344,10 @@
           <code>InProcessEventBus</code> defers its in-process dispatch to the commit of an open transaction,
           <code>RepublishProcessedAsync</code> records its refusal conditions, and a row&#39;s captured identity can be signed
           and verified before it is restored, which is off until a host configures a signing key
-          (<a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>).</p>
+          (<a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>).
+          Revised 2026-12-21 (v1.349.0): application code in a host with a database per module publishes through
+          <code>IEventBus.PublishForAsync&lt;TOwner&gt;</code>, so the outbox row lands in the owner&#39;s database inside the caller&#39;s
+          transaction; see the Revision (2026-12-21) at the end and <a href="006-database-per-service.html">ADR-006</a>.</p>
           <h2 id="context">Context</h2>
           <p>Domain events must be reliably published after aggregate changes are persisted. Two failure modes exist:</p>
           <ol>
@@ -1363,6 +1366,13 @@
           an outcome <code>:152-159</code> (was <code>:148-154</code>). The other <code>path:line</code> cites in the current-state sections
           hold.</li>
           </ol>
+          <h2 id="revision-2026-12-21">Revision (2026-12-21)</h2>
+          <p>MMCA.Common v1.349.0. In a host with a database per module, application code publishes through
+          <code>IEventBus.PublishForAsync&lt;TOwner&gt;</code>, so the outbox row is written to the database that owns <code>TOwner</code>,
+          inside the caller&#39;s transaction, rather than to the one <code>Outbox:DataSource</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs:30-35</code>, <code>:46</code>). The
+          owner-less <code>PublishAsync</code> is unchanged. <a href="006-database-per-service.html">ADR-006</a> owns the decision; see its
+          Revision (2026-12-21).</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1400,6 +1410,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-21">Revision (2026-12-21)</a></li>
             </ul>
           </nav>
         </aside>

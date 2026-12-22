@@ -327,7 +327,10 @@
           as exactly the runtime one; anchors refreshed.
           Revised 2026-12-19 (v1.347.0): a Blazor Server host can name the tenant on its own API calls from the
           host name the visitor used (<code>AddTenantFromBrowserHost</code>, MMCA.Common.UI.Web). The API gains no resolution
-          strategy and still reads the header it trusts; see the Revision (2026-12-19) at the end.</p>
+          strategy and still reads the header it trusts; see the Revision (2026-12-19) at the end.
+          Revised 2026-12-21 (v1.349.0): issued access tokens carry the resolved tenant as a claim, live delivery is
+          addressed by tenant and user, and <code>IEntityCacheInvalidator</code> evicts a cached read from outside the command
+          pipeline under the same tenant key scope as the caching decorators; see the Revision (2026-12-21) at the end.</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common already partitions data along two axes and neither of them is a tenant. ADR-006 partitions by
           <strong>source name</strong> (every entity resolves to a <code>DataSourceKey(Engine, Name)</code>, each module or service owning
@@ -1155,6 +1158,44 @@
           only as trustworthy as the forwarded-headers and ingress configuration of that host. It is safe only
           while the API is reachable from nothing but that host.</li>
           </ol>
+          <h2 id="revision-2026-12-21">Revision (2026-12-21)</h2>
+          <p>MMCA.Common v1.349.0. Three additions, all inert with <code>Tenancy:Enabled</code> off.</p>
+          <ol>
+          <li><strong>The tenant is in the issued access token.</strong> <code>IAuthSessionIssuer</code> mints through
+          <code>TenantStampingTokenService</code>, so every access token of the sign-in path (sign-in, refresh, two-factor
+          completion) carries the tenant resolved in the scope under <code>Tenancy:ClaimType</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenantStampingTokenService.cs:11-14</code>,
+          registration factory <code>CreateIssuer</code> at <code>:46-52</code>, claim added at <code>:94</code>). Nothing is added when tenancy
+          is off or no tenant is resolved (<code>:82-83</code>), a claim of that type the caller already supplied stands
+          (<code>:89</code>), and tokens minted from <code>ITokenService</code> directly (view-as, machine clients) are not stamped
+          (<code>:25-26</code>). A token issued before this release carries no tenant claim until it is renewed; the next
+          refresh stamps it (<code>MMCA.Common/UPGRADING.md:118-119</code>).</li>
+          <li><strong>Live delivery is addressed by tenant and user.</strong> <code>TenantDeliveryAddress</code> is the one place that turns
+          a tenant and a user into a live delivery address
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/TenantDeliveryAddress.cs:8-11</code>,
+          <code>:27</code>). A connection&#39;s user identifier is qualified with the tenant claim of its principal
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ClaimBasedUserIdProvider.cs:24</code>,
+          <code>TenantDeliveryAddress.cs:43</code>, <code>:59</code>), and <code>SignalRPushNotificationSender</code> addresses the same
+          qualified identifier from the tenant resolved in its own scope
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/SignalRPushNotificationSender.cs:37</code>,
+          <code>:76</code>). With no tenant the address is the bare user id (<code>TenantDeliveryAddress.cs:59</code>), so on a
+          multi-tenant host a sender with no resolved tenant reaches no tenant&#39;s user: it fails closed
+          (<code>SignalRPushNotificationSender.cs:23-25</code>). Channel groups are NOT qualified by tenant: two tenants
+          that use one channel key share the group, so a multi-tenant app puts the tenant in its channel keys
+          and checks it in its <code>IChannelJoinAuthorizer</code> (<code>MMCA.Common/UPGRADING.md:121-123</code>). The hub&#39;s side
+          is in the Revision (2026-12-21) of <a href="039-live-channel-push.html">ADR-039</a>.</li>
+          <li><strong>Cache eviction by a consumer shares the tenant key scope.</strong> Cached reads are keyed per tenant, so a
+          caller holding only <code>ICacheService.RemoveByPrefixAsync</code> cannot build the key a read was stored under
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IEntityCacheInvalidator.cs:11-14</code>). The
+          scoped <code>IEntityCacheInvalidator.InvalidateAsync&lt;TEntity&gt;()</code> (<code>:21</code>, <code>:31</code>), registered by
+          <code>AddApplication()</code> (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:84</code>),
+          evicts <code>EntityCachePrefix.For&lt;TEntity&gt;()</code> scoped through <code>TenantCacheKey.Scope</code>, the same tenant-scoped
+          prefix the caching decorators build
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/EntityCacheInvalidator.cs:55-58</code>).
+          It evicts once now and once after a delay (<code>:77</code>) and is best effort: a cache failure is logged, not
+          thrown (<code>:70-73</code>). A scope with no resolved tenant evicts only the entries cached with no tenant,
+          never a tenant&#39;s (<code>IEntityCacheInvalidator.cs:17-18</code>).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1185,6 +1226,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-19">Revision (2026-12-19)</a></li>
+            <li><a href="#revision-2026-12-21">Revision (2026-12-21)</a></li>
             </ul>
           </nav>
         </aside>

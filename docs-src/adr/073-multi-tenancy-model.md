@@ -71,6 +71,9 @@ as exactly the runtime one; anchors refreshed.
 Revised 2026-12-19 (v1.347.0): a Blazor Server host can name the tenant on its own API calls from the
 host name the visitor used (`AddTenantFromBrowserHost`, MMCA.Common.UI.Web). The API gains no resolution
 strategy and still reads the header it trusts; see the Revision (2026-12-19) at the end.
+Revised 2026-12-21 (v1.349.0): issued access tokens carry the resolved tenant as a claim, live delivery is
+addressed by tenant and user, and `IEntityCacheInvalidator` evicts a cached read from outside the command
+pipeline under the same tenant key scope as the caching decorators; see the Revision (2026-12-21) at the end.
 
 ## Context
 MMCA.Common already partitions data along two axes and neither of them is a tenant. ADR-006 partitions by
@@ -922,3 +925,41 @@ in the Blazor Server host that calls it.
    reads the data of that tenant, and a request that reaches the UI host under a forged host name is
    only as trustworthy as the forwarded-headers and ingress configuration of that host. It is safe only
    while the API is reachable from nothing but that host.
+
+## Revision (2026-12-21)
+MMCA.Common v1.349.0. Three additions, all inert with `Tenancy:Enabled` off.
+
+1. **The tenant is in the issued access token.** `IAuthSessionIssuer` mints through
+   `TenantStampingTokenService`, so every access token of the sign-in path (sign-in, refresh, two-factor
+   completion) carries the tenant resolved in the scope under `Tenancy:ClaimType`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Tenancy/TenantStampingTokenService.cs:11-14`,
+   registration factory `CreateIssuer` at `:46-52`, claim added at `:94`). Nothing is added when tenancy
+   is off or no tenant is resolved (`:82-83`), a claim of that type the caller already supplied stands
+   (`:89`), and tokens minted from `ITokenService` directly (view-as, machine clients) are not stamped
+   (`:25-26`). A token issued before this release carries no tenant claim until it is renewed; the next
+   refresh stamps it (`MMCA.Common/UPGRADING.md:118-119`).
+2. **Live delivery is addressed by tenant and user.** `TenantDeliveryAddress` is the one place that turns
+   a tenant and a user into a live delivery address
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/TenantDeliveryAddress.cs:8-11`,
+   `:27`). A connection's user identifier is qualified with the tenant claim of its principal
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ClaimBasedUserIdProvider.cs:24`,
+   `TenantDeliveryAddress.cs:43`, `:59`), and `SignalRPushNotificationSender` addresses the same
+   qualified identifier from the tenant resolved in its own scope
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/SignalRPushNotificationSender.cs:37`,
+   `:76`). With no tenant the address is the bare user id (`TenantDeliveryAddress.cs:59`), so on a
+   multi-tenant host a sender with no resolved tenant reaches no tenant's user: it fails closed
+   (`SignalRPushNotificationSender.cs:23-25`). Channel groups are NOT qualified by tenant: two tenants
+   that use one channel key share the group, so a multi-tenant app puts the tenant in its channel keys
+   and checks it in its `IChannelJoinAuthorizer` (`MMCA.Common/UPGRADING.md:121-123`). The hub's side
+   is in the Revision (2026-12-21) of [ADR-039](039-live-channel-push.md).
+3. **Cache eviction by a consumer shares the tenant key scope.** Cached reads are keyed per tenant, so a
+   caller holding only `ICacheService.RemoveByPrefixAsync` cannot build the key a read was stored under
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/IEntityCacheInvalidator.cs:11-14`). The
+   scoped `IEntityCacheInvalidator.InvalidateAsync<TEntity>()` (`:21`, `:31`), registered by
+   `AddApplication()` (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:84`),
+   evicts `EntityCachePrefix.For<TEntity>()` scoped through `TenantCacheKey.Scope`, the same tenant-scoped
+   prefix the caching decorators build
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/EntityCacheInvalidator.cs:55-58`).
+   It evicts once now and once after a delay (`:77`) and is best effort: a cache failure is logged, not
+   thrown (`:70-73`). A scope with no resolved tenant evicts only the entries cached with no tenant,
+   never a tenant's (`IEntityCacheInvalidator.cs:17-18`).
