@@ -37,7 +37,7 @@
     <item>
       <title>Borrowed and machine identities</title>
       <link>https://ivanball.github.io/articles/borrowed-and-machine-identities.html</link>
-      <guid isPermaLink="true">https://ivanball.github.io/articles/borrowed-and-machine-identities.html</guid>
+      <guid isPermaLink="true">https://medium.com/@ivanball76/borrowed-and-machine-identities-read-only-view-as-and-oauth-client-credentials-2c6a83fbb9bd</guid>
       <pubDate>Wed, 25 Nov 2026 12:00:00 GMT</pubDate>
       <description>A read-only, time-boxed support view of another account and OAuth client-credentials tokens for programs, each an ordinary token limited by one claim, and each refusing the other.</description>
       <category>Auth &amp; the edge</category>
