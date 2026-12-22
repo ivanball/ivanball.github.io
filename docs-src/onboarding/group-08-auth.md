@@ -9007,7 +9007,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   for precisely this exchange (`Website/docs-src/adr/035-optimistic-concurrency.md:23-24,147`), and it
   states the Shared placement as a deliberate consequence: the type lives in `MMCA.Common.Shared.Http`
   "rather than in the API package precisely so both ends of the exchange can use it"
-  (`035-optimistic-concurrency.md:124-128`). Keeping the wire format in one static class means the
+  (`035-optimistic-concurrency.md:174-189`). Keeping the wire format in one static class means the
   reader side and the writer side cannot disagree about weakness, base64, or list handling; pushing
   the error decision to the caller keeps the parser free of HTTP status opinions.
 - **Where it's used**: server side,
@@ -10000,7 +10000,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   (`Website/docs-src/adr/076-data-subject-export.md:52-53`). Degrading one section preserves the legal
   deadline on the rest of the document, and the ADR names the trade-off it accepts in return: an export
   that looks successful can be incomplete, which is what the `Available` flag exists to disclose
-  (`076-data-subject-export.md:84-88`).
+  (`076-data-subject-export.md:126-130`).
 - **Where it's used**: produced by
   [`ExportUserDataHandlerBase<TUser, TQuery>`](group-14-module-system-composition.md#exportuserdatahandlerbasetuser-tquery)
   on both paths of its per-section `try/catch`: from a successful
@@ -11214,7 +11214,7 @@ live in later groups; this chapter is the engine those endpoints call into.
   `IDistributedLock`, and the ADR reproduces the same two-defects argument
   (`Website/docs-src/adr/017-request-idempotency.md:59-65`). The scaling limit is stated there too: a
   process-local lock only serializes duplicates that land on the same replica
-  (`017-request-idempotency.md:91-93`), which is why
+  (`017-request-idempotency.md:104-106`), which is why
   [`IDistributedLock`](group-05-cqrs-pipeline.md#idistributedlock) is preferred when present
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:36-39`).
 - **Where it's used**: four holders, all `static` or instance fields that live for the lifetime of their

@@ -80,7 +80,7 @@ Making the handler survive being run twice is where systems quietly rot.
 And it is the question the neighbouring records leave open on purpose. ADR-003 gets an event out of the
 process at least once. ADR-021 stops a broker redelivery from being applied twice at the consume edge.
 ADR-006 decides database-per-service and records "no cross-database transactions, no two-phase commit" only
-as a **cost it accepts**, without saying how that cost gets paid (`ADR-054:61-64`). None of them says what a
+as a **cost it accepts**, without saying how that cost gets paid (`ADR-054:62-65`). None of them says what a
 multi-step workflow does when step two fails or step three never reports back.
 
 ## The MMCA answer: compensation is a handler, not a branch in the command
@@ -141,7 +141,7 @@ the transaction it is compensating for. That is what makes it compensation rathe
 
 Choreography still leaves a shape to give the flow, and **ADR-143** gives it one without adding a
 coordinator. The order's saga state is two members it already has, `Order.Status` and
-`Order.InventoryRestored` (ADR-143 Context, `143-process-manager-primitive.md:25-27`), so the framework's
+`Order.InventoryRestored` (ADR-143 Context, `143-process-manager-primitive.md:26-28`), so the framework's
 primitive is behaviour only, in three parts.
 
 **The process aggregate.** `ProcessManagerAggregateRoot<TIdentifierType>`
@@ -169,7 +169,7 @@ failure is logged and not retried (`:21-24`, `:113-117`).
 
 **Timeouts are internal commands the aggregate decides.** A process timeout is a consumer-owned internal
 command, armed through `IProcessTimeoutScheduler.ArmAsync`, whose write is enrolled in the active
-transaction when there is one (`143-process-manager-primitive.md:131-134`). It is handled by
+transaction when there is one (`143-process-manager-primitive.md:132-135`). It is handled by
 `ProcessTimeoutHandlerBase<TCommand, TProcess, TProcessId>`, an `ICommandHandler<TCommand, Result>`
 (`ProcessTimeoutHandlerBase.cs:37-44`), so the decorator pipeline wraps it like any command. It resolves
 the timeout once, before the load (`:54`), loads the process tracked (`:57-59`) and asks it to decide
@@ -239,7 +239,7 @@ soft-deleted, not removed, and the stock a cancelled order is returning still be
 `ignoreQueryFilters`, the row is invisible to the handler and the returned quantity is silently dropped
 (the comment saying so is at `:128-131`).
 
-This is why ADR-054 says the marker is **strictly stronger than the ADR-021 inbox** (`ADR-054:299-302`).
+This is why ADR-054 says the marker is **strictly stronger than the ADR-021 inbox** (`ADR-054:309-312`).
 The inbox records a message id after the handlers have succeeded, which leaves a narrow crash window
 between the handler's commit and the inbox write. A marker committed *with* the writes has no such window.
 The two are complementary rather than competing: the inbox dedups broker redeliveries between services, the
@@ -387,7 +387,7 @@ remarks `:79-81`). So the dispatcher sees a handler that completed, and the inte
 event's outbox row processed (`InProcessDispatch.cs:60-61`, `DomainEventSaveChangesInterceptor.cs:439`).
 Nothing redelivers it. The class documentation says a later delivery can still restore (`:43-46`); for these
 three cases no later delivery arrives, and ADR-054 records exactly that gap as its own trade-off
-(`ADR-054:341-355`).
+(`ADR-054:351-365`).
 
 Nothing else picks it up either. The reconciliation sweep below selects `PaymentInitiated` orders with a
 session (`PaymentReconciliationService.cs:188-190`) and `PendingPayment` or `PaymentFailed` orders
@@ -491,7 +491,7 @@ forwards instead; a host with an empty Stripe secret key never starts at all, be
 `[Required]` and validated on start (`StripeSettings.cs:24-25`, `SalesModule.cs:43-46`), and a
 `StripeSettingsValidator` refuses a live key that cannot verify webhooks (`SalesModule.cs:48-50`), though the
 committed `SET-VIA-USER-SECRETS` placeholder satisfies both checks and fails only at the Stripe call
-(`ADR-084:286-292`).
+(`ADR-084:323-329`).
 It subscribes six event types
 (`StripeWebhookRegistrationService.cs:83-91`): the three that drive payment, plus `charge.refunded`,
 `charge.dispute.created` and `charge.dispute.closed`, which record what happened to the money afterwards
@@ -501,7 +501,7 @@ It subscribes six event types
 one of its own whose URL has moved or whose status is no longer `enabled` (`:280-290`). The
 disabled-but-still-present duplicate that predicate collapses is a real incident, not a hypothetical: a
 second endpoint got created at the same URL with a brand-new signing secret, invalidating the configured
-one (`ADR-084:40-41`).
+one (`ADR-084:43-44`).
 
 The secret is the honest awkward part. Stripe reveals a signing secret only at creation time (`:235`), so
 the minted value is written to a shared `IStripeWebhookSecretStore` the moment it exists (`:242`), and every
@@ -523,8 +523,8 @@ written to a log or a console stream (class documentation `StripeWebhookRegistra
 comment `:240-241`): the `Critical` creation line names only the endpoint id (`:245`, declared at
 `:389-390`), and an operator reveals that endpoint's secret in the Stripe Dashboard to persist it in
 `Stripe:WebhookSecret`. ADR-084 files the automated minting as a trade-off, not a feature
-(`ADR-084:302-311`), along with the fact that a configured secret is trusted and never validated, because
-the provider will not re-reveal it (`ADR-084:327-331`).
+(`ADR-084:339-348`), along with the fact that a configured secret is trusted and never validated, because
+the provider will not re-reveal it (`ADR-084:364-368`).
 
 ## The backstop: a periodic sweep against the provider
 
@@ -566,7 +566,7 @@ toggle is off and logs that specific reason, because the base logs only a generi
 visible `ReconcileOnceAsync` so one cycle is testable without the timer. It is the base class's only
 subclass outside MMCA.Common. Inside the framework the same base carries six of Common's own periodic jobs
 (outbox cleanup, internal-command cleanup, refresh-session cleanup, the permission-grant refresh,
-notification cleanup and the PostgreSQL transport's dead-letter cleanup, `ADR-054:264-271`), plus the test
+notification cleanup and the PostgreSQL transport's dead-letter cleanup, `ADR-054:274-281`), plus the test
 double in the base class's own unit tests (`PeriodicBackgroundServiceTests.cs:235-236`).
 
 One cycle (`ReconcileOnceAsync`, `PaymentReconciliationService.cs:146`) computes a window cutoff (`:150`) and
@@ -675,16 +675,16 @@ predicate, one of them the operator-created endpoint that must never be judged s
 
 - **Adoption is one module, and the record says so.** This pattern lives in MMCA.Store's Sales module only:
   the two saga handlers, the deadline handler and the one reconciliation sweep above. MMCA.ADC and
-  MMCA.Helpdesk have no compensating saga handler and no reconciliation sweep (`ADR-054:273-275`); the
+  MMCA.Helpdesk have no compensating saga handler and no reconciliation sweep (`ADR-054:283-285`); the
   nearest things in ADC are two compensating steps, the session-asset and avatar upload handlers that each
   schedule the delete of an orphaned blob, which ADR-054 points to ADR-123 and ADR-045 for rather than
-  counting as a saga (`ADR-054:275-289`). The record exists
+  counting as a saga (`ADR-054:285-299`). The record exists
   because the mechanism is the framework's stated answer to cross-boundary consistency, not because it is
   broadly adopted. Read this article as one worked implementation, not a fleet-wide convention.
 - **A returned failure is abandoned, not retried.** An invariant rejection, a refused marker or a failed
   increment rolls the restoration back, logs a `Warning` and returns; the handler's empty `OnStepFailed`
   override keeps the event handled, so the outbox row is marked processed and no redelivery or sweep
-  revisits the order (`OrderCancelledSagaHandler.cs:83-87,138-144,160-164,179-184`, `ADR-054:341-355`). The
+  revisits the order (`OrderCancelledSagaHandler.cs:83-87,138-144,160-164,179-184`, `ADR-054:351-365`). The
   stock stays held against a cancelled order until someone acts on the log line. If that is not the
   outcome you want for a given failure, drop the override and the base throws, which buys a redelivery on a
   host with the outbox enabled; with the outbox off the throw is only logged
@@ -696,13 +696,13 @@ predicate, one of them the operator-created endpoint that must never be judged s
   for a flow whose state fits one aggregate and stands only for workflow state that fits no aggregate
   (`ADR-086:21-26`). Its trigger for that coordinator is specific: a workflow with three or more steps across
   two or more services, state that does not fit one aggregate, and at least one per-instance deadline
-  (`:157-162`). Its shape is recorded too: framework code over `IMessageBus` and ADR-114's internal-command
+  (`:159-164`). Its shape is recorded too: framework code over `IMessageBus` and ADR-114's internal-command
   queue, with durable correlation state in the owning service's database and timeouts as scheduled
   internal commands (`:101-136`), because MassTransit is banned by a build gate rather than pinned
-  (`:144-155`; ADR-118, Amendment 2026-11-23, `118-message-transport-library-policy.md:490`). The cost of
+  (`:144-155`; ADR-118, Amendment 2026-11-23, `118-message-transport-library-policy.md:503`). The cost of
   that choice is that no library supplies the correlation and saga-persistence code: the implementing PR
-  writes it (`:153-155`). Even with a coordinator, the sweep stays underneath it for the external system
-  that never replies (`ADR-086:137-142`, `:205-208`), and ADR-143 keeps the sweep beside the primitive for
+  writes it (`:162-164`). Even with a coordinator, the sweep stays underneath it for the external system
+  that never replies (`ADR-086:139-144`, `:207-210`), and ADR-143 keeps the sweep beside the primitive for
   the same reason (`ProcessTimeoutHandlerBase.cs:22-24`).
 - **Inconsistency is bounded, not eliminated.** Between the cancellation commit and the compensation
   commit, stock is held against a cancelled order. An unpaid order loses its stock at its own scheduled
@@ -710,7 +710,7 @@ predicate, one of them the operator-created endpoint that must never be judged s
   plus 10 minutes at the shipped defaults, and that is also the window an order waiting on a dropped webhook
   sits in `PaymentInitiated` with its stock held. An order that keeps failing payment, or whose session
   stays open, holds stock no longer than the hold ceiling plus one poll, 240 plus 10 minutes
-  (`ADR-054:320-328`, `appsettings.json:118`). That window is the price of not having a distributed
+  (`ADR-054:330-338`, `appsettings.json:118`). That window is the price of not having a distributed
   transaction, and it should be a number you choose, not one you discover.
 - **Compensation is best-effort per line, and names what it could not restore.**
   `RestoreInventory` cannot restore an order line whose `InventoryItem` row is missing, so it collects
@@ -721,7 +721,7 @@ predicate, one of them the operator-created endpoint that must never be judged s
   marker commit in one transaction, so withholding the marker would re-apply every **matched** increase on
   the next redelivery, and because the lookup already ignores the soft-delete filter, an unmatched variant
   means the row never existed at all. The warning is the record, not a repair, and ADR-054's own trade-off
-  bullet states it the same way (`ADR-054:329-340`).
+  bullet states it the same way (`ADR-054:339-350`).
 - **Redelivery re-runs every handler of the event, not the failed one.** The dispatcher iterates handlers
   sequentially with no per-handler isolation (`DomainEventDispatcher.cs:115-124`, inside
   `DispatchToHandlersAsync` `:108-125`), so one throwing handler also skips the handlers after it, and a
@@ -737,18 +737,18 @@ predicate, one of them the operator-created endpoint that must never be judged s
   second replica skips the cycle rather than ask Stripe about the same stuck orders. Two replicas can still
   each spend a Stripe status call on the same order when the lock store is unreachable (the cycle runs
   anyway, `PeriodicBackgroundService.cs:173-179`) or when a cycle outlasts one `Interval` and the lock
-  lapses under it (`ADR-054:373-387`). Correctness never depended on the lock: it holds through the
+  lapses under it (`ADR-054:383-397`). Correctness never depended on the lock: it holds through the
   concurrency token, and the duplicated external call does not deduplicate.
 - **The webhook ingress trades visibility for endpoint survival.** A post-acceptance failure returns 200,
   so it is invisible in Stripe's delivery view and has to surface through our own `Warning` log
   (`PaymentsController.cs:148`) or through the sweep above. The two 503 redelivery codes are the narrow
   exception, and they are non-2xx answers of the kind that, if they persist, lead Stripe to disable the
-  endpoint, which is why the not-yet-known window is kept short (`ADR-084:339-348`). The endpoint is also
+  endpoint, which is why the not-yet-known window is kept short (`ADR-084:376-385`). The endpoint is also
   anonymous, internet-reachable and exempt from both gateway rate limiters, with signature verification as
-  its only authentication (`ADR-084:349-360`). Two things bound the abuse that buys: the rejection log
+  its only authentication (`ADR-084:395-414`). Two things bound the abuse that buys: the rejection log
   writes at most one full line per code per minute (`PaymentsController.cs:129-134`), and the Sales service
   meters `/Payments` itself on the framework's anonymous hub partition, per replica, at the price that a
-  genuine Stripe burst above the limit draws a 429 (`ADR-084:360-378`).
+  genuine Stripe burst above the limit draws a 429 (`ADR-084:414-433`).
 - **Every compensating action needs its own marker.** There is no generic mechanism here. A second
   compensating action means a second persisted marker or a naturally idempotent operation, decided by the
   author of that handler.
@@ -842,10 +842,10 @@ from the catch `:455-467`; unbacked path `:425` / `InProcessDispatch.cs:90-109`;
 now documents per-event redelivery; both the body paragraph and the trade-off bullet are rewritten. (2) The
 sweep is replica-gated: `PeriodicBackgroundService.CycleLock` `:55` (remarks `:19-27`, `CycleTurn` `:150-209`,
 fail-open `:173-179`), overridden by `PaymentReconciliationService.cs:113` with the injected `IDistributedLock`
-`:94` (remarks `:107-112`); the "not replica-leased" trade-off is replaced, following `ADR-054:373-387`;
+`:94` (remarks `:107-112`); the "not replica-leased" trade-off is replaced, following `ADR-054:383-397`;
 `salesApp` `maxReplicas: 2` at `MMCA.Store/infra/main.bicep:2896` (resource `:2723`; ADR-054 still cites
 `:2844`/`:2676`, which the article does not follow). Four overrides (`Interval` `:104`, `CycleLock` `:113`,
-`IsEnabled` `:121-133`, `ExecuteCycleAsync` `:136-137`); six Common periodic jobs (`ADR-054:264-271`, test
+`IsEnabled` `:121-133`, `ExecuteCycleAsync` `:136-137`); six Common periodic jobs (`ADR-054:274-281`, test
 double `PeriodicBackgroundServiceTests.cs:235-236`). (3) Cancel logic lives in `OrderCancellation.cs`
 (class doc `:9-15`, remarks `:17-28`, `CancelAsync` `:44-69`, `EnsureCurrent` `:56-60`, retire `:62-66`,
 `MarkAsCancelled` `:68`, `RetirePaymentSessionAsync` `:92-133`) shared with `GuestCancelOrderHandler`;
@@ -856,7 +856,7 @@ hold-ceiling retirement step is new to the article (`PaymentReconciliationServic
 `RetireOpenSessionAsync` `:410-440`, Warning `:518`, class doc `:73-81`). (6) The webhook 503 redelivery codes
 (`PaymentsController.cs:49-54`, branch `:139-144`, doc `:56-71`) and the rejection-log gate (`:129-134`) are
 added; the unverifiable "ran at Warning for weeks" history is replaced by the code comment's own hypothetical
-(`:122-128`); trade-off bullet cites `ADR-084:339-378`. (7) The ADR-086 bullet follows the 2026-12-06 revision
+(`:122-128`); trade-off bullet cites `ADR-084:376-433`. (7) The ADR-086 bullet follows the 2026-12-06 revision
 (Status `:29-36`, shape `:101-136`, ban `:144-155`, trigger `:157-162`, sweep `:137-142,205-208`); the coordinator
 technology is no longer described as open. (8) `OnStepFailed`'s default throw redelivers only with the outbox on
 (`ProcessDomainEventHandlerBase.cs:21-24,113-117`). Test counts: 20 saga / 28 sweep / 7 controller / 2 predicate /
@@ -864,18 +864,18 @@ technology is no longer described as open. (8) `OnStepFailed`'s default throw re
 `SafeDomainEventHandler.cs` in full, `PeriodicBackgroundService.cs:15-210`, `PaymentReconciliationService.cs:40-169,336-520`,
 `CancelOrderHandler.cs` in full, `OrderCancellation.cs:1-135`, `PaymentsController.cs:30-164`,
 `ProcessDomainEventHandlerBase.cs:14-127`, `PlacedOrderFinalizer.cs:20-118`, `DependencyInjection.ModuleScanning.cs:44-57`,
-`ADR-054:260-390`, `ADR-086:20-209`, `ADR-084:279-380`; grepped `Order.cs`/`Order.Cancellation.cs` anchors,
+`ADR-054:270-400`, `ADR-086:20-209`, `ADR-084:316-435`; grepped `Order.cs`/`Order.Cancellation.cs` anchors,
 `CheckOutHandler.cs:105,149,202,209`, `GuestCheckOutHandler.cs:120,126,130`, `main.bicep` scale lines, and the test
 attributes of `PaymentReconciliationServiceTests.cs` (28) and `PaymentsControllerTests.cs` (7). Taken from the
 2026-12-11 audit's read, not re-read by this apply pass: `CheckOutHandler.cs:191,197-200,203,205-208`,
-`ProcessTimeoutHandlerBase.cs:14-16,22-24,37-44,54,57-59,68,79-85,89,91-95`, `143-process-manager-primitive.md:25-27,38-42,131-134`,
+`ProcessTimeoutHandlerBase.cs:14-16,22-24,37-44,54,57-59,68,79-85,89,91-95`, `143-process-manager-primitive.md:26-28,38-42,131-134`,
 `ApplicationDbContext.QueryFilters.cs:142` / `ApplicationDbContext.Model.cs:158,167`, `DomainEventDispatcher.cs:108-125`,
 `OutboxProcessor.Dispatch.cs:56,208-209` / `OutboxProcessor.cs:236`, `PaymentReconciliationService.cs:175-316`
 (pass, helper and expiry anchors), `OrderConfiguration.cs:162-164`, `ProcessPaymentWebhookHandler.cs:168,231`,
 `VerifyPaymentHandler.cs:79`, `SalesModule.cs:43-50,84-85`, Sales `DependencyInjection.cs:52,55`,
 `StripeWebhookRegistrationService.cs:235,240-243,245,254-263,280-290,389-390`, `StripePaymentService.cs:283-289,296-304`,
-`StripeWebhookSecretProvider.cs:17-26`, `ADR-054:61-64,273-289,299-302,320-355`, `ADR-084:40-41`,
-`118-message-transport-library-policy.md:490`. Prior entry follows.*
+`StripeWebhookSecretProvider.cs:17-26`, `ADR-054:62-65,273-289,299-302,320-355`, `ADR-084:43-44`,
+`118-message-transport-library-policy.md:503`. Prior entry follows.*
 - *2026-11-25 refresh, re-verified 2026-11-25 against MMCA.Common v1.319.0 (`MMCA.Common/FACTS.md:14`;
 30 packages, `FACTS.md:20`; 147 ADRs, range 001-147, `Website/docs-src/adr/README.md:6`), audit verdict
 Needs-structural-change. Structural changes this run: a new section on the ADR-143 process-manager primitive
@@ -930,8 +930,8 @@ Earlier entries (2026-10-29, 2026-10-22, 2026-10-08, 2026-10-02) are in git hist
   `:143,145-159,156,161-164,239,244-247,249,258-267,260,284-294,393-394`; `StripePaymentService.cs:284-290,299-305`;
   `StripeWebhookSecretProvider.cs:16-26`; `Order.cs:227-232,1071-1078,1080-1087`; `CheckOutHandler.cs:150-216,209-212`;
   `OrderPaymentFailedSagaHandler.cs:12-22,35-37,39-46,83-90,92-96`; `PaymentReconciliationSettings.cs:19-22,25-54,38-40`;
-  `ADR-054:59-63,240-245,247-263,294-302,303-314,315-329`; `ADR-084:38-40,252-264,299-303,311-323`;
-  `ADR-086:114-119,137-142,182-185`; the per-test descriptions behind the cited test lines; and
+  `ADR-054:62-66,240-245,247-263,294-302,303-314,315-329`; `ADR-084:43-46,252-264,299-303,311-323`;
+  `ADR-086:139-144,137-142,182-185`; the per-test descriptions behind the cited test lines; and
   `MMCA.Store/infra/main.bicep:2487` (`salesApp` declared `:2319`).*
 - *Flag (2026-11-25): ADR-086 still states the MassTransit v8 pin as current (Status `:15-18`, Decision `:121-135`, Revision
   2026-11-23 `:454`), which contradicts ADR-118's Amendment (2026-11-23) at `:494` and MMCA.Common's MassTransit ban; the
@@ -941,8 +941,8 @@ Earlier entries (2026-10-29, 2026-10-22, 2026-10-08, 2026-10-02) are in git hist
   (argument guards and logging trimmed except the unmatched-variant warning, the step's `process` parameter renamed `order`
   and the repository locals inlined, comments shortened; control flow and every API call faithful, not byte-for-byte).*
 - *Verifier fixes (2026-11-25): the missing-secret claim is narrowed to an empty key (`StripeSettings.cs:24-25`,
-  `SalesModule.cs:53-56`) and notes that the committed `SET-VIA-USER-SECRETS` placeholder passes (`ADR-084:258-264`);
-  the minted-secret trade-off anchor moves to `ADR-084:274-283`; the ADR-143 wording follows its Status line, "no
+  `SalesModule.cs:53-56`) and notes that the committed `SET-VIA-USER-SECRETS` placeholder passes (`ADR-084:323-329`);
+  the minted-secret trade-off anchor moves to `ADR-084:339-348`; the ADR-143 wording follows its Status line, "no
   table, no migration and no configuration key" (`143-process-manager-primitive.md:4-6`); the payment-failed re-arm
   names its `UnpaidOrderExpiry:Enabled` gate (`OrderPaymentFailedSagaHandler.cs:75-78`, default `true` at Sales
   `appsettings.json:116`).*

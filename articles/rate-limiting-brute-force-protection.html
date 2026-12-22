@@ -553,7 +553,7 @@
           healthy request. <code>auth-ip</code> (<code>:340</code>) and <code>mcp</code> (<code>:172</code>) count in this process for the outage instead,
           because a login throttle, or a limit on calls that can drive a paid model, that fails open for an
           outage&#39;s length is the worse trade (<code>:160-161</code>). ADR-019 records <code>auth-ip</code> joining the distributed windows
-          (<code>019-rate-limiting.md:56-59</code>, Revision 2026-12-06 from <code>:839</code>).</p>
+          (<code>019-rate-limiting.md:56-59</code>, Revision 2026-12-06 from <code>:922</code>).</p>
           <p>Whether the section reaches the limiter is a host decision, because a declared section only binds through
           the <code>IConfiguration</code> overload. Every ADC and Store service reaches it the same way: each host calls
           <code>AddMmcaServiceHost</code> (ADC Identity <code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:76</code>,
@@ -730,7 +730,7 @@
           <code>:122</code>, Store <code>:86</code>), which register <code>AddBoundedBlazorCircuits()</code> and <code>AddUiRateLimiting</code>
           (<code>Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:95</code>, <code>:96</code>) and place
           <code>UseUiRateLimiting()</code> in the pipeline (<code>:187</code>). ADR-124 records the decision as three layers from one
-          framework kit (<code>124-blazor-circuit-ceiling-ui-edge.md:61-62</code>). A limiter and a ceiling bound different
+          framework kit (<code>124-blazor-circuit-ceiling-ui-edge.md:63-64</code>). A limiter and a ceiling bound different
           resources, so the kit keeps them as two settings types bound from two sections rather than folding the
           concurrency bound into the limiter (<code>BlazorCircuitLimitSettings.cs:10-13</code>).</p>
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>

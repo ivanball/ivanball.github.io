@@ -279,7 +279,10 @@
           Revised 2026-12-18: a tampered or planted access cookie is documented as reading as no cookie
           (DataProtection), so its content yields no prerender claims and a page navigation re-issues it from the
           refresh cookie; the token handoff&#39;s forced refresh (<code>?refresh=1</code>) is documented; and anchors refreshed;
-          see Revision (2026-12-18).</p>
+          see Revision (2026-12-18).
+          Revised 2026-12-22 (MMCA.Common v1.350.0): <code>/auth/session/token</code> answers 503 with
+          <code>Retry-After</code> when the identity endpoint could not decide the refresh, and 401 only when there is no
+          session; see Revision (2026-12-22).</p>
           <h2 id="context">Context</h2>
           <p>The apps are Blazor Web Apps: a server-rendered (SSR) prerender pass runs on the first request, then
           an interactive phase (Blazor Server or WebAssembly) takes over. Authentication against the API is
@@ -375,12 +378,13 @@
           <li><strong>The refresh token never leaves the server.</strong> <code>POST /auth/session/token</code>
           (<code>SessionCookieEndpoints.cs:79</code>) is a same-origin &quot;validate-or-refresh&quot; endpoint the browser calls to
           hydrate its <strong>in-memory</strong> claims; <code>CookieSessionRefresher</code> reads the HttpOnly refresh cookie
-          server-side, refreshes if needed (<code>:99</code>), and the endpoint answers 401 <code>no_session</code> when there is no
-          valid session (<code>:102</code>) or a token plus expiry otherwise (<code>:106-108</code>). That token is always
+          server-side, refreshes if needed (<code>:101</code>), and the endpoint answers 401 <code>no_session</code> when there is no
+          valid session (<code>:109</code>), 503 <code>session_refresh_unavailable</code> with <code>Retry-After</code> when the identity
+          endpoint could not decide the refresh (<code>:102-104</code>, <code>:129-133</code>), or a token plus expiry otherwise. That token is always
           <code>SessionClaimsToken</code>, an unsigned copy of the claims that no API accepts, never the access token
-          (<code>:107</code>; <code>.../SessionCookies/SessionClaimsToken.cs:14</code>, <code>:25</code>). A live view-as overlay cookie
+          (<code>:114</code>; <code>.../SessionCookies/SessionClaimsToken.cs:14</code>, <code>:25</code>). A live view-as overlay cookie
           (ADR-137) is answered first, also as a claims-only token, without touching the staff user&#39;s session
-          and without ever being refreshed (<code>SessionCookieEndpoints.cs:94-97</code>). The circuit&#39;s token handoff
+          and without ever being refreshed (<code>SessionCookieEndpoints.cs:96-98</code>). The circuit&#39;s token handoff
           (<code>POST /auth/session/handoff</code>) also answers a live overlay first and never refreshes it, but hands
           the circuit the real view-as access token as <code>SessionHandoffProtector</code> ciphertext, not a claims-only
           token (<code>SessionHandoffEndpoints.cs:20</code>, <code>:42-45</code>). Without an overlay it validates or refreshes from
@@ -646,6 +650,11 @@
           <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:202-216</code>
           (<code>EndSessionAsync</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-22">Revision (2026-12-22)</h2>
+          <p>MMCA.Common v1.350.0: <code>POST /auth/session/token</code> keeps &quot;the session is over&quot; apart from &quot;the identity
+          endpoint could not decide&quot;. The first is still 401 <code>no_session</code>; the second, which used to be the same
+          401, is 503 <code>session_refresh_unavailable</code> with <code>Retry-After</code>. ADR-051 records what that changes for the
+          WebAssembly client.</p>
           <h2 id="related">Related</h2>
           <p>ADR-004 (the JWT/JWKS validation the API performs on every call, which is why the SSR handler can skip
           signature validation), ADR-008 (the gateway and topology the UI talks to), ADR-019 (rate limiting on the
@@ -677,6 +686,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-22">Revision (2026-12-22)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

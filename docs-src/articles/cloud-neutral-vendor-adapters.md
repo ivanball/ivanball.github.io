@@ -66,7 +66,7 @@ Maturity 4 / Implementation 9 (`common-ArchitectureScorecard.md:71`, `:74`, `:96
 
 The decision is one sentence: **the core packages reference no cloud SDK; each vendor integration ships
 in an adapter package that references the core, and a host opts in with one registration call per
-capability** (`ADR-134:81-82`).
+capability** (`ADR-134:83-84`).
 
 The core ships the abstractions and an inert or neutral default for each. Native push and file storage
 default to `Null*` implementations that an adapter call replaces: the null storage service fails each
@@ -75,10 +75,10 @@ The message bus defaults to in-process dispatch (`MessageBusSettings.cs:26`). Te
 switched on by `AddServiceDefaults()` only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set
 (`Extensions.Telemetry.cs:217-226`), which is the one exporter no cloud owns.
 
-Then four cloud adapter packages and one test adapter (`ADR-134:85-88`). Azure ships as two:
+Then four cloud adapter packages and one test adapter (`ADR-134:87-90`). Azure ships as two:
 `MMCA.Common.Azure.Startup` holds the start-up calls (the Key Vault source, the key ring and the Azure
 Monitor exporter), so a gateway that needs only start-up wiring takes them without EF Core
-(`ADR-134:89-94`), and `MMCA.Common.Azure` holds the service-level calls and references the Startup
+(`ADR-134:91-96`), and `MMCA.Common.Azure` holds the service-level calls and references the Startup
 package (`MMCA.Common.Azure.csproj:39`), so a host that references it gets both. AWS and Google Cloud
 ship one package each.
 
@@ -107,11 +107,11 @@ calls (configuration source, key ring, telemetry exporter) extend the host build
 example `AzureKeyVaultConfigurationExtensions.cs:80`, `AzureDataProtectionExtensions.cs:54`,
 `AwsDataProtectionExtensions.cs:70` and `GoogleCloudDataProtectionExtensions.cs:77`), and the
 service-level calls extend `IServiceCollection` (for example `AzureServiceCollectionExtensions.cs:44`).
-Each adapter binds the framework's standard configuration sections and keys (`ADR-134:217-222`), so a
+Each adapter binds the framework's standard configuration sections and keys (`ADR-134:219-224`), so a
 deployment's environment variables and vault names are the same whichever adapter call reads them.
 
 `MMCA.Common.Testing.Azure` is the test adapter: the Service Bus emulator fixture lives there, so a test
-project that never touches Service Bus never restores its emulator stack (`ADR-134:214-216`).
+project that never touches Service Bus never restores its emulator stack (`ADR-134:216-218`).
 
 ## The broker is a string, and the core owns the cloud-neutral one
 
@@ -164,8 +164,8 @@ Azure Database for PostgreSQL or a container is the broker (`:11-17`). A publish
 subscribed queue and wakes the receivers with `pg_notify`; a receiver claims rows with
 `FOR UPDATE SKIP LOCKED` under a renewed lease and falls back to polling (`:19-21`). Putting it in
 `MMCA.Common.Gcp` would make an AWS or self-hosted consumer reference the Google adapter to use a broker
-that has nothing to do with Google (`ADR-134:519-522`). It is also the broker a Google Cloud host
-selects, since the Google adapter ships no transport (`ADR-134:212-213`).
+that has nothing to do with Google (`ADR-134:521-524`). It is also the broker a Google Cloud host
+selects, since the Google adapter ships no transport (`ADR-134:214-215`).
 
 Whichever transport runs, retry, redelivery and dead-letter decisions come from the same receive
 pipeline, with the one exception the contract names: the PostgreSQL receiver's own delivery limit, for
@@ -372,7 +372,7 @@ Neither consumer calls an AWS or Google method, and neither restores those packa
 ## Trade-offs, honestly
 
 - **Every Azure host carries more calls.** The exporter, the transport, the key ring and the vault
-  source are explicit calls in each host (`ADR-134:441-443`). The tripwire is what keeps a
+  source are explicit calls in each host (`ADR-134:443-445`). The tripwire is what keeps a
   forgotten line from being a silent regression.
 - **Registration order matters, twice.** Exporter after `AddServiceDefaults()`, transport before
   `AddBrokerMessaging`. `AddMmcaServiceHost` fixes both for a service, and both fail at startup with the

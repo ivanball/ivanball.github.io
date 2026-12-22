@@ -203,7 +203,7 @@
           every app needs and what only an image-handling app needs. The framework ships the storage port and a
           dependency-free magic-byte validator; the re-encode is the application&#39;s own processor. The port carries
           more than avatars: ADR-045&#39;s avatar-only scope statement is superseded by ADR-123
-          (<code>045-managed-file-storage-and-avatars.md:9-11</code>, <code>:166-168</code>), which publishes speaker session materials
+          (<code>045-managed-file-storage-and-avatars.md:9-11</code>, <code>:172-174</code>), which publishes speaker session materials
           through the same <code>IFileStorageService</code>.</p>
           <p><strong><code>IFileStorageService</code></strong> (<code>IFileStorageService.cs:15</code>) is the storage boundary: <code>UploadAsync</code> takes a
           blob name, a stream, and a content type and returns the public <code>Uri</code> as a <code>Result&lt;Uri&gt;</code> (<code>:26</code>). A second
@@ -342,7 +342,7 @@
           leaves a freshly uploaded blob with no row pointing at it, schedules a durable
           <code>DeleteAvatarBlobInternalCommand</code> (ADR-114) rather than deleting the blob inline. The URL lives on the
           user entity as <code>[Pii]</code>: nulled on anonymize with the blob delete scheduled in the same transaction, and
-          included in the GDPR data export (<code>045-managed-file-storage-and-avatars.md:120-128</code>). That last part is why
+          included in the GDPR data export (<code>045-managed-file-storage-and-avatars.md:126-134</code>). That last part is why
           this article carries a §30 (data privacy) tie alongside the §8 (data access) and §11 (security) ones: the
           avatar is treated as personal data from the moment it lands to the moment it is erased.</p>
           <h3 id="documents-a-gate-instead-of-a-transform">Documents: a gate instead of a transform</h3>
@@ -405,9 +405,9 @@
           staleness is bounded by cache TTLs and self-heals; there is no cache-busting dance to get right.</li>
           <li><strong>Avatar blob deletion is eventual, not synchronous.</strong> A replaced or deleted avatar has its blob
           deleted at least once, through the internal-command processor and within its retry budget
-          (<code>045-managed-file-storage-and-avatars.md:135-137</code>). Only erasure schedules inside its own transaction;
+          (<code>045-managed-file-storage-and-avatars.md:141-143</code>). Only erasure schedules inside its own transaction;
           replace and remove schedule after the save commits, so a host death in between, or a failed schedule,
-          leaves an orphaned blob that is only logged for manual removal (<code>:215-219</code>,
+          leaves an orphaned blob that is only logged for manual removal (<code>:221-225</code>,
           <code>SetUserAvatarHandler.cs:162-165</code>).</li>
           <li><strong><code>DefaultAzureCredential</code> needs a data-plane role, not a secret.</strong> In production the storage account
           requires a <code>Storage Blob Data Contributor</code> grant for the app identity. That is a bicep-level infrastructure

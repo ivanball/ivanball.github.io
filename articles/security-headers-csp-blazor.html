@@ -224,7 +224,7 @@
           <code>Response.OnStarting</code> callback (<code>:197-212</code>, callback <code>:205-211</code>), because the Razor Components endpoint writes
           its own weaker <code>Cache-Control</code> while it renders and the callback is what settles the value last. A reset token
           or an OAuth authorization code sitting in the URL therefore never travels onward in a <code>Referer</code> header, and the
-          rendered page never lingers in a browser or proxy cache (ADR-023:150-161, :278-289).</p>
+          rendered page never lingers in a browser or proxy cache (ADR-023:153-164, :281-292).</p>
           <p>The interesting part is the CSP. Instead of stamping a string, the middleware asks an <code>ICspPolicyProvider</code>
           (<code>SecurityHeaders.cs:86</code>) for a <code>CspPolicy(string Value, bool Enforce)</code> (<code>:78</code>). When <code>Enforce</code> is true it
           writes <code>Content-Security-Policy</code> (<code>:235</code>); when false it writes <code>Content-Security-Policy-Report-Only</code>
@@ -235,7 +235,7 @@
           stashed raw in <code>HttpContext.Items</code> under <code>CspNonce.ItemKey</code> (<code>:127</code>) before the rest of the pipeline runs, and
           spliced into the header as <code>&#39;nonce-&lt;value&gt;&#39;</code> (<code>:226-231</code>). A page reads it back with
           <code>CspNonce.Get(HttpContext)</code> (<code>:124-139</code>, <code>Get</code> at <code>:134</code>) and stamps it onto its own script and style tags,
-          which is the supported route off <code>&#39;unsafe-inline&#39;</code> (documented on the setting, <code>:64-65</code>; ADR-023:59-61). A
+          which is the supported route off <code>&#39;unsafe-inline&#39;</code> (documented on the setting, <code>:64-65</code>; ADR-023:62-64). A
           policy without the token generates nothing and stores nothing.</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// SecurityHeadersMiddleware.InvokeAsync, condensed from SecurityHeaders.cs:185-244</span>
 <span class="hljs-keyword">var</span> headers = context.Response.Headers;
@@ -289,7 +289,7 @@ headers[<span class="hljs-string">&quot;Permissions-Policy&quot;</span>] = _sett
           <code>style-src</code> at exactly the strength Blazor (<code>&#39;wasm-unsafe-eval&#39;</code>) and MudBlazor (<code>&#39;unsafe-inline&#39;</code> styles)
           require (<code>:53-66</code>). An HTML host that never registers its own provider gets a functional policy instead of
           one silently missing both directives, and the JSON, WebSocket, and static-page responses an API or gateway
-          serves are unaffected either way (ADR-023:62-69).</p>
+          serves are unaffected either way (ADR-023:65-72).</p>
           <h2 id="the-blazor-policy-built-at-runtime">The Blazor policy, built at runtime</h2>
           <p>An HTML host opts into the origin-pinned policy by registering its own provider. Both apps get one shared
           <code>BlazorCspPolicyProvider</code> (<code>MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs:28</code>) from the framework&#39;s
@@ -304,7 +304,7 @@ headers[<span class="hljs-string">&quot;Permissions-Policy&quot;</span>] = _sett
           single-service resolve returns the last registration, a plain <code>AddSingleton</code> provider registered afterwards
           still wins. Calling <code>AddCommonBlazorCsp()</code> before <code>AddCommonSecurityHeaders(...)</code> is the documented
           convention (<code>SecurityHeaders.cs:265-266</code> and the interface summary at <code>:83-84</code>, <code>DependencyInjection.cs:64-66</code>;
-          ADR-023:117-128), and the composed call fixes that order for every head that uses it, but the order is not
+          ADR-023:120-131), and the composed call fixes that order for every head that uses it, but the order is not
           the thing that makes the Blazor provider win.</p>
           <p>The provider builds the full policy once, at construction (<code>BlazorCspPolicyProvider.cs:33-42</code>), and returns
           the cached result for every request (<code>:45</code>). <code>BuildPolicy</code> (<code>:100-110</code>) assembles what a Blazor + MudBlazor
@@ -313,14 +313,14 @@ headers[<span class="hljs-string">&quot;Permissions-Policy&quot;</span>] = _sett
           images are low XSS-risk, so images stay open while the directives that matter for exfiltration stay locked,
           <code>:96-99</code>), <code>font-src &#39;self&#39;</code>, plus <code>base-uri</code>, <code>form-action</code>, and <code>frame-ancestors &#39;none&#39;</code>. The list carries
           no <code>object-src</code>, so objects fall back to <code>default-src &#39;self&#39;</code> rather than the static baseline&#39;s explicit
-          <code>object-src &#39;none&#39;</code> (ADR-023:209-213): on that one directive the Blazor policy is looser than the default it
+          <code>object-src &#39;none&#39;</code> (ADR-023:212-216): on that one directive the Blazor policy is looser than the default it
           replaces.</p>
           <p>One directive in that list is opt-in. <code>BuildFrameSrc</code> (<code>:82-94</code>) emits <code>frame-src &#39;self&#39; &lt;origins&gt;</code> only when
           <code>BlazorCspSettings.FrameSources</code> lists at least one origin, canonicalized and de-duplicated before the splice
           (<code>:89-91</code>, joined at <code>:93</code> and spliced into the policy at <code>:107</code>); with the default empty list it returns
           <code>null</code> (<code>:84-87</code>), there is no <code>frame-src</code> at all, and frames fall back to <code>default-src &#39;self&#39;</code> (class doc
           <code>:21-23</code>). Entries are validated at boot rather than trusted, so a wildcard or a stray semicolon fails startup
-          with a message naming it instead of landing verbatim in a security response header (ADR-023:221-233). ADC&#39;s
+          with a message naming it instead of landing verbatim in a security response header (ADR-023:224-236). ADC&#39;s
           Blazor host configures it for the embedded Google Maps venue maps on its public event page
           (<code>MMCA.ADC.UI.Web/appsettings.json:96-102</code>, comment <code>:92-95</code>). <code>frame-ancestors &#39;none&#39;</code> is never relaxed by
           that path (<code>:21-24</code>).</p>
@@ -334,7 +334,7 @@ headers[<span class="hljs-string">&quot;Permissions-Policy&quot;</span>] = _sett
           and <code>script-src</code> gains <code>&#39;unsafe-inline&#39;</code> (<code>:102</code>), because Visual Studio&#39;s Browser Link and Hot Reload inject
           an inline bootstrap script as well as opening a WebSocket on a port that changes every run (<code>:67-70</code>). Only
           the first of those is localhost-scoped, and neither reaches a non-Development host, because the flag is
-          <code>IWebHostEnvironment.IsDevelopment()</code> read once at construction (<code>:41</code>; ADR-023:214-220).</p>
+          <code>IWebHostEnvironment.IsDevelopment()</code> read once at construction (<code>:41</code>; ADR-023:217-223).</p>
           <p>The detail worth stealing is the failure path. If the origin cannot be parsed, or on Linux parses as a
           <code>file://</code> URI instead of http(s) (<code>ApiEndpointUrl.cs:17</code>), the provider does not guess and it does not stop
           enforcing. It narrows <code>connect-src</code> to <code>&#39;self&#39;</code>, the strictest value it can be sure of, leaves the rest of the
@@ -347,7 +347,7 @@ headers[<span class="hljs-string">&quot;Permissions-Policy&quot;</span>] = _sett
           the http(s) test rejects (<code>ApiEndpointUrl.cs:63-65</code>). That deployment still serves its pages, and every API
           call and SignalR hub connection the browser makes to the gateway directly is blocked loudly in the browser
           console, because the alternative is a permissive Report-Only header that protects nothing and that nobody
-          notices (<code>BlazorCspPolicyProvider.cs:16-20</code>, <code>:57-58</code>; ADR-023:105-108). A security response header that
+          notices (<code>BlazorCspPolicyProvider.cs:16-20</code>, <code>:57-58</code>; ADR-023:108-111). A security response header that
           quietly stops being enforced is the worse failure mode.</p>
           <p>Both apps also run the same-origin API proxy (ADR-131), and neither has to ask for it: <code>AddMmcaBlazorWebHost</code>
           registers it with <code>AddCommonSameOriginApiProxy</code> (<code>BlazorWebHostExtensions.cs:142</code>) and
@@ -410,18 +410,18 @@ headers[<span class="hljs-string">&quot;Permissions-Policy&quot;</span>] = _sett
           <code>Website/docs-src/adr/082-two-tier-cors-posture.md:31-33</code>), which names ADR-023 as its edge sibling (<code>:27-28</code>).
           The middleware carries a unit test, <code>SecurityHeadersMiddlewareTests</code> in <code>MMCA.Common.Aspire.Tests</code>, and all
           four edges carry their own <code>SecurityHeadersTests</code>: each app&#39;s Gateway, and each app&#39;s UI host, where a
-          Production-pinned host factory is what lets the test see the per-origin HSTS described above (ADR-023:175-192).</p>
+          Production-pinned host factory is what lets the test see the per-origin HSTS described above (ADR-023:178-195).</p>
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
           <ul>
           <li><strong>The baseline is complete, not maximal.</strong> A default that works for a Blazor and MudBlazor host is a default
           that carries <code>style-src &#39;unsafe-inline&#39;</code> (<code>SecurityHeaders.cs:67-69</code>), so inline styles are not blocked out
           of the box, and an API or gateway host that serves no HTML inherits a script and style allowance it does not
           need. Tightening past that is an explicit act: configure the <code>&quot;SecurityHeaders&quot;</code> section, register your own
-          provider, or move to the <code>{nonce}</code> placeholder (ADR-023:111-116).</li>
+          provider, or move to the <code>{nonce}</code> placeholder (ADR-023:114-119).</li>
           <li><strong>Registration order matters only for <code>TryAdd</code>.</strong> The static default uses <code>TryAddSingleton</code>
           (<code>SecurityHeaders.cs:288</code>) and <code>AddCommonBlazorCsp</code> uses plain <code>AddSingleton</code> (<code>DependencyInjection.cs:85</code>),
           so the Blazor provider wins in either order. The trap is narrower: a custom provider added after
-          <code>AddCommonSecurityHeaders</code> with <code>TryAdd</code> silently keeps the static default (ADR-023:117-128). Both UI heads
+          <code>AddCommonSecurityHeaders</code> with <code>TryAdd</code> silently keeps the static default (ADR-023:120-131). Both UI heads
           get the documented order from the composed call (<code>BlazorWebHostExtensions.cs:155-157</code>); a host that wires
           the headers itself, such as either Gateway or a custom host, keeps it by hand.</li>
           <li><strong>Failing closed moves the pain onto a running app.</strong> A Blazor host whose browser-facing API endpoint
@@ -429,7 +429,7 @@ headers[<span class="hljs-string">&quot;Permissions-Policy&quot;</span>] = _sett
           <code>connect-src &#39;self&#39;</code> blocks every cross-origin API call and SignalR connection a client makes to the gateway
           directly (<code>BlazorCspPolicyProvider.cs:59</code>). That loud signal is the point, and the cost is that the
           configuration mistake lands on the users of that deployment rather than in a passive report
-          (ADR-023:141-145).</li>
+          (ADR-023:144-148).</li>
           <li><strong>One shared Blazor provider constrains divergence.</strong> <code>BlazorCspPolicyProvider</code> lives once in
           <code>MMCA.Common.UI.Web</code> over the shared <code>ApiSettings</code>, so a host that needs genuinely different CSP logic
           cannot tweak an app-local copy. It has to supply its own <code>ICspPolicyProvider</code> instead, and on the composed
@@ -437,7 +437,7 @@ headers[<span class="hljs-string">&quot;Permissions-Policy&quot;</span>] = _sett
           <code>AddCommonBlazorCsp</code>&#39;s own plain <code>AddSingleton</code> (<code>BlazorWebHostExtensions.cs:156</code>,
           <code>DependencyInjection.cs:85</code>), so a provider registered earlier, for example in the <code>AfterServiceDefaults</code>
           callback (<code>BlazorWebHostExtensions.cs:86</code>), is not the last registration and loses to the Blazor one
-          (ADR-023:129-140).</li>
+          (ADR-023:132-143).</li>
           </ul>
           <p>None of these argue against centralizing the headers. They argue for keeping the extension point visible and
           for treating the CSP as the one header you test in every host that renders HTML.</p>

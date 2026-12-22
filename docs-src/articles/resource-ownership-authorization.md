@@ -100,7 +100,7 @@ carried inside a bound model), the request gets a `ForbidResult` (`OwnerOrAdminF
 "nothing to enforce", which silently stops guarding any action whose parameter is optional or not an
 integer: the guard disappears with no error, no exception and nothing for a who-can-do-what test to
 catch. ADR-033 records deny-by-default as the deliberate choice
-(`033-resource-ownership-authorization.md:87-98`). An action that genuinely has no owner parameter says
+(`033-resource-ownership-authorization.md:112-123`). An action that genuinely has no owner parameter says
 so out loud with `[AllowMissingOwner]`
 (`Source/Presentation/MMCA.Common.API/Authorization/AllowMissingOwnerAttribute.cs:21`, an
 `AttributeTargets.Class | AttributeTargets.Method` attribute with `Inherited = true`,
@@ -501,8 +501,8 @@ at `MutateEntityHandlerBase.cs:159`, `DeleteEntityHandler.cs:113`, `ChildEntityH
 (`EntityScope.LoadAsync`, `EntityScope.cs:73`), shipped in v1.343.0 (`MMCA.Common/CHANGELOG.md:34`). Also
 new: the export caller gate `AuthorizeExport()` (`EntityControllerBase.cs:570`, called `:275-278`,
 `ExportNotPermitted()` `:577-582`, `Export.NotPermitted` `:548`), recorded in ADR-033 Revision 2026-12-06
-(`033-resource-ownership-authorization.md:567`). The ADC Q&A controllers override `AuthorizeExport()`
-(`:235` in both) instead of `ExportAsync` with `Forbid()`, so a non-Organizer gets a 403 `Export.NotPermitted`
+(`033-resource-ownership-authorization.md:635`). The ADC Q&A controllers override `AuthorizeExport()`
+(`:293` in both) instead of `ExportAsync` with `Forbid()`, so a non-Organizer gets a 403 `Export.NotPermitted`
 Problem Details. The code block's sections (2) and (3) were rebuilt from `Sales.Application/DependencyInjection.cs:80`,
 `OrderScopeProvider.cs:40-44` and `OrdersController.cs:76-79`, `:87-89`, `:207`; the filter excerpt (1)
 still mirrors `OwnerOrAdminFilter.cs:43-79`. Anchors this run, Common: `AddAPI` `DependencyInjection.cs:48`,

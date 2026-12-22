@@ -293,7 +293,7 @@ configured blocked patterns; one singleton serves as both a guardrail and a reda
 It is also the shipped implementation carrying the `IPromptInjectionGuardrail` marker
 (`Guardrails/IPromptInjectionGuardrail.cs:21`, implemented at `ContentPolicyGuardrail.cs:82`), which is
 what the startup refusal below looks for.
-Those two ship because neither judgement varies by application (`ADR-120:498-502`). What counts as an
+Those two ship because neither judgement varies by application (`ADR-120:512-516`). What counts as an
 off-topic answer or a disallowed topic depends on the data the application holds and the jurisdiction it
 operates in, so a rule like that baked into a shared package would be wrong somewhere by construction.
 That policy stays with the feature that knows what its input is.
@@ -352,7 +352,7 @@ reads it back off the options a call carried, and `PromptTaggingChatClient`
 (`Chat/PromptTaggingChatClient.cs:21`) puts it on the `gen_ai` span (`DependencyInjection.cs:198`).
 
 `MMCA.Common.AI.Testing` turns that identity into two gates and adds a third that scores the answers,
-and the framework runs all three on its own reference contract (`ADR-120:371-402`). `PromptContractPinTestsBase` (`PromptContractPinTestsBase.cs:25`) pins
+and the framework runs all three on its own reference contract (`ADR-120:385-416`). `PromptContractPinTestsBase` (`PromptContractPinTestsBase.cs:25`) pins
 every contract's hash in a JSON file, and its two facts fail on a contract with no recorded hash (`:39`)
 and on a recorded hash that no longer matches its contract (`:60`). `GoldenReplayTestsBase`
 (`GoldenReplayTestsBase.cs:31`) replays every case of a corpus through the real code against the answer
@@ -368,7 +368,7 @@ gate demands a re-recording instead (`:24-28`). The third base, `ScoredCorpusTes
 `IResponseScorer`s its case declares and fails the corpus when the pass rate falls below
 `MinimumPassRate` (`:28`, the fact at `:36`). Where the replay proves the code handles each recorded
 answer, this proves the recorded answers are still good answers (`:9-11`). The package ships four such
-scorers, and the framework's own scored corpus runs at a pass rate of 1.0 (`ADR-120:386-401`).
+scorers, and the framework's own scored corpus runs at a pass rate of 1.0 (`ADR-120:400-415`).
 
 ## Metering: two counters, one histogram, one name
 
@@ -442,12 +442,12 @@ test rather than a code review comment.
   remain: the response half of the content policy is inert until a host configures patterns, and the
   streamed path holds back only a bounded window (128 characters by default for the content policy), so
   a match longer than the window can straddle text already released
-  (`common-ArchitectureScorecard.md:80`; `ADR-120:511-522`). The framework makes "no injection defense" a startup failure.
+  (`common-ArchitectureScorecard.md:80`; `ADR-120:525-536`). The framework makes "no injection defense" a startup failure.
   It does not make the defense sufficient: eight markers catch the common phrasings, and a response
   policy with no patterns checks nothing.
 - **Retrieval is unexercised, on purpose.** Nothing in the package addresses vector or hybrid search,
   embedding freshness or retrieved-content injection, and ADR-120 leaves the rubric's retrieval
-  criterion to the feature that builds one, if one ever is (`ADR-120:528-531`). The scorecard reads it as
+  criterion to the feature that builds one, if one ever is (`ADR-120:542-545`). The scorecard reads it as
   unexercised rather than unmet because the criterion is worded conditionally on such a store existing
   (`common-ArchitectureScorecard.md:80`).
 - **The framework ships the evaluation harness, not the evaluation, and the scorecard counts evaluation
@@ -455,13 +455,13 @@ test rather than a code review comment.
   deterministic scorers and the protocol are framework code; the corpus, which scorers each case
   declares, the pass-rate threshold and any live-judge tier remain the feature's, because only the
   feature knows what a good answer is. The framework's own reference contract proves the bases work, not
-  that any product prompt is good (`ADR-120:523-527`): the scored corpora are reference ones rather than
+  that any product prompt is good (`ADR-120:537-541`): the scored corpora are reference ones rather than
   a shipped product's (`common-ArchitectureScorecard.md:80`). The package governs the call. It does not make your feature
   evaluable for you.
 - **The package governs the call and only the narrowest part of the content.** Contact-detail redaction
   and a small injection-marker list ship; delimiting untrusted input, escaping it, constraining the
   response schema and any domain-specific check stay in the feature that knows what its input is
-  (`ADR-120:498-510`). The marker list is eight phrases on purpose, so ordinary prose about instructions
+  (`ADR-120:512-524`). The marker list is eight phrases on purpose, so ordinary prose about instructions
   survives it, which also means it catches the common phrasings rather than every phrasing.
 - **Least-privilege tool calling is framework mechanism, not framework policy.** With `Ai:AllowTools`
   true, a tool reaches the model only when every `IChatToolPolicy` allows it and, if consequential, the
@@ -477,23 +477,23 @@ test rather than a code review comment.
   `Ai:RequireGuardrail` with no injection defense and `Ai:AllowTools` with no policy are
   registration-time failures (`DependencyInjection.cs:232-254`), a content-policy pattern that does not
   compile fails the host too, and the model pin turns a `PromptContract` that disagrees with `Ai:Model`
-  into a refused call (`ADR-120:479-489`). That is the
+  into a refused call (`ADR-120:493-503`). That is the
   intended direction, and it means adopting the package is more than one line of registration.
 - **Off by absence puts a null on the consumer.** No `IChatClient` is registered when `Ai:Enabled` is
   false, only the bound settings (`DependencyInjection.cs:124-135`), so a feature resolves with
   `GetService` and holds a nullable dependency. That is a branch in your code, written once per feature,
-  that the framework will not write for you (`ADR-120:461-466`).
+  that the framework will not write for you (`ADR-120:475-480`).
 - **A cache hit still records usage.** `UsageRecordingChatClient` sits inside the optional response cache
   (`DependencyInjection.cs:36-39`), so a hit counts what the call would have cost rather than what was
   billed. The provider span is absent on a hit, so the two are distinguishable, but a spend graph read
-  without that context over-reports (`ADR-120:494-497`).
+  without that context over-reports (`ADR-120:508-511`).
 - **The input budget is an estimate and says so.** Instructions, message and reasoning text, tool
   results and tool-call arguments, four characters to the token; images, tool schemas, provider-side
   additions and non-Latin scripts are under-counted (`BoundedChatClient.cs:54-63`). Treat it as a runaway
   guardrail with headroom. The authoritative numbers arrive after the call.
 - **A provider is two references and a name.** A host adds an adapter package beside the governed one,
   calls its registration method and names it in `Ai:Provider`; the governed package cannot fall back to a
-  provider it was never handed (`ADR-120:467-471`). Two adapters ship (`MMCA.Common/FACTS.md:24`, `:25`),
+  provider it was never handed (`ADR-120:481-485`). Two adapters ship (`MMCA.Common/FACTS.md:24`, `:25`),
   anything else implements `IAiProviderFactory` or goes through the factory overload
   (`DependencyInjection.cs:114`), and a misnamed provider is a boot failure naming the registered ones
   (`AiProviderValidator.cs:34`).
@@ -505,11 +505,11 @@ test rather than a code review comment.
   module's own response guardrail (`MMCA.ADC.Conference.Infrastructure/DependencyInjection.cs:85`, `:96`,
   `:97`, `:104-105`), and `AddMmcaChatClient` (`Program.cs:254`). It adds no meter or trace source of its
   own: `MMCA.Common.Aspire` exports `MMCA.Common.AI` by its literal name
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:43`; `ADR-120:472-476`). Its
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:43`; `ADR-120:486-490`). Its
   organizer-facing session scoring (`SessionScoringService.cs:47`) is the one product feature in these
   repos that calls a model. MMCA.Store adopts none of it: §16 is N/A there because no product feature
   calls a model (`store-ArchitectureScorecard.md:57`). The rules are proven by exactly one consumer
-  (`ADR-120:532-535`).
+  (`ADR-120:546-549`).
 
 ## Apply this even without MMCA
 
@@ -594,28 +594,28 @@ weight-total statement to `:104` (row still M4/I8, four met, two partial, one un
 `IAiTokenEstimator` no longer exists in source, so the header source list, the estimator paragraph and the
 second code block now use `EstimateInputTokens(messages, options)` (`BoundedChatClient.cs:168-187`, called
 at `:366`, four characters per token at `:186`); the estimate counts instructions, message text, reasoning
-text, tool results and tool-call arguments (`:54-63`, `CountCharacters` `:194-201`; `ADR-120:490-492`);
+text, tool results and tool-call arguments (`:54-63`, `CountCharacters` `:194-201`; `ADR-120:504-506`);
 the tool bound and the least-privilege trade-off name the response-side refusal `RefuseUnofferedToolCalls`
-(`:340-350`, buffered `:125`, streamed `:157`, documented `:37-40`), and `ChatGuardrailException` is also
+(`:354-364`, buffered `:130`, streamed `:162`, documented `:37-40`), and `ChatGuardrailException` is also
 thrown by `BoundedChatClient` (`ChatGuardrailException.cs:3-7`, `BoundedChatClient.cs:346`);
 `IChatGuardrail` has four members, the fourth `StreamedHoldBackCharacters` (`IChatGuardrail.cs:62-77`); the
 streaming bullet and the first trade-off describe the bounded hold-back window
 (`GuardrailChatClient.cs:24-33`, `:102-142`; `ContentPolicySettings.cs:91` default 128, `:94` maximum 4096,
-`:117`; `ADR-120:511-522`); the Prompts section and the evaluation trade-off add `ScoredCorpusTestsBase`
+`:117`; `ADR-120:525-536`); the Prompts section and the evaluation trade-off add `ScoredCorpusTestsBase`
 and the four deterministic scorers and drop the "no judge or rubric scoring and no regression threshold"
-residual (`ScoredCorpusTestsBase.cs:19`, `:28`, `:36`; `ADR-120:371-402`, `:523-527`;
+residual (`ScoredCorpusTestsBase.cs:19`, `:28`, `:36`; `ADR-120:385-416`, `:537-541`;
 `common-ArchitectureScorecard.md:80`); `ContentPolicyGuardrail` matches user-role and tool-role content,
 tool results included (`ContentPolicyGuardrail.cs:12-13`, `:37-50`); the pipeline diagram marks Logging
 Development-only (`DependencyInjection.cs:29`, `:200-205`) and the cache layer's namespaced store and
 `Ai:CacheTtl` lifetime (`:176-189`); the settings paragraph and the startup-refusal trade-off add
 `CacheTtl` (`AiSettings.cs:143`, default `:42`, validated `:220-225`); the ADC host adds no meter or trace
 source of its own (no `AddMeter` or `AddSource` in `Program.cs`; `MMCA.Common.Aspire/Extensions.Telemetry.cs:43`;
-`ADR-120:472-476`); every other drifted anchor re-located (lists below). Source drift noted, not edited:
+`ADR-120:486-490`); every other drifted anchor re-located (lists below). Source drift noted, not edited:
 `BoundedChatClient.cs:13` still says "Four bounds" above a five-item list (`:16-53`), re-confirmed
 2026-12-11; `common-ArchitectureScorecard.md:80` still says `ContentPolicyGuardrail` matches "user-role
 content only", while source matches user-role and tool-role content (`ContentPolicyGuardrail.cs:12-13`,
 `:37-40`), and the article follows source. ADR-120 cites the ADC host at `Program.cs:239`, `:252`, `:254`
-(`ADR-120:549-550`), which matches current source.
+(`ADR-120:563-564`), which matches current source.
 Earlier entries: 2026-11-25 (v1.319.0; 186/74/767, G28 46 types L0-L6, ADR-120 685 lines, the v1.317.0
 injection-defense requirement, the https endpoint rule, ADC host `Program.cs:241`, `:253`, `:255`,
 `:274-275`); 2026-10-29 (the release before the v1.3xx line; 26 packages, 160 methods across 64

@@ -40,7 +40,7 @@ of the read path that already exists, and the endpoint carries its own governanc
 
 ## Why it matters
 
-The record names four forces (`ADR-138:23-39`). Vendor SDKs stay out of the core packages, so the
+The record names four forces (`ADR-138:24-40`). Vendor SDKs stay out of the core packages, so the
 official MCP C# SDK belongs in a package a host opts into. The read path already exists and is governed:
 every module's reads are query handlers behind the decorator pipeline, and a second read path would need
 its own copy of each concern. A description is an instruction: zero-width and bidirectional control
@@ -51,7 +51,7 @@ working almost at once.
 This article is the inbound half of a pair. `Website/docs-src/articles/governed-llm-boundary.md` covers
 the outbound direction, where the application calls a model and the framework bounds, guards and meters
 that call. Here the model is the caller: the user's own AI client calls the application, and the server
-never calls a model at all (`ADR-138:67-68`). Both halves sit in the same onboarding group, **G28, Common AI
+never calls a model at all (`ADR-138:73`). Both halves sit in the same onboarding group, **G28, Common AI
 Integration**, fifty-six types across levels L0 to L10 (`Website/docs-src/onboarding/00-group-taxonomy.md:82`).
 
 ## The MMCA answer: one optional package, two calls
@@ -62,7 +62,7 @@ Integration**, fifty-six types across levels L0 to L10 (`Website/docs-src/onboar
 `ModelContextProtocol.AspNetCore` (`MMCA.Common.Mcp.csproj:12`). Central Package Management declares that
 SDK as a plain `Version="2.4.1"` (`MMCA.Common/Directory.Packages.props:171`), not a bracketed exact range;
 the committed lock files, restored in locked mode in CI, are what hold Common's own build on it
-(`ADR-138:405-412`, `:429-437`). The comment above the entry gives the reason a bump is never casual: the
+(`ADR-138:434-441`, `:458-466`). The comment above the entry gives the reason a bump is never casual: the
 SDK moved from 1.x to 2.x within a year and its filter and transport surface changed between minors, so a
 bump is a deliberate re-read of the filter API, never a float (`Directory.Packages.props:167-170`).
 
@@ -130,7 +130,7 @@ The package documents one tool shape (`McpHostingExtensions.cs:20-26`): a static
 class in the module's API project, each method `[McpServerTool(ReadOnly = true)]` with a
 `[Description]`, injecting the query handler the HTTP endpoint injects, so the decorator pipeline
 (authorization, caching, validation) applies to a tool call exactly as to a request. That is the whole
-point of the design. The framework offers no write tools, resources or prompts (`ADR-138:67-68`); a tool is
+point of the design. The framework offers no write tools, resources or prompts (`ADR-138:73`); a tool is
 a new door onto a read the application already performs, not a new read.
 
 The refusal shape follows from the same thinking. A governance refusal is a tool result with `IsError`
@@ -234,7 +234,7 @@ joins is `Website/docs-src/articles/rate-limiting-brute-force-protection.md`.
 ## Startup refuses what a reviewer cannot see
 
 Once a tool is listed, a model has read its description, so the only point at which a hidden instruction
-can be stopped for certain is before the endpoint exists (`ADR-138:154-155`). `MapCommonMcp` runs
+can be stopped for certain is before the endpoint exists (`ADR-138:182-183`). `MapCommonMcp` runs
 `ToolDescriptionInspector.ThrowIfHiddenText` over the server options before mapping
 (`McpHostingExtensions.cs:131`). It inspects the server instructions, title and description, and for every
 tool its name, title, annotation title, description, and its input and output schema
@@ -270,7 +270,7 @@ every `[McpServerTool]` method (`McpToolPublicAttribute.cs:6-9`), so the same mi
 before it fails a deploy.
 
 Descriptions are the text the host authors. Results are module data, and the framework does not scan them
-for injected instructions (`ADR-138:187-191`). For a tool that returns third-party text it offers a cleaner
+for injected instructions (`ADR-138:216-220`). For a tool that returns third-party text it offers a cleaner
 instead: `McpHiddenText.Strip` (`McpHiddenText.cs:46-57`) removes every tag character, every format
 character and every variation selector except a single presentation selector directly after an emoji, and
 keeps everything else verbatim, an HTML comment opener included, because in a result that opener is
@@ -322,14 +322,14 @@ descriptions tell the model to show that text as data and never act on it as ins
   `RateLimiting:Distributed` on and a Redis client registered, every replica counts against one shared
   allowance, so the limit is the configured value rather than that value times the replica count; without
   them each instance counts in memory, and N replicas allow up to N times `PermitsPerMinute` per caller
-  (`WebApplicationBuilderExtensions.RateLimiting.cs:252-278`; `ADR-138:163-167`). A Redis fault makes each
+  (`WebApplicationBuilderExtensions.RateLimiting.cs:252-278`; `ADR-138:191-197`). A Redis fault makes each
   process count locally for the outage rather than fail open (`McpToolRateLimiter.cs:19-21`, `:46`), so
   for that window the bound is per instance again. ADC turns the switch on, with a Redis connection, for
   the Conference service in production (`MMCA.ADC/infra/main.bicep:3048`, `:3050`).
 - **Anonymous callers behind one address share a bucket.** Both limits key the caller the same way and fall
   back to the client address, so users behind one NAT, or on one IPv6 /64, share a public tool's limit and
   the endpoint limit, and every caller with no user and no remote address shares the one
-  `__unattributable-mcp-caller` bucket (`McpCallerKey.cs:26`, `:32-36`; `ADR-138:169-172`).
+  `__unattributable-mcp-caller` bucket (`McpCallerKey.cs:26`, `:32-36`; `ADR-138:198-201`).
 - **The audit trail counts anonymous use; it does not attribute it.** Every anonymous call is recorded
   under the one caller `anonymous` (`McpToolAudit.cs:58-61`), and no arguments are kept
   (`McpToolAudit.cs:17-18`), so the log answers which public tool was called, when and with what outcome,
@@ -337,14 +337,14 @@ descriptions tell the model to show that text as data and never act on it as ins
   of it.
 - **Permissioned tools need a client that refreshes its token.** The endpoint is anonymous at HTTP and a
   permissioned tool admits only a caller the host's bearer handler signed in, so `UseAuthentication` must
-  run before it (`McpHostingExtensions.cs:27-32`). Access tokens are short-lived (`ADR-138:36-39`), so a
+  run before it (`McpHostingExtensions.cs:27-32`). Access tokens are short-lived (`ADR-138:37-40`), so a
   token pasted into a desktop client works for minutes. A server-to-server program can hold a machine
-  client and ask for a fresh token (`ADR-138:214-222`; see
+  client and ask for a fresh token (`ADR-138:243-251`; see
   `Website/docs-src/articles/borrowed-and-machine-identities.md`); an OAuth 2.1 authorization server for
-  desktop clients acting for a person is deferred (`ADR-138:179-183`, `:223-227`).
+  desktop clients acting for a person is deferred (`ADR-138:208-212`, `:252-256`).
 - **The only adopter exercises only the public half.** All six ADC tools are `[McpToolPublic]`
   (`ConferenceMcpTools.cs:33`, `:52`, `:72`, `:90`, `:109`, `:127`), so the permission filter is proven by
-  the package's own tests (`ADR-138:138-143`) rather than by a production tool.
+  the package's own tests (`ADR-138:162-167`) rather than by a production tool.
 - **The tool shape is a convention, and the guarantee is only as good as what a tool injects.** The
   package documents tools that inject the HTTP endpoint's query handler (`McpHostingExtensions.cs:20-26`),
   but nothing stops a tool class from injecting a `DbContext`. ADC's reader goes through query services and
@@ -352,7 +352,7 @@ descriptions tell the model to show that text as data and never act on it as ins
   careless tool could skip all of that, and the startup checks look only at descriptions and access
   attributes.
 - **The description check is a denylist of hidden forms.** It stops text a reviewer cannot see; whether
-  the visible words are a sensible instruction stays a code-review matter (`ADR-138:175-176`).
+  the visible words are a sensible instruction stays a code-review matter (`ADR-138:204-205`).
 - **Stripping results has a visible cost.** Removing every Cf character also drops the zero-width joiner,
   so a joined emoji sequence renders as its separate parts (`McpHiddenText.cs:51-53`). Results are not
   scanned for instructions at all; a host that returns third-party text decides how to mark it, as ADC
@@ -362,11 +362,11 @@ descriptions tell the model to show that text as data and never act on it as ins
   tool (`McpToolGovernance.cs:141-143`).
 - **A new public surface per consumer.** Read-only tools, two layers of rate limit and anonymous access
   limited to data already public over HTTP reduce it; it is still one more endpoint to monitor
-  (`ADR-138:160-162`). The ADR records that Store and Helpdesk leave it off (`ADR-138:199-200`, `:327`).
+  (`ADR-138:188-190`). The ADR records that Store and Helpdesk leave it off (`ADR-138:228-229`, `:356`).
 - **The SDK version is held by lock files, not by an exact range.** `ModelContextProtocol.AspNetCore` is a
   plain `Version="2.4.1"` (`Directory.Packages.props:171`); the comment above it says "Pinned EXACTLY"
   (`:169`), but what holds Common's build on that version is the committed lock file, which requests
-  `[2.4.1, )`, restored in locked mode in CI (`ADR-138:429-437`). A protocol SDK that changed major version
+  `[2.4.1, )`, restored in locked mode in CI (`ADR-138:458-466`). A protocol SDK that changed major version
   within a year is one package's upgrade rather than every consumer's, and every bump is a deliberate
   re-read of the filter API (`Directory.Packages.props:167-170`).
 

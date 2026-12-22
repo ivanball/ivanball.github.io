@@ -752,16 +752,16 @@ StyleCop). (c) ADC proto adoption: eight protos (`user_notification_export.proto
 `FrozenProtoContracts` at `:21` with its list at `:22-122` holding 99 entries (`:23-121`), still with no comment
 above it (`:19-21` read). (d) Alert gate: `RequireWorkbook` defaults to true
 (`Bases/Governance/ObservabilityConventionTestsBase.cs:60`, doc `:53-59`), so the body reads four facts rather than
-three plus an opt-in fourth, matching ADR-062 Revision 2026-10-19 (`062-slo-alerting-as-code.md:513`, default-true
-item `:532-536`) and Revision 2026-10-21 (`:541`, the workbook fact running for both consumers at `:556`); the
-whole-token heading predicate `HeadingNamesAlert` (`:168-178`) joins the body in place of a plain infix match.
+three plus an opt-in fourth, matching ADR-062 Revision 2026-10-19 (`062-slo-alerting-as-code.md:630`, default-true
+item `:649-653`) and Revision 2026-10-21 (`:658`, the workbook fact running for both consumers at `:673`); the
+whole-token heading predicate `HeadingNamesAlert` (`:175-191`) joins the body in place of a plain infix match.
 (e) Consumer floors: MMCA.ADC 6
 (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/ObservabilityConventionTests.cs:14`, reason
 `:9-13`), MMCA.Store 5
 (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/ObservabilityConventionTests.cs:13`, reason
 `:9-12`), matching ADR-062 ("six paired alerts on ADC and five on Store", `:341-342`). (f) Ungated alerts: sixteen,
 nine on ADC and seven on Store, all with written triage (`062-slo-alerting-as-code.md:294`, `:341-342`, Revision
-2026-10-19 item 2 at `:524-526`); the named examples sit at `:294-297` and in the trade-off at `:384-387`.
+2026-10-19 item 2 at `:641-643`); the named examples sit at `:294-297` and in the trade-off at `:384-387`.
 (g) The `LayerDependencyTests` parenthesis is narrowed: the base encodes only the UI bars
 (`Bases/Layering/LayerDependencyTestsBase.cs:90-96`), and the Grpc no-Domain, no-Application, no-Infrastructure
 bars are Common-only (`FrameworkSanityTests.cs:22-34`). (h) Common's sample is no longer called the only
@@ -783,12 +783,12 @@ ships `CommonArchitectureMap`
 (`MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/CommonArchitectureMap.cs:15`) plus
 `FrameworkModuleArchitectureMap` (`Domain/EntityModel/FrameworkModuleArchitectureMap.cs:16`, purpose in its XML
 doc `:5-15`), used by `Domain/EntityModel/ImmutabilityTests.cs:13` and `EntityConventionTests.cs:14`; ADR-015
-Revision 2026-10-07 records the second map (`015-architecture-fitness-functions.md:657`). Helpdesk's consumption:
+Revision 2026-10-07 records the second map (`015-architecture-fitness-functions.md:736`). Helpdesk's consumption:
 its committed `local.props` sets `UseLocalMMCA=true` (`MMCA.Helpdesk/local.props:6`) and its AGENTS.md states
 local-source mode is the default (`MMCA.Helpdesk/AGENTS.md:33`). Residency gap: ADC classifies `*.md` as docs-only
 (`MMCA.ADC/.github/workflows/deploy.yml:138`) and gates its unit and architecture test step on a code diff (step
-`:350`, condition `:351`), per ADR-105's trade-off (`105-data-residency-build-gate.md:173-178`) and Revision
-2026-10-06 (`:205`, trade-off bullet `:210`); Store's equivalents are cited from the ADR, not re-opened. Wire
+`:350`, condition `:351`), per ADR-105's trade-off (`105-data-residency-build-gate.md:185-190`) and Revision
+2026-10-06 (`:217`, trade-off bullet `:222`); Store's equivalents are cited from the ADR, not re-opened. Wire
 freeze: `IntegrationEventContractTestsBase.cs:18`; `ProtoContractTestsBase.cs:19`, `SolutionFileName` `:22`,
 `ProtoFiles` `:25`, `FrozenProtoContracts` `:30`, the fact `:32-34`; `Rules/Contracts/ArchitectureRules.Protos.cs`
 method `:38`, repo root `:46`, two-direction diff `:68-71`, rpc rendering `:293-304` (streaming prefixes

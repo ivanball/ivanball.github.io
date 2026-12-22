@@ -9676,7 +9676,7 @@
           for precisely this exchange<span class="cite"><span> (<code>Website/docs-src/adr/035-optimistic-concurrency.md:23-24,147</code>)</span></span>, and it
           states the Shared placement as a deliberate consequence: the type lives in <code>MMCA.Common.Shared.Http</code>
           &quot;rather than in the API package precisely so both ends of the exchange can use it&quot;<span class="cite"><span>
-          (<code>035-optimistic-concurrency.md:124-128</code>)</span></span>. Keeping the wire format in one static class means the
+          (<code>035-optimistic-concurrency.md:174-189</code>)</span></span>. Keeping the wire format in one static class means the
           reader side and the writer side cannot disagree about weakness, base64, or list handling; pushing
           the error decision to the caller keeps the parser free of HTTP status opinions.</li>
           <li><strong>Where it&#39;s used</strong>: server side,
@@ -10702,7 +10702,7 @@
           (<code>Website/docs-src/adr/076-data-subject-export.md:52-53</code>)</span></span>. Degrading one section preserves the legal
           deadline on the rest of the document, and the ADR names the trade-off it accepts in return: an export
           that looks successful can be incomplete, which is what the <code>Available</code> flag exists to disclose<span class="cite"><span>
-          (<code>076-data-subject-export.md:84-88</code>)</span></span>.</li>
+          (<code>076-data-subject-export.md:126-130</code>)</span></span>.</li>
           <li><strong>Where it&#39;s used</strong>: produced by
           <a href="group-14-module-system-composition.html#exportuserdatahandlerbasetuser-tquery"><code>ExportUserDataHandlerBase&lt;TUser, TQuery&gt;</code></a>
           on both paths of its per-section <code>try/catch</code>: from a successful
@@ -11948,7 +11948,7 @@
           <code>IDistributedLock</code>, and the ADR reproduces the same two-defects argument<span class="cite"><span>
           (<code>Website/docs-src/adr/017-request-idempotency.md:59-65</code>)</span></span>. The scaling limit is stated there too: a
           process-local lock only serializes duplicates that land on the same replica<span class="cite"><span>
-          (<code>017-request-idempotency.md:91-93</code>)</span></span>, which is why
+          (<code>017-request-idempotency.md:104-106</code>)</span></span>, which is why
           <a href="group-05-cqrs-pipeline.html#idistributedlock"><code>IDistributedLock</code></a> is preferred when present<span class="cite"><span>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:36-39</code>)</span></span>.</p>
           </li>

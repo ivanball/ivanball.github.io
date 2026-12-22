@@ -22,6 +22,9 @@ Revised 2026-12-18: a tampered or planted access cookie is documented as reading
 (DataProtection), so its content yields no prerender claims and a page navigation re-issues it from the
 refresh cookie; the token handoff's forced refresh (`?refresh=1`) is documented; and anchors refreshed;
 see Revision (2026-12-18).
+Revised 2026-12-22 (MMCA.Common v1.350.0): `/auth/session/token` answers 503 with
+`Retry-After` when the identity endpoint could not decide the refresh, and 401 only when there is no
+session; see Revision (2026-12-22).
 
 ## Context
 The apps are Blazor Web Apps: a server-rendered (SSR) prerender pass runs on the first request, then
@@ -119,12 +122,13 @@ companion, and both apps' Web UI hosts wire it.
 - **The refresh token never leaves the server.** `POST /auth/session/token`
   (`SessionCookieEndpoints.cs:79`) is a same-origin "validate-or-refresh" endpoint the browser calls to
   hydrate its **in-memory** claims; `CookieSessionRefresher` reads the HttpOnly refresh cookie
-  server-side, refreshes if needed (`:99`), and the endpoint answers 401 `no_session` when there is no
-  valid session (`:102`) or a token plus expiry otherwise (`:106-108`). That token is always
+  server-side, refreshes if needed (`:101`), and the endpoint answers 401 `no_session` when there is no
+  valid session (`:109`), 503 `session_refresh_unavailable` with `Retry-After` when the identity
+  endpoint could not decide the refresh (`:102-104`, `:129-133`), or a token plus expiry otherwise. That token is always
   `SessionClaimsToken`, an unsigned copy of the claims that no API accepts, never the access token
-  (`:107`; `.../SessionCookies/SessionClaimsToken.cs:14`, `:25`). A live view-as overlay cookie
+  (`:114`; `.../SessionCookies/SessionClaimsToken.cs:14`, `:25`). A live view-as overlay cookie
   (ADR-137) is answered first, also as a claims-only token, without touching the staff user's session
-  and without ever being refreshed (`SessionCookieEndpoints.cs:94-97`). The circuit's token handoff
+  and without ever being refreshed (`SessionCookieEndpoints.cs:96-98`). The circuit's token handoff
   (`POST /auth/session/handoff`) also answers a live overlay first and never refreshes it, but hands
   the circuit the real view-as access token as `SessionHandoffProtector` ciphertext, not a claims-only
   token (`SessionHandoffEndpoints.cs:20`, `:42-45`). Without an overlay it validates or refreshes from
@@ -389,6 +393,12 @@ was missing, and anchors moved.
    `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:201` (`ICookieSessionEnder`);
    `MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/AuthControllerBase.cs:202-216`
    (`EndSessionAsync`).
+
+## Revision (2026-12-22)
+MMCA.Common v1.350.0: `POST /auth/session/token` keeps "the session is over" apart from "the identity
+endpoint could not decide". The first is still 401 `no_session`; the second, which used to be the same
+401, is 503 `session_refresh_unavailable` with `Retry-After`. ADR-051 records what that changes for the
+WebAssembly client.
 
 ## Related
 ADR-004 (the JWT/JWKS validation the API performs on every call, which is why the SSR handler can skip

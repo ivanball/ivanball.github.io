@@ -395,7 +395,7 @@ the domain entity" (subtitle, cold open, the "one token" section) is qualified f
 children do (`SessionSpeaker.cs:13`, `SessionCategoryItem.cs:13`, `SessionQuestionAnswer.cs:13`,
 `SessionAiScore.cs:12`). The takeaway and "Apply this" state the principle, not a no-edit claim, and
 are unchanged. (4) The adoption paragraph qualifies the trial: ADR-018 records it at
-`018-polyglot-persistence.md:8-10` and records at `:206-213` that it predates the Cosmos key rule, with
+`018-polyglot-persistence.md:8-10` and records at `:221-228` that it predates the Cosmos key rule, with
 Cosmos self-assigned ids proven by tests alone
 (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DataSources/CosmosGeneratedKeyTests.cs`).
 (5) The `DataSourceBranchingFitnessTests` allow-list is 22 entries
@@ -473,7 +473,7 @@ the engine's capabilities, and the Cosmos trade-off names the missing transactio
 `Any(predicate)` translation
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/Engines/DataSourceEngineCapabilities.cs:14-19`,
 `CosmosDataSourceEngine.cs:13-16`). The Cosmos compensating-index skip is no longer attributed to
-ADR-018 (ADR-018 items 5-6 at `018-polyglot-persistence.md:117-135` only say indexes are stripped);
+ADR-018 (ADR-018 items 5-6 at `018-polyglot-persistence.md:146-174` only say indexes are stripped);
 it is the convention's own `IsRelational` read
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Conventions/CrossDataSourceDegradeConvention.cs:66`,
 rationale `:102-105`). Anchors corrected in place below: outbox gating, ADR-113 ordinals, `xmin`, and

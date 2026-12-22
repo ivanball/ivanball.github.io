@@ -282,7 +282,10 @@
           service-token signing-key lines.
           Revised 2026-12-18: <code>[ServiceContract]</code> is a plain marker with no version argument, Common proves
           both contract fitness rules on test fixtures, and the typed-client bullet records the default
-          deadline and the message-size limits.</p>
+          deadline and the message-size limits.
+          Revised 2026-12-22 (MMCA.Common v1.350.0): the marker is mandatory. A third fitness rule fails
+          an interface a <code>*.Contracts</code> adapter serves without it, and ADC and Store register their Contracts
+          assemblies in the architecture map; see Revision (2026-12-22).</p>
           <h2 id="context">Context</h2>
           <p>Once modules became separate service processes, the in-process interface calls between them (e.g.
           Conference → Engagement&#39;s <code>IBookmarkCountService</code>, Engagement → Conference&#39;s
@@ -407,7 +410,13 @@
           <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Contracts.cs:80</code>),
           fails any public concrete class implementing a marked interface, with an
           <code>AllowedPublicImplementations</code> escape hatch (<code>ContractImplementationTestsBase.cs:30</code>); all four repos
-          subclass it too. Both rules are <strong>triggered in ADC and Store</strong>, whose architecture maps register the
+          subclass it too. A third rule makes the marker mandatory:
+          <code>ServiceContractPurityTestsBase.ServedInterfaces_ShouldCarry_ServiceContract</code> (rule body
+          <code>ArchitectureRules.ServedInterfacesCarryServiceContract</code>, <code>ArchitectureRules.Contracts.cs:131</code>) fails
+          an interface declared in a module&#39;s Shared assembly that a class in a <code>Layer.Contracts</code> assembly
+          implements without the marker. It also fails when a module Shared interface carries the marker and
+          the map registers no Contracts assembly, because the rule would then check nothing. The first two
+          rules are <strong>triggered in ADC and Store</strong>, whose architecture maps register the
           module Shared assemblies (<code>AdcArchitectureMap.cs:31</code>, <code>:39</code>, <code>:47</code>, <code>:53</code>;
           <code>StoreArchitectureMap.cs:25</code>, <code>:33</code>, <code>:41</code>). ADC marks ten interfaces
           (<code>ISessionBookmarkValidationService.cs:10</code>, <code>IEventLiveValidationService.cs:13</code>,
@@ -699,6 +708,14 @@
           <code>MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:162</code> and the Store Sales mixed
           profile to <code>:68-73</code> (<code>appsettings.json:13</code>, <code>:17</code> still hold).</li>
           </ol>
+          <h2 id="revision-2026-12-22">Revision (2026-12-22)</h2>
+          <p>Until MMCA.Common v1.350.0 the two contract rules looked only at interfaces that already carried
+          <code>[ServiceContract]</code>, so forgetting the marker switched both off for that interface with no failure.
+          The marker is now mandatory on what an adapter serves, and a fitness rule finds the interfaces by
+          what implements them (a class in a <code>Layer.Contracts</code> assembly) rather than by the marker itself. ADC
+          and Store register every <code>*.Contracts</code> assembly in their architecture maps for it. An interface no
+          adapter implements needs no marker, and Common and Helpdesk, which ship no Contracts assembly and mark
+          no module interface, pass unchanged.</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -724,6 +741,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-22">Revision (2026-12-22)</a></li>
             </ul>
           </nav>
         </aside>

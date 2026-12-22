@@ -25,6 +25,9 @@ service-token signing-key lines.
 Revised 2026-12-18: `[ServiceContract]` is a plain marker with no version argument, Common proves
 both contract fitness rules on test fixtures, and the typed-client bullet records the default
 deadline and the message-size limits.
+Revised 2026-12-22 (MMCA.Common v1.350.0): the marker is mandatory. A third fitness rule fails
+an interface a `*.Contracts` adapter serves without it, and ADC and Store register their Contracts
+assemblies in the architecture map; see Revision (2026-12-22).
 
 ## Context
 Once modules became separate service processes, the in-process interface calls between them (e.g.
@@ -150,7 +153,13 @@ Use **gRPC**, exposed through `MMCA.Common.Grpc`, with a contract-package conven
   `MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Contracts/ArchitectureRules.Contracts.cs:80`),
   fails any public concrete class implementing a marked interface, with an
   `AllowedPublicImplementations` escape hatch (`ContractImplementationTestsBase.cs:30`); all four repos
-  subclass it too. Both rules are **triggered in ADC and Store**, whose architecture maps register the
+  subclass it too. A third rule makes the marker mandatory:
+  `ServiceContractPurityTestsBase.ServedInterfaces_ShouldCarry_ServiceContract` (rule body
+  `ArchitectureRules.ServedInterfacesCarryServiceContract`, `ArchitectureRules.Contracts.cs:131`) fails
+  an interface declared in a module's Shared assembly that a class in a `Layer.Contracts` assembly
+  implements without the marker. It also fails when a module Shared interface carries the marker and
+  the map registers no Contracts assembly, because the rule would then check nothing. The first two
+  rules are **triggered in ADC and Store**, whose architecture maps register the
   module Shared assemblies (`AdcArchitectureMap.cs:31`, `:39`, `:47`, `:53`;
   `StoreArchitectureMap.cs:25`, `:33`, `:41`). ADC marks ten interfaces
   (`ISessionBookmarkValidationService.cs:10`, `IEventLiveValidationService.cs:13`,
@@ -440,3 +449,12 @@ registration moved.
    `MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:244-247`; `AddServiceTokenClient` in Sales to
    `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/Program.cs:162` and the Store Sales mixed
    profile to `:68-73` (`appsettings.json:13`, `:17` still hold).
+
+## Revision (2026-12-22)
+Until MMCA.Common v1.350.0 the two contract rules looked only at interfaces that already carried
+`[ServiceContract]`, so forgetting the marker switched both off for that interface with no failure.
+The marker is now mandatory on what an adapter serves, and a fitness rule finds the interfaces by
+what implements them (a class in a `Layer.Contracts` assembly) rather than by the marker itself. ADC
+and Store register every `*.Contracts` assembly in their architecture maps for it. An interface no
+adapter implements needs no marker, and Common and Helpdesk, which ship no Contracts assembly and mark
+no module interface, pass unchanged.

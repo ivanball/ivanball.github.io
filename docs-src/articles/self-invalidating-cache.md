@@ -766,7 +766,7 @@ host with a distributed L2 must run the hybrid". `AddCaching` registers only `Me
 `IDistributedCache` without the hybrid call throws `InvalidOperationException` naming the call (`:86-93`,
 rationale `:81-85`); `AddCommonHybridCache` is "required for, and intended for" a distributed-L2 host and the
 only cache service over a shared store (`:137-139`), `RemoveAll` then add so it wins in either order
-(`:142-147`, `:188-189`); ADR-026 Tier 1 `026-caching-strategy.md:95-126`. (2) Prefix invalidation is a
+(`:142-147`, `:188-189`); ADR-026 Tier 1 `026-caching-strategy.md:128-162`. (2) Prefix invalidation is a
 generation token, not a SCAN: `HybridCacheService.cs:26-32`, `RemoveByPrefixAsync` `:321-337`;
 `CachePrefixGenerations.cs:8-14`, `RemoveByTagAsync` rationale `:17-24`, token-loss baseline `:27-35`,
 staleness bound `:37-46`, no-multiplexer `:48-49`, warn-once `:228-229` and `:409-410`; the multiplexer holds
@@ -799,7 +799,7 @@ in all three (`appsettings.json` Catalog `:40`, Identity `:40`, Sales `:50`) wit
 service JSON (Grep this run). ADC `"Namespace": "adc"` Conference `:54`, Identity `:48`, Engagement `:66`,
 Notification `:78`, `"KeyPrefix": "adc:"` `:61`, `:55`, `:73`, `:85`. (13) Client tier removed from the body:
 no `UiReadCache` in `MMCA.Common/Source` (Grep this run); ADR-026 Amended 2026-11-17 (`026-caching-strategy.md:57-61`,
-heading `:248`). (14) Store Catalog policies: three (`Program.cs:59-69`: `CategoriesCache` 5 min `:60`,
+heading `:299`). (14) Store Catalog policies: three (`Program.cs:59-69`: `CategoriesCache` 5 min `:60`,
 `ProductsCache` 60 s `:65`, `ProductImagesCache` 5 min `:69`). (15) ADC Conference superseded 2026-12-11 by (k) above; still valid: ten
 with `adminBypassRoles` (`:172`) and the `PublicEndpointOutputCachePolicy` permission constructor (`MMCA.Common/Source/Presentation/MMCA.Common.API/Caching/PublicEndpointOutputCachePolicy.cs:92`,
 check `:180-188`); ADR-026 Revised 2026-11-23 `026-caching-strategy.md:62-68`. (16) Replica staleness:
