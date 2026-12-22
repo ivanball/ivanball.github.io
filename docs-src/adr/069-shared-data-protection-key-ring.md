@@ -21,6 +21,7 @@ Revised 2026-12-02 (MMCA.Common v1.329.0, `MMCA.Common/CHANGELOG.md:13`): `MMCA.
 Revised 2026-12-06: neither template declares the key-ring data-plane grant any more (Store's readiness flag and role guard and ADC's `grantAvatarStorageRole` are gone, the operator's `bootstrap-identities.ps1` makes the grant, and Store's blob URI is unconditional with gate 2 on `hasDataProtectionKek` alone), ADC's template no longer creates the gate-2 key, the AWS retired-key tripwire is gone, and anchors refreshed throughout. See Revision (2026-12-06).
 Revised 2026-12-08: anchors refreshed after the ADC infrastructure template, ADC deploy workflow, ADC `bootstrap-identities.ps1` and MMCA.Common `Directory.Packages.props` moved. See Revision (2026-12-08).
 Revised 2026-12-18: a host whose two-factor, webhook or session-cookie features run on an unpersisted key ring logs one startup Warning outside Development, Store's own key-ring access alert and ADC's per-app identity switch-on are recorded, ADC's alert also covers anonymous reads, and anchors refreshed. See Revision (2026-12-18).
+Revised 2026-12-22: `USE_PER_APP_IDENTITIES` is `true` for Store as well; the Decision's production note is corrected in place.
 
 ## Context
 ASP.NET Core's DataProtection default keeps the key ring **in memory, per process**. That is correct
@@ -135,7 +136,7 @@ The bullets up to the AWS one describe the Azure adapter, the one both deployed 
   symbols `:2285-2287`, `:2300-2302`). The deploy workflow turns that mode on when the
   `USE_PER_APP_IDENTITIES` repository variable is `true`
   (`MMCA.ADC/.github/workflows/deploy.yml:1839`, `:2080-2081`). That is repository configuration, not
-  source: as read on 2026-12-18 it is `true` for ADC and not set for Store. How the shared apps
+  source: it is `true` for ADC (set 2026-12-08) and for Store (set 2026-12-22). How the shared apps
   identity, which both apps use on default parameters, holds its grant is recorded in the
   disaster-recovery runbook rather than the template or the script
   (`MMCA.ADC/infra/DISASTER-RECOVERY.md:188`): a one-time manual Storage Blob Data Contributor grant
