@@ -16,6 +16,9 @@ namespace resolver and the ADC live poll manage endpoint moved.
 Revised 2026-12-06: a channel join now fails closed when no `IChannelJoinAuthorizer` is registered,
 the hub bounds channels per connection and join attempts per connection, and the default channel-key
 pattern ends in `\z`.
+Revised 2026-12-21 (v1.349.0): with tenancy on, the hub adds each connection to its tenant's group on
+connect, a broadcast stays inside the sender's tenant, and the tenant group prefix is reserved against
+channel joins; see the Revision (2026-12-21).
 ## Context
 
 Conference-day features (live polls, session Q&A, live result counters) need sub-second fan-out of
@@ -271,6 +274,23 @@ join to succeed, and two further per-connection bounds sit in front of it.
      `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/LivePollsController.cs:37`,
      no `/api` prefix) carries its action route attribute at `:179`, with
      `GetSessionManagePollsAsync` declared at `:183`.
+
+## Revision (2026-12-21)
+MMCA.Common v1.349.0. With `Tenancy:Enabled` and a tenant claim on the connection,
+`NotificationHub.OnConnectedAsync` adds the connection to its tenant's group
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:110-116`), and
+`SignalRPushNotificationSender.BroadcastAsync` targets that group when a tenant is resolved in the
+sending scope, so a broadcast stays inside the sender's tenant; with no tenant it reaches every
+connection, as before
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/SignalRPushNotificationSender.cs:53-54`,
+`:78-81`). The per-user connection cap counts the connection's user identifier
+(`NotificationHub.cs:93-98`), which `ClaimBasedUserIdProvider` qualifies with the tenant, so it counts
+per tenant and user (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ClaimBasedUserIdProvider.cs:24`).
+The tenant group prefix `mmca.tenant:` is reserved: a channel key that starts with it is refused
+whatever `ChannelKeyPattern` allows (`NotificationHub.cs:262-268`, prefix at
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/TenantDeliveryAddress.cs:34`).
+Channel groups themselves are not qualified by tenant; the Revision (2026-12-21) of
+[ADR-073](073-multi-tenancy-model.md) states the addressing rules and their limits.
 
 ## Related
 

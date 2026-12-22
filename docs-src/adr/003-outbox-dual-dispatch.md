@@ -87,6 +87,9 @@ Revised 2026-12-18: a bursty or blocked ordering key no longer fills the poll's 
 `RepublishProcessedAsync` records its refusal conditions, and a row's captured identity can be signed
 and verified before it is restored, which is off until a host configures a signing key
 ([ADR-150](150-authenticated-origin-on-background-hops.md)).
+Revised 2026-12-21 (v1.349.0): application code in a host with a database per module publishes through
+`IEventBus.PublishForAsync<TOwner>`, so the outbox row lands in the owner's database inside the caller's
+transaction; see the Revision (2026-12-21) at the end and [ADR-006](006-database-per-service.md).
 
 ## Context
 Domain events must be reliably published after aggregate changes are persisted. Two failure modes exist:
@@ -1112,3 +1115,11 @@ and Trade-offs above are corrected; the earlier sections stay as written.
 5. Anchors re-verified against current source: `OutboxProcessor.Dispatch.cs` shutdown rethrow before
    an outcome `:152-159` (was `:148-154`). The other `path:line` cites in the current-state sections
    hold.
+
+## Revision (2026-12-21)
+MMCA.Common v1.349.0. In a host with a database per module, application code publishes through
+`IEventBus.PublishForAsync<TOwner>`, so the outbox row is written to the database that owns `TOwner`,
+inside the caller's transaction, rather than to the one `Outbox:DataSource`
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs:30-35`, `:46`). The
+owner-less `PublishAsync` is unchanged. [ADR-006](006-database-per-service.md) owns the decision; see its
+Revision (2026-12-21).

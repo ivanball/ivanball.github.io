@@ -33,6 +33,9 @@ declarations.
 Revised 2026-12-17: all four ADC databases, not two, now move to S2 Standard while
 `conferenceMode` is on (ADC #423); anchors refreshed (see the Revision (2026-12-17)).
 Revised 2026-12-18: the `infra/main.bicep` archive-note and LTR anchors are refreshed.
+Revised 2026-12-21 (v1.349.0): in a host with a database per module, a publish or a deferred command
+can name its owning entity, and its outbox or deferred-command row is then written to that entity's
+database inside the caller's transaction; see the Revision (2026-12-21) at the end.
 
 ## Context
 When the modules were first extracted into independently-deployable services, all services in an
@@ -319,3 +322,80 @@ revisions keep the anchors they recorded.
    monthly `P12M`, yearly `P1Y` at `:1599-1601` (values unchanged);
    `conferenceScaledDatabaseNames` at `:246-251`, the sku expression at `:1579-1581`, and
    `MMCA.ADC/infra/DISASTER-RECOVERY.md:27` and `:31-32` are unchanged.
+
+## Revision (2026-12-21)
+MMCA.Common v1.349.0. The decision above is unchanged: one sealed context class per engine, one
+instance per database, no module DbContext class. This revision decides which database receives the
+framework's own outbox and deferred-command rows when one host holds several databases.
+
+**Context.** This ADR describes two arrangements: one host per service, where each host owns its
+database and its outbox, and the single-database monolith, where every name collapses onto
+`Default`. A third arrangement sits between them: a modular monolith with a database per module, all
+in ONE host. There the owner-less `IEventBus.PublishAsync` and `IInternalCommandScheduler.ScheduleAsync`
+write their row to the one configured source (`Outbox:DataSource`, `InternalCommands:DataSource`),
+which is not the database the caller's entity change commits to, so the row needs a second commit
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs:30-35`,
+`MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandScheduler.cs:78-83`).
+
+**Decision.**
+1. **A publish or a deferred command may name its owning entity type.**
+   `IEventBus.PublishForAsync<TOwner>` (`IEventBus.cs:46`, `:58`) and
+   `IInternalCommandScheduler.ScheduleForAsync<TOwner>` (`IInternalCommandScheduler.cs:94`, `:110`),
+   two overloads each with the cancellation token required, write the outbox row or the
+   deferred-command row to the database that owns `TOwner`, inside the caller's transaction, so the
+   entity change and its message commit or roll back together (`IEventBus.cs:30-33`,
+   `IInternalCommandScheduler.cs:78-81`). The buses pick the target per batch
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/InProcessEventBus.cs:134-137`,
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerEventBus.cs:91-94`), as does
+   the scheduler
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandScheduler.cs:135-152`).
+2. **With no owner the configured home source is used**, as before: `FrameworkTableTargets.Home`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/FrameworkTableTargets.cs:123`)
+   names the target from the caller's settings, and `FrameworkTableTargets.OwnedBy` (`:141`) names
+   the owner's database. The owner-less `PublishAsync` and `ScheduleAsync` are unchanged.
+3. **An unknown owner is a programming error, never a fallback to the configured source.**
+   `OwnedBy` throws `InvalidOperationException` naming the caller and the owner when no entity type
+   configuration registers the owner (`FrameworkTableTargets.cs:149-150`). The buses let it
+   propagate (they throw); the scheduler catches it, logs it and returns a failure with the code
+   `InternalCommands.UnknownOwner` (`InternalCommandScheduler.cs:141-148`, code at `:189-191`).
+4. **The new members are default interface members** that fall back to the owner-less call, so a
+   hand-written implementation or test double keeps compiling (`IEventBus.cs:46-48`,
+   `IInternalCommandScheduler.cs:94-99`); `InProcessEventBus` (`:86`, `:95`), `BrokerEventBus`
+   (`:58`, `:67`) and the framework scheduler (`InternalCommandScheduler.cs:78`, `:90`) override them.
+5. **Breaking for hand construction.** The two public bus constructors take `FrameworkTableTargets`
+   in place of `IDataSourceResolver`, same position, parameter `tableTargets`
+   (`InProcessEventBus.cs:55`, `BrokerEventBus.cs:34`). A host that resolves `IEventBus` from the
+   container changes nothing; code that builds either class by hand passes
+   `new FrameworkTableTargets(entityDataSourceRegistry, dataSourceResolver)`
+   (`MMCA.Common/CHANGELOG.md:11`).
+6. **An opt-in fitness base reports owner-less calls.** `OwnerRoutedMessagingTestsBase`
+   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Messaging/OwnerRoutedMessagingTestsBase.cs:17`,
+   fact at `:30-32`) runs `ArchitectureRules.PublishesAndSchedulesNameTheirOwner`
+   (`.../Rules/Messaging/ArchitectureRules.OwnerRoutedMessaging.cs:53`), which reports each type in
+   the module layers that calls the owner-less `IEventBus.PublishAsync`, `InProcessEventBus.PublishAsync`,
+   `BrokerEventBus.PublishAsync` or `IInternalCommandScheduler.ScheduleAsync`, naming the
+   owner-routed call to use (`:17-20`). A message that belongs with no entity is listed in
+   `ReviewedOwnerlessCallers` (`OwnerRoutedMessagingTestsBase.cs:27`); an entry that names no type
+   making such a call is reported as stale (`ArchitectureRules.OwnerRoutedMessaging.cs:78`).
+
+**Consequences.**
+- A row written to the owner's database is delivered with no setting to change: the drain visits
+  every relational source backing a registered entity, plus the configured home
+  (`FrameworkTableTargets.cs:9-12`, `:44`). In a single-database host both calls land in the same
+  place (`MMCA.Common/CHANGELOG.md:16`).
+- The owner must live in a relational source. `BrokerEventBus` throws naming the owner when its
+  database does not support `OutboxMessage` (`BrokerEventBus.cs:96-99`); `ScheduleForAsync<TOwner>`
+  for an owner in a non-relational source throws from EF Core, as the owner-less call does for a
+  non-relational configured source, and is not a failure result (`MMCA.Common/UPGRADING.md:151-152`).
+- The fitness base does not see a call made through an application type that implements either
+  interface; the forwarding type is reported instead (`MMCA.Common/UPGRADING.md:153-156`).
+
+**Rejected alternatives.**
+- *Choose the database by the open transaction.* Ambiguous: with several databases in one host,
+  more than one context can hold an open transaction, and nothing in the call says which one the
+  message belongs with.
+- *A per-module settings map naming each module's outbox database.* A second copy of what the
+  entity registry already knows, which drifts from it as entities move between databases.
+- *One outbox database plus a distributed transaction.* The framework has no distributed
+  transaction: cross-source consistency is the outbox's job, so this would reintroduce the very
+  cross-database commit this ADR avoids.

@@ -272,7 +272,10 @@
           namespace resolver and the ADC live poll manage endpoint moved.
           Revised 2026-12-06: a channel join now fails closed when no <code>IChannelJoinAuthorizer</code> is registered,
           the hub bounds channels per connection and join attempts per connection, and the default channel-key
-          pattern ends in <code>\z</code>.</p>
+          pattern ends in <code>\z</code>.
+          Revised 2026-12-21 (v1.349.0): with tenancy on, the hub adds each connection to its tenant&#39;s group on
+          connect, a broadcast stays inside the sender&#39;s tenant, and the tenant group prefix is reserved against
+          channel joins; see the Revision (2026-12-21).</p>
           <h2 id="context">Context</h2>
           <p>Conference-day features (live polls, session Q&amp;A, live result counters) need sub-second fan-out of
           small events to whoever is looking at a page right now. The existing notification pipeline
@@ -531,6 +534,22 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-21">Revision (2026-12-21)</h2>
+          <p>MMCA.Common v1.349.0. With <code>Tenancy:Enabled</code> and a tenant claim on the connection,
+          <code>NotificationHub.OnConnectedAsync</code> adds the connection to its tenant&#39;s group
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:110-116</code>), and
+          <code>SignalRPushNotificationSender.BroadcastAsync</code> targets that group when a tenant is resolved in the
+          sending scope, so a broadcast stays inside the sender&#39;s tenant; with no tenant it reaches every
+          connection, as before
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/SignalRPushNotificationSender.cs:53-54</code>,
+          <code>:78-81</code>). The per-user connection cap counts the connection&#39;s user identifier
+          (<code>NotificationHub.cs:93-98</code>), which <code>ClaimBasedUserIdProvider</code> qualifies with the tenant, so it counts
+          per tenant and user (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/ClaimBasedUserIdProvider.cs:24</code>).
+          The tenant group prefix <code>mmca.tenant:</code> is reserved: a channel key that starts with it is refused
+          whatever <code>ChannelKeyPattern</code> allows (<code>NotificationHub.cs:262-268</code>, prefix at
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/TenantDeliveryAddress.cs:34</code>).
+          Channel groups themselves are not qualified by tenant; the Revision (2026-12-21) of
+          <a href="073-multi-tenancy-model.html">ADR-073</a> states the addressing rules and their limits.</p>
           <h2 id="related">Related</h2>
           <ul>
           <li><a href="024-push-notifications.html">ADR-024</a>: the durable push notification pipeline and hub this ADR extends.</li>
@@ -559,6 +578,7 @@
             <li><a href="#revision-2026-10-26">Revision (2026-10-26)</a></li>
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-21">Revision (2026-12-21)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>
