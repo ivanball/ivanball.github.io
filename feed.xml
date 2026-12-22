@@ -28,7 +28,7 @@
     <item>
       <title>Your app as an MCP server</title>
       <link>https://ivanball.github.io/articles/app-as-mcp-server.html</link>
-      <guid isPermaLink="true">https://ivanball.github.io/articles/app-as-mcp-server.html</guid>
+      <guid isPermaLink="true">https://medium.com/@ivanball76/your-app-as-an-mcp-server-read-only-tools-over-the-queries-you-already-govern-0a4779061e46</guid>
       <pubDate>Wed, 25 Nov 2026 12:00:00 GMT</pubDate>
       <description>An opt-in MCP endpoint whose tools are read-only wrappers over the query path you already govern, with a switch, a permission and a rate limit per tool, and a startup refusal for hidden text.</description>
       <category>Run &amp; extract</category>
