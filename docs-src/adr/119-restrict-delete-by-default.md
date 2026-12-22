@@ -18,7 +18,8 @@ internal-command hard delete. Revised 2026-12-08: the Context list adds the inbo
 delete, and anchors refreshed after MMCA.Common v1.340.0 moved the convention registration into the
 `ApplicationDbContext.Model.cs` partial. Revised 2026-12-18: the Context list adds the PostgreSQL broker
 transport's raw SQL deletes, and anchors refreshed after MMCA.Common v1.343.0 moved the convention
-registration.
+registration. Revised 2026-12-22: the audit trail retention delete anchor refreshed after
+MMCA.Common v1.348.0 moved it.
 
 ## Context
 EF Core picks a delete behavior for you. A required relationship gets `Cascade`, an optional one gets
@@ -41,7 +42,7 @@ applications soft-delete: entities set `IsDeleted` and global query filters excl
 ([ADR-005](005-soft-delete-vs-erasure.md)), so at runtime today no cascade ever fires from ordinary
 application code. The genuine hard deletes are narrow and deliberate: the framework's own cleanup
 jobs against leaf tables (audit trail retention at
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailCleanupJob.cs:119`,
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailCleanupJob.cs:132`,
 refresh sessions at `.../Persistence/Auth/RefreshSessionCleanupService.cs:141`, internal commands at
 `.../Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs:123` and `:164`,
 outbox and inbox messages at `.../Persistence/Outbox/Administration/OutboxCleanupService.cs:187`,
@@ -316,6 +317,19 @@ convention registration moved within its file.
 2. Anchors re-verified against current source: `ApplicationDbContext.Model.cs:119` with the
    registration at `:141` (degrade `:128`, soft-delete unique index `:134`). The earlier dated
    revisions keep the anchors that were accurate on their own dates.
+
+## Revision (2026-12-22)
+Re-verified the Context list's hard-delete anchors against MMCA.Common v1.349.0. Nothing changed but
+one line number.
+1. The audit trail retention delete is now `AuditTrailCleanupJob.cs:132`: v1.348.0 added the early
+   return that turns the purge off when `AuditTrail:RetentionDays` is `0`, ahead of the batched delete.
+   With the purge on, it still deletes only from the leaf `AuditTrailEntries` table through
+   `BatchedDelete`.
+2. The other Context anchors hold at v1.349.0: `RefreshSessionCleanupService.cs:141`;
+   `InternalCommandCleanupService.cs:123`, `:164`; `OutboxCleanupService.cs:187`, `:207`, `:225`;
+   `BatchedDelete.cs:128`, `:87-91`; `EFPermissionGrantStore.cs:145`; `EFViewAsGrantStore.cs:109`;
+   `EFPasskeyCredentialStore.cs:79`; `InternalCommandAdministration.cs:229`;
+   `EfInboxRecorder.cs:77-80`.
 
 ## Related
 [ADR-006](006-database-per-service.md) (one context class per engine over one abstract base, which is
