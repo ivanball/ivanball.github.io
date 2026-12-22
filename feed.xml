@@ -19,7 +19,7 @@
     <item>
       <title>Sending webhooks without opening a door</title>
       <link>https://ivanball.github.io/articles/outbound-webhooks.html</link>
-      <guid isPermaLink="true">https://ivanball.github.io/articles/outbound-webhooks.html</guid>
+      <guid isPermaLink="true">https://medium.com/@ivanball76/sending-webhooks-without-opening-a-door-signed-delivery-connect-time-ssrf-defense-and-a-lane-of-fa6dd97561a3</guid>
       <pubDate>Wed, 25 Nov 2026 12:00:00 GMT</pubDate>
       <description>Standard Webhooks signatures with secret rotation, every delivery a durable internal command, an SSRF check enforced where the socket opens, and a per-receiver lane whose cooldown keeps a dead receiver from delaying anything else.</description>
       <category>Core patterns</category>
