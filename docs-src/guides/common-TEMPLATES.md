@@ -55,6 +55,10 @@ below): it drives `mmca-module` and then performs every wire-up `dotnet new` can
 | `--no-webhooks` | off | ship outbound webhooks switched off; the wiring and the table stay |
 | `--no-spanish` | off | generate an English-only app: no Spanish resources and no check that asks for them |
 | `--integration-tests` | off | add a SQL Server test tier in its own solution, with a CI job (SQL Server scaffolds only) |
+| `--sign-in` | off | people sign in: an Identity module, the API host as its own token issuer, and a seeded first administrator (SQL Server with the AppHost only) (1.101.0) |
+| `--no-tenancy` | off | generate an app without multi-tenancy (1.101.0) |
+| `--broker` | off | carry integration events over a message broker, with an Azure Service Bus namespace in the deploy recipe (SQL Server with the AppHost only) (1.101.0) |
+| `--notifications` | off | push on-screen messages to a signed-in person; implies `--sign-in` (SQL Server with the AppHost only) (1.101.0) |
 | `-f, --framework-version` | the version the pack was cut against | the `MMCA.Common.*` version to pin |
 | `--local-mmca` | off | emit a `local.props` that builds against `../MMCA.Common/Source` instead of the published packages |
 | `--no-restore` | off | skip the restore after generation |
@@ -158,7 +162,7 @@ app describes the recipe and what it needs before the first deploy.
 
 ### Shaping the solution
 
-Five options decide the shape of the **solution** rather than of the module. They compose with each
+Nine options decide the shape of the **solution** rather than of the module. They compose with each
 other and with all seven module options, and `--database sqlite --no-aspire` together are the
 small-app floor that [Small Apps](common-SMALL-APPS.md) is written about.
 
@@ -168,7 +172,11 @@ small-app floor that [Small Apps](common-SMALL-APPS.md) is written about.
 | `--no-aspire` | off | No orchestration project: no AppHost, no `Aspire.Hosting.*` pins, and the UI host reaches the API at the fixed dev address `https://localhost:60801` instead of through service discovery. Both hosts keep `AddServiceDefaults()` and `MapDefaultEndpoints()`, so telemetry, `/health` + `/alive` and the resilience pipeline are all still there and adding an AppHost later is additive. |
 | `--no-webhooks` | off | Outbound webhooks ship switched **off**: `Webhooks:Enabled` is `false` in every settings file of the API host, and the test that pins the setting expects off. Nothing is removed: the registration calls, the subscriptions controller (it answers 404 while the feature is off) and the `WebhookSubscriptions` table stay, because the design-time factory still maps the table. Switching webhooks on later is therefore a settings change, not a migration and not a rebuild of any module. |
 | `--no-spanish` | off | An English-only app: no `*.es.resx` file anywhere, no culture switcher in the layout, no culture endpoint, and request localization fixed to the default culture instead of following the browser. The two checks that have nothing left to check are not generated (the translation-completeness test and the Spanish accent test); English resources and `IStringLocalizer` stay, so a second language can be added later. `mmca-module` takes the same option, and `build/add-module.ps1` passes it by itself when the solution holds no Spanish resource. |
-| `--integration-tests` | off | Adds `Tests/Integration/<App>.Integration.Tests` on the framework's SQL Server integration bases: the real API host booted in process against a throwaway database. It holds one test, that two tenants never see, change or remove each other's rows, which is the proof the tenant query filter needs and no in-memory tier can give. The project is kept out of `<App>.slnx`, so the default `dotnet test` still needs no database; it has its own `<App>.Integration.slnx` and its own workflow, `.github/workflows/integration.yml`, which starts a SQL Server service container and uploads the xUnit report of the run as the artifact `integration-test-results`, passed or failed (1.98.0). With `--database sqlite` or `postgresql` the option is ignored and `dotnet new` says so. |
+| `--integration-tests` | off | Adds `Tests/Integration/<App>.Integration.Tests` on the framework's SQL Server integration bases: the real API host booted in process against a throwaway database. It holds a round-trip test of the first module's row (create, list, read, update under the current version, a stale version refused, delete) and, in a tenant-aware app, one test that two tenants never see, change or remove each other's rows, which is the proof the tenant query filter needs and no in-memory tier can give. The project is kept out of `<App>.slnx`, so the default `dotnet test` still needs no database; it has its own `<App>.Integration.slnx` and its own workflow, `.github/workflows/integration.yml`, which starts a SQL Server service container and uploads the xUnit report of the run as the artifact `integration-test-results`, passed or failed (1.98.0). With `--database sqlite` or `postgresql` the option is ignored and `dotnet new` says so. |
+| `--sign-in` | off | People sign in (1.101.0). Adds an Identity module (accounts, roles and the token service, in an `Identity` database of its own), makes the API host its own token issuer, requires a signed-in caller on every endpoint of the business module and a signed-in visitor on every page, and seeds a first administrator at startup from a configured email and a password delivered as a secret, only while no administrator exists. A user belongs to exactly one tenant. The local stack generates the signing key and the administrator's password as AppHost parameters; the deploy recipe generates an RS256 key pair once and reads the password from an environment secret. The scope is register, sign in, refresh and sign out: no user administration, no password reset by email, no external providers. `build/add-module.ps1` and `mmca-page --sign-in` keep later modules and pages signed in. SQL Server with the AppHost only: with another `--database` or with `--no-aspire` the option is ignored and `dotnet new` says so. |
+| `--no-tenancy` | off | An app without multi-tenancy (1.101.0): every caller the endpoints admit shares one set of rows. The aggregates carry no `ITenantEntity` and no `TenantId`, the API host leaves `AddMultiTenancy` out, the UI host forwards no tenant header, no tenancy test is generated, and with `--sign-in` an email is unique across the whole app. The deploy recipe takes its custom domains as a plain list of host names. No module migration ships, Identity's included, so the generated README gives the command for each. `mmca-module` and `mmca-page` take the same option, and `build/add-module.ps1` passes it by itself. Composes with every `--database`, with `--no-aspire` and with `--sign-in`. |
+| `--broker` | off | Integration events travel over a message broker (1.101.0). The AppHost starts RabbitMQ at every start (or the Azure Service Bus emulator, when the environment variable the AppHost names reads `servicebus`) and attaches it to the API host; the API host registers the Azure Service Bus transport and declares the events it consumes in `Hosting/BrokerConsumers.cs`, with a fitness test that fails when a handled event has no consumer; and the deploy recipe adds an Azure Service Bus namespace on the Standard tier with key authentication disabled, the app identity's role granted by `infra/bootstrap.ps1`. A broker turns the outbox on, so an event commits with its row and is retried until delivered. A host started without the AppHost or the recipe (the tests, a bare `dotnet run`) stays on the in-process bus. `build/add-module.ps1` declares a later module's events too. SQL Server with the AppHost only: elsewhere it is ignored with a note. |
+| `--notifications` | off | A signed-in person gets on-screen messages pushed from the API as things happen (1.101.0). The API host serves the framework's SignalR hub (`AddPushNotifications`, `MapNotificationHub`, `PushNotifications:Enabled` on) and the UI host renders `NotificationListener` for a signed-in visitor only, turning each message into a toast; under the AppHost the UI host reaches the API at the concrete endpoint the AppHost injects (`Hosting/ApiAddress.cs`), because the hub client cannot connect to a service-discovery name. With a status and an owner on the sample module it ships a worked example, a domain event handler that tells the user who raised a row when its status changes; without either, the generated `AGENTS.md` says how to send one through `IPushNotificationSender`. Delivery is in-process SignalR, so the deploy recipe pins the API app to one replica (`apiMaxReplicas`); a second replica needs a Redis backplane, which the recipe does not add. There is no inbox page and no bell. Implies `--sign-in`, because the hub admits only a signed-in person. SQL Server with the AppHost only: elsewhere it is ignored with a note, and no sign-in arrives through it. |
 
 ```powershell
 dotnet new mmca-app -n Contoso.Notes --module Notes --aggregate Note --database sqlite --no-aspire
@@ -290,6 +298,8 @@ dotnet new mmca-module -n Billing --app Contoso.Support --aggregate Invoice
 | `--no-owner` | off | generate the module with no owning-user property (1.4.0) |
 | `--database` | `sqlserver` | relational engine for this module: `sqlserver`, `sqlite` (1.7.0) or `postgresql` (1.11.0) |
 | `--no-spanish` | off | generate the module with no Spanish error resources, for an English-only solution |
+| `--sign-in` | off | generate the module for a solution that signs people in: its controller requires a signed-in caller (1.101.0) |
+| `--no-tenancy` | off | generate the module for a solution without multi-tenancy: its entities carry no tenant (1.101.0) |
 
 The seven shape options behave exactly as they do for `mmca-app`, and they are per module: a solution
 can hold a flat, status-less catalog module beside one whose aggregate owns a growing child
@@ -396,6 +406,7 @@ pwsh build/add-module.ps1 -Name Orders -Aggregate Order -Child Item -EventVerb P
 | `-NoDescription` | `--no-description` | no long-text property |
 | `-Database` | `--database` | override the engine the solution is read to be running on: `sqlserver`, `sqlite` or `postgresql` |
 | `-SkipMigration` | | print the `dotnet ef migrations add` command instead of running it |
+| `-Resume` | | finish a run that died part-way: keep the module as it is on disk and run every step after generation again |
 
 Run it with `-?` for the full help, and run it **from the solution root**: it refuses to run anywhere
 else, and everything else it discovers there at run time (the solution file, which is also the app's
@@ -405,7 +416,7 @@ baked in, which is why it ships `copyOnly`,
 verbatim, with no token replacement at all: the flag names it passes through have to survive whatever
 `--title` / `--event-verb` / `--child` values your solution was generated with.
 
-Four properties worth knowing before you run it:
+Five properties worth knowing before you run it:
 
 - **The engine is detected, so `-Database` is the exception rather than the rule.** The script reads
   it off the API host's own `appsettings.json`, from the key spelling inside the top-level
@@ -425,8 +436,13 @@ Four properties worth knowing before you run it:
   anchored text insertions, never a parse-and-reserialize round trip, so `git diff` after the run
   shows the added lines and nothing else. If the scaffold's shape has moved (or you reworked a file
   by hand), the script writes nothing and hands you the exact edit to make instead.
-- **A rerun is safe.** Each step detects its own work and skips it with a note, so a run that died at
-  step 7 can be fixed and rerun from the top.
+- **A rerun is safe.** Every step after generation detects its own work and skips it with a note.
+  Generating over a module that already exists is refused, so a run that died part-way is finished
+  with `-Resume`, which keeps the module as it is on disk and runs the remaining steps again.
+- **It follows the solution's options with no parameter of its own.** In a solution generated with
+  `--sign-in` it passes `--sign-in` to `mmca-module`, in one generated with `--no-tenancy` it passes
+  `--no-tenancy`, and in one generated with `--broker` it adds the new module's handled integration
+  event to `Hosting/BrokerConsumers.cs`.
 
 `-SkipMigration` is worth passing when the module is about to be reshaped: the migration would
 describe the scaffolded entities, and you would delete and regenerate it anyway. The script also
@@ -512,6 +528,8 @@ Run it from the solution root, and keep the `create` verb: without it `dotnet ne
 | `-c, --child`, `--title`, `--event-verb` | as `mmca-app` | the names the module was generated with |
 | `--flat`, `--no-status`, `--no-description`, `--no-owner` | off | the module's shape; pass the flags it was generated with |
 | `--no-spanish` | off | write no Spanish resource file, for an English-only solution |
+| `--sign-in` | off | generate the page for a solution that signs people in: it requires a signed-in visitor, and the list and edit pages name that person as the requester (1.101.0) |
+| `--no-tenancy` | off | accepted so the same flags generate every template of one solution; a page carries no tenancy of its own (1.101.0) |
 
 | Pattern | Page and route | What it does |
 |---|---|---|

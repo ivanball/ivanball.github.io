@@ -267,6 +267,26 @@ dotnet test  <span class="hljs-literal">--solution</span> Contoso.Support.slnx</
           <td>add a SQL Server test tier in its own solution, with a CI job (SQL Server scaffolds only)</td>
           </tr>
           <tr>
+          <td><code>--sign-in</code></td>
+          <td>off</td>
+          <td>people sign in: an Identity module, the API host as its own token issuer, and a seeded first administrator (SQL Server with the AppHost only) (1.101.0)</td>
+          </tr>
+          <tr>
+          <td><code>--no-tenancy</code></td>
+          <td>off</td>
+          <td>generate an app without multi-tenancy (1.101.0)</td>
+          </tr>
+          <tr>
+          <td><code>--broker</code></td>
+          <td>off</td>
+          <td>carry integration events over a message broker, with an Azure Service Bus namespace in the deploy recipe (SQL Server with the AppHost only) (1.101.0)</td>
+          </tr>
+          <tr>
+          <td><code>--notifications</code></td>
+          <td>off</td>
+          <td>push on-screen messages to a signed-in person; implies <code>--sign-in</code> (SQL Server with the AppHost only) (1.101.0)</td>
+          </tr>
+          <tr>
           <td><code>-f, --framework-version</code></td>
           <td>the version the pack was cut against</td>
           <td>the <code>MMCA.Common.*</code> version to pin</td>
@@ -376,7 +396,7 @@ Tests/
           <code>--database sqlite</code> and <code>--database postgresql</code> leave it out. <code>infra/DEPLOYMENT.md</code> in the generated
           app describes the recipe and what it needs before the first deploy.</p>
           <h3 id="shaping-the-solution">Shaping the solution</h3>
-          <p>Five options decide the shape of the <strong>solution</strong> rather than of the module. They compose with each
+          <p>Nine options decide the shape of the <strong>solution</strong> rather than of the module. They compose with each
           other and with all seven module options, and <code>--database sqlite --no-aspire</code> together are the
           small-app floor that <a href="common-SMALL-APPS.html">Small Apps</a> is written about.</p>
           <div class="table-wrap"><table>
@@ -410,7 +430,27 @@ Tests/
           <tr>
           <td><code>--integration-tests</code></td>
           <td>off</td>
-          <td>Adds <code>Tests/Integration/&lt;App&gt;.Integration.Tests</code> on the framework&#39;s SQL Server integration bases: the real API host booted in process against a throwaway database. It holds one test, that two tenants never see, change or remove each other&#39;s rows, which is the proof the tenant query filter needs and no in-memory tier can give. The project is kept out of <code>&lt;App&gt;.slnx</code>, so the default <code>dotnet test</code> still needs no database; it has its own <code>&lt;App&gt;.Integration.slnx</code> and its own workflow, <code>.github/workflows/integration.yml</code>, which starts a SQL Server service container and uploads the xUnit report of the run as the artifact <code>integration-test-results</code>, passed or failed (1.98.0). With <code>--database sqlite</code> or <code>postgresql</code> the option is ignored and <code>dotnet new</code> says so.</td>
+          <td>Adds <code>Tests/Integration/&lt;App&gt;.Integration.Tests</code> on the framework&#39;s SQL Server integration bases: the real API host booted in process against a throwaway database. It holds a round-trip test of the first module&#39;s row (create, list, read, update under the current version, a stale version refused, delete) and, in a tenant-aware app, one test that two tenants never see, change or remove each other&#39;s rows, which is the proof the tenant query filter needs and no in-memory tier can give. The project is kept out of <code>&lt;App&gt;.slnx</code>, so the default <code>dotnet test</code> still needs no database; it has its own <code>&lt;App&gt;.Integration.slnx</code> and its own workflow, <code>.github/workflows/integration.yml</code>, which starts a SQL Server service container and uploads the xUnit report of the run as the artifact <code>integration-test-results</code>, passed or failed (1.98.0). With <code>--database sqlite</code> or <code>postgresql</code> the option is ignored and <code>dotnet new</code> says so.</td>
+          </tr>
+          <tr>
+          <td><code>--sign-in</code></td>
+          <td>off</td>
+          <td>People sign in (1.101.0). Adds an Identity module (accounts, roles and the token service, in an <code>Identity</code> database of its own), makes the API host its own token issuer, requires a signed-in caller on every endpoint of the business module and a signed-in visitor on every page, and seeds a first administrator at startup from a configured email and a password delivered as a secret, only while no administrator exists. A user belongs to exactly one tenant. The local stack generates the signing key and the administrator&#39;s password as AppHost parameters; the deploy recipe generates an RS256 key pair once and reads the password from an environment secret. The scope is register, sign in, refresh and sign out: no user administration, no password reset by email, no external providers. <code>build/add-module.ps1</code> and <code>mmca-page --sign-in</code> keep later modules and pages signed in. SQL Server with the AppHost only: with another <code>--database</code> or with <code>--no-aspire</code> the option is ignored and <code>dotnet new</code> says so.</td>
+          </tr>
+          <tr>
+          <td><code>--no-tenancy</code></td>
+          <td>off</td>
+          <td>An app without multi-tenancy (1.101.0): every caller the endpoints admit shares one set of rows. The aggregates carry no <code>ITenantEntity</code> and no <code>TenantId</code>, the API host leaves <code>AddMultiTenancy</code> out, the UI host forwards no tenant header, no tenancy test is generated, and with <code>--sign-in</code> an email is unique across the whole app. The deploy recipe takes its custom domains as a plain list of host names. No module migration ships, Identity&#39;s included, so the generated README gives the command for each. <code>mmca-module</code> and <code>mmca-page</code> take the same option, and <code>build/add-module.ps1</code> passes it by itself. Composes with every <code>--database</code>, with <code>--no-aspire</code> and with <code>--sign-in</code>.</td>
+          </tr>
+          <tr>
+          <td><code>--broker</code></td>
+          <td>off</td>
+          <td>Integration events travel over a message broker (1.101.0). The AppHost starts RabbitMQ at every start (or the Azure Service Bus emulator, when the environment variable the AppHost names reads <code>servicebus</code>) and attaches it to the API host; the API host registers the Azure Service Bus transport and declares the events it consumes in <code>Hosting/BrokerConsumers.cs</code>, with a fitness test that fails when a handled event has no consumer; and the deploy recipe adds an Azure Service Bus namespace on the Standard tier with key authentication disabled, the app identity&#39;s role granted by <code>infra/bootstrap.ps1</code>. A broker turns the outbox on, so an event commits with its row and is retried until delivered. A host started without the AppHost or the recipe (the tests, a bare <code>dotnet run</code>) stays on the in-process bus. <code>build/add-module.ps1</code> declares a later module&#39;s events too. SQL Server with the AppHost only: elsewhere it is ignored with a note.</td>
+          </tr>
+          <tr>
+          <td><code>--notifications</code></td>
+          <td>off</td>
+          <td>A signed-in person gets on-screen messages pushed from the API as things happen (1.101.0). The API host serves the framework&#39;s SignalR hub (<code>AddPushNotifications</code>, <code>MapNotificationHub</code>, <code>PushNotifications:Enabled</code> on) and the UI host renders <code>NotificationListener</code> for a signed-in visitor only, turning each message into a toast; under the AppHost the UI host reaches the API at the concrete endpoint the AppHost injects (<code>Hosting/ApiAddress.cs</code>), because the hub client cannot connect to a service-discovery name. With a status and an owner on the sample module it ships a worked example, a domain event handler that tells the user who raised a row when its status changes; without either, the generated <code>AGENTS.md</code> says how to send one through <code>IPushNotificationSender</code>. Delivery is in-process SignalR, so the deploy recipe pins the API app to one replica (<code>apiMaxReplicas</code>); a second replica needs a Redis backplane, which the recipe does not add. There is no inbox page and no bell. Implies <code>--sign-in</code>, because the hub admits only a signed-in person. SQL Server with the AppHost only: elsewhere it is ignored with a note, and no sign-in arrives through it.</td>
           </tr>
           </tbody></table></div>
           <pre class="doc-pre" tabindex="0" data-lang="PowerShell"><code class="language-powershell hljs">dotnet new mmca<span class="hljs-literal">-app</span> <span class="hljs-literal">-n</span> Contoso.Notes <span class="hljs-literal">--module</span> Notes <span class="hljs-literal">--aggregate</span> Note <span class="hljs-literal">--database</span> sqlite <span class="hljs-literal">--no-aspire</span></code></pre>
@@ -562,6 +602,16 @@ dotnet new mmca<span class="hljs-literal">-module</span> <span class="hljs-liter
           <td>off</td>
           <td>generate the module with no Spanish error resources, for an English-only solution</td>
           </tr>
+          <tr>
+          <td><code>--sign-in</code></td>
+          <td>off</td>
+          <td>generate the module for a solution that signs people in: its controller requires a signed-in caller (1.101.0)</td>
+          </tr>
+          <tr>
+          <td><code>--no-tenancy</code></td>
+          <td>off</td>
+          <td>generate the module for a solution without multi-tenancy: its entities carry no tenant (1.101.0)</td>
+          </tr>
           </tbody></table></div>
           <p>The seven shape options behave exactly as they do for <code>mmca-app</code>, and they are per module: a solution
           can hold a flat, status-less catalog module beside one whose aggregate owns a growing child
@@ -698,6 +748,11 @@ dotnet new mmca<span class="hljs-literal">-module</span> <span class="hljs-liter
           <td></td>
           <td>print the <code>dotnet ef migrations add</code> command instead of running it</td>
           </tr>
+          <tr>
+          <td><code>-Resume</code></td>
+          <td></td>
+          <td>finish a run that died part-way: keep the module as it is on disk and run every step after generation again</td>
+          </tr>
           </tbody></table></div>
           <p>Run it with <code>-?</code> for the full help, and run it <strong>from the solution root</strong>: it refuses to run anywhere
           else, and everything else it discovers there at run time (the solution file, which is also the app&#39;s
@@ -706,7 +761,7 @@ dotnet new mmca<span class="hljs-literal">-module</span> <span class="hljs-liter
           baked in, which is why it ships <code>copyOnly</code>,
           verbatim, with no token replacement at all: the flag names it passes through have to survive whatever
           <code>--title</code> / <code>--event-verb</code> / <code>--child</code> values your solution was generated with.</p>
-          <p>Four properties worth knowing before you run it:</p>
+          <p>Five properties worth knowing before you run it:</p>
           <ul>
           <li><strong>The engine is detected, so <code>-Database</code> is the exception rather than the rule.</strong> The script reads
           it off the API host&#39;s own <code>appsettings.json</code>, from the key spelling inside the top-level
@@ -726,8 +781,13 @@ dotnet new mmca<span class="hljs-literal">-module</span> <span class="hljs-liter
           anchored text insertions, never a parse-and-reserialize round trip, so <code>git diff</code> after the run
           shows the added lines and nothing else. If the scaffold&#39;s shape has moved (or you reworked a file
           by hand), the script writes nothing and hands you the exact edit to make instead.</li>
-          <li><strong>A rerun is safe.</strong> Each step detects its own work and skips it with a note, so a run that died at
-          step 7 can be fixed and rerun from the top.</li>
+          <li><strong>A rerun is safe.</strong> Every step after generation detects its own work and skips it with a note.
+          Generating over a module that already exists is refused, so a run that died part-way is finished
+          with <code>-Resume</code>, which keeps the module as it is on disk and runs the remaining steps again.</li>
+          <li><strong>It follows the solution&#39;s options with no parameter of its own.</strong> In a solution generated with
+          <code>--sign-in</code> it passes <code>--sign-in</code> to <code>mmca-module</code>, in one generated with <code>--no-tenancy</code> it passes
+          <code>--no-tenancy</code>, and in one generated with <code>--broker</code> it adds the new module&#39;s handled integration
+          event to <code>Hosting/BrokerConsumers.cs</code>.</li>
           </ul>
           <p><code>-SkipMigration</code> is worth passing when the module is about to be reshaped: the migration would
           describe the scaffolded entities, and you would delete and regenerate it anyway. The script also
@@ -859,6 +919,16 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           <td><code>--no-spanish</code></td>
           <td>off</td>
           <td>write no Spanish resource file, for an English-only solution</td>
+          </tr>
+          <tr>
+          <td><code>--sign-in</code></td>
+          <td>off</td>
+          <td>generate the page for a solution that signs people in: it requires a signed-in visitor, and the list and edit pages name that person as the requester (1.101.0)</td>
+          </tr>
+          <tr>
+          <td><code>--no-tenancy</code></td>
+          <td>off</td>
+          <td>accepted so the same flags generate every template of one solution; a page carries no tenancy of its own (1.101.0)</td>
           </tr>
           </tbody></table></div>
           <div class="table-wrap"><table>
