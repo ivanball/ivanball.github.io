@@ -282,7 +282,9 @@
           Revised 2026-12-08: the Decision now also names the existing ambient <code>System.Transactions</code> case in which the context opens no fix-up transaction of its own, and anchors are refreshed after <code>ApplicationDbContext</code> was split into partial files by concern.
           Revised 2026-12-18: the origin-signing interceptor (<a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>) runs between the domain-event interceptor and the trail, absent registration is a no-op only while <code>AuditTrail:Enabled</code> is off (<code>AuditTrail:Enabled=true</code> without <code>AddAuditTrail</code> fails startup), Store&#39;s viewer also serves <code>ProductVariant</code> and <code>InventoryItem</code>, and anchors are refreshed.
           Revised 2026-12-19 (v1.347.0): the reader, the endpoint and the UI service take an order choice (<code>AuditHistoryOrder</code>), newest first by default and oldest first on request; see the Revision of that date below.
-          Revised 2026-12-20 (v1.348.0): the reader and the explicit-event writer use the database that holds the entity (the configured <code>Default</code> is the fallback), and <code>RetentionDays</code> accepts <code>0</code>, which turns the purge off; see the Revision of that date below.</p>
+          Revised 2026-12-20 (v1.348.0): the reader and the explicit-event writer use the database that holds the entity (the configured <code>Default</code> is the fallback), and <code>RetentionDays</code> accepts <code>0</code>, which turns the purge off; see the Revision of that date below.
+          Revised 2026-12-23 (MMCA.Common v1.352.0): the retention job also deletes view-as grants past their own
+          retention; see Revision (2026-12-23).</p>
           <h2 id="context">Context</h2>
           <p>The framework already answers &quot;who touched this row last&quot;. Every <code>AuditableBaseEntity</code> carries
           <code>CreatedOn/By</code> and <code>LastModifiedOn/By</code>, stamped by <code>AuditSaveChangesInterceptor</code> on the way into
@@ -443,7 +445,7 @@
           <p><code>AuditTrailCleanupJob</code> ships as the first <code>IScheduledJob</code> (ADR-074), purging rows older than
           <code>RetentionDays</code>. The framework dogfoods its own scheduler rather than shipping a second periodic
           mechanism. There is no fallback: the job runs only when the host also calls <code>AddScheduledJobs</code> and sets
-          <code>Scheduler:Enabled</code>, and without that the trail still records but nothing is purged, <code>RetentionDays</code> is
+          <code>Scheduler:Enabled</code>, and without that the trail still records but nothing is purged (view-as grants included, see Revision 2026-12-23), <code>RetentionDays</code> is
           inert and pruning is the operator&#39;s job
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:102-106</code>).
           A host can also switch the purge off on purpose: with <code>RetentionDays</code> set to <code>0</code> the job returns before
@@ -1093,6 +1095,13 @@
           back say which database was used; it also pins the fallback to <code>Default</code> when the entity&#39;s own database
           maps no trail table. <code>AuditTrailRetentionOffTests.cs</code> in the same folder seeds rows up to ten years old
           and finds them all after a run with <code>RetentionDays</code> <code>0</code>, and pins <code>-1</code> and <code>3651</code> as refused.</p>
+          <h2 id="revision-2026-12-23">Revision (2026-12-23)</h2>
+          <p><code>AuditTrailCleanupJob</code> now also calls <code>ViewAsGrantRetention</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/ViewAsGrantRetention.cs</code>), which deletes view-as
+          grants older than <code>ViewAs:RetentionDays</code> (ADR-137). It runs first and follows that setting only:
+          <code>AuditTrail:Enabled</code> false and <code>AuditTrail:RetentionDays</code> 0 are choices about the change history and do not
+          stop it. On a host that does not hold the grant table the store answers without a query. The gate stays
+          the one this record describes: <code>AddAuditTrail</code>, <code>AddScheduledJobs</code> and <code>Scheduler:Enabled</code>.</p>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the same-transaction write this copies wholesale, including the
           retry-discard and the <code>Add</code>-only mutation rule),
@@ -1140,6 +1149,7 @@
             <li><a href="#revision-2026-12-18-a-fifth-interceptor-the-startup-tripwire-two-more-types-in-stores-viewer-and-current-anchors">Revision (2026-12-18): a fifth interceptor, the startup tripwire, two more types in Store&#39;s viewer, and current anchors</a></li>
             <li><a href="#revision-2026-12-19-the-history-can-be-read-oldest-first">Revision (2026-12-19): the history can be read oldest first</a></li>
             <li><a href="#revision-2026-12-20-the-trail-is-read-and-written-where-the-entity-lives-and-retention-can-be-switched-off">Revision (2026-12-20): the trail is read and written where the entity lives, and retention can be switched off</a></li>
+            <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

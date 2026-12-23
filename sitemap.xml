@@ -132,7 +132,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/017-request-idempotency.html</loc>
-    <lastmod>2026-12-07</lastmod>
+    <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -147,7 +147,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/020-permission-based-authorization.html</loc>
-    <lastmod>2026-12-08</lastmod>
+    <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -177,7 +177,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/026-caching-strategy.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -227,7 +227,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/036-external-oauth-login.html</loc>
-    <lastmod>2026-12-19</lastmod>
+    <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -282,7 +282,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/047-soft-deleted-user-session-revocation.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -302,7 +302,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/051-client-auth-token-lifecycle.html</loc>
-    <lastmod>2026-12-22</lastmod>
+    <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -422,7 +422,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/075-audit-trail.html</loc>
-    <lastmod>2026-12-21</lastmod>
+    <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -532,7 +532,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/097-multi-device-refresh-sessions.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -732,7 +732,7 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/adr/137-read-only-view-as-support-access.html</loc>
-    <lastmod>2026-12-22</lastmod>
+    <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -1062,12 +1062,12 @@
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/adc-NavigationFlow.html</loc>
-    <lastmod>2026-11-13</lastmod>
+    <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://ivanball.github.io/docs/guides/adc-specifications.html</loc>
-    <lastmod>2026-12-06</lastmod>
+    <lastmod>2026-12-23</lastmod>
     <priority>0.6</priority>
   </url>
   <url>

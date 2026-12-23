@@ -302,7 +302,9 @@
           identity outage does (a known limitation in Trade-offs); anchors refreshed through MMCA.Common
           v1.346.0. Revised 2026-12-22 (MMCA.Common v1.350.0): that limitation is removed. <code>/auth/session/token</code> answers
           503 for a refresh the identity endpoint could not decide, so a transient failure ends no session on any
-          head; see Revision (2026-12-22).</p>
+          head; see Revision (2026-12-22).
+          Revised 2026-12-23 (MMCA.Common v1.352.0): a renewed token that carries other claims about the user updates the
+          authentication state; see Revision (2026-12-23).</p>
           <h2 id="context">Context</h2>
           <p>ADR-022 and ADR-050 describe the two server halves of authentication: the Blazor host&#39;s
           HttpOnly session cookie that survives SSR prerender (ADR-022), and the Identity service&#39;s single
@@ -434,7 +436,7 @@
           circuit&#39;s own <code>ServerTokenStorageService</code>, so one instance never answers for several users
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/CircuitRoutedTokenStorage.cs:6-21</code>,
           <code>CircuitRoutedTokenStorage.cs:53-56</code>, <code>ServerTokenStorageService.cs:42-46</code>); its <code>SessionEnded</code>
-          is always its own scope&#39;s (<code>CircuitRoutedTokenStorage.cs:25-29</code>). The circuit still
+          (and, since v1.352.0, <code>UserClaimsChanged</code>) is always its own scope&#39;s (<code>CircuitRoutedTokenStorage.cs:25-29</code>). The circuit still
           has an <code>HttpContext</code>: the request that opened the hub connection, whose cookie is stale by
           construction (<code>ServerTokenStorageService.cs:29-41</code>). So the cookie answers a hub-connection request
           only until this instance has stored, cleared or hydrated a token, and then only while that cookie
@@ -716,6 +718,18 @@
           places; each head&#39;s registration set must stay consistent or a head silently loses auth, and the
           MAUI head&#39;s storage registration is a pair rather than a single line.</li>
           </ul>
+          <h2 id="revision-2026-12-23">Revision (2026-12-23)</h2>
+          <p>Before this release the auth-state provider heard about a sign-in, a sign-out and an ended session, but not
+          about a renewal. A role changed by an administrator reached the API with the next token while the menu and
+          the page gates kept the old role until the app was restarted.</p>
+          <p><code>ISessionAwareTokenStorage</code> gains <code>UserClaimsChanged</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/ISessionAwareTokenStorage.cs</code>). All three storage services compare
+          the claims of the renewed token with those of the token on show (<code>JwtTokenInfo.UserClaimsDiffer</code>), ignoring
+          what every renewal changes (<code>exp</code>, <code>iat</code>, <code>nbf</code>, <code>jti</code>, <code>sid</code>), and raise it once when they differ.
+          <code>JwtAuthenticationStateProvider</code> then reports the new state from the event&#39;s own token. It is not an
+          identity transition: the account is the same, so no participant runs and the list pages keep their state.
+          The event has default accessors that ignore the subscription, so a storage written before it still compiles.
+          On MAUI the event is process-wide, like <code>SessionEnded</code> and for the same reason.</p>
           <h2 id="related">Related</h2>
           <p>ADR-022 (the Blazor host&#39;s HttpOnly session cookie and the <code>/auth/session/*</code> endpoints the browser
           refresher proxies through), ADR-050 (the single rotating refresh token with reuse detection that the
@@ -1279,6 +1293,7 @@
             <li><a href="#decision">Decision</a></li>
             <li><a href="#rationale">Rationale</a></li>
             <li><a href="#trade-offs">Trade-offs</a></li>
+            <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
             <li><a href="#related">Related</a></li>
             <li><a href="#revision-2026-08-07">Revision (2026-08-07)</a></li>
             <li><a href="#revision-2026-08-14">Revision (2026-08-14)</a></li>

@@ -342,7 +342,10 @@
           Revised 2026-12-18: Store Sales is the third output-cache adopter (one five-minute policy on the Redis
           store), a login lockout is also recorded in <code>ICounterStore</code> so one reached during a cache outage still
           applies on the replica that counted it, the <code>ICacheService</code> member list is complete, and anchors are
-          refreshed.</p>
+          refreshed.
+          Revised 2026-12-23 (MMCA.Common v1.352.0): the shared cache store, the invalidation tokens and the distributed lock
+          join the counter store&#39;s outage circuit, but only while the Redis client is disconnected, and every
+          framework Redis connection gives up on a command after two seconds; see Revision (2026-12-23).</p>
           <h2 id="context">Context</h2>
           <p>The framework needs caching in two distinct places. Inside the application pipeline, query results
           are memoized and invalidated on mutation (the Caching decorators of ADR-014, keyed by
@@ -703,6 +706,32 @@
           <code>:68</code>), and the distributed-lock keyspace follows it. Two applications sharing one Redis no longer
           collide, at the cost of a cold cache on the deploy that adopts it.</li>
           </ol>
+          <h2 id="revision-2026-12-23">Revision (2026-12-23)</h2>
+          <p>An outage test on ADC found that with Redis stopped each request waited out several client timeouts in
+          a row, longer than the deadline of the internal call it was serving, so pages failed that could have been
+          answered from the database.</p>
+          <ol>
+          <li><strong>Two seconds, not five.</strong> <code>RedisTimeoutDefaults</code>
+          (<code>MMCA.Common/Source/Build/Redis/RedisTimeoutDefaults.cs</code>) sets the synchronous timeout of every
+          connection the framework opens, and the asynchronous one follows it. A timeout named in the connection
+          string, or set by a configurator, wins.</li>
+          <li><strong>One circuit per connection for everything that degrades.</strong> <code>RedisOutageGuard</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Redis/RedisOutageGuard.cs</code>) sends the cache&#39;s, the invalidation
+          tokens&#39; and the lock&#39;s commands through the circuit <code>RedisCounterStore</code> already used. The two-level
+          cache reaches Redis through <code>OutageAwareDistributedCache</code>, a keyed <code>IDistributedCache</code>; the host&#39;s own
+          unkeyed registration is untouched.</li>
+          <li><strong>A command is held back only while the circuit is open and the client reports no connection.</strong> The open
+          circuit alone is a suspicion left by one slow command. A deleted-user, lockout or ended-view marker that
+          is not read counts as absent, and an invalidation token that is not read lets an entry another replica
+          dropped be served, so a suspicion may not skip a read. A counter has a local answer, so the counter store
+          and the rate limiter still use the open circuit alone.</li>
+          <li><strong>What a held-back command answers.</strong> A read is a miss, as a failing read already was. A write, a
+          removal and a lock attempt fail with the exception an unreachable server raises.</li>
+          <li><strong>Only an outage opens the circuit.</strong> A lost connection or a timeout does. An error reply (a server at
+          its memory limit), an entry over the read limit and a caller that gave up do not.</li>
+          </ol>
+          <p>The trade-off: a network path that hangs while the client still reports a connection costs each command
+          two seconds until the client notices. That was accepted over skipping a security marker.</p>
           <h2 id="related">Related</h2>
           <p>ADR-014 (the Caching decorators and <code>IQueryCacheable</code> / <code>ICacheInvalidating</code> markers that consume this
           substrate), ADR-019 (output caching as the anonymous-traffic lever, and <code>LoginProtectionService</code> is
@@ -1718,6 +1747,7 @@
             <li><a href="#rationale">Rationale</a></li>
             <li><a href="#trade-offs">Trade-offs</a></li>
             <li><a href="#revision-2026-09-07">Revision (2026-09-07)</a></li>
+            <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
             <li><a href="#related">Related</a></li>
             <li><a href="#revision-2026-07-24">Revision (2026-07-24)</a></li>
             <li><a href="#revision-2026-07-25">Revision (2026-07-25)</a></li>

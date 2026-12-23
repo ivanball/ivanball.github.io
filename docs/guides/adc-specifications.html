@@ -1207,7 +1207,7 @@
           </tr>
           <tr>
           <td>AcceptedTermsVersion / TermsAcceptedOn</td>
-          <td>The Terms of Service version last accepted (max 32 characters) and when; kept on erasure as consent evidence</td>
+          <td>The Terms of Use version last accepted (max 32 characters) and when; kept on erasure as consent evidence</td>
           </tr>
           <tr>
           <td>FullName</td>
@@ -1428,7 +1428,7 @@
           </tr>
           <tr>
           <td>BR-45</td>
-          <td>New users default to the <code>Attendee</code> role (external sign-in accounts included). A role is changed by database seeding or by an organizer through user administration (<code>Admin/Users</code>, gated on <code>users:manage</code>, which only <code>Organizer</code> holds); a role change revokes the account&#39;s live refresh sessions (BR-264).</td>
+          <td>New users default to the <code>Attendee</code> role (external sign-in accounts included). A role is changed by database seeding or by an organizer through user administration (<code>Admin/Users</code>, gated on <code>users:manage</code>, which only <code>Organizer</code> holds); a role change leaves the account signed in and takes effect at its next token refresh, in the open app too (BR-264).</td>
           </tr>
           <tr>
           <td>BR-48</td>
@@ -1808,7 +1808,7 @@
           </tr>
           <tr>
           <td>BR-264</td>
-          <td><strong>An organizer can lock an account and change its role</strong> (ADR-116). User administration (<code>Admin/Users</code>, permission <code>users:manage</code>, which only <code>Organizer</code> holds) locks and unlocks an account through <code>POST /Admin/Users/{userId}/lock</code> and <code>/unlock</code>, which set or clear <code>User.LockedOn</code>; a locked account keeps every row it owns and can be unlocked, unlike erasure (BR-56). A locked account is refused at password login (only after the password is proven) and at token refresh with HTTP 401 <code>Auth.AccountLocked</code>; at external sign-in the OAuth completion instead redirects back to the login page carrying <code>error=Auth.AccountLocked</code>. A role change (<code>PUT /Admin/Users/{userId}/roles</code>) must name exactly one of <code>Attendee</code>, <code>Organizer</code> or <code>ContentEditor</code>, because an ADC account holds exactly one role (otherwise 400 <code>User.Role.ExactlyOne</code>). Both locking and a real role change revoke the account&#39;s live refresh sessions, so the change takes effect within one access-token lifetime (BR-12). Both operations are idempotent: a repeated lock keeps the original <code>LockedOn</code> instant, and re-applying the current role writes nothing. A locked account is also left out of organizer broadcasts (no inbox row, no native push) until it is unlocked.</td>
+          <td><strong>An organizer can lock an account and change its role</strong> (ADR-116). User administration (<code>Admin/Users</code>, permission <code>users:manage</code>, which only <code>Organizer</code> holds) locks and unlocks an account through <code>POST /Admin/Users/{userId}/lock</code> and <code>/unlock</code>, which set or clear <code>User.LockedOn</code>; a locked account keeps every row it owns and can be unlocked, unlike erasure (BR-56). A locked account is refused at password login (only after the password is proven) and at token refresh with HTTP 401 <code>Auth.AccountLocked</code>; at external sign-in the OAuth completion instead redirects back to the login page carrying <code>error=Auth.AccountLocked</code>. A role change (<code>PUT /Admin/Users/{userId}/roles</code>) must name exactly one of <code>Attendee</code>, <code>Organizer</code> or <code>ContentEditor</code>, because an ADC account holds exactly one role (otherwise 400 <code>User.Role.ExactlyOne</code>). Locking revokes the account&#39;s live refresh sessions. A role change leaves the account signed in and is picked up by its next token refresh, by the menu and pages of an open app too. Either takes effect within one access-token lifetime (BR-12). Both operations are idempotent: a repeated lock keeps the original <code>LockedOn</code> instant, and re-applying the current role writes nothing. A locked account is also left out of organizer broadcasts (no inbox row, no native push) until it is unlocked.</td>
           </tr>
           <tr>
           <td>BR-265</td>
