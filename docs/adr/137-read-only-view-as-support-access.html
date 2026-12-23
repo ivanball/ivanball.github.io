@@ -271,7 +271,9 @@
           onto deferred work, the grant-ended marker as a cross-service key, and the short-lived mint as a
           member every <code>ITokenService</code> must implement. Revised 2026-12-22: point 3 no longer says the framework
           has no audit-event API (<code>IAuditTrailWriter</code> exists; a grant does not use it), and the audit-trail
-          retention anchor is refreshed against v1.349.0.</p>
+          retention anchor is refreshed against v1.349.0.
+          Revised 2026-12-23 (MMCA.Common v1.352.0): old grants are also deleted by the scheduled change-history cleanup,
+          because a sweep that rides on the next grant never runs when nobody starts one.</p>
           <h2 id="context">Context</h2>
           <p>A support or operations user who is asked &quot;why does my screen look like this&quot; cannot see what one
           user sees without that user&#39;s password, and MMCA had no staff access path at all. Writing one raises
@@ -330,7 +332,8 @@
           Rows are kept <code>ViewAs:RetentionDays</code> (default 90, <code>[Range(1, 3650)]</code>, <code>ViewAsSettings.cs:55-56</code>),
           matching the audit trail&#39;s default
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSettings.cs:50</code>),
-          and swept on each new grant rather than by a hosted service (<code>ViewAsService.cs:101</code>).</li>
+          and swept on each new grant (<code>ViewAsService.cs:101</code>) and, since v1.352.0, by the scheduled change-history
+          cleanup (Revision 2026-12-23).</li>
           <li><strong>The token: no <code>sid</code>, no <code>mfa</code>, at most 15 minutes.</strong> <code>ViewAsService</code> mints through the raw
           <code>ITokenService</code>, not the session-stamping wrapper the sign-in workflow uses, so the token carries
           no <code>sid</code> and no <code>mfa</code> claim and opens no refresh session (<code>ViewAsService.cs:18-22</code>). It carries the
@@ -602,7 +605,7 @@
           refresh-session revocation, so the blanking commits in the erasure&#39;s one save
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:89</code>,
           <code>:165-178</code>). The ids, reason and times stay on the row.</li>
-          <li><strong>Retention is unchanged.</strong> Rows still age out after <code>ViewAs:RetentionDays</code> (default 90,
+          <li><strong>Retention is unchanged.</strong> (Superseded in part by the Revision of 2026-12-23.) Rows still age out after <code>ViewAs:RetentionDays</code> (default 90,
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsSettings.cs:55-56</code>), swept on each
           new grant (<code>ViewAsService.cs:99</code>), so the log never shows an older grant and the snapshot lives only
           as long as its row.</li>
@@ -820,6 +823,13 @@
           point 3 hold at v1.349.0: <code>ViewAsGrant.cs:12-15</code>, <code>:32-51</code>, <code>:59</code>, <code>:66</code>; <code>ViewAsService.cs:101</code>,
           <code>:102</code>, <code>:109-115</code>; <code>ViewAsSettings.cs:55-56</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-23">Revision (2026-12-23)</h2>
+          <p>Point 3 tied the sweep to each new grant, on the ground that grants are rare. That rarity is what broke it:
+          after the last grant nothing deleted the rows, so a record promised for 90 days stayed for good.
+          <code>AuditTrailCleanupJob</code> now deletes grants past <code>ViewAs:RetentionDays</code> on its own schedule, with the change
+          history on or off (ADR-075, Revision 2026-12-23). The sweep on each grant stays, and is all the pruning a
+          host without <code>AddAuditTrail</code>, <code>AddScheduledJobs</code> and <code>Scheduler:Enabled</code> gets. The token, the per-request
+          check and the user-visible record are unchanged.</p>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the decorator pipeline the view-as decorator now heads),
           <a href="020-permission-based-authorization.html">ADR-020</a> (the <code>users:view-as</code> permission),
@@ -854,6 +864,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-22">Revision (2026-12-22)</a></li>
+            <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

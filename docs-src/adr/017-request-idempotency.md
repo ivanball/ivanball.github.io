@@ -32,6 +32,8 @@ Revised 2026-12-06: the shared `[Idempotent]` inventory adds the machine-client 
 sign-in-link and webhook-subscription disable and enable POSTs, the shared `[NonIdempotent]`
 inventory adds the machine-client, machine-token, passkey, sign-in-link redeem, two-factor and
 webhook-subscription secret POSTs, and anchors are refreshed; see Revision (2026-12-06).
+Revised 2026-12-23 (MMCA.Common v1.352.0): while Redis is disconnected a lock attempt fails at once instead
+of after the client timeout, and the filter fails open as before; see Revision (2026-12-23).
 
 ## Context
 Write endpoints (POST / PUT / PATCH) are exposed to **client retries and double-submits**: a flaky
@@ -469,6 +471,13 @@ incomplete, and their anchors are stale. Those sections are left as written.
    `.../Controllers/Legal/LegalAcceptanceControllerBase.cs:93-94` and the `NotificationsController`
    POST at `.../Controllers/Notifications/NotificationsController.cs:43-44`. The passthrough tests
    remain at `IdempotencyFilterPassthroughTests.cs:46`, `:68` and `:85`.
+
+## Revision (2026-12-23)
+The decision is unchanged: a lock or cache outage removes the guard, not the endpoint. What changes is how
+long that takes. The lock now shares the connection's outage circuit (ADR-026, Revision 2026-12-23), so
+after the first fault a lock attempt over a lost connection fails at once with the exception an
+unreachable server raises, and the filter proceeds unguarded without waiting. While the client is
+connected every attempt is sent, so one slow command does not remove the guard.
 
 ## Related
 ADR-003 (handler idempotency for outbox/event consumers, a distinct concern), ADR-013 (Result is the

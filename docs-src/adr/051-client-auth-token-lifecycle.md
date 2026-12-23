@@ -45,6 +45,8 @@ identity outage does (a known limitation in Trade-offs); anchors refreshed throu
 v1.346.0. Revised 2026-12-22 (MMCA.Common v1.350.0): that limitation is removed. `/auth/session/token` answers
 503 for a refresh the identity endpoint could not decide, so a transient failure ends no session on any
 head; see Revision (2026-12-22).
+Revised 2026-12-23 (MMCA.Common v1.352.0): a renewed token that carries other claims about the user updates the
+authentication state; see Revision (2026-12-23).
 
 ## Context
 ADR-022 and ADR-050 describe the two server halves of authentication: the Blazor host's
@@ -179,7 +181,7 @@ match its safe-storage story; the UI code above them never branches on render mo
   circuit's own `ServerTokenStorageService`, so one instance never answers for several users
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Services/CircuitRoutedTokenStorage.cs:6-21`,
   `CircuitRoutedTokenStorage.cs:53-56`, `ServerTokenStorageService.cs:42-46`); its `SessionEnded`
-  is always its own scope's (`CircuitRoutedTokenStorage.cs:25-29`). The circuit still
+  (and, since v1.352.0, `UserClaimsChanged`) is always its own scope's (`CircuitRoutedTokenStorage.cs:25-29`). The circuit still
   has an `HttpContext`: the request that opened the hub connection, whose cookie is stale by
   construction (`ServerTokenStorageService.cs:29-41`). So the cookie answers a hub-connection request
   only until this instance has stored, cleared or hydrated a token, and then only while that cookie
@@ -456,6 +458,20 @@ match its safe-storage story; the UI code above them never branches on render mo
   refreshers plus the proxy's handoff refresher, and two cookie-syncs, mean the same login/refresh/logout invariant is expressed in several
   places; each head's registration set must stay consistent or a head silently loses auth, and the
   MAUI head's storage registration is a pair rather than a single line.
+
+## Revision (2026-12-23)
+Before this release the auth-state provider heard about a sign-in, a sign-out and an ended session, but not
+about a renewal. A role changed by an administrator reached the API with the next token while the menu and
+the page gates kept the old role until the app was restarted.
+
+`ISessionAwareTokenStorage` gains `UserClaimsChanged`
+(`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/Tokens/ISessionAwareTokenStorage.cs`). All three storage services compare
+the claims of the renewed token with those of the token on show (`JwtTokenInfo.UserClaimsDiffer`), ignoring
+what every renewal changes (`exp`, `iat`, `nbf`, `jti`, `sid`), and raise it once when they differ.
+`JwtAuthenticationStateProvider` then reports the new state from the event's own token. It is not an
+identity transition: the account is the same, so no participant runs and the list pages keep their state.
+The event has default accessors that ignore the subscription, so a storage written before it still compiles.
+On MAUI the event is process-wide, like `SessionEnded` and for the same reason.
 
 ## Related
 ADR-022 (the Blazor host's HttpOnly session cookie and the `/auth/session/*` endpoints the browser

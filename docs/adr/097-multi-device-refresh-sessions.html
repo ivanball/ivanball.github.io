@@ -315,7 +315,9 @@
           passkey, the protected <code>IssueTokensAsync</code>) issues through one helper, and anchors are refreshed
           after the v1.340.0 partial-file split.
           Revised 2026-12-18: <code>IAuthUser</code> carries a service-account flag beside the password material, and
-          anchors are refreshed.</p>
+          anchors are refreshed.
+          Revised 2026-12-23 (MMCA.Common v1.352.0): signing one device out ends its sign-in, not only the row named, so
+          a device that renewed since the list was drawn is signed out too; see Revision (2026-12-23).</p>
           <h2 id="context">Context</h2>
           <p>ADR-050 stores a user&#39;s refresh token as a single nullable <code>RefreshToken</code> string plus its
           <code>RefreshTokenExpiry</code> on the app&#39;s <code>User</code> aggregate. That model settles rotation and reuse detection
@@ -367,8 +369,8 @@
           constants on the entity: <code>Rotated</code>, <code>SignedOut</code>, <code>ReuseDetected</code>, <code>SessionCapExceeded</code> and
           <code>AccountDeleted</code> (<code>:69-81</code>), the last written only by account erasure.</li>
           <li><strong>The rotation write is a claim the store arbitrates, not a mutation.</strong>
-          <code>IRefreshSessionStore.TryRotateAsync</code> is the one write in the contract that is not a revoke on a
-          tracked instance: two requests presenting the same live token both read an un-revoked row, so a
+          <code>IRefreshSessionStore.TryRotateAsync</code> is a write that is not a revoke on a tracked instance (since
+          v1.352.0 <code>RevokeSignInAsync</code> is the second, see Revision 2026-12-23): two requests presenting the same live token both read an un-revoked row, so a
           check-then-act rotation would mint two successors from one token and the presented row could never
           fire reuse detection again (<code>.../Application/Auth/IRefreshSessionStore.cs:14-15</code>, the return value
           argued at <code>:173-180</code>). The shipped EF store claims the row with a conditional
@@ -658,7 +660,8 @@
           newest first, <code>:273-274</code>).</p>
           </li>
           <li><p><strong>Revoking a session you do not own is indistinguishable from revoking one that does not exist,
-          and revoking one already revoked says so without writing.</strong> <code>RevokeSessionByIdAsync</code>
+          and revoking one whose sign-in already ended says so without writing.</strong> (Revised 2026-12-23: a row that was
+          only rotated away still names its sign-in, which is then ended.) <code>RevokeSessionByIdAsync</code>
           (<code>AuthenticationServiceBase.Sessions.cs:156-160</code>) delegates to <code>IAuthSessionIssuer.RevokeSessionAsync</code>
           (<code>AuthSessionIssuer.cs:318-346</code>), which resolves through the user-scoped
           <code>IRefreshSessionStore.FindByIdAsync</code> (<code>.../Application/Auth/IRefreshSessionStore.cs:142</code>), whose
@@ -1407,6 +1410,26 @@
           <code>:1193</code>, 1.298.0 at <code>:1143</code> and 1.331.0 at <code>:352</code>), and cite ADR-050&#39;s trade-off by name. Dated
           revisions and the 2026-11-07 amendment above keep their anchors as written.</li>
           </ol>
+          <h2 id="revision-2026-12-23">Revision (2026-12-23)</h2>
+          <p><strong>The defect.</strong> The device list and the <code>sid</code> claim name a row, and every renewal replaces that row. A
+          device that renewed after the list was drawn, or while the sign-out ran, lived on in the successor, and the
+          request that named the old row answered <code>Auth.SessionAlreadyRevoked</code>. The user read &quot;already signed out&quot; and
+          the device stayed signed in.</p>
+          <ol>
+          <li><strong>A sign-out ends the sign-in.</strong> <code>RevokeSessionAsync</code>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.Revocation.cs</code>) still resolves the row
+          through the user-scoped lookup, then calls the new <code>IRefreshSessionStore.RevokeSignInAsync</code>, which revokes
+          every un-revoked row of the same user with the same <code>SignInId</code>. A row whose reason is <code>Rotated</code> is no
+          longer &quot;already signed out&quot;; any other reason still is.</li>
+          <li><strong>The database arbitrates it.</strong> The EF store issues one conditional UPDATE and repeats it while a live
+          row of the sign-in remains
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.Revocation.cs</code>), because a
+          rotation that commits while the UPDATE waits leaves a successor the statement did not see. The user is in
+          the predicate, and a null <code>SignInId</code> is never compared, so rows from before the column stand alone.</li>
+          <li><strong>No default body.</strong> Like <code>TryRotateAsync</code>, the member has none: a read followed by a save loses exactly
+          the race it exists for. A store of your own must implement it (<code>MMCA.Common/UPGRADING.md</code>).</li>
+          </ol>
+          <p><code>POST auth/revoke/current</code> takes the same path. Another account&#39;s session id still answers as an unknown one.</p>
           <h2 id="related">Related</h2>
           <p><a href="050-jwt-refresh-token-rotation.html">ADR-050</a> (the single-column model this record replaces, and the
           source of the rotation and reuse-detection policy it keeps),
@@ -1467,6 +1490,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -40,6 +40,9 @@ token is created, a native (custom-scheme) completion that sent none is refused 
 effect since v1.347.0), both redirects echo the client's opaque `state`, the
 client's flow binding refuses every completion on a host without device-local storage, and a password
 account refused by the link guard has no link-from-profile path.
+Revised 2026-12-23 (MMCA.Common v1.352.0): a built-in provider without credentials answers 404 instead of
+failing with a 500; see Revision (2026-12-23).
+
 ## Context
 The framework's Identity story so far is entirely first-party: a user registers with an email and
 password, the credentials are hashed (ADR-032), and Identity mints its own RS256 JWT pair. Every auth
@@ -487,7 +490,8 @@ a new claim shape per provider. MMCA.Common v1.281.0 (`MMCA.Common/CHANGELOG.md:
     to `preferred_username`, which Entra does not verify, would hand the app an unverified address as
     if it were an email.
 - **Generic routes.** `OAuthControllerBase` gains `GET auth/oauth/{provider}`, which challenges a
-  configured OIDC scheme and answers 404 for an unknown name; the literal `google`, `github` and
+  configured OIDC scheme and answers 404 for an unknown name (since v1.352.0 the built-in routes
+  answer 404 too when their provider is not configured); the literal `google`, `github` and
   `apple` routes keep precedence (`OAuthControllerBase.cs:109-155`). MAUI already builds
   `/auth/oauth/{provider}`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:71`),
@@ -732,6 +736,14 @@ account links a provider) no longer describe current source.
    - ADC's `AuthenticationService.cs`: `TryLinkProviderToExistingAccount` `:498-502`, the one-provider
      guard `:510` (code `:513`, message `:514`), `!emailVerified` `:523` (code `:526`),
      `HasLocalPassword` `:538` (code `:541`).
+
+## Revision (2026-12-23)
+The `google`, `github` and `apple` routes exist on every host, but their schemes are registered only
+when credentials are configured. Challenging an absent scheme threw, so `GET auth/oauth/google` answered
+500 on a host without Google sign-in. The challenge is now a `RegisteredSchemeChallengeResult`
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/RegisteredSchemeChallengeResult.cs`), which looks the scheme up when
+it executes and answers 404 when it is not registered, the answer an unknown name on the generic route
+already got. The action signatures did not change.
 
 ## Related
 ADR-004 (the RS256/JWKS token this flow exchanges the external identity *for*, and validates

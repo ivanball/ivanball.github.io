@@ -14,6 +14,8 @@ onto deferred work, the grant-ended marker as a cross-service key, and the short
 member every `ITokenService` must implement. Revised 2026-12-22: point 3 no longer says the framework
 has no audit-event API (`IAuditTrailWriter` exists; a grant does not use it), and the audit-trail
 retention anchor is refreshed against v1.349.0.
+Revised 2026-12-23 (MMCA.Common v1.352.0): old grants are also deleted by the scheduled change-history cleanup,
+because a sweep that rides on the next grant never runs when nobody starts one.
 
 ## Context
 A support or operations user who is asked "why does my screen look like this" cannot see what one
@@ -73,7 +75,8 @@ their sign-in history; off by default.**
    Rows are kept `ViewAs:RetentionDays` (default 90, `[Range(1, 3650)]`, `ViewAsSettings.cs:55-56`),
    matching the audit trail's default
    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSettings.cs:50`),
-   and swept on each new grant rather than by a hosted service (`ViewAsService.cs:101`).
+   and swept on each new grant (`ViewAsService.cs:101`) and, since v1.352.0, by the scheduled change-history
+   cleanup (Revision 2026-12-23).
 4. **The token: no `sid`, no `mfa`, at most 15 minutes.** `ViewAsService` mints through the raw
    `ITokenService`, not the session-stamping wrapper the sign-in workflow uses, so the token carries
    no `sid` and no `mfa` claim and opens no refresh session (`ViewAsService.cs:18-22`). It carries the
@@ -340,7 +343,7 @@ one place that answers who viewed whom, why, when and how it ended.
   refresh-session revocation, so the blanking commits in the erasure's one save
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/DeleteUser/DeleteUserHandlerBase.cs:89`,
   `:165-178`). The ids, reason and times stay on the row.
-- **Retention is unchanged.** Rows still age out after `ViewAs:RetentionDays` (default 90,
+- **Retention is unchanged.** (Superseded in part by the Revision of 2026-12-23.) Rows still age out after `ViewAs:RetentionDays` (default 90,
   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsSettings.cs:55-56`), swept on each
   new grant (`ViewAsService.cs:99`), so the log never shows an older grant and the snapshot lives only
   as long as its row.
@@ -563,6 +566,14 @@ the one record of a view-as access. One statement was false, and one anchor move
    `AuditTrailSettings.cs:50` (it moved when v1.348.0 let `0` turn the purge off). The other anchors in
    point 3 hold at v1.349.0: `ViewAsGrant.cs:12-15`, `:32-51`, `:59`, `:66`; `ViewAsService.cs:101`,
    `:102`, `:109-115`; `ViewAsSettings.cs:55-56`.
+
+## Revision (2026-12-23)
+Point 3 tied the sweep to each new grant, on the ground that grants are rare. That rarity is what broke it:
+after the last grant nothing deleted the rows, so a record promised for 90 days stayed for good.
+`AuditTrailCleanupJob` now deletes grants past `ViewAs:RetentionDays` on its own schedule, with the change
+history on or off (ADR-075, Revision 2026-12-23). The sweep on each grant stays, and is all the pruning a
+host without `AddAuditTrail`, `AddScheduledJobs` and `Scheduler:Enabled` gets. The token, the per-request
+check and the user-visible record are unchanged.
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the decorator pipeline the view-as decorator now heads),

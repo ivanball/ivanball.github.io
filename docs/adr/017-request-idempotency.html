@@ -289,7 +289,9 @@
           Revised 2026-12-06: the shared <code>[Idempotent]</code> inventory adds the machine-client promote and revoke,
           sign-in-link and webhook-subscription disable and enable POSTs, the shared <code>[NonIdempotent]</code>
           inventory adds the machine-client, machine-token, passkey, sign-in-link redeem, two-factor and
-          webhook-subscription secret POSTs, and anchors are refreshed; see Revision (2026-12-06).</p>
+          webhook-subscription secret POSTs, and anchors are refreshed; see Revision (2026-12-06).
+          Revised 2026-12-23 (MMCA.Common v1.352.0): while Redis is disconnected a lock attempt fails at once instead
+          of after the client timeout, and the filter fails open as before; see Revision (2026-12-23).</p>
           <h2 id="context">Context</h2>
           <p>Write endpoints (POST / PUT / PATCH) are exposed to <strong>client retries and double-submits</strong>: a flaky
           network, an impatient user double-clicking, or a resilience pipeline re-issuing a request can cause the
@@ -721,6 +723,12 @@
           POST at <code>.../Controllers/Notifications/NotificationsController.cs:43-44</code>. The passthrough tests
           remain at <code>IdempotencyFilterPassthroughTests.cs:46</code>, <code>:68</code> and <code>:85</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-23">Revision (2026-12-23)</h2>
+          <p>The decision is unchanged: a lock or cache outage removes the guard, not the endpoint. What changes is how
+          long that takes. The lock now shares the connection&#39;s outage circuit (ADR-026, Revision 2026-12-23), so
+          after the first fault a lock attempt over a lost connection fails at once with the exception an
+          unreachable server raises, and the filter proceeds unguarded without waiting. While the client is
+          connected every attempt is sent, so one slow command does not remove the guard.</p>
           <h2 id="related">Related</h2>
           <p>ADR-003 (handler idempotency for outbox/event consumers, a distinct concern), ADR-013 (Result is the
           response the filter caches/replays), ADR-014 (the filter keeps the handler thin), ADR-009 (the resilience
@@ -756,6 +764,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-03">Revision (2026-12-03)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
+            <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

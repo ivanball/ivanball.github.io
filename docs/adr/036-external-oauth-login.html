@@ -297,7 +297,9 @@
           token is created, a native (custom-scheme) completion that sent none is refused with <code>code_challenge_required</code> (in
           effect since v1.347.0), both redirects echo the client&#39;s opaque <code>state</code>, the
           client&#39;s flow binding refuses every completion on a host without device-local storage, and a password
-          account refused by the link guard has no link-from-profile path.</p>
+          account refused by the link guard has no link-from-profile path.
+          Revised 2026-12-23 (MMCA.Common v1.352.0): a built-in provider without credentials answers 404 instead of
+          failing with a 500; see Revision (2026-12-23).</p>
           <h2 id="context">Context</h2>
           <p>The framework&#39;s Identity story so far is entirely first-party: a user registers with an email and
           password, the credentials are hashed (ADR-032), and Identity mints its own RS256 JWT pair. Every auth
@@ -748,7 +750,8 @@
           </ul>
           </li>
           <li><strong>Generic routes.</strong> <code>OAuthControllerBase</code> gains <code>GET auth/oauth/{provider}</code>, which challenges a
-          configured OIDC scheme and answers 404 for an unknown name; the literal <code>google</code>, <code>github</code> and
+          configured OIDC scheme and answers 404 for an unknown name (since v1.352.0 the built-in routes
+          answer 404 too when their provider is not configured); the literal <code>google</code>, <code>github</code> and
           <code>apple</code> routes keep precedence (<code>OAuthControllerBase.cs:109-155</code>). MAUI already builds
           <code>/auth/oauth/{provider}</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Maui/Capabilities/Auth/MauiExternalAuthBroker.cs:71</code>),
@@ -1003,6 +1006,13 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-23">Revision (2026-12-23)</h2>
+          <p>The <code>google</code>, <code>github</code> and <code>apple</code> routes exist on every host, but their schemes are registered only
+          when credentials are configured. Challenging an absent scheme threw, so <code>GET auth/oauth/google</code> answered
+          500 on a host without Google sign-in. The challenge is now a <code>RegisteredSchemeChallengeResult</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/RegisteredSchemeChallengeResult.cs</code>), which looks the scheme up when
+          it executes and answers 404 when it is not registered, the answer an unknown name on the generic route
+          already got. The action signatures did not change.</p>
           <h2 id="related">Related</h2>
           <p>ADR-004 (the RS256/JWKS token this flow exchanges the external identity <em>for</em>, and validates
           everywhere after), ADR-022 (the browser cookies that carry the resulting session), ADR-029 (the
@@ -1036,6 +1046,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-19">Revision (2026-12-19)</a></li>
+            <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

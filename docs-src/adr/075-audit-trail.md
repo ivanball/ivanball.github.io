@@ -25,6 +25,9 @@ Revised 2026-12-08: the Decision now also names the existing ambient `System.Tra
 Revised 2026-12-18: the origin-signing interceptor ([ADR-150](150-authenticated-origin-on-background-hops.md)) runs between the domain-event interceptor and the trail, absent registration is a no-op only while `AuditTrail:Enabled` is off (`AuditTrail:Enabled=true` without `AddAuditTrail` fails startup), Store's viewer also serves `ProductVariant` and `InventoryItem`, and anchors are refreshed.
 Revised 2026-12-19 (v1.347.0): the reader, the endpoint and the UI service take an order choice (`AuditHistoryOrder`), newest first by default and oldest first on request; see the Revision of that date below.
 Revised 2026-12-20 (v1.348.0): the reader and the explicit-event writer use the database that holds the entity (the configured `Default` is the fallback), and `RetentionDays` accepts `0`, which turns the purge off; see the Revision of that date below.
+Revised 2026-12-23 (MMCA.Common v1.352.0): the retention job also deletes view-as grants past their own
+retention; see Revision (2026-12-23).
+
 ## Context
 The framework already answers "who touched this row last". Every `AuditableBaseEntity` carries
 `CreatedOn/By` and `LastModifiedOn/By`, stamped by `AuditSaveChangesInterceptor` on the way into
@@ -195,7 +198,7 @@ capture a no-op there too (`AuditTrailSaveChangesInterceptor.cs:223-226`).
 `AuditTrailCleanupJob` ships as the first `IScheduledJob` (ADR-074), purging rows older than
 `RetentionDays`. The framework dogfoods its own scheduler rather than shipping a second periodic
 mechanism. There is no fallback: the job runs only when the host also calls `AddScheduledJobs` and sets
-`Scheduler:Enabled`, and without that the trail still records but nothing is purged, `RetentionDays` is
+`Scheduler:Enabled`, and without that the trail still records but nothing is purged (view-as grants included, see Revision 2026-12-23), `RetentionDays` is
 inert and pruning is the operator's job
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Jobs.cs:102-106`).
 A host can also switch the purge off on purpose: with `RetentionDays` set to `0` the job returns before
@@ -844,6 +847,14 @@ holds two SQLite databases with different rows for the same entity type and key,
 back say which database was used; it also pins the fallback to `Default` when the entity's own database
 maps no trail table. `AuditTrailRetentionOffTests.cs` in the same folder seeds rows up to ten years old
 and finds them all after a run with `RetentionDays` `0`, and pins `-1` and `3651` as refused.
+
+## Revision (2026-12-23)
+`AuditTrailCleanupJob` now also calls `ViewAsGrantRetention`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/ViewAsGrantRetention.cs`), which deletes view-as
+grants older than `ViewAs:RetentionDays` (ADR-137). It runs first and follows that setting only:
+`AuditTrail:Enabled` false and `AuditTrail:RetentionDays` 0 are choices about the change history and do not
+stop it. On a host that does not hold the grant table the store answers without a query. The gate stays
+the one this record describes: `AddAuditTrail`, `AddScheduledJobs` and `Scheduler:Enabled`.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the same-transaction write this copies wholesale, including the

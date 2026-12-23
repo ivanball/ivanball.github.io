@@ -299,7 +299,9 @@
           declared) and a governed Blazor page that loses its capability gate (pages a subclass maps only;
           ADC pins its management pages with a local test), note that existing controller gates are pinned
           per controller while no generic rule flags a new one, and the Decision names ADC Engagement&#39;s
-          grant registration and Store&#39;s three-map token composition.</p>
+          grant registration and Store&#39;s three-map token composition.
+          Revised 2026-12-23 (MMCA.Common v1.352.0): a changed role also reaches the menu and the page gates of an open
+          app at its next token refresh (ADR-051, Revision 2026-12-23).</p>
           <h2 id="context">Context</h2>
           <p>The default answer in ASP.NET Core is pure role-based access control (RBAC): an endpoint declares
           <code>[Authorize(Policy = &quot;RequireOrganizer&quot;)]</code> against a named policy that calls <code>RequireRole(...)</code>, and a
@@ -445,7 +447,7 @@
           registered at <code>:45</code>; Store&#39;s Identity service composes its Identity, Catalog and Sales maps in
           <code>ApplyAll</code>, <code>MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Authorization/TokenPermissionGrants.cs:50-55</code>,
           registered at <code>:42</code>).
-          A permission change is visible after the next sign-in. A role change is visible at the next refresh:
+          A permission change is visible after the next sign-in. A role change is visible at the next refresh, in the open app too since v1.352.0 (ADR-051):
           <code>SetRolesAsync</code> saves the role and leaves the refresh sessions live, and the refresh path mints from the
           stored role
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:209-211</code>,
@@ -784,6 +786,9 @@
           <code>MMCA.Store.Identity.API/DependencyInjection.cs:66</code> and Store Sales
           <code>MMCA.Store.Sales.API/DependencyInjection.cs:50</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-23">Revision (2026-12-23)</h2>
+          <p>No authorization rule changed. The statement that a role change is visible at the next refresh was true for
+          the API only; the user interface kept the old role until a restart. It now holds for both.</p>
           <h2 id="related">Related</h2>
           <p>ADR-004 (the authenticated principal and claims this keys on, including the optional <code>permission</code>
           claim), ADR-008 (each extracted service authorizes independently, so the registry is wired per
@@ -813,6 +818,7 @@
             <li><a href="#revision-2026-12-05">Revision (2026-12-05)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
+            <li><a href="#revision-2026-12-23">Revision (2026-12-23)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>
