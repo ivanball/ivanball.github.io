@@ -42,6 +42,9 @@ declared) and a governed Blazor page that loses its capability gate (pages a sub
 ADC pins its management pages with a local test), note that existing controller gates are pinned
 per controller while no generic rule flags a new one, and the Decision names ADC Engagement's
 grant registration and Store's three-map token composition.
+Revised 2026-12-23 (MMCA.Common v1.352.0): a changed role also reaches the menu and the page gates of an open
+app at its next token refresh (ADR-051, Revision 2026-12-23).
+
 ## Context
 The default answer in ASP.NET Core is pure role-based access control (RBAC): an endpoint declares
 `[Authorize(Policy = "RequireOrganizer")]` against a named policy that calls `RequireRole(...)`, and a
@@ -191,7 +194,7 @@ grants in its own Shared project and registers them twice: in its own host, and 
 registered at `:45`; Store's Identity service composes its Identity, Catalog and Sales maps in
 `ApplyAll`, `MMCA.Store/Source/Services/MMCA.Store.Identity.Service/Authorization/TokenPermissionGrants.cs:50-55`,
 registered at `:42`).
-A permission change is visible after the next sign-in. A role change is visible at the next refresh:
+A permission change is visible after the next sign-in. A role change is visible at the next refresh, in the open app too since v1.352.0 (ADR-051):
 `SetRolesAsync` saves the role and leaves the refresh sessions live, and the refresh path mints from the
 stored role
 (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:209-211`,
@@ -531,6 +534,10 @@ as written.
    `MMCA.Store.Catalog.API/DependencyInjection.cs:43`, Store Identity
    `MMCA.Store.Identity.API/DependencyInjection.cs:66` and Store Sales
    `MMCA.Store.Sales.API/DependencyInjection.cs:50`.
+
+## Revision (2026-12-23)
+No authorization rule changed. The statement that a role change is visible at the next refresh was true for
+the API only; the user interface kept the old role until a restart. It now holds for both.
 
 ## Related
 ADR-004 (the authenticated principal and claims this keys on, including the optional `permission`

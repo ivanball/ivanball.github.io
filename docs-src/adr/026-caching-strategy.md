@@ -85,6 +85,9 @@ Revised 2026-12-18: Store Sales is the third output-cache adopter (one five-minu
 store), a login lockout is also recorded in `ICounterStore` so one reached during a cache outage still
 applies on the replica that counted it, the `ICacheService` member list is complete, and anchors are
 refreshed.
+Revised 2026-12-23 (MMCA.Common v1.352.0): the shared cache store, the invalidation tokens and the distributed lock
+join the counter store's outage circuit, but only while the Redis client is disconnected, and every
+framework Redis connection gives up on a command after two seconds; see Revision (2026-12-23).
 
 ## Context
 The framework needs caching in two distinct places. Inside the application pipeline, query results
@@ -445,6 +448,33 @@ Four changes from the 2026-09-07 security review. The tiers themselves are uncha
    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Caching/CacheKeyPrefix.cs:83`, rationale at
    `:68`), and the distributed-lock keyspace follows it. Two applications sharing one Redis no longer
    collide, at the cost of a cold cache on the deploy that adopts it.
+
+## Revision (2026-12-23)
+An outage test on ADC found that with Redis stopped each request waited out several client timeouts in
+a row, longer than the deadline of the internal call it was serving, so pages failed that could have been
+answered from the database.
+
+1. **Two seconds, not five.** `RedisTimeoutDefaults`
+   (`MMCA.Common/Source/Build/Redis/RedisTimeoutDefaults.cs`) sets the synchronous timeout of every
+   connection the framework opens, and the asynchronous one follows it. A timeout named in the connection
+   string, or set by a configurator, wins.
+2. **One circuit per connection for everything that degrades.** `RedisOutageGuard`
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Redis/RedisOutageGuard.cs`) sends the cache's, the invalidation
+   tokens' and the lock's commands through the circuit `RedisCounterStore` already used. The two-level
+   cache reaches Redis through `OutageAwareDistributedCache`, a keyed `IDistributedCache`; the host's own
+   unkeyed registration is untouched.
+3. **A command is held back only while the circuit is open and the client reports no connection.** The open
+   circuit alone is a suspicion left by one slow command. A deleted-user, lockout or ended-view marker that
+   is not read counts as absent, and an invalidation token that is not read lets an entry another replica
+   dropped be served, so a suspicion may not skip a read. A counter has a local answer, so the counter store
+   and the rate limiter still use the open circuit alone.
+4. **What a held-back command answers.** A read is a miss, as a failing read already was. A write, a
+   removal and a lock attempt fail with the exception an unreachable server raises.
+5. **Only an outage opens the circuit.** A lost connection or a timeout does. An error reply (a server at
+   its memory limit), an entry over the read limit and a caller that gave up do not.
+
+The trade-off: a network path that hangs while the client still reports a connection costs each command
+two seconds until the client notices. That was accepted over skipping a security marker.
 
 ## Related
 ADR-014 (the Caching decorators and `IQueryCacheable` / `ICacheInvalidating` markers that consume this

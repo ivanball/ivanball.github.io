@@ -60,6 +60,9 @@ passkey, the protected `IssueTokensAsync`) issues through one helper, and anchor
 after the v1.340.0 partial-file split.
 Revised 2026-12-18: `IAuthUser` carries a service-account flag beside the password material, and
 anchors are refreshed.
+Revised 2026-12-23 (MMCA.Common v1.352.0): signing one device out ends its sign-in, not only the row named, so
+a device that renewed since the list was drawn is signed out too; see Revision (2026-12-23).
+
 ## Context
 ADR-050 stores a user's refresh token as a single nullable `RefreshToken` string plus its
 `RefreshTokenExpiry` on the app's `User` aggregate. That model settles rotation and reuse detection
@@ -115,8 +118,8 @@ chained on rotation.
   constants on the entity: `Rotated`, `SignedOut`, `ReuseDetected`, `SessionCapExceeded` and
   `AccountDeleted` (`:69-81`), the last written only by account erasure.
 - **The rotation write is a claim the store arbitrates, not a mutation.**
-  `IRefreshSessionStore.TryRotateAsync` is the one write in the contract that is not a revoke on a
-  tracked instance: two requests presenting the same live token both read an un-revoked row, so a
+  `IRefreshSessionStore.TryRotateAsync` is a write that is not a revoke on a tracked instance (since
+  v1.352.0 `RevokeSignInAsync` is the second, see Revision 2026-12-23): two requests presenting the same live token both read an un-revoked row, so a
   check-then-act rotation would mint two successors from one token and the presented row could never
   fire reuse detection again (`.../Application/Auth/IRefreshSessionStore.cs:14-15`, the return value
   argued at `:173-180`). The shipped EF store claims the row with a conditional
@@ -403,7 +406,8 @@ chained on rotation.
   (`ListActiveAsync`, `AuthSessionIssuer.cs:261`, which filters to sessions live at `now` and orders
   newest first, `:273-274`).
 - **Revoking a session you do not own is indistinguishable from revoking one that does not exist,
-  and revoking one already revoked says so without writing.** `RevokeSessionByIdAsync`
+  and revoking one whose sign-in already ended says so without writing.** (Revised 2026-12-23: a row that was
+  only rotated away still names its sign-in, which is then ended.) `RevokeSessionByIdAsync`
   (`AuthenticationServiceBase.Sessions.cs:156-160`) delegates to `IAuthSessionIssuer.RevokeSessionAsync`
   (`AuthSessionIssuer.cs:318-346`), which resolves through the user-scoped
   `IRefreshSessionStore.FindByIdAsync` (`.../Application/Auth/IRefreshSessionStore.cs:142`), whose
@@ -1146,6 +1150,27 @@ in place:
    `MMCA.Common/CHANGELOG.md` by version, because every release shifts its lines (today 1.295.0 is at
    `:1193`, 1.298.0 at `:1143` and 1.331.0 at `:352`), and cite ADR-050's trade-off by name. Dated
    revisions and the 2026-11-07 amendment above keep their anchors as written.
+
+## Revision (2026-12-23)
+**The defect.** The device list and the `sid` claim name a row, and every renewal replaces that row. A
+device that renewed after the list was drawn, or while the sign-out ran, lived on in the successor, and the
+request that named the old row answered `Auth.SessionAlreadyRevoked`. The user read "already signed out" and
+the device stayed signed in.
+
+1. **A sign-out ends the sign-in.** `RevokeSessionAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.Revocation.cs`) still resolves the row
+   through the user-scoped lookup, then calls the new `IRefreshSessionStore.RevokeSignInAsync`, which revokes
+   every un-revoked row of the same user with the same `SignInId`. A row whose reason is `Rotated` is no
+   longer "already signed out"; any other reason still is.
+2. **The database arbitrates it.** The EF store issues one conditional UPDATE and repeats it while a live
+   row of the sign-in remains
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/EFRefreshSessionStore.Revocation.cs`), because a
+   rotation that commits while the UPDATE waits leaves a successor the statement did not see. The user is in
+   the predicate, and a null `SignInId` is never compared, so rows from before the column stand alone.
+3. **No default body.** Like `TryRotateAsync`, the member has none: a read followed by a save loses exactly
+   the race it exists for. A store of your own must implement it (`MMCA.Common/UPGRADING.md`).
+
+`POST auth/revoke/current` takes the same path. Another account's session id still answers as an unknown one.
 
 ## Related
 [ADR-050](050-jwt-refresh-token-rotation.md) (the single-column model this record replaces, and the
