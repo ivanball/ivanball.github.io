@@ -75,9 +75,9 @@ Nothing in the four repositories has all three properties. A content sweep of th
 `MassTransitStateMachine`, `SagaStateMachineInstance`, `ISaga` and `InMemorySagaRepository` returns
 **no match in any repo**, which is the verifiable form of "no orchestrated workflow exists".
 `PaymentReconciliationService` in MMCA.Store's Sales module is still the only reconciliation sweep
-(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:90`).
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:91`).
 `PeriodicBackgroundService` has seven production subclasses: that sweep
-(`PaymentReconciliationService.cs:97`) plus six MMCA.Common maintenance jobs
+(`PaymentReconciliationService.cs:98`) plus six MMCA.Common maintenance jobs
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/RefreshSessionCleanupService.cs:53`,
 `.../Persistence/Auth/PermissionGrantRefreshService.cs:33`,
 `.../Persistence/InternalCommands/Administration/InternalCommandCleanupService.cs:45`,

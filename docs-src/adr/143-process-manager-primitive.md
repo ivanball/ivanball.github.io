@@ -2,8 +2,8 @@
 
 ## Status
 Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0
-(`MMCA.Common/CHANGELOG.md:1300,1337`); it is opt-in, with no table, no
-migration and no configuration key (`MMCA.Common/UPGRADING.md:1092-1093`). MMCA.Store is its first
+(`MMCA.Common/CHANGELOG.md:1479,1516`); it is opt-in, with no table, no
+migration and no configuration key (`MMCA.Common/UPGRADING.md:1414-1415`). MMCA.Store is its first
 adopter. Revised 2026-11-23: Store's payment deadline and its unpaid-order expiry sweep now measure
 from `Order.PaymentWindowStartedOn` (falling back to the last transition only for older rows and
 for an order whose checkout could not start the window), so a
@@ -34,7 +34,7 @@ Re-arming leaves the older row in the queue, so the handler cannot trust the ins
 at: it must re-derive the due instant from what is stored
 (`.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:57-62`). A reconciliation sweep stays as the
 backstop for a deadline that was never written
-(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:55-64`).
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:56-65`).
 
 This record builds on four others. [ADR-054](054-saga-compensation-and-reconciliation.md) is the
 choreographed compensation and the reconciliation backstop this primitive gives a shape to, and its
@@ -176,7 +176,7 @@ its rows, two make the resolution ambiguous, and a plain `ICommandHandler` does 
 must find at least `MinimumTimeoutCommands` timeout commands, default 1, so a map that omits the
 declaring module fails instead of letting both rules pass without reading anything
 (`.../ProcessTimeoutConventionTestsBase.cs:13-15,28-34`). A repo subclasses the base only when it uses
-the primitive (`MMCA.Common/UPGRADING.md:1111-1114`).
+the primitive (`MMCA.Common/UPGRADING.md:1433-1436`).
 
 ## Rationale
 - **The aggregate already is the state.** ADR-054's rationale holds that `Order.Status` plus
@@ -204,7 +204,7 @@ the primitive (`MMCA.Common/UPGRADING.md:1111-1114`).
   (`.../ProcessDomainEventHandlerBase.cs:21-24`).
 - **Nothing new to deploy.** Timeouts ride the existing internal-command queue and steps ride
   existing domain-event dispatch, so the primitive adds no table, no package and no configuration
-  (`MMCA.Common/UPGRADING.md:1092-1093`).
+  (`MMCA.Common/UPGRADING.md:1414-1415`).
 
 ## Trade-offs
 - **A `NotYetDue` decision does not re-arm.** The handler completes the row without scheduling
@@ -218,19 +218,19 @@ the primitive (`MMCA.Common/UPGRADING.md:1111-1114`).
   moves the last-modified time and so pushes the due instant past every queued row. Store keeps its
   sweep as the backstop: its own list is a deadline that was never written, a dead-lettered row and
   an order older than the deadline mechanism
-  (`.../Payments/Reconciliation/PaymentReconciliationService.cs:60-62`). Its unpaid-order expiry
+  (`.../Payments/Reconciliation/PaymentReconciliationService.cs:61-63`). Its unpaid-order expiry
   class measures from the same instant the per-order deadline does, `Order.PaymentWindowStartedOn`,
   falling back to `LastModifiedOn ?? CreatedOn` only for an order with no window start (a row
   written before that column existed, or one whose checkout could not start the window)
-  (`.../Payments/Reconciliation/PaymentReconciliationService.cs:224-229,243`); its `PaymentInitiated`
+  (`.../Payments/Reconciliation/PaymentReconciliationService.cs:225-230,244`); its `PaymentInitiated`
   class, reconciled against Stripe, still measures from `LastModifiedOn ?? CreatedOn`
-  (`.../Payments/Reconciliation/PaymentReconciliationService.cs:166-170,190`). Both classes also take any
+  (`.../Payments/Reconciliation/PaymentReconciliationService.cs:167-171,191`). Both classes also take any
   order older than the `UnpaidOrderExpiry:MaxHoldMinutes` ceiling (default 240) measured from
   creation: an unpaid one is expired, and a `PaymentInitiated` one is checked against Stripe first,
   so it can be marked paid rather than cancelled
-  (`.../Payments/Reconciliation/PaymentReconciliationService.cs:67-72,164,190,243`). The same ceiling
+  (`.../Payments/Reconciliation/PaymentReconciliationService.cs:68-73,165,191,244`). The same ceiling
   makes checkout refuse any new payment session for such an order
-  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:18-20`;
+  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:19-21`;
   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UnpaidOrderExpirySettings.cs:49-50,53`).
   The two windows are separate settings, `PaymentReconciliation:StuckAgeMinutes` and
   `UnpaidOrderExpiry:Minutes`, both 30 by default, and `PaymentReconciliationSettingsValidator`
@@ -283,9 +283,9 @@ line
 (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommandHandler.cs:40-94`).
 `OrderCancelledSagaHandler` derives the step base, loads the order with its lines, and overrides
 `OnStepFailed` to return normally, so a failed restoration rolls back and the event stays handled
-(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Saga/OrderCancelledSagaHandler.cs:49-55,83-87`).
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Saga/OrderCancelledSagaHandler.cs:48-54,82-86`).
 The Sales Application DI calls `AddProcessManagers()`
-(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:53`), and Store's
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:60`), and Store's
 architecture suite subclasses the convention base with a floor of 1
 (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/ProcessTimeoutConventionTests.cs:14,18`).
 
@@ -307,7 +307,7 @@ and one sealed `ProcessTimeoutHandlerBase` subclass; drives event steps with
 `ProcessDomainEventHandlerBase` subclasses that save for themselves; calls `AddProcessManagers()` in
 the module's Application DI and re-arms the timeout from every step that moves the process; keeps a
 reconciliation sweep; and subclasses `ProcessTimeoutConventionTestsBase`, raising the floor to its
-known count (`MMCA.Common/UPGRADING.md:1096-1114`).
+known count (`MMCA.Common/UPGRADING.md:1418-1436`).
 
 ## Revision (2026-11-23)
 Re-verified against current source. The primitive itself (the base aggregate, the step and timeout

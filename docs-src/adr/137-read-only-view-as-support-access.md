@@ -42,47 +42,48 @@ only, enforced at the HTTP method and at the command; each grant is a row the vi
 their sign-in history; off by default.**
 
 1. **Permission and reason.** `POST {userId}/view-as` on `UsersAdminControllerBase`
-   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:160`)
-   requires `users:view-as` (`:161`; `AdministrationPermissions.ViewAsUsers`,
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:151`)
+   requires `users:view-as` (`:152`; `AdministrationPermissions.ViewAsUsers`,
    `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/AdministrationPermissions.cs:27`) on
-   top of the class-level `users:manage` (`UsersAdminControllerBase.cs:67`;
+   top of the class-level `users:manage` (`UsersAdminControllerBase.cs:58`;
    `AdministrationPermissions.cs:18`). The body is `StartViewAsRequest(Reason)`
    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Requests/AdministrationRequests.cs:34`), and a
    reason of 10 to 500 characters after trimming is required
    (`MMCA.Common/Source/Core/MMCA.Common.Domain/Auth/ViewAsGrant.cs:21`, `:24`, `:117-124`). The action
-   is `[NonIdempotent]` (`UsersAdminControllerBase.cs:162`): every call is a new grant row.
+   is `[NonIdempotent]` (`UsersAdminControllerBase.cs:153`): every call is a new grant row.
 2. **Refusals.** The caller's own account (`ViewAs.Self`, `ViewAsGrant.cs:109-115`); an account the
    consumer's resolver does not find (`ViewAs.TargetNotFound`) or reports soft-deleted
    (`ViewAs.TargetDeleted`); a machine client's service account (`ViewAs.TargetIsServiceAccount`,
    Forbidden, [ADR-140](140-machine-clients-oauth-client-credentials.md)); a locked account (`ViewAs.TargetLocked`,
-   refused unconditionally, `ViewAsService.cs:186-189`; the lock also writes the soft-deleted-user
+   refused unconditionally, `ViewAsService.cs:187-190`; the lock also writes the soft-deleted-user
    marker, which refuses the account's tokens only while it lives, max(access-token lifetime plus
    clock skew, 20 minutes), `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs:44`,
    `:54-57`); and an account whose
    role itself holds `users:view-as` (`ViewAs.TargetIsStaff`), so staff cannot view each other
-   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:165-195`). A host
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:166-196`). A host
    that enabled view-as but registered no `IViewAsSubjectResolver` refuses every grant
-   (`ViewAs.NotConfigured`, `:82-87`).
+   (`ViewAs.NotConfigured`, `:83-88`).
 3. **The `ViewAsGrant` row is the audit record.** The field audit trail
    ([ADR-075](075-audit-trail.md)) records entity changes on its own, and its explicit-event writer
    (`IAuditTrailWriter`) is never called for a grant, so the row
    (`Id`, `StaffUserId`, `TargetUserId`, `Reason`, `GrantedAt`, `ExpiresAt`, `EndedAt`;
    `ViewAsGrant.cs:32-51`; plus the `StaffDisplay` and `TargetDisplay` email snapshots, `:59`, `:66`,
    see the support access log revision) is it. It is written before the token is minted, so no token exists without
-   its row (`ViewAsService.cs:102`, `:109-115`). It is a flat bookkeeping record like `RefreshSession`,
+   its row (`ViewAsService.cs:103`, `:110-116`). It is a flat bookkeeping record like `RefreshSession`,
    with no soft-delete flag, so no query filter hides it from the per-request check
    (`ViewAsGrant.cs:12-15`).
-   Rows are kept `ViewAs:RetentionDays` (default 90, `[Range(1, 3650)]`, `ViewAsSettings.cs:55-56`),
+   Rows are kept `ViewAs:RetentionDays` (default 90, `[Range(1, 3650)]`, `ViewAsSettings.cs:60-61`),
    matching the audit trail's default
    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/AuditTrail/AuditTrailSettings.cs:50`),
-   and swept on each new grant (`ViewAsService.cs:101`) and, since v1.352.0, by the scheduled change-history
+   and swept on each new grant (`ViewAsService.cs:102`) and, since v1.352.0, by the scheduled change-history
    cleanup (Revision 2026-12-23).
-4. **The token: no `sid`, no `mfa`, at most 15 minutes.** `ViewAsService` mints through the raw
-   `ITokenService`, not the session-stamping wrapper the sign-in workflow uses, so the token carries
+4. **The token: no `sid`, no `mfa`, at most 15 minutes.** `ViewAsService` mints through
+   `ITokenService` directly, without the `AccessTokenContext` that gives a sign-in token its session
+   claims ([ADR-097](097-multi-device-refresh-sessions.md)), so the token carries
    no `sid` and no `mfa` claim and opens no refresh session (`ViewAsService.cs:18-22`). It carries the
    viewed account's standard claims plus `act_sub` (the staff user,
    `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:123`) and `vag` (the grant id,
-   `:129`) (`ViewAsService.cs:104-115`). Its lifetime is min(15 minutes, the configured access-token
+   `:129`) (`ViewAsService.cs:105-116`). Its lifetime is min(15 minutes, the configured access-token
    lifetime) (`:55-58`; `ViewAsGrant.MaxLifetime`, `ViewAsGrant.cs:30`, and the clamp at `:126-129`),
    minted by `ITokenService.GenerateShortLivedAccessToken`, which the framework's `TokenService`
    honors exactly
@@ -103,7 +104,7 @@ their sign-in history; off by default.**
      action marked `[ViewAsEndEndpoint]` (`:109-111`, `:244-245`) or to an endpoint marked
      `ViewAsReadOnlyEndpointAttribute` (`:117-119`, see the 2026-11-08 revision);
    - the grant must exist, name this staff user and this account, and be neither ended nor expired
-     (`ViewAsService.cs:132-144`; `ViewAsGrant.IsActiveAt`, `ViewAsGrant.cs:172`), else 401
+     (`ViewAsService.cs:133-145`; `ViewAsGrant.IsActiveAt`, `ViewAsGrant.cs:172`), else 401
      (`ViewAsGuardMiddleware.cs:81-85`). On a host with `ViewAs:HostsGrantStore` true the check is one
      uncached primary-key read per view-as request, because a cached "live" answer on one replica
      would outlive an End handled on another; on a service without the store it is the token's own
@@ -117,7 +118,7 @@ their sign-in history; off by default.**
    (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/ViewAsCommandDecorator.cs:28-33`),
    and heads the outermost-first command list, which `DecorateInExecutionOrder` applies innermost
    first, so it is decorated last and runs first
-   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:172-174`, `:407`). That covers a command
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:185-187`, `:407-413`). That covers a command
    sent from a GET handler or a hub method, and a refused command does no flag, permission, logging,
    validation or transaction work. Work deferred from a view-as request (an internal command, an outbox
    row, a broker message) stays read-only too: the captured origin carries `act_sub` and `vag` with
@@ -180,12 +181,12 @@ their sign-in history; off by default.**
     [ADR-097](097-multi-device-refresh-sessions.md).
 12. **Off by default.** `ViewAsSettings` binds the `ViewAs` section with `ValidateOnStart`
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:223-226`). While
-    `Enabled` is false the grant and end actions answer 404 (`UsersAdminControllerBase.cs:178-181`;
+    `Enabled` is false the grant and end actions answer 404 (`UsersAdminControllerBase.cs:169-172`;
     `AuthControllerBase.cs:421-424`), the `ViewAsGrants` table is in no model, the store answers as if
     no grant existed (`EFViewAsGrantStore.cs:21-23`, `:39`, `:56-59`), and the guard refuses every
     view-as token (point 6). The table is mapped only on a context where `Enabled` and
     `HostsGrantStore` hold and whose physical source is the one `ViewAs:DataSourceName` names (default
-    `Default`, `[Required]`, `ViewAsSettings.cs:62-63`). That gate is
+    `Default`, `[Required]`, `ViewAsSettings.cs:67-68`). That gate is
     `ViewAsGrantModelContributor.AppliesTo`, an `IModelContributor` the Infrastructure registration adds
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/ViewAsGrantModelBuilderExtensions.cs:73`,
     `:79-82`; `DependencyInjection.cs:229-230`); `ApplicationDbContext` only runs the registered
@@ -246,10 +247,10 @@ their sign-in history; off by default.**
   to the staff role that also holds `users:manage`, and place `ViewAsButton` on the admin user page
   (`MMCA.Common/UPGRADING.md:1373-1380`).
 - **Binary-breaking constructors.** `AuthSessionIssuer` and `UserSessionsAdministrationService` gain an
-  optional trailing `IViewAsGrantStore` (`AuthSessionIssuer.cs:60`;
+  optional trailing `IViewAsGrantStore` (`AuthSessionIssuer.cs:58`;
   `UserSessionsAdministrationService.cs:22`). Source that constructs them by hand still compiles, but
   the old constructors are removed from the public API, which lists only the new signatures
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/PublicAPI.Shipped.txt:29`, `:329`), so an assembly
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/PublicAPI.Shipped.txt:31`, `:346`), so an assembly
   compiled against them must be rebuilt.
 - **App-specific claims are not reproduced** in the view-as token (see Trade-offs).
 - **MAUI is excluded.** The overlay lives in the web proxy; MAUI heads do not offer view-as

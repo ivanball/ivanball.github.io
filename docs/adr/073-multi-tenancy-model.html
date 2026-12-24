@@ -465,7 +465,7 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:173</code>),
           so <code>dotnet ef</code> builds with the tenant interceptor for consumers with and without tenancy. The design-time
           pipeline is not the whole runtime one: the helper registers the audit, domain-event, tenant and
-          audit-trail interceptors (<code>:166-180</code>) but not the origin-signing one, which only stamps rows during a save
+          audit-trail interceptors (<code>:166-182</code>) but not the origin-signing one, which only stamps rows during a save
           and so does not affect the scaffolded model. The tenant interceptor&#39;s absence is survivable rather than
           fatal: <code>OnConfiguring</code> resolves it with <code>GetService</code> (<code>ApplicationDbContext.Model.cs:34</code>) and falls back to the two-interceptor chain (<code>:40</code>), so a
           directly-constructed test or design-time context that never registered it still builds.</p>
@@ -474,8 +474,8 @@
           <code>CurrentTenantId =&gt; TenantIdAccessor?.Invoke()</code> (<code>ApplicationDbContext.cs:128</code>, <code>:135</code>). The scoped
           context factory assigns <code>() =&gt; tenantContext.TenantId</code> when it creates a context, inside
           <code>AttachScopeAccessors</code>
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:147-163</code>,
-          the assignment at <code>:152</code>), and the value is read at query-compile time
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:123-139</code>,
+          the assignment at <code>:128</code>), and the value is read at query-compile time
           rather than captured at construction. Copying at creation would make correctness depend on the middleware
           having run before the first context in the scope existed, a hazard no test catches and a reordered
           pipeline reintroduces silently.</p>
@@ -484,17 +484,17 @@
           clones the resolver&#39;s <code>PhysicalDataSource</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/PhysicalDataSource.cs:21</code>)
           with the override connection string (and the override Cosmos database name, when one is set) and the
-          <strong>same <code>DataSourceKey</code></strong> (<code>ResolveTenantOverride</code>, <code>DbContextFactory.cs:171-196</code>, the clone at <code>:188-195</code>), so EF&#39;s model cache key is unchanged
+          <strong>same <code>DataSourceKey</code></strong> (<code>ResolveTenantOverride</code>, <code>DbContextFactory.cs:147-172</code>, the clone at <code>:164-171</code>), so EF&#39;s model cache key is unchanged
           and one model still serves every tenant. Creation goes through a new
           <code>IPhysicalDbContextFactory.Create(key, physical)</code> overload (<code>:38</code>) beside the original single member
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/IPhysicalDbContextFactory.cs:22</code>).
           That overload is deliberately <strong>not</strong> a default interface member: it is additive-breaking for any consumer
           with a custom implementation, and hiding that behind a default body would turn a compile error into a
           runtime routing surprise, so it goes in the CHANGELOG as breaking-for-implementors. The tenant is not part
-          of the per-scope context cache key (still keyed by <code>DataSourceKey</code> alone, <code>DbContextFactory.cs:103</code>,
-          <code>:110</code>); instead two guards run when a cached context is handed back (<code>:125</code>, <code>:129</code>).
-          <code>GuardRoutedTenantUnchanged</code> (<code>:204</code>) throws if the scope&#39;s tenant changes after an overridden context
-          exists, and <code>GuardSharedContextNotRoutable</code> (<code>:229</code>) throws if a context created against the shared
+          of the per-scope context cache key (still keyed by <code>DataSourceKey</code> alone, <code>DbContextFactory.cs:78</code>,
+          <code>:86</code>); instead two guards run when a cached context is handed back (<code>:101</code>, <code>:105</code>).
+          <code>GuardRoutedTenantUnchanged</code> (<code>:180</code>) throws if the scope&#39;s tenant changes after an overridden context
+          exists, and <code>GuardSharedContextNotRoutable</code> (<code>:205</code>) throws if a context created against the shared
           database before the tenant resolved is requested for a tenant that turns out to override that source.
           Both restate the one-scope-one-tenant invariant where it would otherwise break.</p>
           <h3 id="ignorequeryfilters-stops-meaning-ignore-everything"><code>ignoreQueryFilters</code> stops meaning &quot;ignore everything&quot;</h3>
@@ -503,7 +503,7 @@
           <code>private static readonly string[] SoftDeleteFilterOnly = [DbContexts.ApplicationDbContext.SoftDeleteFilterName]</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFReadRepository.cs:42</code>), and
           it is passed to <code>IgnoreQueryFilters</code> at all <strong>eight</strong> call sites (<code>:59</code>, <code>:88</code>, <code>:109</code>, <code>:204</code>, <code>:396</code>,
-          <code>:474</code>, <code>:488</code>, <code>:587</code>): one field rather than eight inline arrays, so the set of filters a
+          <code>:474</code>, <code>:488</code>, <code>:581</code>): one field rather than eight inline arrays, so the set of filters a
           soft-delete-inclusive read drops cannot diverge between two of them. The repository&#39;s <code>ignoreQueryFilters: true</code> parameter has always meant
           &quot;include soft-deleted rows&quot;, and naming the filter keeps that meaning exactly while making it impossible
           for a soft-delete-inclusive read to cross tenants.</p>
@@ -529,13 +529,13 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningSettings.cs:34</code>,
           <code>OriginSigner.cs:65</code>, <code>:106-109</code>), and a failed check is logged and the tenant still restored unless
           signing is enforcing (<code>:119-128</code>). A row whose origin is refused is dispatched with no tenant
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:299-305</code>), so on a shared
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:300-306</code>), so on a shared
           target it reads no tenant-owned rows, while a per-tenant target keeps the tenant its scope was opened
           with; when an origin is refused is owned by
           <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>. Routing does not depend on a tenant
           column, but the row does carry one: <code>OutboxMessage.TenantId</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:135</code>, assigned from the origin at
-          <code>:194</code>) is a nullable string mapped with a 64-character, non-Unicode limit
+          <code>:195</code>) is a nullable string mapped with a 64-character, non-Unicode limit
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:93</code>,
           inside the <code>OutboxMessage</code> mapping at <code>:64</code>, the length from <code>TenantIdMaxLength</code> at
           <code>ApplicationDbContext.cs:197</code>),
@@ -588,7 +588,7 @@
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>Reads are on discipline where writes are on an invariant.</strong> A consumer calling EF&#39;s own parameterless
-          <code>IgnoreQueryFilters()</code> on a raw <code>Table</code> surface drops the tenant filter along with soft-delete. Writes
+          <code>IgnoreQueryFilters()</code> on the raw <code>TableNoTracking</code> query drops the tenant filter along with soft-delete. Writes
           remain guarded by <code>TenantSaveChangesInterceptor</code>. <code>MMCA.Common/Source</code> carries <strong>no</strong> parameterless
           <code>IgnoreQueryFilters()</code> call site: <code>EFFeatureFlagOverrideStore.SetAsync</code> names the soft-delete filter
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/FeatureFlags/EFFeatureFlagOverrideStore.cs:70</code>),
@@ -615,7 +615,7 @@
           <code>PhysicalDbContextFactory.Create</code> (both overloads,
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/PhysicalDbContextFactory.cs:25</code>
           and <code>:28</code>) has no scope and therefore no tenant: only the scoped <code>DbContextFactory</code> assigns <code>TenantIdAccessor</code>
-          (<code>DbContextFactory.cs:152</code>), so a context obtained straight from the physical factory sees every tenant&#39;s rows.
+          (<code>DbContextFactory.cs:128</code>), so a context obtained straight from the physical factory sees every tenant&#39;s rows.
           (<strong>Superseded by the Revision (2026-11-30)</strong>: with no accessor such a context is neither tenanted nor
           an all-tenants scope, so it now reads no tenant-owned rows.)</li>
           <li><strong>Fail-closed means a misconfigured claim takes the whole surface down.</strong> A deployment whose identity

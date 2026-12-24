@@ -412,11 +412,13 @@ is how the admin cart page checks a cart out on a customer's behalf.
    f. Transitions the cart to `CheckedOut` status
 5. Apply the quoted shipping and tax to the order (`Order.ApplyCharges`), refuse the checkout when the
    bag changed between the quote and the order (`Order.Charges.BagChanged`, `OrderQuoteApplier.cs:28`),
-   and refuse a total below what the payment provider can charge (`CheckOutHandler.cs:188`)
+   and refuse a total below what the payment provider can charge (`OrderPlacement.cs:122`)
 6. In the same transaction: the order insert, the **atomic conditional inventory decrements**, the cart
-   transition, then the shipping label (only when the order has a shipping address; a label failure is
-   logged, never fatal) and the order's payment deadline (Section 3.17)
-7. Return the Order details
+   transition, then the scheduled retry of the shipping label (only when the order has a shipping
+   address) and the order's payment deadline (Section 3.17)
+7. After the commit, request the shipping label; a failure is logged, never fatal, and the scheduled
+   retry issues the label later (`OrderPlacement.cs:63-68`)
+8. Return the Order details
 
 **Business Rules Applied:**
 - Cart must contain at least one item
@@ -440,10 +442,11 @@ is how the admin cart page checks a cart out on a customer's behalf.
 fail-fast. The real oversell guard is `IInventoryAllocationService.DecrementAsync`, which issues one
 atomic conditional `UPDATE` per variant: a row that no longer has enough stock matches zero rows, the
 Result fails, and the whole transaction rolls back. Because that path uses `ExecuteUpdateAsync` it
-bypasses the save pipeline, so **no `InventoryAdjusted` domain event is raised on checkout**.
+bypasses the save pipeline, so **no inventory domain event is raised on checkout**.
 
 **Implemented in:**
 - `Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs`
+- `Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs`
 - `Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutPreflight.cs`
 - `Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/PlacedOrderFinalizer.cs`
 - `Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/CheckOutDomainService.cs`
@@ -862,9 +865,9 @@ or repairs the link between an account and a customer profile.
 | `GET /Admin/Users/paged` | `users:manage` | The user roster through the generic paged entity contract over `UserDTO`, page size capped at 100 (`AdminUsersController.cs:63`) |
 | `GET /Admin/Users/{userId}` | `users:manage` | One account |
 | `GET /Admin/Users/{userId}/sessions` | `users:manage` | The account's refresh sessions |
-| `POST /Admin/Users/{userId}/lock` | `users:manage` | `User.Deactivate()` (raises `UserDeactivated`), then revoke every live refresh session (`UserAdministrationService.cs:72`, `:82`) |
+| `POST /Admin/Users/{userId}/lock` | `users:manage` | `User.Deactivate()` (raises `UserDeactivated`), then revoke every live refresh session (`UserAdministrationService.cs:59`, `UserAdministrationServiceBase.cs:146`) |
 | `POST /Admin/Users/{userId}/unlock` | `users:manage` | `User.Reactivate()` (raises `UserReactivated`) |
-| `PUT /Admin/Users/{userId}/roles` | `users:manage` | Exactly one role (`User.Role.ExactlyOne` otherwise); `User.ChangeRole()` raises `UserRoleChanged`, then every live session is revoked. Assigning the role the account already holds is a no-op success (`UserAdministrationService.cs:103`, `:134`) |
+| `PUT /Admin/Users/{userId}/roles` | `users:manage` | Exactly one role (`User.Role.ExactlyOne` otherwise); `User.ChangeRole()` raises `UserRoleChanged`. The live sessions stay, and the next token refresh carries the new role. Assigning the role the account already holds is a no-op success (`UserAdministrationServiceBase.cs:174-236`) |
 | `GET /Admin/Roles`, `GET /Admin/Roles/catalog`, `GET /Admin/Roles/{role}` | `roles:manage` | The roles with their compiled and stored grants, and the catalog of every permission an endpoint checks |
 | `PUT /Admin/Roles/{role}/permissions` | `roles:manage` | Replaces the role's STORED grants only |
 | `PUT /Users/{userId}/customer-link` | `identity:users:manage` | Manual counterpart to the registration link: both records must carry the same address, neither may be linked already, and both must still exist |
@@ -978,8 +981,8 @@ exist.
 4. In one retriable transaction: inventory snapshot and fail-fast sufficiency check,
    `Order.CreateForGuest()` (guest name required, contact email validated, only the token's SHA-256
    hash kept), apply the charges, refuse an unchargeable total, insert, take the atomic inventory
-   decrements, save, then attach the shipping label and arm the payment deadline (Section 3.17)
-5. After the commit, email the "order received" message carrying the private link (the token in the
+   decrements, save, then schedule the shipping label's retry and arm the payment deadline (Section 3.17)
+5. After the commit, request the shipping label as the customer checkout does (Section 3.4), then email the "order received" message carrying the private link (the token in the
    URL fragment). It is sent inline rather than as an internal command, because a command row would put
    the plaintext token back at rest; a send failure is logged and does not fail the checkout
 6. Return the order and the token
@@ -1141,7 +1144,7 @@ members are only ever appended: `Shipped` is last in the enum even though it sit
 | Charges before payment | Shipping and tax can only be applied while the order is `PendingPayment` with no payment session (`Order.Charges.PaymentStarted`); neither charge can be negative | `Order.cs:485`, `OrderInvariants.cs` |
 | Total is the sum of its parts | `Total = Subtotal + ShippingCost + TaxAmount`, and a payment session whose subtotal, shipping and tax do not add up to the total is refused | `Order.cs:485`, `StripePaymentService.cs:153` |
 | Bag unchanged since the quote | Checkout refuses an order whose subtotal differs from the quote it was charged from (`Order.Charges.BagChanged`, 409) | `OrderQuoteApplier.cs:28` |
-| Chargeable total | A total below the payment provider's minimum (`Stripe:MinimumChargeAmount`, 0.50) is refused before anything is written (`Order.Total.BelowMinimumCharge`) | `CheckOutHandler.cs:188`, `StripeSettings.cs:55` |
+| Chargeable total | A total below the payment provider's minimum (`Stripe:MinimumChargeAmount`, 0.50) is refused before anything is written (`Order.Total.BelowMinimumCharge`) | `OrderPlacement.cs:122`, `StripeSettings.cs:85` |
 | Payment matches the order | An order is marked paid from provider data only when the session is paid and its amount and currency match the order total | `PaymentProof.cs:26` |
 | Shipping label needs an address | A label attaches once, and only to an order with a shipping address | `Order.cs:450` |
 | Non-empty order | Orders must contain at least one order line | `OrderInvariants.cs` |
@@ -1163,7 +1166,7 @@ members are only ever appended: `Shipped` is last in the enum even though it sit
 | Estimated delivery not before shipping | The estimated delivery date cannot fall before the day the parcel shipped (same-day is allowed) | `Shipment.cs` (`ShipmentInvariants`) |
 | Tracking URL only for `Other` | A caller-supplied absolute https tracking URL (max 500) is accepted only for carrier `Other`; every known carrier's link is computed from its template | `Shipment.cs` (`ShipmentInvariants`), `Carrier.cs` (`CarrierTrackingUrls`) |
 | Fulfilment published once | `Order.FulfilledPublishedOn` is stamped in the same unit of work that raises `OrderFulfilled`, so the startup backfill can never re-publish for an order | `Order.cs`, `OrderFulfilledBackfillService.cs` |
-| Inventory restoration | Cancelling an order restores all order line quantities to inventory, once, after the cancellation commits | `OrderCancelledSagaHandler.cs`, `InventoryRestorationDomainService.cs` |
+| Inventory restoration | Cancelling an order restores all order line quantities to inventory, once, after the cancellation commits | `OrderCancelledSagaHandler.cs`, `InventoryAllocationService.cs` |
 | Unpaid orders expire | An order still `PendingPayment` or `PaymentFailed` when its window (30 minutes) closes is cancelled and its stock returned | `ExpireUnpaidOrderInternalCommandHandler.cs:61`, `UnpaidOrderExpirySettings.cs:43` |
 | Fulfilment notice for accounts only | Delivery raises `OrderFulfilled` only for an order that belongs to a customer | `Order.cs:756` |
 | Price snapshot | Order lines capture the effective price, the list price it was struck from and the promotion label at checkout time, not the current catalog price | `CheckOutDomainService.cs`, `OrderLinePricing.cs` |
@@ -1187,9 +1190,9 @@ members are only ever appended: `Shipped` is last in the enum even though it sit
 | Unique email (User) | User emails must be unique | `UserConfiguration.cs` |
 | Unique email (Customer) | Customer emails must be unique | `CustomerConfiguration.cs` |
 | Valid role | User roles must be either "Admin" or "Customer" (case-insensitive, `User.Role.Invalid`) | `UserInvariants.cs`, `UserRole.cs` |
-| Exactly one role | An administrator role change names exactly one role (`User.Role.ExactlyOne`) | `UserAdministrationService.cs:103` |
+| Exactly one role | An administrator role change names exactly one role (`User.Role.ExactlyOne`) | `UserAdministrationService.cs:77` |
 | Deactivated accounts refused | Login and token refresh refuse an inactive account (`Auth.UserDeactivated`) | `AuthenticationService.cs:112` |
-| Credential and privilege changes end sessions | Locking an account, changing its role, changing the password and resetting it revoke every live refresh session | `UserAdministrationService.cs:82`, `:134`, `ResetPasswordHandlerBase.cs` |
+| Locks and credential changes end sessions | Locking an account, changing the password and resetting it revoke every live refresh session; a role change does not | `UserAdministrationServiceBase.cs:146`, `ResetPasswordHandlerBase.cs` |
 | Lock and unlock are state setters | Locking a locked account (`User.AlreadyDeactivated`) or unlocking an active one (`User.AlreadyActive`) is a 409 | `User.cs:229`, `:257` |
 | Email confirmation is recorded, not enforced | `RequireConfirmedEmail` is false, so an unconfirmed account signs in | `User.cs:60`, `EmailConfirmationSettings.cs:55` |
 | Registration never auto-links an existing profile | A Customer that already holds the registering address is left unlinked until an administrator links it | `UserRegisteredHandler.cs`, `LinkUserCustomerHandler.cs` |
@@ -1324,8 +1327,7 @@ was struck from and the active promotion's label
 | `OrderShipped` | Business event (carries carrier, tracking number, tracking link, ship date and estimated delivery date) | `Order.Ship`, and again on `Order.UpdateShipment` for every correction to the recorded shipment | `OrderShippedHandler` schedules the shipping email (`Sales.SendOrderShippedEmail`) with the carrier, tracking number and tracking link, re-sending on a correction |
 | `OrderDelivered` | Business event | `Order.MarkAsDelivered` | Fulfillment completed; raised alongside the `OrderFulfilled` integration event on a customer's order. `OrderDeliveredHandler` schedules the delivery email (`Sales.SendOrderDeliveredEmail`) |
 | `OrderCancelled` | Business event (carries the `OrderCancellationReason`: `Requested` or `PaymentExpired`) | `Order.MarkAsCancelled` | `OrderCancelledSagaHandler` restores the inventory taken at checkout; `OrderCancelledHandler` schedules the cancellation email (`Sales.SendOrderCancelledEmail`), worded by the reason |
-| `InventoryItemChanged` | Lifecycle: `Added`, `Deleted` (no `Updated` is raised) | `InventoryItem.Create`; `InventoryItem.Delete` (soft delete) | A variant becomes trackable, or stops being tracked |
-| `InventoryAdjusted` | Business event (carries the old and new available quantity) | `InventoryItem.SetInventory`, only when the quantity actually changes; `IncreaseInventory` and `DecreaseInventory` reach it through that method | Available quantity updated |
+| `InventoryItemChanged` | Lifecycle: `Added`, `Deleted` (no `Updated` is raised; a quantity change raises no event) | `InventoryItem.Create` and `InventoryItem.Restore` (`Added`); `InventoryItem.Delete` (soft delete) | A variant becomes trackable, or stops being tracked |
 
 ### Identity Events
 
@@ -1412,7 +1414,7 @@ The five order lifecycle emails (payment, shipping, payment failed, delivered, c
 
 **Purpose:** Issues the shipping label every order with a ship-to address gets at placement.
 
-**Integration Points:** `IShippingLabelProvider`. The registered implementation is `MockShippingLabelProvider`: it issues a label the moment the order is created, with an invented label number (`CASA-{order}-{random}`) and a 20-character tracking number that starts with `MOCK`, and makes no network call. A real carrier integration replaces the provider, not the `ShippingLabel` shape.
+**Integration Points:** `IShippingLabelProvider`. The registered implementation is `MockShippingLabelProvider`: it issues a label as soon as the checkout commits, with an invented label number (`CASA-{order}-{random}`) and a 20-character tracking number that starts with `MOCK`, and makes no network call. A real carrier integration replaces the provider, not the `ShippingLabel` shape.
 
 **Source:** `Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Shipping/MockShippingLabelProvider.cs`
 

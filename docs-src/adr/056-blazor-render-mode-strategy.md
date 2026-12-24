@@ -42,7 +42,10 @@ recorded as registering response compression, ADC's 5-second prerender bound is 
 session list's speaker and room lookups but not the public session catalog's speaker lookup,
 the list-page base's persisted snapshot and its 5000 ms fetch bound are recorded as unreached by the
 static prerender, where no list page loads rows, the "nothing enforces the root render mode" trade-off is
-narrowed to "no shared check", and citations were re-anchored to current source.
+narrowed to "no shared check", and citations were re-anchored to current source. Revised 2026-12-24
+(MMCA.Common v1.353.0): recorded `EditableDetailPageBase`, which ADC's nine admin detail pages now derive from
+and which reads on both passes, and that a list page's own `Dispose(bool)` runs when the renderer drops the
+page; see Revision (2026-12-24).
 
 ## Context
 Both web applications are Blazor Web Apps: a static server-rendered (SSR) prerender pass produces the
@@ -173,8 +176,8 @@ opts out of interactive routing and renders as static SSR.
   `PublicSpeakerList` renders no `ServerData` grid at all: it loads its cards through the base's
   `LoadMobileDataAsync`, and it skips that fetch during prerender explicitly, because the base's state
   write navigates, which throws there
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Speakers/PublicSpeakerList.razor.cs:163-168`,
-  `PublicSpeakerList.razor.cs:178-189`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Speakers/PublicSpeakerList.razor.cs:167-172`,
+  `PublicSpeakerList.razor.cs:182-193`).
 - **The persist callback declares `InteractiveAuto` explicitly.** The base passes
   `RenderMode.InteractiveAuto` as the second argument to `RegisterOnPersisting`
   (`DataGridListPageBase.cs:281`) because a page that inherits its mode from
@@ -195,11 +198,12 @@ opts out of interactive routing and renders as static SSR.
   room lookups under the same bound (`.../Pages/Sessions/SessionList.razor.cs:66-68`). The public session
   catalog's speaker lookup is deliberately outside it (`PublicSessionEventCatalog.cs:84-88`), and the
   detail-page prerender fetches below carry no prerender timeout.
-- **Most detail and dashboard pages skip the prerender fetch entirely.** A
+- **The dashboards and several detail pages skip the prerender fetch entirely.** (The admin detail pages on
+  `EditableDetailPageBase` do not: see the page-token bullet below.) A
   `RendererInfo.IsInteractive` check in `OnParametersSetAsync` / `OnInitializedAsync` (an early return,
   or in `SpeakerDashboard` a ternary that returns a completed task) appears across both apps, with four
   different stated reasons. Most of them avoid the doubled reads under `InteractiveAuto`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerDashboard.razor.cs:100`,
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Speakers/SpeakerDashboard.razor.cs:99`,
   `MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.UI/Pages/SessionLive/SessionLive.razor.cs:89`,
   `.../Pages/SessionLive/PresenterView.razor.cs:74`;
   `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Pages/ShoppingCarts/ShoppingCartDetail.razor.cs:60`).
@@ -244,10 +248,16 @@ opts out of interactive routing and renders as static SSR.
   `CancellablePageBase` exposes `PageToken`, cancelled when the page is disposed, so a navigation away or
   an `InteractiveAuto` render-mode transition cancels the in-flight work instead of completing into a
   component that is gone (`CancellablePageBase.cs:21-27`, `CancellablePageBase.cs:41-55`). `DetailPageBase`
-  and `CreatePageBase` derive from it (`DetailPageBase.cs:27`, `CreatePageBase.cs:21`); `CreatePageBase`
+  and `CreatePageBase` derive from it (`DetailPageBase.cs:37`, `CreatePageBase.cs:21`); `CreatePageBase`
   passes it to its save (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/CreatePageBase.cs:85`),
   and the detail base states as a convention, which nothing enforces, that a derived page passes it to
-  every awaited call outside its guarded load (`DetailPageBase.cs:16-20`).
+  every awaited call outside its guarded load (`DetailPageBase.cs:17-22`). `EditableDetailPageBase`, the
+  base for an admin page that edits one record inline, passes it to its own save, delete and re-read
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/EditableDetailPageBase.cs:200`, `:261`,
+  `:303`) and starts its load from `OnParametersSetAsync` with no `IsInteractive` guard (`:132-142`), so the
+  record is read on both passes. A `DataGridListPageBase` page derives from neither: the renderer calls only
+  its `DisposeAsync`, which runs the page's `Dispose(bool)` override first
+  (`DataGridListPageBase.Disposal.cs:6-15`).
   The page bases themselves are ADR-146 (`146-ui-page-bases-and-list-shell.md`).
 - **Three Store pages outside the grid family repeat the list-page pattern by hand.** `CatalogBrowse`
   persists its prerendered products, categories and filter tuple and rehydrates them when the interactive
@@ -332,7 +342,7 @@ opts out of interactive routing and renders as static SSR.
 - **Anti-double-fetch mechanisms, matched to page shapes.** A grid page loads no rows at prerender, so it
   shows its loading state and the interactive pass makes the only row read; the base's registered callback
   would carry rows only if a load ran there. Store's three hand-rolled pages do load at prerender and
-  persist what they loaded. Most detail and dashboard pages, public or authenticated, skip and render their
+  persist what they loaded. The dashboards and several detail pages skip and render their
   loading state, so the interactive pass makes the only read; for `OrderDetail` skipping is also forced,
   because no token can be read at prerender time. ADC's three public detail pages persist just their
   primary DTO through `[PersistentState]`, which needs no callback registration, so the prerender carries
@@ -665,6 +675,31 @@ prerender bound, what the list-page base does at prerender and the enforcement t
    (`Program.cs:32-33`, `:134-135`; `Tickets.razor:52-92`), and the cross-ADR quotes in ADR-022
    (`022-browser-session-cookie-auth.md:42-43`), ADR-028 (`028-dark-theme-mode.md:21-23`, `:48-53`,
    `:171`, `:199`) and ADR-051 (`051-client-auth-token-lifecycle.md:54-63`, `:76`).
+
+## Revision (2026-12-24)
+The render-mode decision is unchanged. Two page bases changed how a page ends or loads across the handover
+from prerender to the interactive runtime.
+
+1. **Admin detail pages share one script.** `EditableDetailPageBase<TRecord, TIdentifierType>`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/EditableDetailPageBase.cs:42`) loads the
+   record by route id, opens the editor, saves, reads the saved record back and deletes. ADC's nine admin
+   detail pages (activity, category, event, partner, question, room, session, speaker, sponsor) derive from
+   it; no Store page does. A page supplies its fields, service, localizer and
+   list route. Every call carries the page or load token, so a page dropped at the handover stops quietly.
+   The base takes no `IsInteractive` guard, so each of these pages reads its record at prerender and again
+   when interactive, as it did before. The statement that most detail pages skip the prerender fetch did
+   not hold for them, and is corrected in place.
+2. **A committed save is never reported as failed.** When the save succeeded but reading the record back
+   failed, `CommittedWriteReload`
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/CommittedWriteReload.cs:16`) marks the page
+   stale. The page leaves edit mode, says it saved, and reads the record again before the next edit, instead
+   of posting an old row version. It moved from ADC into the framework.
+3. **A list page's own cleanup runs.** `DataGridListPageBase` implements both disposal interfaces, and the
+   renderer calls only `DisposeAsync`, which used to skip `Dispose(bool)`. It now calls it, once
+   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Common/DataGridListPageBase.Disposal.cs:6-15`). A
+   list page that owns a disposable overrides `Dispose(bool)` and calls the base last, as ADC's
+   `PublicSpeakerList` does
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.UI/Pages/Public/Speakers/PublicSpeakerList.razor.cs:328-336`).
 
 ## Related
 ADR-022 (reads the HttpOnly session cookie during the SSR prerender pass this decision keeps enabled),

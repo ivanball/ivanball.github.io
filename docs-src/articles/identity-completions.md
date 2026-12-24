@@ -154,18 +154,18 @@ sign-in (`:77`, covered below).
 
 Three details make this cheap to adopt.
 
-**The claim is stamped without the app's hook participating.** `LoginAsync` arms a private field with
-the outcome (`AuthenticationServiceBase.Login.cs:147`) and clears it in a `finally` (`:153-156`); the
-token is minted through `CreateAccessTokenForSession`, which hands that field and the sign-in instant
-to the session issuer's `MintForSession`, and the issuer appends `mfa` (and `auth_time`) to whatever
-claim set the app's `CreateAccessToken` returned (`AuthenticationServiceBase.Sessions.cs:247-257`,
-`:261-262`). No subclass signature changed, so no consumer edits a method to start emitting `mfa`.
+**The claim is stamped without the app naming it.** `LoginAsync` passes the outcome's method to the
+issuance (`AuthenticationServiceBase.Login.cs:147`), which puts it in an `AccessTokenContext` beside
+the session id and the sign-in instant and hands that to the app's `CreateAccessToken` hook
+(`AuthenticationServiceBase.Sessions.cs:234-239`). The hook passes the context to `MintAccessToken`,
+which appends `mfa` (and `auth_time`) to whatever claims the app adds (`:252-267`,
+`AccessTokenContext.cs:30-50`). No app code mentions `mfa` in order to emit it.
 
 **A rotation does not silently drop it.** `RefreshTokenAsync` reads the method back off the presented
-token (`AuthenticationServiceBase.Sessions.cs:68`) and carries it into the new one, then clears the
-field in a `finally` (`:86-90`). Without that, a step-up would quietly expire at the next refresh, a
-user who did present a second factor would look like one who never had, and every role that requires
-a second factor would become unreachable without a fresh sign-in (`:63-67`).
+token (`AuthenticationServiceBase.Sessions.cs:69`) and carries it into the new one through the same
+context (`:82`). Without that, a step-up would quietly expire at the next refresh, a user who did
+present a second factor would look like one who never had, and every role that requires a second
+factor would become unreachable without a fresh sign-in (`:64-68`).
 
 **Presence is the assertion, and absence denies.** A token for an account with no second factor
 carries no `mfa` claim at all, so a role that requires a second factor denies that caller rather than
@@ -435,20 +435,24 @@ private Error? RefuseSet(
 
 `RolesAdminControllerBase` (`:70`) needs no app-supplied service, because
 `AddStoredPermissionGrants()` registers a complete one; an app implements the interface only to
-change that behavior (`:32-35`). `UsersAdminControllerBase<TUserDto>` (`:68`) takes a
+change that behavior (`:32-35`). `UsersAdminControllerBase<TUserDto>` (`:59`) takes a
 consumer-implemented `IUserAdministrationService<TUserDto>`, because only the app knows its user
 table, and serves one account, its live sessions and its sign-in history, lock, unlock and role
-replacement (`:80`, `:101`, `:125`, `:224`, `:257`, `:291`), plus a view-as action that also
-requires `AdministrationPermissions.ViewAsUsers` (`:160-161`). The roster itself is the app's generic
-paged entity endpoint, not an action on the base (`:21-23`). The role, lock and unlock actions carry
-two refusals of their own: no administrator grants more than they hold
-(`UserAdministration.PrivilegeCeiling`, `:48-56`), and a role listed under
-`Authorization:MultiFactor:RequiredForRoles` goes only to an account that has turned on two-factor
-(`UserAdministration.SecondFactorNotEnrolled`, `:57-63`).
+replacement (`:71`, `:92`, `:116`, `:215`, `:237`, `:260`), plus a view-as action that also
+requires `AdministrationPermissions.ViewAsUsers` (`:151-152`). The roster itself is the app's generic
+paged entity endpoint, not an action on the base (`:20-21`). The role, lock and unlock actions hand
+the service the acting administrator (`:226`, `:247`, `:274`), and the service decides what that
+caller may do to the account. `UserAdministrationServiceBase<TUser, TUserDto>`, the base an app
+derives its service from, applies three refusals from `UserAdministrationRules`: nobody acts on their
+own account (`UserAdministration.Self`, `UserAdministrationRules.cs:32-38`), nobody grants or
+administers more than they hold (`UserAdministration.PrivilegeCeiling`, `:47-53`), and a role listed
+under `Authorization:MultiFactor:RequiredForRoles` goes only to an account that has turned on
+two-factor (`UserAdministration.SecondFactorNotEnrolled`, `:63-81`). An app that implements the
+interface by hand must call the rules itself (`:14-15`).
 
 Both are gated on capabilities, never on role names:
 `[HasPermission(AdministrationPermissions.ManageRoles)]` at `RolesAdminControllerBase.cs:69` and
-`[HasPermission(AdministrationPermissions.ManageUsers)]` at `UsersAdminControllerBase.cs:67`. That
+`[HasPermission(AdministrationPermissions.ManageUsers)]` at `UsersAdminControllerBase.cs:58`. That
 matters more here than anywhere else in an app: an administration surface gated on the string
 `"Admin"` is the one place where a role rename becomes a privilege escalation.
 
@@ -572,9 +576,8 @@ A host that never references the package carries no WebAuthn library at all.
 
 **A passkey sign-in is an ordinary sign-in with `mfa=passkey`.** `SignInWithPasskeyAsync`
 (`AuthenticationServiceBase.AlternateSignIn.cs:88`) refuses a service account (`:94-100`), runs the
-app's own login-candidate gate (`:102-106`), arms the method field with
-`AuthClaimTypes.MultiFactorMethodPasskey` (`:108`) and mints through the same `IssueTokensCoreAsync`
-the password sign-in uses (`:111`), clearing the field in a `finally` (`:113-116`). It is the third
+app's own login-candidate gate (`:102-106`), and mints through the same `IssueTokensCoreAsync` the
+password sign-in uses, with `AuthClaimTypes.MultiFactorMethodPasskey` as the method (`:108`). It is the third
 value the `mfa` claim can carry (`AuthClaimTypes.cs:77`): possession of the device plus the
 authenticator's own user verification is multi-factor by itself, and a refresh carries it over like
 the other two (`:72-76`). A role that requires a second factor therefore admits a passkey session
@@ -722,7 +725,7 @@ risk.**
 **What we covered:** why a second factor cannot be added to a shared sign-in chain as a step, how
 `AuthenticationServiceBase` takes the authenticator (directly or through the validators bundle) and
 the confirmation settings as optional collaborators so the unadopted path is unreachable, where both
-gates sit relative to the password check and why, how the `mfa` claim is stamped by a token wrapper
+gates sit relative to the password check and why, how the `mfa` claim is stamped from the token context
 and carried through rotation with presence as the whole test, why the framework ships no user table
 for two-factor material, how stored permission grants union with the compiled registry behind a
 model contributor whose registration maps the table, the three refusals `SetStoredPermissionsAsync`

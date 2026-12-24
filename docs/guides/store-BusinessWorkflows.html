@@ -977,7 +977,7 @@
           <td>Change role</td>
           <td><code>PUT /admin/users/{userId}/roles</code></td>
           <td><code>users:manage</code></td>
-          <td>Exactly one role (400 <code>User.Role.ExactlyOne</code> otherwise); <code>User.ChangeRole()</code> raises <code>UserRoleChanged</code> and revokes live sessions; assigning the role the account already holds is a no-op success with no revocation</td>
+          <td>Exactly one role (400 <code>User.Role.ExactlyOne</code> otherwise); <code>User.ChangeRole()</code> raises <code>UserRoleChanged</code>; live sessions stay, and the next token refresh carries the new role; assigning the role the account already holds is a no-op success</td>
           </tr>
           <tr>
           <td>List roles</td>
@@ -1013,8 +1013,11 @@
           <p>The user surface is the framework&#39;s <code>UsersAdminControllerBase</code> and the role surface is
           <code>RolesAdminControllerBase</code> (<a href="../adr/116-identity-completions-opt-in.html">ADR-116</a>,
           <a href="../adr/020-permission-based-authorization.html">ADR-020</a>). &quot;Locked&quot; maps onto the existing
-          <code>User.IsActive</code> flag (<code>UserAdministrationService.cs:72</code>), so it takes effect through the sign-in and
-          refresh gates in 1.2 and 1.3, and the session revocation (<code>:82</code>) makes it bite immediately.</p>
+          <code>User.IsActive</code> flag (<code>UserAdministrationService.cs:55-59</code>), so it takes effect through the sign-in and
+          refresh gates in 1.2 and 1.3. The framework&#39;s <code>UserAdministrationServiceBase</code> makes it bite immediately:
+          it writes the soft-deleted user marker and revokes the sessions (<code>UserAdministrationServiceBase.cs:145-147</code>).
+          It also refuses, with 403, a lock, unlock or role change on the caller&#39;s own account or beyond the
+          permissions the caller holds (<code>UserAdministrationRules.cs:32-53</code>).</p>
           <hr>
           <h2 id="2-catalog-module-workflows">2. Catalog Module Workflows</h2>
           <h3 id="21-category-management">2.1 Category Management</h3>
@@ -1538,10 +1541,13 @@ Catalog: OrderFulfilledHandler
               enough stock matches zero rows and fails the Result, rolling the transaction back
          -&gt; unitOfWork.SaveChangesAsync()              &lt;-- order insert + cart transition
          -&gt; PlacedOrderFinalizer.FinalizeAsync(order)
-              -&gt; IShippingLabelProvider.CreateLabelAsync() + order.AttachShippingLabel()
-                 (only when the order has a shipping address; a label failure is logged, never fatal)
+              -&gt; schedules CreateShippingLabelInternalCommand for 5 minutes from now, the label&#39;s retry
+                 (only when the order has a shipping address)
               -&gt; CheckOutDeadlineScheduler.ArmAsync()  -&gt; schedules Sales.ExpireUnpaidOrder
                  for UnpaidOrderExpiry:Minutes (30) from now, in the SAME transaction
+    -&gt; ShippingLabelIssuer.TryIssueAsync(order)              [after commit]
+         -&gt; IShippingLabelProvider.CreateLabelAsync() + order.AttachShippingLabel()
+            (only when the order has a shipping address; a label failure is logged, never fatal)
     -&gt; Return OrderDTO</code></pre>
           <p><strong>Business Steps:</strong></p>
           <ol>
@@ -1564,7 +1570,9 @@ Catalog: OrderFulfilledHandler
           the payment session asks for and a payment has to match (<code>Order.cs:485</code>)</li>
           <li>Transition cart to CheckedOut status</li>
           <li>Commit the write phase in one explicit transaction: the order insert, the atomic inventory
-          decrements, the cart transition, the shipping label and the payment-deadline row</li>
+          decrements, the cart transition, the shipping-label retry row and the payment-deadline row</li>
+          <li>After the commit, request the shipping label; when that fails, the retry row issues it later
+          (<code>OrderPlacement.cs:63-68</code>)</li>
           </ol>
           <p><strong>Decision Points:</strong></p>
           <ul>
@@ -1574,7 +1582,7 @@ Catalog: OrderFulfilledHandler
           <li>Bag changed between the quote and the order (the subtotals differ) -&gt; <code>Order.Charges.BagChanged</code>
           Conflict, so the shopper reviews the bag (<code>OrderQuoteApplier.cs:25-31</code>)</li>
           <li>Total below what the payment provider can charge (including a zero total) -&gt; refused before
-          anything is written (<code>CheckOutHandler.cs:188</code>)</li>
+          anything is written (<code>OrderPlacement.cs:122</code>)</li>
           <li>Tax enabled and the tax calculation fails -&gt; the checkout stops rather than charging a guessed tax</li>
           <li>Insufficient inventory at snapshot time -&gt; Invariant error (fail-fast)</li>
           <li>Insufficient inventory at commit time -&gt; the conditional UPDATE matches no row, the transaction rolls back</li>
@@ -1594,12 +1602,12 @@ Catalog: OrderFulfilledHandler
           </ul>
           <p><strong>Domain Events:</strong> <code>OrderChanged</code> (<code>Added</code>), <code>ShoppingCartCheckedOut</code>.</p>
           <blockquote>
-          <p><strong>No <code>InventoryAdjusted</code> on the checkout path.</strong> The decrement runs as <code>ExecuteUpdateAsync</code>, which
+          <p><strong>No stock event on the checkout path.</strong> The decrement runs as <code>ExecuteUpdateAsync</code>, which
           bypasses the save pipeline (and therefore the audit interceptor and domain-event dispatch) by design:
           that is what makes it a single atomic statement and the real oversell guard. The cancellation
           restore (3.3) returns stock the same way, through <code>IInventoryAllocationService.IncrementAsync</code>.
-          <code>InventoryAdjusted</code> is still raised by the admin adjustment endpoints in 3.4, which go through the
-          aggregate.</p>
+          The admin adjustment endpoints in 3.4 go through the aggregate, and a quantity change raises no
+          event there either.</p>
           </blockquote>
           <hr>
           <h3 id="33-order-lifecycle">3.3 Order Lifecycle</h3>
@@ -1945,9 +1953,10 @@ Catalog: OrderFulfilledHandler
           </tr>
           </tbody></table></div>
           <p>All mutation operations validate that the product variant exists through <code>IProductVariantService</code>
-          (<code>ExistsAsync</code> per item, <code>GetExistingIdsAsync</code> for the bulk set) and publish <code>InventoryAdjusted</code> when
-          the quantity actually changes. <code>IncreaseInventory</code> and <code>DecreaseInventory</code> both route through
-          <code>SetInventory</code>, which is the single place the event is raised (<code>InventoryItem.cs:140</code>, <code>:153</code>, <code>:172</code>).</p>
+          (<code>ExistsAsync</code> per item, <code>GetExistingIdsAsync</code> for the bulk set). <code>IncreaseInventory</code> and
+          <code>DecreaseInventory</code> both route through <code>SetInventory</code> (<code>InventoryItem.cs:167</code>, <code>:179</code>, <code>:192</code>). A
+          quantity change raises no domain event: <code>InventoryItemChanged</code> marks only that a record was created,
+          deleted or restored (<code>InventoryItemChanged.cs:6-10</code>).</p>
           <p>The whole controller is <code>[HasPermission(SalesPermissions.InventoryManage)]</code>; there is no anonymous
           inventory read.</p>
           <hr>
@@ -2017,7 +2026,8 @@ Catalog: OrderFulfilledHandler
               (guest name, contact email and token validated; only the token&#39;s SHA-256 hash is kept)
          -&gt; OrderQuoteApplier.Apply() + IPaymentService.EnsureChargeable()
          -&gt; AddAsync, atomic inventory decrements, SaveChangesAsync
-         -&gt; PlacedOrderFinalizer.FinalizeAsync()  (shipping label + payment deadline, as in 3.2)
+         -&gt; PlacedOrderFinalizer.FinalizeAsync()  (label retry + payment deadline, as in 3.2)
+    -&gt; ShippingLabelIssuer.TryIssueAsync(order)            [after commit, as in 3.2]
     -&gt; GuestOrderPlacedNotifier.NotifyAsync(order, token)   [after commit, best effort]
          -&gt; &quot;Order Received&quot; email with the private link
             &lt;storefront origin&gt;/orders/guest/{id}#t=&lt;token&gt;

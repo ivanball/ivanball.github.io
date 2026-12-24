@@ -14,6 +14,7 @@ Revised 2026-12-05 (MMCA.Common v1.335.0): the per-tool limit counts on the shar
 Revised 2026-12-06: the endpoint and per-tool limits share one caller key that limits a caller with no user and no address in one shared bucket instead of failing open (MMCA.Common v1.328.0), the hidden-text rule also refuses variation selectors (v1.328.0), `wellknown` is now a third named rate-limit policy (v1.332.0), the SDK version is described as held by lock files rather than pinned exactly, and anchors are refreshed. See the Revision (2026-12-06) at the end.
 Revised 2026-12-08 (MMCA.Common v1.341.0): Common's own build declares and locks the MCP SDK at 2.4.1 (ADC's committed lock file on `main` still resolves 2.4.0 until it moves to that release), and anchors are refreshed. See the Revision (2026-12-08) at the end.
 Revised 2026-12-18: with MMCA.Common v1.343.0 the endpoint and per-tool limits count per instance during a Redis fault instead of failing open, each tool call the governance filter handles leaves an audit line and a count, the global limiter meters anonymous callers too by default, ADC resolves SDK 2.4.1, the tools are described as reading through entity query services as well as query handlers, and anchors are refreshed. See the Revision (2026-12-18) at the end.
+Revised 2026-12-24 (MMCA.Common v1.353.0): ADC's tools and its REST controllers take their public rows from one class, and a tool's read through an entity query service is named and timed; see the Revision (2026-12-24).
 
 ## Context
 AI clients (Claude Code, Claude Desktop, any Model Context Protocol client) can query an application
@@ -46,8 +47,8 @@ Startup is refused when any description hides text or any tool leaves its access
 
 1. **One package, the only reference to the SDK.** `MMCA.Common.Mcp` sits under `Source/Presentation`,
    references `MMCA.Common.API` and `ModelContextProtocol.AspNetCore`
-   (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/MMCA.Common.Mcp.csproj:11-12`), at version 2.4.1
-   (`MMCA.Common/Directory.Packages.props:171`), which the committed lock files
+   (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/MMCA.Common.Mcp.csproj:11-12`), at version 2.5.0
+   on `net11.0` and 2.4.1 on `net10.0` (`MMCA.Common/Directory.Packages.props:183`, `:70`, `:58`), which the committed lock files
    (`MMCA.Common/Directory.Build.props:20`) plus the CI locked-mode restore
    (`MMCA.Common/.github/workflows/ci.yml:149`, `release.yml:117`) hold for the repo's own build, and is in the solution
    (`MMCA.Common/MMCA.Common.slnx:28`). No other framework package references it.
@@ -68,25 +69,25 @@ Startup is refused when any description hides text or any tool leaves its access
    services and query handlers the HTTP endpoints use. A tool that injects a query handler gets the
    decorator pipeline exactly as a request does, which is the pattern the package documents
    (`McpHostingExtensions.cs:20-26`); a read through `IEntityQueryService` is not a handler and is not
-   decorated, on either path. ADC's tools use both
-   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:57-64`). The
+   decorated, on either path, though it is named and timed (Revision (2026-12-24)). ADC's tools use both
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:55-61`). The
    package offers no write tools, resources or prompts, and the server never calls a model.
 4. **Per-tool governance through the SDK's request filters**
-   (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs:15-21`):
+   (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs:15-22`):
    - **Enable.** `Mcp:Tools:<name>:Enabled` (default true, `McpToolSettings.cs:10`; tool names matched
      ignoring case, `McpSettings.cs:31`). A disabled tool is dropped from `tools/list` (`:39`) and a
      call to it is refused with `Mcp.ToolUnavailable` (`:96-99`).
    - **Permission.** An optional `[McpToolPermission("area:capability")]` on the tool method
      (`McpToolPermissionAttribute.cs:11`) is checked through `IAuthorizationService` against the same
-     `perm:` policy `[HasPermission]` resolves (`McpToolGovernance.cs:168-183`;
+     `perm:` policy `[HasPermission]` resolves (`McpToolGovernance.cs:169-184`;
      `MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionPolicy.cs:12`, `:17`), so a
      role grant or a direct permission claim admits the caller exactly as on the module's HTTP endpoint.
-     A tool without the attribute is public at runtime (`McpToolGovernance.cs:170-173`), and must carry
+     A tool without the attribute is public at runtime (`McpToolGovernance.cs:171-174`), and must carry
      `[McpToolPublic]` instead or the endpoint refuses to start (point 6). A caller who lacks the permission, or is not signed in, does
-     not see the tool in `tools/list` (`:40`) and is refused with `Mcp.Forbidden` (`:101-105`).
+     not see the tool in `tools/list` (`:41`) and is refused with `Mcp.Forbidden` (`:102-106`).
    - **Rate.** `Mcp:Tools:<name>:PermitsPerMinute` (`McpToolSettings.cs:19`; validated to be 1 or more,
      `McpHostingExtensions.cs:60-62`) limits one caller per tool, keyed exactly as the endpoint-wide
-     `mcp` policy keys it (`McpToolGovernance.cs:186-187`): user id, else identity name, else the client
+     `mcp` policy keys it (`McpToolGovernance.cs:187-188`): user id, else identity name, else the client
      address key (IPv6 masked to /64), else one shared `__unattributable-mcp-caller` bucket
      (`MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/McpCallerKey.cs:26`, `:32-36`), in
      a one-minute window with no queue, each partition built by the same factory as the `mcp` policy
@@ -94,14 +95,14 @@ Startup is refused when any description hides text or any tool leaves its access
      `WebApplicationBuilderExtensions.RateLimiting.cs:241-301`), so with `RateLimiting:Distributed` and
      a registered Redis client every replica counts against one shared allowance. During a Redis fault
      each instance counts on its own instead of failing open (`McpToolRateLimiter.cs:46`;
-     `MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs:209`,
-     `:231-238`). The call after the limit is refused with `Mcp.RateLimited`
-     (`McpToolGovernance.cs:107-116`).
+     `MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs:210`,
+     `:232-239`). The call after the limit is refused with `Mcp.RateLimited`
+     (`McpToolGovernance.cs:108-117`).
    - **Refusals are tool results, not exceptions.** Each is an `IsError` result whose text carries the
-     code (`:191-195`), so the model reads it and stops rather than retrying blindly. The filtered
-     `tools/list` is marked private to the caller (`:48-49`), since it depends on who asked.
+     code (`:192-196`), so the model reads it and stops rather than retrying blindly. The filtered
+     `tools/list` is marked private to the caller (`:49-50`), since it depends on who asked.
    - **Audit.** The `tools/call` filter records each call it refuses or passes to a tool
-     (`McpToolGovernance.cs:64-85`): one log line under the `MMCA.Common.Mcp.ToolCalls` category
+     (`McpToolGovernance.cs:65-86`): one log line under the `MMCA.Common.Mcp.ToolCalls` category
      (`MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolAudit.cs:34`), Information when the tool
      completed and Warning for a tool error, an exception or a refusal (`:103-110`), and one
      `mmca.mcp.tool.calls` count tagged by tool and outcome (`:50-53`, `:94-98`) on the
@@ -112,7 +113,7 @@ Startup is refused when any description hides text or any tool leaves its access
      limiter answers with 429, the global one or the endpoint-wide `mcp` policy, never reaches the
      filter, so it leaves no audit line.
    - The filters read `IOptionsMonitor<McpSettings>.CurrentValue` on every request
-     (`McpToolGovernance.cs:34`, `:63`), and a changed permit count starts a fresh window
+     (`McpToolGovernance.cs:35`, `:64`), and a changed permit count starts a fresh window
      (`McpToolRateLimiter.cs:35-41`).
 5. **The endpoint is metered as a whole too.** `AddCommonRateLimiting` registers the `mcp` policy beside
    the global limiter (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.RateLimiting.cs:459`,
@@ -126,7 +127,7 @@ Startup is refused when any description hides text or any tool leaves its access
    per client address ([ADR-019](019-rate-limiting.md);
    `MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:53-83`).
    Where a host sets `RateLimiting:AnonymousPermitLimit` to 0, as ADC's Conference service does behind
-   its gateway (`MMCA.ADC/infra/main.bicep:3059`), the `mcp` policy is the service's only
+   its gateway (`MMCA.ADC/infra/main.bicep:3083`), the `mcp` policy is the service's only
    endpoint-wide limit on an anonymous MCP caller. It counts per instance during a Redis fault, as the
    per-tool limit does (`WebApplicationBuilderExtensions.RateLimiting.cs:172`). A caller with no user
    and no remote address does not escape the limit: it shares the one unattributable bucket
@@ -150,7 +151,7 @@ Startup is refused when any description hides text or any tool leaves its access
    letters and emoji included, passes
    (`MMCA.Common/Tests/Presentation/MMCA.Common.Mcp.Tests/ToolDescriptionInspectionTests.cs:79-82`).
    It then runs `McpToolGovernance.ThrowIfAccessUndeclared` (`McpHostingExtensions.cs:132`;
-   `McpToolGovernance.cs:128-145`), which fails startup with a message naming every registered tool
+   `McpToolGovernance.cs:129-146`), which fails startup with a message naming every registered tool
    that carries neither `[McpToolPermission]` nor `[McpToolPublic]`.
 7. **Authentication: public tools anonymous, permissioned tools bearer.** The endpoint allows anonymous
    callers; a permissioned tool is listed and callable only for a caller the host's bearer handler signed
@@ -172,7 +173,7 @@ permission and callable with it, the per-tool limit, and 404 when disabled
   instead of restating them, and one that reads through an entity query service uses the service the
   HTTP endpoint uses. ADC's tools always read what an anonymous visitor of those endpoints sees,
   whoever the caller is
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:22-33`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:21-32`).
 - **A separate package keeps the SDK where ADR-134 puts vendor code.** A host that never offers MCP takes
   no MCP dependency, and an SDK major version (1.x to 2.x within a year) is one package's deliberate
   upgrade rather than every consumer's.
@@ -546,6 +547,29 @@ limiter meters anonymous callers by default, and ADC's build is on the same SDK 
    (2026-12-08) cites are at `:119` (v1.341.0, section `:115`), `:851` (v1.313.0, section `:835`),
    `:802` (v1.315.0, section `:796`), `:481` and `:482` (v1.328.0, section `:454`), `:305`
    (v1.332.0, section `:297`) and `:264` (v1.335.0, section `:240`).
+
+## Revision (2026-12-24)
+The package, its governance and its startup checks are unchanged. Three things changed in the reads
+around ADC's tools.
+
+1. **One class decides which rows are public.** ADC's Sessions and Speakers controllers and its MCP reader
+   each asked for the public-row specifications on their own, so the two surfaces could have come to publish
+   different rows. All three now take `PublicReadSpecifications`
+   (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Authorization/PublicReadSpecifications.cs:23`;
+   `ConferenceMcpReader.cs:59`, `SessionsController.cs:53`, `SpeakersController.cs:57`). It never looks at the
+   caller and returns a failure when a specification cannot be built. A tool answers that failure with an
+   error; a controller's read hook answers it with no rows. The reader therefore injects two query handlers
+   instead of the four the Revision (2026-12-18) item 5 names.
+2. **A failed event filter is an error on the REST list too.** The paged speaker list of one event used to
+   drop an event filter it could not build and answer without it. It now returns the failure
+   (`SpeakersController.cs:174-176`), as the tools already did for theirs.
+3. **A read through `IEntityQueryService` is named and timed** (MMCA.Common v1.353.0). It is still not
+   decorated, but when no handler is running it is `read:{Entity}.{Operation}` in the SQL comment, in
+   `cqrs.query.duration` and in the profiler, so `list_events` shows as `read:Event.List`.
+   [ADR-041](041-observability-and-telemetry.md) owns the telemetry.
+
+A consumer whose tools publish rows its HTTP endpoints also publish should build that row rule in one class
+and give it to both.
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the decorator pipeline a tool's query-handler reads go through),

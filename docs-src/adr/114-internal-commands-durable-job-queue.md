@@ -38,6 +38,9 @@ Revised 2026-12-18: when origin signing is configured a row's captured identity 
 is restored, and under an enforced configuration a command whose origin is refused runs with no user
 and no tenant ([ADR-150](150-authenticated-origin-on-background-hops.md)), a view-as capture is restored as
 view-as, and Decision 1 lists the current decorator chain, applied by the framework's own helper.
+Revised 2026-12-24 (MMCA.Common v1.353.0): the shared loop and a dedicated lane read their due rows
+through one method, and the explicit commit that skipped the pre-commit flush is gone; see Revision
+(2026-12-24).
 
 ## Context
 The framework has had two ways to move work off the request thread and neither of them is a job
@@ -89,11 +92,11 @@ whole point is that a deferred execution IS the inline execution, run later. `In
 resolves the CLOSED `ICommandHandler<TCommand, Result>` from the execution scope, so what comes back
 is already wrapped in the profiling layer (outermost, only where the host opted in with
 `AddApplicationProfiling`,
-`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:241-244`), the view-as check,
+`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.Profiling.cs:17`), the view-as check,
 the feature gate, the authorization check, logging, cache
 invalidation (only where the host opted in with `AddQueryCaching`), validation, the timeout budget
 and the transaction
-(`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:172-182`, applied by the
+(`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:185-195`, applied by the
 framework's own `TryDecorateWith`,
 `MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:115`). That is
 [ADR-014](014-cqrs-decorator-pipeline.md)'s order, the same chain an inline command runs through.
@@ -102,25 +105,26 @@ framework's own `TryDecorateWith`,
 (`MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandScheduler.cs:16`)
 exposes `ScheduleAsync(command, runAt)` and a `TimeSpan delay` overload, both returning
 `Result<Guid>`. The implementation
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandScheduler.cs:69`)
-adds the row to the context handed back by the scope's own `IDbContextFactory` (`:101`, `:105`),
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandScheduler.cs:71`)
+adds the row to the context handed back by the scope's own `IDbContextFactory` (`:152`, `:155`),
 which is the same instance the calling handler's repositories use. With a transaction active it
 enrolls the row and records an owed processor wake against that context instead of signalling
-(`EnrolledCommandWake.Defer`, `:114`), so the caller's commit persists the row and a rollback erases
+(`EnrolledCommandWake.Defer`, `:164`), so the caller's commit persists the row and a rollback erases
 it. The caller's next save writes the enrolled row; when no save follows, the transactional
 execution path saves it just before the commit
 (`FlushEnrolledCommandsBeforeCommitAsync`, called at
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:652`
-and defined at `:716`), and that flush refuses to commit, throwing so the unit rolls back, if
-anything other than added `InternalCommandMessage` rows is still unsaved. The explicit
-`CommitTransaction` (`:498`) performs no such flush. The unit of work releases the owed wake once,
-after a successful commit (`:507` and `:661`), and drops it on rollback (`EnrolledCommandWake.Drop`
-at `:892`, inside `DropDeferredWork` at `:889`, which `RollbackTransaction` calls at `:520`), with the wake
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/TransactionRunner.cs:108`
+and defined at `:151`), and that flush refuses to commit, throwing so the unit rolls back, if
+anything other than added `InternalCommandMessage` rows is still unsaved. `ExecuteInTransactionAsync` is
+the only way to open a transaction on the unit of work
+([ADR-107](107-transaction-execution-contract.md)), so no commit skips the flush. The unit of work releases the
+owed wake once, after a successful commit (`:117`), and drops it on rollback (`EnrolledCommandWake.Drop`
+at `:247`, inside `DropDeferredWork` at `:244`), with the wake
 itself kept in
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/EnrolledCommandWake.cs:14`.
-With no transaction active it saves immediately (`:123`) and signals the processor whether or not the
-row is due yet
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandScheduler.cs:128`):
+With no transaction active it saves immediately (`InternalCommandScheduler.cs:173`) and signals the processor
+whether or not the row is due yet
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandScheduler.cs:178`):
 a due row runs on the wake, and a future-dated row re-arms the processor's smart wait until just
 after its `ScheduledOn` plus `ProcessingDelaySeconds` (a 50 ms readiness margin), capped at the
 polling interval; only a row already due but left for a later cycle waits the one-second floor
@@ -153,11 +157,11 @@ deployment decision.
 
 **4. Execution restores the caller's context.** The row captures the scheduling user id, roles,
 permission claims (`InternalCommandMessage.UserPermissions`,
-`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandMessage.cs:146`),
+`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/InternalCommandMessage.cs:147`),
 tenant and correlation id. The processor does not restore that context itself: before the dispatcher
 runs it calls the shared `AmbientOrigin.RestoreRow`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:284`, called at
-`InternalCommandProcessor.cs:532`), which the outbox processor also calls. When origin
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:285`, called at
+`InternalCommandProcessor.cs:444`), which the outbox processor also calls. When origin
 signing is configured (a key is set and the mode is not `Off`,
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigner.cs:65`),
 `RestoreRow` verifies the row's captured origin; otherwise it restores the origin unchecked. Either
@@ -165,12 +169,12 @@ way it ends in `AmbientOrigin.Restore` (`AmbientOrigin.cs:218`), the helper ever
 in, so every hop restores the same shape. Only an enforced `MessageBus:OriginSigning` refuses an
 origin; the default `Permissive` mode restores one that fails the check and logs a Warning
 (`OriginSigner.cs:119-128`). A row whose origin is refused still runs, but with no user, roles,
-permissions or tenant, keeping only its correlation id (`AmbientOrigin.cs:299-305`).
+permissions or tenant, keeping only its correlation id (`AmbientOrigin.cs:300-306`).
 [ADR-150](150-authenticated-origin-on-background-hops.md) owns the modes and the rollout. `Restore` sets the
 tenant first, then rebuilds a `ClaimsPrincipal` carrying the `sub` claim, one role claim per stored role and one
 `AuthClaimTypes.Permission` claim per captured permission (`AmbientOrigin.BuildPrincipal`,
 `AmbientOrigin.cs:141`, permissions added at `:166`; the processor passes `row.UserPermissions` at
-`InternalCommandProcessor.cs:536`). A capture taken from a view-as caller also gets its view-as claims
+`InternalCommandProcessor.cs:448`). A capture taken from a view-as caller also gets its view-as claims
 back (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/OriginClaims.cs:192-201`), so the
 deferred command is refused as the inline one would be
 ([ADR-137](137-read-only-view-as-support-access.md)). `Restore` hands the principal to `ScopedUserOverride`
@@ -184,18 +188,18 @@ set every member reads straight through, so an HTTP request behaves exactly as b
 **5. Failure policy: the outbox's, with one deliberate divergence.** `InternalCommandProcessor`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:44`)
 claims the due prefix of each batch with a lease token
-(`ClaimDueAsync`, `:315`), executes each row in a fresh DI scope, and stamps the outcome through a
-set-based update guarded by that token (`StampAsync`, `:729`) so a replica whose lease expired
+(`ClaimDueAsync`, `:227`), executes each row in a fresh DI scope, and stamps the outcome through a
+set-based update guarded by that token (`StampAsync`, `:641`) so a replica whose lease expired
 mid-execution silently drops its stale outcome. A `Result.Failure` and a thrown exception are the
 same operational fact and both consume an attempt; the backoff is
 `RetryBackoffBaseSeconds * 2^(attempts-1)` with jitter in `[0.8, 1.2]`, capped at
-`MaxRetryBackoffSeconds` (`ComputeRetryBackoffSeconds`, `:758`, delegating at `:759` to the shared
+`MaxRetryBackoffSeconds` (`ComputeRetryBackoffSeconds`, `:670`, delegating at `:671` to the shared
 `PollingLoop.ComputeRetryBackoffSeconds` at
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Polling/PollingLoop.cs:197`). A
 payload that no longer deserializes is dead-lettered on the first attempt as `payload_invalid`
-(`:409`), because retrying cannot change the stored bytes. The divergence: an unresolvable
-command type (`type_unresolvable`, `:422`) and a missing handler registration (`handler_missing`,
-`:444`) are terminal on the FIRST attempt, where the outbox
+(`:321`), because retrying cannot change the stored bytes. The divergence: an unresolvable
+command type (`type_unresolvable`, `:334`) and a missing handler registration (`handler_missing`,
+`:356`) are terminal on the FIRST attempt, where the outbox
 retries an unresolvable type once. An outbox row's type may live in an assembly that has simply not
 loaded yet; a queue row can only run on a host that registers a handler for it, and a host that
 cannot name the type has no such handler, so retrying would burn the attempt budget waiting for a
@@ -231,12 +235,12 @@ dead-letter counter is tagged with), the stored error and the attempt count
 after the dead-letter stamp matched under this replica's claim, and only for a row whose payload still
 deserializes, so a replica that lost its lease runs none and a `payload_invalid` or
 `type_unresolvable` row has no typed command to hand over
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:656-660`).
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:568-572`).
 They run in a fresh DI scope with the scheduling user, tenant and correlation id restored through
 `AmbientOrigin.RestoreRow`, as the command itself ran (so a row whose origin is refused runs its
 callbacks with no user and no tenant, Decision 4), but not through the command pipeline and not in the
-stamp's transaction (`:681-713`). They are best-effort: a failing callback is logged and never
-retried, and one that throws does not stop the others (`:707-712`, the per-callback isolation at
+stamp's transaction (`:593-625`). They are best-effort: a failing callback is logged and never
+retried, and one that throws does not stop the others (`:619-624`, the per-callback isolation at
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandDispatcher.cs:92-120`;
 `IInternalCommandDeadLetterHandler.cs:19-23`, `:29-32`), so a callback must be idempotent and cheap and must not schedule work to make up for the
 abandoned command. A requeue runs the command again and does not undo what a callback recorded; the
@@ -250,7 +254,7 @@ cursor while the notification stays `Failed`
 
 **Dedicated lanes.** The shared processor is not necessarily the only drainer: a command type can be
 drained by a dedicated lane instead of the shared loop. A lane is an `InternalCommandLaneProcessor`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLaneProcessor.cs:51`)
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLaneProcessor.cs:50`)
 built from an `InternalCommandLane` record naming the lane, the stored command type it claims, a
 receiver key, a concurrency and a batch start budget
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/InternalCommands/Processing/InternalCommandLane.cs:23`).
@@ -258,29 +262,32 @@ Exactly one lane exists, for webhook deliveries: `WebhookDeliveryLane`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Webhooks/WebhookDeliveryLane.cs:20`) registers
 the `InternalCommandLanes` registry and the lane hosted service only when `Webhooks:Enabled` and
 `InternalCommands:Enabled` are both true (`:64`, `:69`, `:73`). Every lane type is internal
-(`InternalCommandLanes.cs:10`, `InternalCommandLane.cs:23`, `InternalCommandLaneProcessor.cs:51`,
+(`InternalCommandLanes.cs:10`, `InternalCommandLane.cs:23`, `InternalCommandLaneProcessor.cs:50`,
 `WebhookDeliveryLane.cs:20`), so there is no public API through which an arbitrary command names a
 lane. The shared processor resolves the excluded type once, on its first cycle, from an optional
-`InternalCommandLanes` service (`InternalCommandProcessor.cs:297`, `:302`). In a host that registers
-no lane that lookup returns null and the shared loop's fetch and backlog count are the pending
-predicate alone (`:236-238`, `:277-279`), with the same claim order (`:246-247`); its behaviour, queries and
+`InternalCommandLanes` service (`InternalCommandProcessor.cs:209`, `:214`). Both loops read their due rows
+through one method, `ReadDueRowsAsync` (`InternalCommandProcessor.DueRows.cs:21`), which holds the pending
+predicate (`:30-33`), the order (`:81-82`), the backlog count, the oldest-due gauge and the split into rows due now and
+rows that only inform the wait. Each caller passes only its own slice of the command types. In a host that registers
+no lane the shared loop's slice filters nothing and its fetch and backlog count are the pending
+predicate alone; its behaviour, queries and
 metrics are those described above. With a lane registered each of the two queries gains exactly one
-predicate, `CommandType != excluded` (`:242`, `:283`). A lane row is an ordinary
+predicate, `CommandType != excluded` (`InternalCommandProcessor.cs:159`). A lane row is an ordinary
 `InternalCommandMessage` row in the same table, so the lane brought no schema change and the
 unconditional mapping of Decision 3 stands. The lane reuses the shared row runner rather than a copy
-of it: it owns a not-started `InternalCommandProcessor` (`InternalCommandLaneProcessor.cs:52`,
-constructed at `WebhookDeliveryLane.cs:74`), polls with the shared pending predicate, order and batch
-size (`InternalCommandLaneProcessor.cs:23`), and calls that processor's `ClaimDueAsync`,
+of it: it owns a not-started `InternalCommandProcessor` (`InternalCommandLaneProcessor.cs:51`,
+constructed at `WebhookDeliveryLane.cs:74`), and calls that processor's `ReadDueRowsAsync` with its own
+command type as the slice (`InternalCommandLaneProcessor.cs:249-255`), then its `ClaimDueAsync`,
 `RenewClaimAsync`, `ExecuteClaimedAsync` and `RecordFailedAttemptAsync`
-(`InternalCommandLaneProcessor.cs:276`, `:479`, `:486`, `:529`), which the processor exposes as
-internal members (`InternalCommandProcessor.cs:315`, `:363`, `:389`, `:476`) along with its
+(`InternalCommandLaneProcessor.cs:263`, `:466`, `:473`, `:516`), which the processor exposes as
+internal members (`InternalCommandProcessor.cs:227`, `:275`, `:301`, `:388`) along with its
 `Settings` (`:72`). Retry, backoff, `MaxAttempts`, dead-lettering and requeue therefore run through
 the same code for a lane row as for a shared row. What differs is what counts as an attempt: while a
 receiver cools down the lane charges each of its due rows one failed attempt without running the
-handler (`InternalCommandLaneProcessor.cs:519-540`), so a lane row can reach `MaxAttempts` and
+handler (`InternalCommandLaneProcessor.cs:506-527`), so a lane row can reach `MaxAttempts` and
 dead-letter on fewer real sends than a shared row gets runs
 ([ADR-142](142-outbound-webhooks-and-delivery-lane.md)). The one addition to the row runner is an optional observer on
-`ExecuteClaimedAsync` (`:395`), invoked just before a failed attempt is recorded, which the shared
+`ExecuteClaimedAsync` (`InternalCommandProcessor.cs:307`), invoked just before a failed attempt is recorded, which the shared
 loop never passes and the lane uses to cool a failing receiver down (`ReceiverCooldowns.cs:10`). One
 `Signal()` wakes both loops: the framework signal keeps a second wake that exists only once a lane
 creates it (`InternalCommandSignal.cs:19`, `:28`, `:39`), so neither steals the other's permit. The
@@ -372,8 +379,8 @@ poll. `InternalCommands:PollingIntervalSeconds` ships at 2
 which is the same default `OutboxSettings` ships
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:36`),
 so the divergence is a deployment decision rather than a framework one: ADC and Store both run the
-queue at 60 seconds (`MMCA.ADC/infra/main.bicep:2751`, `MMCA.Store/infra/main.bicep:2447`) while
-pushing the outbox to 300 (`MMCA.ADC/infra/main.bicep:2745`, `MMCA.Store/infra/main.bicep:2440`).
+queue at 60 seconds (`MMCA.ADC/infra/main.bicep:2772`, `MMCA.Store/infra/main.bicep:2449`) while
+pushing the outbox to 300 (`MMCA.ADC/infra/main.bicep:2766`, `MMCA.Store/infra/main.bicep:2442`).
 A host that raises the interval to cut idle polling accepts that much latency on any
 transaction-scheduled work the post-commit wake does not reach.
 
@@ -663,6 +670,19 @@ chain.
    deployed polling settings (`MMCA.ADC/infra/main.bicep:2751` for the queue and `:2745` for the
    outbox, `MMCA.Store/infra/main.bicep:2447` and `:2440`). The earlier revisions keep their dated
    anchors as written.
+
+## Revision (2026-12-24)
+MMCA.Common v1.353.0. Scheduling, the failure policy, the settings and the table are unchanged, and a
+consumer changes nothing.
+
+1. **One read step for both loops.** The shared loop and a dedicated lane each had their own copy of the
+   fetch, the backlog count, the oldest-due gauge and the due split, kept equal by hand. Both now call
+   `ReadDueRowsAsync`, and each passes only the filter on command types that makes it different
+   (Decision 5, Dedicated lanes).
+2. **No commit without the flush.** Decision 2 noted that the explicit `CommitTransaction` did not save a
+   command enrolled after the last save. That method is removed
+   ([ADR-107](107-transaction-execution-contract.md)), so every transaction the unit of work opens
+   saves its enrolled rows before it commits.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the claim-lease, backoff and dead-letter machinery this

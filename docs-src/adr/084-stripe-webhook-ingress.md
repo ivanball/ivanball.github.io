@@ -15,6 +15,7 @@ Revised 2026-11-23: the handler also records refunds and disputes and registrati
 Revised 2026-12-06: an accepted refund or dispute event that arrives within an hour of its creation for a payment intent no order carries yet is answered 503 so Stripe redelivers it (the one failed result past acceptance the endpoint deliberately answers non-200), the Sales service itself now meters `/Payments` per replica on its anonymous hub partition (so a burst can draw a 429), and the remaining anchors were refreshed.
 Revised 2026-12-08: anchors refreshed after the Common gateway rate-limiting kit and the `StripeWebhookSecretProvider` lines moved.
 Revised 2026-12-18: a completed checkout pays its order only after the session is re-read from Stripe and confirms the payment, a failed re-read being a second post-acceptance case answered 503 (with no time window); a signed event that Stripe contradicts logs at `Error`; and the `Critical` rejection line is written at most once per code per minute on each replica, carrying the folded count.
+Revised 2026-12-24 (MMCA.Common v1.353.0): the payment rules and their save moved from the webhook handler to `OrderPaymentRecorder`, shared with the other payment paths, and an expired session for a shipped or delivered order is acknowledged with a `Warning` instead of failing; see Revision (2026-12-24).
 ## Context
 Four ADRs already cover how a message crosses a boundary in this workspace. ADR-003 decides how an
 event leaves a service (outbox, at-least-once). ADR-021 decides how a redelivered broker message is
@@ -92,7 +93,8 @@ and **a self-registering, self-provisioning endpoint registration at startup**.
   The endpoint answers either **503** so Stripe redelivers it (`PaymentsController.cs:61-65,139-144`,
   declared with `[ProducesResponseType(503)]` at `:94`). Both codes sit outside `RejectionCodes`, so
   neither logs a `Critical` line. These are the coded outcomes: an exception thrown after acceptance
-  (a failed `SaveChangesAsync`, for example, `ProcessPaymentWebhookHandler.cs:172,235,266,285`) is
+  (a failed `SaveChangesAsync`, for example: the payment saves at `OrderPaymentRecorder.cs:134`, the
+  refund and dispute saves at `ProcessPaymentWebhookHandler.cs:220,239`) is
   rethrown by the Logging decorator
   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/LoggingCommandDecorator.cs:71-89`)
   and not caught by the action (`PaymentsController.cs:107-109`), so it surfaces as a 5xx that Stripe
@@ -133,44 +135,50 @@ and **a self-registering, self-provisioning endpoint registration at startup**.
   handler logs `OrderNotYetKnown` at `Information`, and for `SessionNotConfirmed` the failed Stripe
   read itself logs at `Error` (`StripePaymentService.cs:171-181,646-650`).
 - **Processing idempotency lives in the handler, not in the transport.** The handler routes six event
-  types (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/ProcessPaymentWebhook/ProcessPaymentWebhookHandler.cs:11-29,36-41,65-74`).
+  types (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/ProcessPaymentWebhook/ProcessPaymentWebhookHandler.cs:11-29,37-42,66-75`).
   Exactly two move an order through payment: `checkout.session.completed` pays it and
   `checkout.session.expired` fails it, while `payment_intent.payment_failed` is recorded and nothing
-  else (`:16-18,77-98`).
-  An order that is `Paid` or later (`Paid`, `Shipped` or `Delivered`) short-circuits to success
-  (`:112-116`), logging for a refund when the event carries a different payment intent than the one
-  stored (`:108-111,114,182-192`), as does an already-failed or cancelled one (`:218-222`), and
-  two contradictory transitions log an anomaly instead of erroring: a success for a cancelled or
-  failed order (`:119-123`) and an expiry for a `Paid` order (`:224-229`), messages at `:345-346` and
-  `:359-360`. The failure-side guard covers only `Paid`, so an expiry for a `Shipped` or `Delivered`
-  order reaches `MarkAsPaymentFailed` and its refusal is returned as a failure with no anomaly log
-  (`:231-233`).
-  A completed session is not by itself proof of payment: `PayIfProvenAsync` (`:135-174`) applies two
+  else (`:16-18,78-99`).
+  The handler finds the order and decides whether to ask Stripe; whether the order's state may change,
+  and the save, belong to `OrderPaymentRecorder`
+  (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Payments/OrderPaymentRecorder.cs:24`),
+  which the direct verify, the checkout resume and the reconciliation sweep also use
+  ([ADR-054](054-saga-compensation-and-reconciliation.md)).
+  A completed session for an order whose payment is already decided short-circuits to success before
+  Stripe is asked anything (`ProcessPaymentWebhookHandler.cs:109-114`, `OrderPaymentRecorder.IsSettled`
+  at `OrderPaymentRecorder.cs:39-61`). An order that is `Paid`, `Shipped` or `Delivered` logs for a refund
+  when the event carries a different payment intent than the one stored (`OrderPaymentRecorder.cs:43-52`),
+  and a cancelled or failed one logs that the payment may need a refund (`:54-58`). An expired session
+  (`RecordSessionEndedAsync`, `:109-125`) leaves an already failed or cancelled order alone
+  (`:113-116`), and is logged and ignored for an order that is `Paid`, `Shipped` or `Delivered`
+  (`:118-122`). Those three lines are `Warning` messages (`:138-142,147-148`).
+  A completed session is not by itself proof of payment: `PayIfProvenAsync`
+  (`ProcessPaymentWebhookHandler.cs:126-163`) applies two
   checks before the order is paid. First, unless `PaymentProof.IsPaymentForOrder` confirms from the
   event a paid session for this order's total and currency, the event is acknowledged with success
-  and the order is left unchanged for an operator (`:140-147`). Second, the session is **re-read from
+  and the order is left unchanged for an operator (`:131-138`). Second, the session is **re-read from
   Stripe** through `GetCheckoutSessionStatusAsync`, because the signing secret is all that stands
-  behind the event (`:149-153`). A read that fails returns `SessionNotConfirmed`, hence the 503 above
-  (`:154-160`). A session Stripe does not report as paid for this order's total and currency is
+  behind the event (`:140-144`). A read that fails returns `SessionNotConfirmed`, hence the 503 above
+  (`:145-151`). A session Stripe does not report as paid for this order's total and currency is
   acknowledged with the order unchanged, and logged at `Error` because a correctly signed event that
   Stripe contradicts may mean the signing secret leaked; the message tells the operator to rotate it
-  (`:162-166,354-357`). The payment intent stored on the order is the one on the re-read session,
-  falling back to the event's (`:168`).
+  (`:153-157,302-305`). The recorder then marks the order paid and saves it (`:159-162`). The payment
+  intent stored on the order is the one on the re-read session, falling back to the event's (`:160`).
   The other three record what happened to the money after payment, and find the order by its stored
-  payment intent rather than by session (`:317-324`): `charge.refunded` records the refunded total
-  through `order.RecordRefund`, a full refund holding the order from shipping (`:21-23,244-269`; a
-  refund in a currency other than the order's is acknowledged and logged, not recorded, `:250-256`),
+  payment intent rather than by session (`:271-278`): `charge.refunded` records the refunded total
+  through `order.RecordRefund`, a full refund holding the order from shipping (`:21-23,198-223`; a
+  refund in a currency other than the order's is acknowledged and logged, not recorded, `:204-210`),
   and `charge.dispute.created` and `charge.dispute.closed` record the dispute through
   `RecordDisputeOpened` and `RecordDisputeClosed`, a won dispute releasing the hold and a lost one
-  keeping it (`:23-24,275-288`). A refund or dispute event that matches no order goes through
-  `UnmatchedEvent` (`:247-248,278-279,299-315`). While the event carries a payment intent and was
-  created no more than `UnmatchedEventRetryWindow` ago (one hour, `:43-54`), it fails with
-  `OrderNotYetKnown` and logs at `Information` (`:302-311,370-371`; the pipeline's failed-command
+  keeping it (`:23-24,229-242`). A refund or dispute event that matches no order goes through
+  `UnmatchedEvent` (`:201-202,232-233,253-269`). While the event carries a payment intent and was
+  created no more than `UnmatchedEventRetryWindow` ago (one hour, `:44-55`), it fails with
+  `OrderNotYetKnown` and logs at `Information` (`:256-265,315-316`; the pipeline's failed-command
   line adds a `Warning`, see above), so the endpoint answers 503 and
   Stripe redelivers it after `checkout.session.completed` has stored the intent (a dispute can open
   seconds after the charge). Past the window, or with no creation time or no intent, it is
-  acknowledged with a `Warning` and never retried (`:313-314,365-366`).
-  Unhandled event types return success (`:73`). The command is deliberately **not** `ITransactional`
+  acknowledged with a `Warning` and never retried (`:267-268,310-311`).
+  Unhandled event types return success (`:74`). The command is deliberately **not** `ITransactional`
   (`ProcessPaymentWebhookCommand.cs:8-17`).
 - **The provider-side endpoint registers itself at startup.** `StripeWebhookRegistrationService` is a
   `BackgroundService` (`StripeWebhookRegistrationService.cs:47-54`) registered by
@@ -278,13 +286,13 @@ configured placeholder alone mints a fresh secret, a real one is trusted and wri
   acceptance coded that way (a thrown exception also surfaces as a 5xx), and both are cases a later
   delivery can fix: a refund or dispute that outran its order is recorded by a later delivery, while
   acknowledging it would lose it for good, since Stripe never sends it again
-  (`ProcessPaymentWebhookHandler.cs:43-54`), and a completed checkout that could not be confirmed is
-  confirmed once Stripe answers the read (`:149-160`).
+  (`ProcessPaymentWebhookHandler.cs:44-55`), and a completed checkout that could not be confirmed is
+  confirmed once Stripe answers the read (`:140-151`).
 - **An order is paid on Stripe's own record, not on the event alone.** The signing secret is all that
   stands behind an event, so anyone holding a leaked one could forge a paid session. Re-reading the
   session through the authenticated API means a forged event pays nothing, and the `Error` it leaves
   behind tells the operator the secret may be compromised
-  (`ProcessPaymentWebhookHandler.cs:149-166,354-357`).
+  (`ProcessPaymentWebhookHandler.cs:140-157,302-305`).
 - **Three named rejection reasons beat one.** A tampered payload, an unparseable body and a missing
   signing secret need three different responses from a human, and the collapsed version sent on-call
   after the wrong thing (`StripePaymentService.cs:275-281`, `PaymentsController.cs:111-115`).
@@ -375,19 +383,20 @@ configured placeholder alone mints a fresh secret, a real one is trusted and wri
   secret that supersedes the previous one until a human saves a value into configuration.
 - **A refund or dispute ahead of its order is answered non-2xx for up to an hour.** Inside the
   retry window every delivery of such an event is a 503
-  (`ProcessPaymentWebhookHandler.cs:54,299-311`, `PaymentsController.cs:139-144`), the kind of
+  (`ProcessPaymentWebhookHandler.cs:55,253-265`, `PaymentsController.cs:139-144`), the kind of
   response that, if failures persist, leads Stripe to disable the endpoint, so the window is kept
-  short. The handler's own line is only `Information` (`ProcessPaymentWebhookHandler.cs:370-371`),
+  short. The handler's own line is only `Information` (`ProcessPaymentWebhookHandler.cs:315-316`),
   below the production `Warning` floor; what clears that floor on each delivery is the pipeline's
   generic failed-command `Warning`, which names the command and the
   `Order.PaymentEvent.NotYetKnown` code
   (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/LoggingCommandDecorator.cs:46-50,123-124`),
-  and, past the window, the handler's unmatched-event `Warning` (`:365-366`).
+  and, past the window, the handler's unmatched-event `Warning`
+  (`ProcessPaymentWebhookHandler.cs:310-311`).
 - **Paying an order by webhook depends on a live Stripe read, and its 503 has no time window.** The
   session re-read is an outbound call inside the webhook request, so while it fails (a Stripe outage,
   an open circuit breaker, a bad API key) every `checkout.session.completed` delivery that passes the
   event check for an order still awaiting payment answers 503
-  (`ProcessPaymentWebhookHandler.cs:149-160`). Unlike the refund and dispute case, nothing bounds
+  (`ProcessPaymentWebhookHandler.cs:140-151`). Unlike the refund and dispute case, nothing bounds
   this by the event's age, so a long read failure is the persistent non-2xx that can lead Stripe to
   disable the endpoint. The price is accepted so that an order is never paid on an unconfirmed event;
   the reconciliation sweep is the backstop (`IPaymentService.cs:98-104`), and each failed read is
@@ -895,6 +904,21 @@ anchors inside the earlier dated revisions stay as written.
      `:158-168`, called from `WebApplicationBuilderExtensions.RateLimiting.cs:134-137`.
    - `MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs`:
      `AnonymousHubPermitLimit` at `:97`.
+
+## Revision (2026-12-24)
+The ingress contract is unchanged: the rejection and redelivery codes, the anonymous raw-body endpoint,
+the re-read from Stripe before an order is paid, and the startup registration. Two things changed behind
+it, and the Decision, Rationale and Trade-offs are corrected in place.
+
+1. **The payment rules live in one service.** The webhook, the direct verify, the checkout resume and
+   the reconciliation sweep each applied them, so they could drift. `OrderPaymentRecorder`
+   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Payments/OrderPaymentRecorder.cs:24`)
+   now holds them for all four, with the save (`:134`). The webhook handler keeps the event routing, the
+   order lookup, both proof checks and the refund and dispute handling.
+2. **An expired session for a shipped or delivered order is acknowledged.** The guard covered only
+   `Paid`, so such an event reached a transition the order refuses and came back as a failure. The
+   recorder now logs a `Warning` and leaves any paid, shipped or delivered order unchanged
+   (`OrderPaymentRecorder.cs:118-122`). Stripe sees 200 either way.
 
 ## Related
 ADR-003 (outbound at-least-once delivery, the other end of the same family), ADR-021 (broker-side

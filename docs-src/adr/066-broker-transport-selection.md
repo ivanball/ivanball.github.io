@@ -69,7 +69,7 @@ carry a dedicated test tier for the transport that only production uses.
   `:19`, `:28`), and `AzureServiceBus` and `AmazonSqs` name the adapter transports MMCA.Common.Azure
   and MMCA.Common.Aws register (see the Revision (2026-10-24) at the end). All of them are framework
   code over the vendor SDKs, with no messaging library referenced
-  (`MMCA.Common/Directory.Packages.props:172-175`). The value is bound from the `MessageBus` section
+  (`MMCA.Common/Directory.Packages.props:184-187`). The value is bound from the `MessageBus` section
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:17`) and
   defaults to `InProcess` (`:26`). `AddBrokerMessaging`
   returns the container untouched for `InProcess`
@@ -84,7 +84,7 @@ carry a dedicated test tier for the transport that only production uses.
   `WithReference` + `WaitFor` and sets `MessageBus__Provider=RabbitMq` (`:311-321`). Every extracted
   service gets a broker: ADC's four
   (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:137-138,160,197,222`) and Store's three
-  (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:162,187,245-246`), each by passing
+  (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:162,187,239-240`), each by passing
   `withBroker` to `WithMmcaServiceInfrastructure`, which applies it through `WithSelectedBroker`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/ServiceInfrastructureExtensions.cs:76`).
   The RabbitMQ branch is framework code: `BrokerSelection.AddSelectedBroker`
@@ -127,35 +127,38 @@ carry a dedicated test tier for the transport that only production uses.
   nor its warm-up.
 - **Production is Azure Service Bus, injected by Bicep.** Each service container app receives
   `MessageBus__Provider=AzureServiceBus` plus a `MessageBus__ConnectionString` secret reference:
-  ADC at `MMCA.ADC/infra/main.bicep:2808-2809` (identity, `:2665`), `:3078-3079` (conference,
-  `:2974`), `:3248-3249` (engagement, `:3141`), `:3417-3418` (notification, `:3307`); Store at
-  `MMCA.Store/infra/main.bicep:2459-2460` (identity, `:2354`), `:2673-2674` (catalog, `:2586`),
-  `:2822-2823` (sales, `:2723`). Every service in both repos reads its own per-service secret: Store
+  ADC at `MMCA.ADC/infra/main.bicep:2832-2833` (identity, `:2686`), `:3102-3103` (conference,
+  `:2998`), `:3272-3273` (engagement, `:3166`), `:3440-3441` (notification, `:3331`); Store at
+  `MMCA.Store/infra/main.bicep:2461-2462` (identity, `:2356`), `:2675-2676` (catalog, `:2588`),
+  `:2824-2825` (sales, `:2725`). Every service in both repos reads its own per-service secret: Store
   names a distinct secret reference per app (`service-bus-connection-string-identity`, `-catalog`,
-  `-sales`, at `:2386`, `:2617`, `:2767`), while ADC keeps the plain name
+  `-sales`, at `:2388`, `:2619`, `:2769`), while ADC keeps the plain name
   `service-bus-connection-string` and resolves it to the Key Vault secret belonging to that one
-  service (`MMCA.ADC/infra/main.bicep:2528-2547`, rationale at `:2525-2527`; each app's secret entry
-  at `:2693`, `:3002`, `:3168`, `:3345`). Both templates also carry a `useEntraServiceBus` switch,
+  service (`MMCA.ADC/infra/main.bicep:2549-2568`, rationale at `:2546-2548`; each app's secret entry
+  at `:2714`, `:3026`, `:3193`, `:3369`). Both templates also carry a `useEntraServiceBus` switch,
   default `false` (`MMCA.ADC/infra/main.bicep:51`, `MMCA.Store/infra/main.bicep:41`): set, each app
   additionally receives `MessageBus__AzureServiceBus__FullyQualifiedNamespace` and
-  `MessageBus__AzureServiceBus__ManagedIdentityClientId` (ADC `:2316-2318`, `:2326-2328`,
-  `:2336-2338`, `:2346-2348`; Store `:1827-1829`, `:1837-1839`, `:1847-1849`), the client id of the
+  `MessageBus__AzureServiceBus__ManagedIdentityClientId` (ADC `:2326-2328`, `:2336-2338`,
+  `:2346-2348`, `:2356-2358`; Store `:1829-1831`, `:1839-1841`, `:1849-1851`), the client id of the
   identity the app runs as: one shared apps identity by default, a per-app identity only under
-  `usePerAppIdentities` (ADC `:39`, `:2285-2296`; Store `:29`, `:1907-1914`). The transport then
+  `usePerAppIdentities` (ADC `:39`, `:2295-2306`; Store `:29`, `:1909-1916`). The transport then
   signs in with that identity instead of the key, and ADC then sends an empty connection string in
-  place of the secret reference (`:2809`). The service code is the same one the AppHost runs locally:
+  place of the secret reference (`:2833`). The service code is the same one the AppHost runs locally:
   the AppHost starts each project from source (`AddDotnetProject`, ADC `Program.cs:126`, Store
   `Program.cs:158`), while production runs images built from each service's Dockerfile
-  (`MMCA.ADC/.github/workflows/deploy.yml:1540-1555`). The broker settings that differ are the
-  provider, the connection string, `MessageBus__ProvisionTopology=false` (ADC `:2813`; the topology
+  (`MMCA.ADC/.github/workflows/deploy.yml:1544-1559`). The broker settings that differ are the
+  provider, the connection string, `MessageBus__ProvisionTopology=false` (ADC `:2837`; the topology
   bullet below), which neither AppHost sets, so a local run provisions its topology and production
   does not, and the origin-signing key. With the switch on the namespace pair is added. Bicep also
-  sets `MessageBus__QueueName` (ADC `:2810`), to the value each service's `appsettings.json` already
+  sets `MessageBus__QueueName` (ADC `:2834`), to the value each service's `appsettings.json` already
   carries. Both sides set the origin-signing variables, each under its own key and key id: `adc1` and
-  `store1` in Bicep, `local` in both AppHosts (ADC `:2613-2618`,
-  `MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/BackgroundHopSettings.cs:48-51`; Store
-  `MMCA.Store/infra/main.bicep:2181-2186`,
-  `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/BackgroundHopSettings.cs:47-50`).
+  `store1` in Bicep, `local` in both AppHosts (ADC
+  `MMCA.ADC/infra/main.bicep:2634-2639`,
+  `MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:243-248`; Store
+  `MMCA.Store/infra/main.bicep:2183-2188`,
+  `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:267-271`; the local values come from the
+  framework's `WithOriginSigning`,
+  `MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/OriginSigningExtensions.cs:72-86`).
 - **PostgreSQL is a built-in broker for any host whose database can carry one.**
   `MessageBus:Provider=PostgreSql` selects `PostgreSqlBrokerTransport`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:40`,
@@ -165,8 +168,8 @@ carry a dedicated test tier for the transport that only production uses.
   broker (`PostgreSqlBrokerTransport.cs:11-17`); a publish wakes receivers with `pg_notify`, a
   receiver claims rows with `FOR UPDATE SKIP LOCKED`, and a delayed redelivery is a row hidden until
   its `visible_after` (`:19-23`). It is the broker option for Google Cloud, for which MMCA.Common.Gcp
-  registers no transport of its own (introduced under `[1.257.0]`, `MMCA.Common/CHANGELOG.md:1855`,
-  heading `:1838`; rewritten on Npgsql under `[1.316.0]`, `:756`, heading `:754`). It reads the shared
+  registers no transport of its own (introduced under `[1.257.0]`, `MMCA.Common/CHANGELOG.md:2034`,
+  heading `:2017`; rewritten on Npgsql under `[1.316.0]`, `:935`, heading `:933`). It reads the shared
   broker connection string and fails at registration without one (`PostgreSqlBrokerTransport.cs:126-132`).
   When an `INpgsqlDataSourceConfigurator` is registered the transport runs on the SAME shared
   `NpgsqlDataSource` the PostgreSQL contexts use for that connection string, the startup migration
@@ -191,9 +194,9 @@ carry a dedicated test tier for the transport that only production uses.
   any resolved connection string (`AzureServiceBusTransport.cs:122-131`).
 - **Retry and redelivery policy is identical on every transport.** One framework receive pipeline,
   `BrokerReceivePipeline`
-  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:29`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Consumers/BrokerReceivePipeline.cs:31`),
   owns origin restore, the inbox, in-process retry, second-level redelivery and the dead-letter
-  decision for every transport (`MMCA.Common/CHANGELOG.md:756`, under `[1.316.0]`), and
+  decision for every transport (`MMCA.Common/CHANGELOG.md:935`, under `[1.316.0]`), and
   `AddBrokerMessaging` registers it once per host (`DependencyInjection.Messaging.cs:125-135`). The
   policies are pure functions of one settings object in `BrokerTransportPolicies`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/BrokerTransportPolicies.cs:18`):
@@ -215,23 +218,23 @@ carry a dedicated test tier for the transport that only production uses.
   redelivery therefore runs on every transport, the Aspire RabbitMQ container included.
 - **Service Bus Standard tier is forced by the topology; the topology is declared in Bicep, so the
   rules carry only `Send` + `Listen`.** Both namespaces are `Standard`/`Standard`
-  (`MMCA.ADC/infra/main.bicep:1710-1713`, `MMCA.Store/infra/main.bicep:1542-1545`) because the
+  (`MMCA.ADC/infra/main.bicep:1720-1723`, `MMCA.Store/infra/main.bicep:1544-1547`) because the
   transport publishes each event on its own topic and binds each consuming host to it with a
   subscription that forwards into the host's queue, and Basic supports queues only
-  (`MMCA.ADC/infra/main.bicep:1700-1702`, `MMCA.Store/infra/main.bicep:1533-1535`). The transport
+  (`MMCA.ADC/infra/main.bicep:1710-1712`, `MMCA.Store/infra/main.bicep:1535-1537`). The transport
   can provision that topology itself: with `MessageBus:ProvisionTopology` on (the default,
   `MessageBusSettings.cs:85`) it registers `AzureServiceBusTopologyProvisioner`
   (`AzureServiceBusTransport.cs:83-89`) and creates the entities idempotently (`:17-21`). Neither
   consumer uses that in production: both templates declare every queue, topic and subscription (ADC
-  from `MMCA.ADC/infra/main.bicep:1737`, Store from `MMCA.Store/infra/main.bicep:1569`) and set
-  `MessageBus__ProvisionTopology=false` on every service app (ADC `:2813`, `:3083`, `:3253`, `:3422`;
-  Store `:2464`, `:2677`, `:2826`). There is no shared client rule: each container app owns a
+  from `MMCA.ADC/infra/main.bicep:1747`, Store from `MMCA.Store/infra/main.bicep:1571`) and set
+  `MessageBus__ProvisionTopology=false` on every service app (ADC `:2837`, `:3107`, `:3277`, `:3445`;
+  Store `:2466`, `:2679`, `:2828`). There is no shared client rule: each container app owns a
   namespace authorization rule of its own carrying `Send` + `Listen` and no `Manage`. ADC declares
   four (`identity-service`, `conference-service`, `engagement-service`, `notification-service` at
-  `MMCA.ADC/infra/main.bicep:1890`, `:1901`, `:1912`, `:1923`, rationale `:1869-1874`, which names
+  `MMCA.ADC/infra/main.bicep:1900`, `:1911`, `:1922`, `:1933`, rationale `:1879-1884`, which names
   `BrokerTopologyBicepTests` as the gate that fails if any of them regains `Manage`); Store declares
-  three (`catalog-app`, `sales-app`, `identity-app` at `MMCA.Store/infra/main.bicep:1713`, `:1724`,
-  `:1735`, rationale `:1707-1710`). Neither repo sources a connection string from
+  three (`catalog-app`, `sales-app`, `identity-app` at `MMCA.Store/infra/main.bicep:1715`, `:1726`,
+  `:1737`, rationale `:1709-1712`). Neither repo sources a connection string from
   `RootManageSharedAccessKey`: each service reads its own `listKeys().primaryConnectionString`
   variable, four of them under a rationale comment in ADC (`MMCA.ADC/infra/main.bicep:286-291`,
   variables at `:293-296`, which skip `listKeys` and read `'unused'`
@@ -239,17 +242,17 @@ carry a dedicated test tier for the transport that only production uses.
   and three in Store (`MMCA.Store/infra/main.bicep:215-219`, variables at `:220-222`). The move to
   managed identity ships behind flags in both templates: `useEntraServiceBus` signs the services in
   with their identity, then `disableServiceBusLocalAuth` switches SAS off on the namespace (ADC
-  params `:51`, `:54`, the property written only under `useEntraServiceBus` at `:1723`, comment
-  `:1714-1718`; Store params `:41`, `:44`, property `:1551`). ADC records that, with the topology
+  params `:51`, `:54`, the property written only under `useEntraServiceBus` at `:1733`, comment
+  `:1724-1728`; Store params `:41`, `:44`, property `:1553`). ADC records that, with the topology
   declared, the operator grants Azure Service Bus Data Sender and Data Receiver per identity, the
   RBAC equivalent of `Send` and `Listen`, and that the SAS rules stay declared for rollback
-  (`MMCA.ADC/infra/main.bicep:1882-1887`). Both flags default to `false`.
+  (`MMCA.ADC/infra/main.bicep:1892-1897`). Both flags default to `false`.
 - **Tests use the transport the tier is testing.** A per-service integration host configures no
   provider, so `AddBrokerMessaging` short-circuits and the in-process bus stands
   (`DependencyInjection.Messaging.cs:75-78`). The cross-service round-trip tier runs the real broker: the
   shared fixture base sets `MessageBus__Provider=RabbitMq` plus
   `ConnectionStrings__rabbitmq` against a Testcontainers RabbitMQ for every host it boots
-  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Fixtures/CrossServiceFixtureBase.cs:258-259`).
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Fixtures/CrossServiceFixtureBase.cs:297-298`).
 - **A dedicated emulator tier exists to prove the production binding, and it gates the deploy.** The
   fixture is framework code, not a per-repo copy: `ServiceBusEmulatorFixtureBase`
   (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Azure/Fixtures/ServiceBusEmulatorFixtureBase.cs:57`) ships in
@@ -283,29 +286,30 @@ carry a dedicated test tier for the transport that only production uses.
   keeping the evidence, since a step killed by the JOB timeout has its log discarded, which is what
   left ADC's 7-of-7 hang (2026-07-21 to 07-24) unlocalized for a week. Both jobs are **authoritative**
   in a workflow that runs on weeknights and, in ADC, on every pull request to `main`
-  (`MMCA.ADC/.github/workflows/cross-service-tests.yml:34-35`): neither carries `continue-on-error` (ADC jobs
-  `MMCA.ADC/.github/workflows/cross-service-tests.yml:98` and `:169`, rationale `:143-153`, cron `:41`;
+  (`MMCA.ADC/.github/workflows/cross-service-tests.yml:35-36`): neither carries `continue-on-error` (ADC jobs
+  `MMCA.ADC/.github/workflows/cross-service-tests.yml:99` and `:170`, rationale `:144-154`, cron `:42`;
   Store's `servicebus-emulator-smoke` job in
-  `MMCA.Store/.github/workflows/cross-service-tests.yml:168`), and each repo's `cross-service-freshness`
+  `MMCA.Store/.github/workflows/cross-service-tests.yml:170`), and each repo's `cross-service-freshness`
   deploy gate requires BOTH the `cross-service` job and the `servicebus-emulator-smoke` job to have
   concluded success in one and the same run, whatever triggered it: the gate lists completed runs
   with no event or branch filter (`MMCA.Common/.github/actions/freshness-gate/action.yml:170-186`),
-  so a nightly, a dispatched run or, in ADC, a pull request run can satisfy it (ADC `MMCA.ADC/.github/workflows/deploy.yml:1406-1408`,
-  same-run mode `:1409`; Store `MMCA.Store/.github/workflows/deploy.yml:1173-1175`, `:1176`). In both
-  repos the gate is a step (ADC `:1391`, Store `:1158`) of one consolidated `freshness` job (ADC
-  `:1334`, Store `:1102`), and the deploy asserts `needs.freshness.result == 'success'` (ADC `:1764`,
-  with `freshness` in `deploy.needs` at `:1729`; Store `:1514`, `deploy.needs` at `:1483`). ADC
+  so a nightly, a dispatched run or, in ADC, a pull request run can satisfy it (ADC `MMCA.ADC/.github/workflows/deploy.yml:1410-1412`,
+  same-run mode `:1413`; Store `MMCA.Store/.github/workflows/deploy.yml:1176-1178`, `:1179`). In both
+  repos the gate is a step (ADC `:1395`, Store `:1161`) of one consolidated `freshness` job (ADC
+  `:1337`, Store `:1104`), and the deploy asserts `needs.freshness.result == 'success'` (ADC `:1768`,
+  with `freshness` in `deploy.needs` at `:1733`; Store `:1517`, `deploy.needs` at `:1486`). ADC
   promoted the tier on 2026-08-31 (TD-17)
   and Store followed immediately after, so the transport only production runs is a deploy
   precondition in both apps. Both gates count per-JOB conclusions rather than the run conclusion, so a
   still-advisory job elsewhere in the same workflow cannot drag a proven run down.
 
 Adoption differs by repo. ADC and Store select a broker on every extracted service, local and
-production alike. MMCA.Helpdesk stays on `InProcess`: its monolith host calls the same
-`AddBrokerMessaging(builder.Configuration)` with no `MessageBus:Provider` configured, as a
-`.Register(s => s.AddBrokerMessaging(builder.Configuration))` step of its application pipeline
-(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:149`), and its AppHost provisions no
-broker, so extraction later is an AppHost change rather than a code change.
+production alike. MMCA.Helpdesk selects one locally for its single monolith host: its AppHost picks the
+broker on `HELPDESK_BROKER` and attaches it to that host
+(`MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs:42`, `:64`). The host calls
+`AddBrokerMessaging` as a step of its application pipeline
+(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:204`), and started without the AppHost it has no
+`MessageBus:Provider` and stays on `InProcess`, so the transport is an AppHost choice, not a code one.
 
 ## Rationale
 - **The transport is a deployment fact, so it lives at the deployment edge.** The broker
@@ -331,7 +335,7 @@ broker, so extraction later is an AppHost change rather than a code change.
   publish on. The rights fail the other way round: `Send` + `Listen` is enough only because every
   entity is declared in Bicep and provisioning is off, so a revision started with
   `ProvisionTopology` on, or an event published without its topic in the template, fails at runtime
-  rather than at deploy (`MMCA.ADC/infra/main.bicep:1742-1743`, `:1876-1880`). Writing both
+  rather than at deploy (`MMCA.ADC/infra/main.bicep:1752-1753`, `:1886-1890`). Writing both
   constraints next to the resources is what keeps a cost-trimming pass from "downgrading" the
   namespace and a rights review from guessing.
 - **The emulator tier is each consumer's only automated pre-production evidence for the production
@@ -339,7 +343,7 @@ broker, so extraction later is an AppHost change rather than a code change.
   so without it an app's own contracts would first cross Azure Service Bus in a deploy. MMCA.Common's
   CI runs the transport itself against the same emulator, through the same fixture base, in an
   `azure-integration` job on code changes, but that job is not a required check and covers no
-  consumer's contracts (`MMCA.Common/.github/workflows/ci.yml:1434-1449`). The local `ADC_BROKER=servicebus` (or
+  consumer's contracts (`MMCA.Common/.github/workflows/ci.yml:1435-1450`). The local `ADC_BROKER=servicebus` (or
   `STORE_BROKER=servicebus`) stack
   runs the same transport on a developer machine, which is what makes a Service-Bus-only bug
   reproducible in the inner loop, but it is a debugging tool: nothing runs it on a schedule and
@@ -358,24 +362,24 @@ broker, so extraction later is an AppHost change rather than a code change.
 - **The production transport gates the merge in ADC and only a recency check in Store.** Both
   emulator jobs
   are authoritative and both `cross-service-freshness` gates require them
-  (`MMCA.ADC/.github/workflows/deploy.yml:1406-1408` and the Store equivalent). In ADC the workflow
+  (`MMCA.ADC/.github/workflows/deploy.yml:1410-1412` and the Store equivalent). In ADC the workflow
   also runs on every pull request to `main`, with no path filter
-  (`MMCA.ADC/.github/workflows/cross-service-tests.yml:25-30`, `:34-35`), and `cross-service` and
+  (`MMCA.ADC/.github/workflows/cross-service-tests.yml:26-31`, `:35-36`), and `cross-service` and
   `servicebus-emulator-smoke` are required checks (`MMCA.ADC/CONTRIBUTING.md:89-90`), so a
   Service-Bus-only regression blocks the merge that introduces it. Store's workflow has only the
-  schedule and manual dispatch (`MMCA.Store/.github/workflows/cross-service-tests.yml:29-35`) and
+  schedule and manual dispatch (`MMCA.Store/.github/workflows/cross-service-tests.yml:31-37`) and
   neither job is among its required checks (`MMCA.Store/CONTRIBUTING.md:89-91`), so there the same
   regression can merge, and the merge deploys itself (`MMCA.Store/.github/workflows/deploy.yml:26-27`)
   on a proof that predates it. A red nightly does not block the next Store deploy by itself: the gate
   passes over a run in which either job did not succeed and takes the newest run in which both did
   (`MMCA.Common/.github/actions/freshness-gate/action.yml:207-225`), and it fails only when that proof
-  is more than 5 whole days old (`:159-168`, `MMCA.Store/.github/workflows/deploy.yml:1171`). The
-  action's failure key, which would block on an open failure, is set only on the DR gate (`:1130`), so
+  is more than 5 whole days old (`:159-168`, `MMCA.Store/.github/workflows/deploy.yml:1174`). The
+  action's failure key, which would block on an open failure, is set only on the DR gate (`:1132`), so
   the residual in Store is that 5-day tolerance. The gate reads recency in both repos by design: a
   deploy never waits on a Testcontainers run
-  (`MMCA.ADC/.github/workflows/cross-service-tests.yml:18-23`,
-  `MMCA.Store/.github/workflows/cross-service-tests.yml:18-22`), and the 5 days absorb the
-  weekday-only cadence (`MMCA.ADC/.github/workflows/deploy.yml:1402-1404`). The sanctioned way past a
+  (`MMCA.ADC/.github/workflows/cross-service-tests.yml:19-24`,
+  `MMCA.Store/.github/workflows/cross-service-tests.yml:19-24`), and the 5 days absorb the
+  weekday-only cadence (`MMCA.ADC/.github/workflows/deploy.yml:1406-1408`). The sanctioned way past a
   red job is a fix or a green re-run, never re-adding `continue-on-error`. The deploy gate has one
   escape hatch, `deploy.yml`'s break-glass `skip_freshness_gates` input (ADC `:13`, Store `:35`),
   which forces a written justification into the run summary. It does not reach ADC's merge gate: the
@@ -390,18 +394,18 @@ broker, so extraction later is an AppHost change rather than a code change.
 - **The rules are namespace-wide, and the declared topology must move with the code.** Dropping
   `Manage` means a compromised container can no longer rewrite the topology or the forwarding, but it
   can still publish on any topic and receive from any queue of the namespace, because entity-scoped
-  rules on that many entities would multiply the secrets (`MMCA.ADC/infra/main.bicep:1869-1874`).
-  Store's three rules are namespace-level too (`MMCA.Store/infra/main.bicep:1711-1713`, parent the
+  rules on that many entities would multiply the secrets (`MMCA.ADC/infra/main.bicep:1879-1884`).
+  Store's three rules are namespace-level too (`MMCA.Store/infra/main.bicep:1713-1715`, parent the
   namespace), so the same reach applies there. The managed identity path grants the same reach,
-  Data Sender and Data Receiver per identity (`MMCA.ADC/infra/main.bicep:1882-1887`). The price of
+  Data Sender and Data Receiver per identity (`MMCA.ADC/infra/main.bicep:1892-1897`). The price of
   declaring the topology is that every published event needs its topic in the template, or the
-  publish fails with nothing to create it (`:1742-1743`), and every consumer its subscription, or
+  publish fails with nothing to create it (`:1752-1753`), and every consumer its subscription, or
   the topic accepts the message and the consumer silently never receives it (the template declares
-  one subscription per consuming host, `:1745-1746`; the drop itself is stated only by the emulator
+  one subscription per consuming host, `:1755-1756`; the drop itself is stated only by the emulator
   fixture's note that a topic drops a message published before its subscription exists,
   `ServiceBusEmulatorFixtureBase.cs:336-337`); and a
   revision from before the declared topology can be rolled back onto these rules only with `Manage`
-  restored on its rule (`:1876-1880`).
+  restored on its rule (`MMCA.ADC/infra/main.bicep:1886-1890`).
 - **Provider selection is per host and silent when missing.** A service that never receives
   `MessageBus__Provider` keeps the in-process bus and publishes nothing to the broker, without an
   error (`DependencyInjection.Messaging.cs:75-78`); correctness depends on auditing the AppHost and the Bicep
@@ -418,13 +422,9 @@ broker, so extraction later is an AppHost change rather than a code change.
   second block of the same kind, a rationale above the selection itself that ends in a pointer to
   the Common `BrokerSelection` (`:69-97`, the pointer at `:94-97`), and Store's `STORE_BROKER` opt-in
   carries its own (`MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:45-73`). The Bicep carries
-  the same kind of prose, and two blocks have drifted: the note above the Engagement app's broker
-  variables still says it creates its queue, topics and subscriptions at startup and that its rule
-  carries `Manage` (`MMCA.ADC/infra/main.bicep:3246-3247`), and the note above the Notification
-  app's says a publish creates a missing topic and that its rule carries `Manage` (`:3414-3415`).
-  The same blocks set `ProvisionTopology` to `false` (`:3253`, `:3422`), the topology note says a
-  publish to a missing topic fails (`:1742-1743`), and both rules carry `Send` + `Listen` only
-  (`:1910-1919`, `:1921-1930`). Keeping the
+  the same kind of prose above each app's broker variables, for example what the Engagement app publishes
+  and consumes (`MMCA.ADC/infra/main.bicep:3267-3271`) and that the Notification app consumes nothing
+  (`:3436-3439`). Keeping the
   transport decision in orchestration and template code puts the explanation in comments, which are
   not checked by anything.
 
@@ -435,7 +435,7 @@ broker, so extraction later is an AppHost change rather than a code change.
   PostgreSQL database behind the shared receive pipeline
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Transports/PostgreSql/PostgreSqlBrokerTransport.cs:11-17`),
   so a Pub/Sub transport would be a fifth hand-written transport, beside RabbitMQ, PostgreSQL, Azure
-  Service Bus and Amazon SQS (`MMCA.Common/CHANGELOG.md:756`, under `[1.316.0]`), maintained for one
+  Service Bus and Amazon SQS (`MMCA.Common/CHANGELOG.md:935`, under `[1.316.0]`), maintained for one
   cloud. Since [ADR-118](118-message-transport-library-policy.md)'s Amendment (2026-11-23) its cost is
   the vendor-facing half only (publish, receive, delay, dead-letter, topology), because dispatch,
   retry and the redelivery decision live in the shared pipeline. Revisit if a Google Cloud deployment

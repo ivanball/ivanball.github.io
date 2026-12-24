@@ -298,7 +298,9 @@
           Revised 2026-12-18: by default the PUT refuses a write outside the caller&#39;s read scope before it
           dispatches (a controller can opt out), the generic update and delete handlers apply a registered
           scope provider&#39;s scope in their own load, in which case the PUT skips its check, and the adoption
-          paragraph names Store Sales&#39; three inventory update handlers among the eight kept.</p>
+          paragraph names Store Sales&#39; three inventory update handlers among the eight kept.
+          Revised 2026-12-24 (MMCA.Common v1.353.0): each mutate hook has one version, the one that takes the
+          mutation context, and <code>MutateAsync</code> is abstract; see Revision (2026-12-24).</p>
           <h2 id="context">Context</h2>
           <p>ADR-034 records the read side of the generic resource layer and stops one verb short. Its
           <code>AggregateRootEntityControllerBase</code> ships <code>[HttpPost]</code> create and <code>[HttpDelete(&quot;{id}&quot;)]</code>
@@ -310,10 +312,10 @@
           a status and a child collection, and the update handler is the same twelve lines every time. The
           shared load-mutate-save machinery already existed
           (<code>Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:52</code>, whose
-          <code>MutateCoreAsync</code> at <code>:285</code> loads the aggregate (<code>:295</code>), stamps the caller&#39;s concurrency token
-          (<code>:299-310</code>), runs the mutation (<code>:312</code>), touches the root&#39;s concurrency token when the request was
-          conditional (<code>MutateEntityHandlerBase.cs:327-328</code>, added 2026-09-07 for SEC-Common-77 so a write that
-          changed only child rows still emits a root <code>UPDATE</code> carrying the caller&#39;s token) and saves (<code>:330</code>)),
+          <code>MutateCoreAsync</code> at <code>:224</code> loads the aggregate (<code>:234</code>), stamps the caller&#39;s concurrency token
+          (<code>:238-249</code>), runs the mutation (<code>:251</code>), touches the root&#39;s concurrency token when the request was
+          conditional (<code>MutateEntityHandlerBase.cs:266-267</code>, added 2026-09-07 for SEC-Common-77 so a write that
+          changed only child rows still emits a root <code>UPDATE</code> carrying the caller&#39;s token) and saves (<code>:269</code>)),
           so what was missing was not the workflow but a command and a handler generic enough to close over any
           aggregate, plus somewhere for the module to say which aggregate method a request maps to.</p>
           <p>Two constraints shaped the answer.</p>
@@ -352,7 +354,7 @@
           <code>CommandRequestValidator&lt;TCommand, TRequest&gt;</code>
           (<code>Source/Core/MMCA.Common.Application/Validation/CommandRequestValidator.cs:34</code>). The module
           scan&#39;s reflection bridge registers that pairing for every command a module assembly declares
-          (<code>Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:86-102</code>), and
+          (<code>Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:91-107</code>), and
           because this command is a closed generic constructed at registration time, which the scan cannot
           see, <code>AddEntityCrud</code> registers the bridge for it explicitly
           (<code>Source/Core/MMCA.Common.Application/DependencyInjection.Crud.cs:94-96</code>). A module writes
@@ -386,9 +388,9 @@
           <li><p><strong>One generic update handler, on the existing base.</strong>
           <code>UpdateEntityHandler&lt;TEntity, TEntityDTO, TIdentifierType, TUpdateRequest&gt;</code>
           (<code>Source/Core/MMCA.Common.Application/UseCases/Crud/UpdateEntityHandler.cs:48</code>) derives from the
-          DTO-returning <code>MutateEntityHandlerBase</code> (<code>MutateEntityHandlerBase.cs:370</code>) and overrides three
+          DTO-returning <code>MutateEntityHandlerBase</code> (<code>MutateEntityHandlerBase.cs:309</code>) and overrides three
           members: the id (<code>UpdateEntityHandler.cs:68</code>), the row version (<code>:76</code>), and <code>MutateAsync</code>, which
-          is a single delegation to the applier (<code>:84-92</code>). It is left unsealed so a module can subclass it
+          is a single delegation to the applier (<code>:84-93</code>). It is left unsealed so a module can subclass it
           to declare the <code>Includes</code> a particular aggregate&#39;s mutation needs, or to add a <code>[LoggerMessage]</code>
           partial, without giving up the shared workflow (<code>:15-21</code>). <code>HandlerName</code> reports the open handler
           name so a <code>NotFound</code> failure reads the same as the hand-written handler it replaces (<code>:65</code>).
@@ -412,7 +414,7 @@
           <li><strong>Closed, not open-generic</strong>, because the framework&#39;s own decoration helper wraps closed
           service types (<code>:45-47</code>): an open <code>ICommandHandler&lt;,&gt;</code> registration can never be wrapped, because
           the container has no open generic factories, so <code>VerifyDecoratorPipeline()</code> reports it as
-          undecorated (<code>DependencyInjection.cs:320-322</code>, <code>:349-363</code>).</li>
+          undecorated (<code>DependencyInjection.cs:321-323</code>, <code>:349-364</code>).</li>
           <li><strong><code>TryAdd</code>, not <code>Add</code></strong>, so an aggregate that outgrows one verb (a create needing a retry loop,
           a delete that must load its children first) registers its own handler for that verb before this
           call and keeps the generic pair for the other two.</li>
@@ -434,9 +436,9 @@
           <li>The request body carries no token. Before it dispatches, the action refuses a write to an
           entity outside the caller&#39;s read scope through the inherited <code>RefuseOutOfScopeWriteAsync</code>
           (<code>:106-111</code>), unless the controller overrides <code>ScopeWritesToReadSpecification</code> (default <code>true</code>,
-          <code>AggregateRootEntityControllerBase.cs:136</code>) to <code>false</code>. The action skips that check when a scope
+          <code>AggregateRootEntityControllerBase.cs:138</code>) to <code>false</code>. The action skips that check when a scope
           provider is registered, because the generic update and delete handlers then apply the scope in
-          their own load (<code>MutateEntityHandlerBase.cs:152-160</code>, <code>DeleteEntityHandler.cs:102-123</code>; ADR-033,
+          their own load (<code>MutateEntityHandlerBase.cs:133-142</code>, <code>DeleteEntityHandler.cs:102-123</code>; ADR-033,
           ADR-034).
           On success the refreshed token is emitted as a weak <code>ETag</code> through
           <code>SetConcurrencyETag</code> (<code>:120</code>), which the entity and use-case controllers inherit from
@@ -464,7 +466,7 @@
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Activities/ActivitiesController.cs:174</code>);
           its event update keeps its own body because the handler answers with an envelope the action
           unwraps after adding a warning header
-          (<code>.../Controllers/Events/EventsController.cs:182-208</code>).</p>
+          (<code>.../Controllers/Events/EventsController.cs:183-209</code>).</p>
           </li>
           <li><p><strong>Read caching and eviction are declared on the controller.</strong> <code>[PublicCachedReads(policyName)]</code>
           (<code>Source/Presentation/MMCA.Common.API/Caching/PublicCachedReadsAttribute.cs:42</code>) is a controller
@@ -499,7 +501,7 @@
           <li><strong>Invariants and events keep exactly one home.</strong> The applier calls the aggregate&#39;s guarded methods,
           so a generic PUT raises the same <code>{Entity}Changed</code> event with the same state discriminator a
           hand-written handler would (ADR-083), and a refused invariant stops the write before the save
-          (<code>MutateEntityHandlerBase.cs:312-314</code>).</li>
+          (<code>MutateEntityHandlerBase.cs:251-253</code>).</li>
           <li><strong>A new base beats a wider one.</strong> Adding a fifth type parameter to the shipped base would break
           every consumer&#39;s controllers at compile time in exchange for one action. Inheritance costs one word
           in a class declaration for the controllers that want the verb and nothing at all for those that do
@@ -546,25 +548,25 @@
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.Application/DependencyInjection.cs:153-155</code>,
           and <code>Partner</code> at <code>:156</code>),
           Store&#39;s Catalog for <code>Product</code> (one call per field-scoped update request) and <code>Category</code>
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/DependencyInjection.cs:89-92</code>,
-          <code>:93</code>, <code>:101</code>),
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/DependencyInjection.cs:85-88</code>,
+          <code>:89</code>, <code>:97</code>),
           Store&#39;s Identity for <code>Customer</code>, one call per field-scoped update request
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:86-88</code>),
+          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:84-86</code>),
           and MMCA.Helpdesk&#39;s Tickets module for <code>Ticket</code>
           (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs:53</code>).
-          Each module also runs the convention scan (ADC Conference <code>:143</code>, Store Catalog <code>:70</code>, Store
-          Identity <code>:72</code>, Helpdesk <code>:31</code>), which is what registers the hand-written handlers those modules
+          Each module also runs the convention scan (ADC Conference <code>:143</code>, Store Catalog <code>:66</code>, Store
+          Identity <code>:70</code>, Helpdesk <code>:31</code>), which is what registers the hand-written handlers those modules
           keep. The scan appends them and <code>AddEntityCrud</code> only <code>TryAdd</code>s its generic handlers, so the
           hand-written ones keep their verbs whichever call runs first (the Helpdesk comment at
           <code>.../MMCA.Helpdesk.Tickets.Application/DependencyInjection.cs:43-47</code>). They are the
           create verbs, Catalog&#39;s <code>DeleteCategoryHandler</code> and <code>DeleteProductHandler</code> (named in the comments
-          at <code>.../MMCA.Store.Catalog.Application/DependencyInjection.cs:81</code>, <code>:87</code>), and four subclasses
+          at <code>.../MMCA.Store.Catalog.Application/DependencyInjection.cs:77</code>, <code>:83</code>), and four subclasses
           of <code>UpdateEntityHandler</code> that keep one <code>AddEntityCrud</code> update verb each: Catalog&#39;s
-          <code>CategoryAssignParentUpdateHandler</code> (<code>:95-100</code>) and <code>ProductAssignCategoryUpdateHandler</code>
-          (<code>.../Products/UseCases/AssignCategory/ProductAssignCategoryUpdateHandler.cs:32</code>, base <code>:36</code>),
+          <code>CategoryAssignParentUpdateHandler</code> (<code>:91-96</code>) and <code>ProductAssignCategoryUpdateHandler</code>
+          (<code>.../Products/UseCases/AssignCategory/ProductAssignCategoryUpdateHandler.cs:33</code>, base <code>:37</code>),
           Identity&#39;s <code>CustomerChangeEmailUpdateHandler</code>
-          (<code>.../MMCA.Store.Identity.Application/Customers/UseCases/ChangeEmail/CustomerChangeEmailUpdateHandler.cs:48</code>,
-          base <code>:54</code>) and Helpdesk&#39;s <code>TicketUpdateHandler</code>
+          (<code>.../MMCA.Store.Identity.Application/Customers/UseCases/ChangeEmail/CustomerChangeEmailUpdateHandler.cs:49</code>,
+          base <code>:55</code>) and Helpdesk&#39;s <code>TicketUpdateHandler</code>
           (<code>.../MMCA.Helpdesk.Tickets.Application/Tickets/UseCases/Update/TicketUpdateHandler.cs:33</code>, base
           <code>:37</code>). ADC Conference keeps two more: Category&#39;s cascading <code>DeleteConferenceCategoryHandler</code>
           (<code>.../MMCA.ADC.Conference.Application/Categories/UseCases/Delete/DeleteConferenceCategoryHandler.cs:17-18</code>,
@@ -573,12 +575,12 @@
           (<code>.../Speakers/UseCases/Update/UpdateSpeakerHandler.cs:17</code>, base <code>UpdateEntityCommandHandler</code>
           <code>:22</code>) beside <code>AddEntityUpdate</code> (<code>DependencyInjection.cs:165</code>). Store&#39;s Sales module keeps three
           more beside its <code>AddEntityUpdateVerb</code> calls for <code>InventoryItem</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:106</code>,
-          <code>:107</code>, <code>:112</code>, scan <code>:90</code>), each a subclass of the verb-discriminated <code>UpdateEntityHandler</code>:
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:109</code>,
+          <code>:110</code>, <code>:115</code>, scan <code>:93</code>), each a subclass of the verb-discriminated <code>UpdateEntityHandler</code>:
           <code>IncreaseInventoryHandler</code>
-          (<code>.../Inventory/UseCases/Adjust/IncreaseInventoryHandler.cs:38</code>, base <code>:44</code>),
-          <code>DecreaseInventoryHandler</code> (<code>.../Adjust/DecreaseInventoryHandler.cs:23</code>, base <code>:29</code>) and
-          <code>SetInventoryHandler</code> (<code>.../Inventory/UseCases/Set/SetInventoryHandler.cs:39</code>, base <code>:45</code>). That
+          (<code>.../Inventory/UseCases/Adjust/IncreaseInventoryHandler.cs:39</code>, base <code>:45</code>),
+          <code>DecreaseInventoryHandler</code> (<code>.../Adjust/DecreaseInventoryHandler.cs:24</code>, base <code>:30</code>) and
+          <code>SetInventoryHandler</code> (<code>.../Inventory/UseCases/Set/SetInventoryHandler.cs:40</code>, base <code>:46</code>). That
           makes eight kept update handlers in all. An
           aggregate whose lifecycle is guarded rather than plain CRUD keeps its own handlers, and no
           migration is asked of anyone.</li>
@@ -1048,6 +1050,21 @@
           <code>DeleteEntityHandler.cs:68</code> <code>HandleAsync</code>, <code>HandlerName</code> <code>:51</code>, <code>Includes</code> <code>:59</code>, <code>AsTracking</code>
           <code>:65</code>, <code>LoadAsync</code> <code>:102</code>, <code>OnDeletingAsync</code> <code>:135</code>, <code>LogDeleted</code> <code>:147</code>, <code>UnitOfWork</code> <code>:44</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
+          <p>MMCA.Common v1.353.0. The workflow and the generic commands are unchanged. The Revision (2026-08-30)
+          added the mutation context beside the older hooks, so each hook existed twice and a handler had to
+          override exactly one of the pair. That second version is removed.</p>
+          <ol>
+          <li><strong>One version of each hook.</strong> <code>MutateAsync</code>, <code>LoadAsync</code>, <code>LogMutated</code> and <code>OnMutatedAsync</code> of
+          <code>MutateEntityHandlerCore</code> exist only with the <code>MutationContext</code> parameter
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/MutateEntityHandlerBase.cs:117</code>,
+          <code>:133</code>, <code>:153</code>, <code>:180</code>). A handler that has no use for the context ignores it.</li>
+          <li><strong>The compiler asks for the mutation.</strong> <code>MutateAsync</code> is abstract. A handler that overrode neither
+          version used to compile and throw on its first request; it now fails to build.</li>
+          <li><strong>What a consumer does.</strong> Add <code>MutationContext context</code> before the <code>CancellationToken</code> (last, on
+          <code>LogMutated</code>) in every override. <code>UpdateEntityHandler</code> and its siblings take the same parameter, so
+          a subclass that overrides <code>MutateAsync</code> and calls the base passes it on.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1073,6 +1090,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             </ul>
           </nav>
         </aside>

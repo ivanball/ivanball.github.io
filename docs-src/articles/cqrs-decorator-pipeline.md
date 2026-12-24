@@ -175,7 +175,7 @@ command implements `ITransactional`**. Three outcomes, three behaviors:
   over partial persistence, so any writes the handler made before returning the failure are discarded, and
   the deferred domain events roll back with them. Cache invalidation (on a host running the caching
   pair) is skipped as well, because nothing committed and there is nothing stale to evict.
-- **A success commits and then, with the cache opted in, invalidates it.** Only a success reaches `CommitTransaction()`,
+- **A success commits and then, with the cache opted in, invalidates it.** Only a success reaches the commit,
   and only after one pre-commit check: internal-command rows the handler enrolled are saved inside the
   transaction, but any other tracked change it left unsaved throws an `InvalidOperationException`
   and the whole unit rolls back, because committing would silently discard that change while

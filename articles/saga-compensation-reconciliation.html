@@ -174,18 +174,18 @@
           <hr>
           <p>Checkout is the easy part. In MMCA.Store&#39;s Sales module it is genuinely atomic: the order insert, the cart
           transition, and the conditional stock decrements all commit inside one explicit local transaction
-          (<code>ExecuteInTransactionAsync</code> at <code>CheckOutHandler.cs:105-107</code> over the <code>WriteAsync</code> delegate <code>:149-212</code>,
-          insert <code>:191</code>, decrements <code>:197-200</code>, save <code>:203</code>), and a failed decrement returns a failed <code>Result</code> that
+          (<code>ExecuteInTransactionAsync</code> at <code>OrderPlacement.cs:60</code> over the <code>WriteAsync</code> delegate <code>:106-151</code>,
+          insert <code>:126</code>, decrements <code>:129-134</code>, save <code>:137</code>), and a failed decrement returns a failed <code>Result</code> that
           rolls the whole thing back. One database, one transaction, no drama. Just before that save the delegate
-          starts the order&#39;s payment window (<code>placedOrderFinalizer.StartPaymentWindow</code>, <code>:202</code>;
-          <code>PlacedOrderFinalizer.cs:81-90</code>), and after it hands the saved order to <code>PlacedOrderFinalizer.FinalizeAsync</code>
-          (<code>CheckOutHandler.cs:209</code>, comment <code>:205-208</code>), which attaches the shipping label and arms the order&#39;s own
-          unpaid-payment deadline as a scheduled row (<code>PlacedOrderFinalizer.cs:96-117</code>, the arming call at <code>:116</code>) on
+          starts the order&#39;s payment window (<code>placedOrderFinalizer.StartPaymentWindow</code>, <code>:136</code>;
+          <code>PlacedOrderFinalizer.cs:88-97</code>), and after it hands the saved order to <code>PlacedOrderFinalizer.FinalizeAsync</code>
+          (<code>OrderPlacement.cs:148</code>, comment <code>:146-147</code>), which schedules the shipping label&#39;s retry and arms the order&#39;s own
+          unpaid-payment deadline as a scheduled row (<code>PlacedOrderFinalizer.cs:103-121</code>, the arming call at <code>:120</code>) on
           the same enlisted context, so the deadline commits with the order or rolls back with it. Guest checkout
-          runs the same two calls inside its own transaction (<code>GuestCheckOutHandler.cs:120,130</code>), with a third
-          between them: <code>EnsureGuestHoldWithinCapAsync</code> re-counts the email&#39;s unpaid guest orders after the insert
-          and refuses past the configured cap, so the transaction rolls the order and its stock hold back
-          (<code>GuestCheckOutHandler.cs:126-128</code>, <code>PlacedOrderFinalizer.cs:55-74</code>).</p>
+          goes through the same <code>OrderPlacement</code> (<code>GuestCheckOutHandler.cs:56</code>, <code>CheckOutHandler.cs:97</code>), and for a
+          guest order a third call sits between the two: <code>EnsureGuestHoldWithinCapAsync</code> re-counts the email&#39;s unpaid
+          guest orders after the insert and refuses past the configured cap, so the transaction rolls the order and
+          its stock hold back (<code>OrderPlacement.cs:142-144</code>, <code>PlacedOrderFinalizer.cs:62-81</code>).</p>
           <p>Then the money moves at Stripe, and the confirmation comes back later, as a webhook, from outside your
           database entirely. And two things go wrong that no transaction can fix:</p>
           <ol>
@@ -219,9 +219,9 @@
           <code>CancelOrderHandler</code> derives from <code>MutateEntityHandlerBase&lt;CancelOrderCommand, Order, OrderIdentifierType&gt;</code>
           (<code>CancelOrderHandler.cs:19-23</code>), so the load, the rowversion stamp and the save belong to the base class. The
           handler contributes four overrides: the id to load (<code>:31</code>), the client&#39;s last-seen rowversion so a
-          stale-view cancellation fails with a conflict (ADR-035, <code>:38</code>), the mutation (<code>MutateAsync</code>, <code>:41-49</code>), and
-          the success log line (<code>LogMutated</code>, <code>:52-53</code>). The mutation is one call, <code>OrderCancellation.CancelAsync</code>
-          (<code>:48</code>): the cancellation sequence lives in a static <code>OrderCancellation</code> class that the guest link&#39;s
+          stale-view cancellation fails with a conflict (ADR-035, <code>:38</code>), the mutation (<code>MutateAsync</code>, <code>:41-50</code>), and
+          the success log line (<code>LogMutated</code>, <code>:53-54</code>). The mutation is one call, <code>OrderCancellation.CancelAsync</code>
+          (<code>:49</code>): the cancellation sequence lives in a static <code>OrderCancellation</code> class that the guest link&#39;s
           <code>GuestCancelOrderHandler</code> runs too, so the two cancel paths differ only in how they find the order and
           cannot drift (<code>OrderCancellation.cs:9-15</code>). The handler does not touch inventory, and its own documentation
           says so (<code>CancelOrderHandler.cs:16-17</code>, <code>:25-28</code>).</p>
@@ -247,7 +247,7 @@
           dispatches in-process after the save.</p>
           <p>Restoring the stock is a separate class: <code>OrderCancelledSagaHandler</code>, a step of the order process that
           derives <code>ProcessDomainEventHandlerBase&lt;OrderCancelled, Order, OrderIdentifierType&gt;</code>
-          (<code>OrderCancelledSagaHandler.cs:49-52</code>). Notifying the customer of a failed payment is another one,
+          (<code>OrderCancelledSagaHandler.cs:48-51</code>). Notifying the customer of a failed payment is another one,
           <code>OrderPaymentFailedSagaHandler</code> (<code>OrderPaymentFailedSagaHandler.cs:23-25</code>). This is the choreographed
           shape: each step raises an event, and each follow-up or compensating action lives in its own handler. A new
           compensating action that can run after the commit (a refund, another notification) is a new handler, not an
@@ -304,7 +304,7 @@
           (<code>ExpireUnpaidOrderInternalCommandHandler.cs:40-49</code>) resolves the timeout as <code>Order.PaymentExpiryTimeout</code>
           over the configured <code>UnpaidOrderExpiry:Minutes</code> (<code>:52-53</code>), measured from <code>PaymentWindowStartedOn</code> rather
           than from the schedule time (<code>:20-24</code>), so the older row a failed payment leaves behind when it re-arms the
-          deadline is a no-op (<code>:27-31</code>). Checkout arms it (<code>PlacedOrderFinalizer.cs:116</code>), and
+          deadline is a no-op (<code>:27-31</code>). Checkout arms it (<code>PlacedOrderFinalizer.cs:120</code>), and
           <code>OrderPaymentFailedSagaHandler</code> re-arms it through the timeout scheduler (<code>OrderPaymentFailedSagaHandler.cs:87</code>).
           The durable queue underneath, its retries and its dead-letter path are the subject of Article 51
           (<a href="durable-internal-commands.html">Four Ways to Do Work Later: Channels, Cron, the Outbox and Durable Internal Commands</a>), so they are not re-taught here.</p>
@@ -319,38 +319,33 @@
           (<code>:47-54</code>) and refuses a second call (<code>:56-63</code>), both as <code>Result.Failure</code> with named invariant codes.</p>
           <p>The restoration runs as one <code>ExecuteInTransactionAsync</code> delegate: the process-step base opens it and loads
           the order (<code>ProcessDomainEventHandlerBase.cs:53-72</code>), and the handler&#39;s <code>HandleStepAsync</code>
-          (<code>OrderCancelledSagaHandler.cs:97-189</code>) does the work. In order, five things happen:</p>
+          (<code>OrderCancelledSagaHandler.cs:96-180</code>) does the work. In order, five things happen:</p>
           <ol>
           <li>The base loads the order tracked, with its lines, in the step&#39;s own scope
-          (<code>ProcessDomainEventHandlerBase.cs:56-58</code>, the <code>Includes</code> override at <code>OrderCancelledSagaHandler.cs:55</code>).</li>
+          (<code>ProcessDomainEventHandlerBase.cs:56-58</code>, the <code>Includes</code> override at <code>OrderCancelledSagaHandler.cs:54</code>).</li>
           <li>The step checks the marker first and returns success without writing anything if it is already set
-          (<code>OrderCancelledSagaHandler.cs:113-117</code>).</li>
-          <li>It reads the matching inventory rows <strong>non-tracking</strong> (<code>asTracking: false</code>, <code>:127</code>) and <strong>with the
-          soft-delete filter deliberately turned off</strong> (<code>ignoreQueryFilters: true</code>, <code>:132</code>), then runs them through
-          a static, pure domain service with no infrastructure dependencies,
-          <code>InventoryRestorationDomainService.RestoreInventory</code> (<code>:137</code>; the static class at
-          <code>InventoryRestorationDomainService.cs:10</code>, &quot;pure domain service&quot; comment <code>:8</code>, method <code>:24-51</code>). That
-          call validates every increase against the inventory invariants and hands back either a failure carrying
-          every rejected error (<code>:41-50</code>) or the variant ids it could not match (<code>:33-38</code>), which the handler logs
-          by name (<code>OrderCancelledSagaHandler.cs:146-152</code>). Its in-memory increase lands on the non-tracking
-          snapshot and is never saved (comment <code>:125-126</code>, class doc <code>:29-31</code>).</li>
-          <li>It sets the marker (<code>:159</code>) and saves it <strong>first</strong> (<code>:168</code>).</li>
+          (<code>OrderCancelledSagaHandler.cs:112-116</code>).</li>
+          <li>It reads the matching inventory rows <strong>non-tracking</strong> (<code>asTracking: false</code>, <code>:124</code>) and <strong>with the
+          soft-delete filter deliberately turned off</strong> (<code>ignoreQueryFilters: true</code>, <code>:129</code>). The read only finds
+          the variants that have a row (class doc <code>:29-30</code>): it changes nothing in memory, and the handler logs by
+          name the variants that have none (<code>:132-143</code>).</li>
+          <li>It sets the marker (<code>:150</code>) and saves it <strong>first</strong> (<code>:159</code>).</li>
           <li>It moves the stock through <code>IInventoryAllocationService.IncrementAsync</code>, a relative atomic <code>UPDATE</code> rather
-          than a load-edit-save, for the lines that matched a row (<code>:170-185</code>).</li>
+          than a load-edit-save, for the lines that matched a row (<code>:161-176</code>).</li>
           </ol>
           <p>The transaction is the whole design. The marker and the increases commit together or roll back together,
           against the same database: a failed <code>Result</code> from the delegate rolls back everything it wrote, marker
-          included (<code>DbContextFactory.cs:642-649</code>), and a throw does the same (<code>:674-682</code>). So the marker cannot exist
+          included (<code>TransactionRunner.cs:98-105</code>), and a throw does the same (<code>:130-138</code>). So the marker cannot exist
           without the writes it guards, and the writes cannot land unmarked. Idempotency stops being handler
           discipline and becomes a database invariant.</p>
           <p>Step 5&#39;s relative update is there because checkout never stops. Checkouts decrement the same inventory rows
           with atomic updates at any moment, so a tracked restore would either overwrite those decrements or fail on
-          the row&#39;s concurrency token (class doc <code>OrderCancelledSagaHandler.cs:25-32</code>). Validating on a snapshot and
-          moving the stock with a relative update keeps the restore out of that race entirely.</p>
+          the row&#39;s concurrency token (class doc <code>OrderCancelledSagaHandler.cs:25-31</code>). Moving the stock with a
+          relative update keeps the restore out of that race entirely.</p>
           <p>Step 3&#39;s filter override is a smaller decision with a real consequence. A retired variant is
           soft-deleted, not removed, and the stock a cancelled order is returning still belongs to that row: without
           <code>ignoreQueryFilters</code>, the row is invisible to the handler and the returned quantity is silently dropped
-          (the comment saying so is at <code>:128-131</code>).</p>
+          (the comment saying so is at <code>:125-128</code>).</p>
           <p>This is why ADR-054 says the marker is <strong>strictly stronger than the ADR-021 inbox</strong> (<code>ADR-054:309-312</code>).
           The inbox records a message id after the handlers have succeeded, which leaves a narrow crash window
           between the handler&#39;s commit and the inbox write. A marker committed <em>with</em> the writes has no such window.
@@ -362,7 +357,7 @@
           <code>ConfigureConcurrencyTokens</code> (<code>ApplicationDbContext.QueryFilters.cs:142</code>, called at
           <code>ApplicationDbContext.Model.cs:167</code> inside <code>OnModelCreating</code> at <code>:158</code>, ADR-035). Both deliveries carry the same original token into the marker save. One commits; the other gets
           <code>DbUpdateConcurrencyException</code> on the order row before it has touched any stock (that is why the marker is
-          saved first, comment <code>OrderCancelledSagaHandler.cs:166-167</code>), its transaction rolls back and the exception
+          saved first, comment <code>OrderCancelledSagaHandler.cs:157-158</code>), its transaction rolls back and the exception
           propagates, and its outbox retry then finds the committed marker and skips. Sequential redelivery is handled
           by the marker, concurrent redelivery by the token.</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Condensed from ProcessDomainEventHandlerBase.HandleAsync (MMCA.Common) and the</span>
@@ -419,15 +414,16 @@
     <span class="hljs-keyword">var</span> variantIds = order.OrderLines.Select(ol =&gt; ol.ProductVariantId).Distinct().ToArray();
     <span class="hljs-keyword">var</span> allItems = <span class="hljs-keyword">await</span> unitOfWork.GetRepository&lt;InventoryItem, ProductVariantIdentifierType&gt;().GetAllAsync(
         includes: [], <span class="hljs-keyword">where</span>: i =&gt; variantIds.Contains(i.Id),
-        asTracking: <span class="hljs-literal">false</span>,         <span class="hljs-comment">// validation only: this in-memory increase is never saved</span>
+        asTracking: <span class="hljs-literal">false</span>,         <span class="hljs-comment">// only finds the variants that have a row</span>
         ignoreQueryFilters: <span class="hljs-literal">true</span>,  <span class="hljs-comment">// a soft-deleted row is still the row this stock belongs to</span>
         cancellationToken: cancellationToken).ConfigureAwait(<span class="hljs-literal">false</span>);
-    <span class="hljs-keyword">var</span> itemsByVariant = allItems.ToDictionary(i =&gt; i.Id);
 
-    <span class="hljs-keyword">var</span> restoreResult = InventoryRestorationDomainService.RestoreInventory(order.OrderLines, itemsByVariant);
-    <span class="hljs-keyword">if</span> (restoreResult.IsFailure)
-        <span class="hljs-keyword">return</span> Result.Failure(restoreResult.Errors);   <span class="hljs-comment">// Warning; nothing written</span>
-    <span class="hljs-keyword">if</span> (restoreResult.Value <span class="hljs-keyword">is</span> { Count: &gt; <span class="hljs-number">0</span> } unmatchedVariantIds)
+    <span class="hljs-keyword">var</span> stockedVariants = allItems.Select(i =&gt; i.Id).ToHashSet();
+    <span class="hljs-keyword">var</span> unmatchedVariantIds = order.OrderLines
+        .Select(line =&gt; line.ProductVariantId)
+        .Where(id =&gt; !stockedVariants.Contains(id))
+        .ToArray();
+    <span class="hljs-keyword">if</span> (unmatchedVariantIds.Length &gt; <span class="hljs-number">0</span>)
         LogInventoryItemsNotFound(logger, domainEvent.OrderId, <span class="hljs-built_in">string</span>.Join(<span class="hljs-string">&quot;, &quot;</span>, unmatchedVariantIds));
 
     <span class="hljs-keyword">var</span> markResult = order.MarkInventoryRestored();
@@ -441,7 +437,7 @@
     InventoryIncrement[] increments =
     [
         .. order.OrderLines
-            .Where(line =&gt; itemsByVariant.ContainsKey(line.ProductVariantId))
+            .Where(line =&gt; stockedVariants.Contains(line.ProductVariantId))
             .Select(line =&gt; <span class="hljs-keyword">new</span> InventoryIncrement(line.ProductVariantId, line.Quantity)),
     ];
     <span class="hljs-keyword">if</span> (increments.Length &gt; <span class="hljs-number">0</span>)
@@ -476,20 +472,20 @@
           has to throw. Inventing local retries would just duplicate a policy that
           already exists one layer down.</p>
           <p><code>OrderCancelledSagaHandler</code> takes that path for any exception, and the one it is designed around is the
-          concurrent delivery that loses the rowversion race on the marker save (<code>OrderCancelledSagaHandler.cs:168</code>).
-          That exception rolls the transaction back and is rethrown (<code>DbContextFactory.cs:674-682</code>), the event comes
+          concurrent delivery that loses the rowversion race on the marker save (<code>OrderCancelledSagaHandler.cs:159</code>).
+          That exception rolls the transaction back and is rethrown (<code>TransactionRunner.cs:130-138</code>), the event comes
           back, and the retry finds the committed marker.</p>
-          <p><strong>Every returned failure in that handler is kept handled, by choice.</strong> An inventory invariant that refuses
-          an increase (<code>OrderCancelledSagaHandler.cs:138-144</code>), a refused <code>MarkInventoryRestored</code> (<code>:160-164</code>) and a
-          failed <code>IncrementAsync</code> after the marker save (<code>:179-184</code>) each log a <code>Warning</code> that says the compensation
-          was not persisted (messages <code>:203-207</code>) and return a failed <code>Result</code>. The transaction rolls back, marker
-          included (<code>DbContextFactory.cs:642-649</code>), so nothing partial reaches the database. The base then hands the
+          <p><strong>Every returned failure in that handler is kept handled, by choice.</strong> A refused <code>MarkInventoryRestored</code>
+          (<code>OrderCancelledSagaHandler.cs:150-155</code>) and a
+          failed <code>IncrementAsync</code> after the marker save (<code>:170-175</code>) each log a <code>Warning</code> that says the compensation
+          was not persisted (messages <code>:194-198</code>) and return a failed <code>Result</code>. The transaction rolls back, marker
+          included (<code>TransactionRunner.cs:98-105</code>), so nothing partial reaches the database. The base then hands the
           failure to <code>OnStepFailed</code> (<code>ProcessDomainEventHandlerBase.cs:74-77</code>), and the base&#39;s default would throw for
-          a redelivery (<code>:122-126</code>), but this handler overrides it with an empty body (<code>OrderCancelledSagaHandler.cs:83-87</code>,
-          remarks <code>:79-81</code>). So the dispatcher sees a handler that completed, and the interceptor goes on to mark the
+          a redelivery (<code>:122-126</code>), but this handler overrides it with an empty body (<code>OrderCancelledSagaHandler.cs:82-86</code>,
+          remarks <code>:78-81</code>). So the dispatcher sees a handler that completed, and the interceptor goes on to mark the
           event&#39;s outbox row processed (<code>InProcessDispatch.cs:60-61</code>, <code>DomainEventSaveChangesInterceptor.cs:439</code>).
-          Nothing redelivers it. The class documentation says a later delivery can still restore (<code>:43-46</code>); for these
-          three cases no later delivery arrives, and ADR-054 records exactly that gap as its own trade-off
+          Nothing redelivers it. The class documentation says a later delivery can still restore (<code>:42-45</code>); for these
+          two cases no later delivery arrives, and ADR-054 records exactly that gap as its own trade-off
           (<code>ADR-054:351-365</code>).</p>
           <p>Nothing else picks it up either. The reconciliation sweep below selects <code>PaymentInitiated</code> orders with a
           session (<code>PaymentReconciliationService.cs:188-190</code>) and <code>PendingPayment</code> or <code>PaymentFailed</code> orders
@@ -699,21 +695,24 @@
           <code>:73-81</code>). A session found paid during retirement is read again, so the proof rule below still decides
           whether that payment pays this order (<code>:430-439</code>); a page that could not be expired and whose state stays
           unknown is logged at <code>Warning</code> and the order is cancelled anyway, with the message naming the refund risk
-          (<code>:422-425</code>, message <code>:518</code>).</p>
+          (<code>:421-424</code>, message <code>:499</code>).</p>
           <p><strong>It applies the same guarded transitions the webhook would have, and only on proof.</strong> The session status
-          maps to four outcomes (<code>TryApplyTransition</code>, <code>:451-476</code>): a paid session to <code>MarkAsPaid</code> (<code>:457</code>), but only
+          maps to four outcomes (<code>ApplySessionStatusAsync</code>, <code>:449-487</code>). The first is the sweep&#39;s own rule: an order
+          past the hold ceiling whose session is expired or still open goes to
+          <code>MarkAsCancelled(PaymentExpired)</code> (<code>:456-467</code>, <code>IsPastHoldAndUnpaid</code> <code>:494-497</code>). The rest belongs to
+          <code>OrderPaymentRecorder</code>: a paid session to <code>MarkAsPaid</code> (<code>OrderPaymentRecorder.cs:98</code>), but only
           when <code>PaymentProof.IsPaymentForOrder</code> accepts the paid amount and currency as payment of this order
-          (<code>IsProvenPayment</code>, <code>:493-513</code>); an order past the hold ceiling whose session is expired or still open to
-          <code>MarkAsCancelled(PaymentExpired)</code> (<code>:458</code>, <code>IsPastHoldAndUnpaid</code> <code>:483-486</code>); expired to
-          <code>MarkAsPaymentFailed</code> (<code>:459</code>); anything else to nothing at all, left for a later cycle (<code>:460</code>). A paid
+          (<code>:85</code>); an expired one to <code>MarkAsPaymentFailed</code> (<code>:124</code>); anything else to nothing at all, left for a later
+          cycle. A paid
           session the proof refuses changes nothing and is logged at <code>Warning</code> with what an operator needs to
-          reconcile it by hand (<code>:505-511</code>). Those are the identical <code>Result</code>-returning methods called by the webhook
-          handler (<code>ProcessPaymentWebhookHandler.cs:168,231</code>) and by the client-initiated check
-          (<code>VerifyPaymentHandler.cs:79</code>). The sweep gets no private path into the aggregate, so it cannot reach a
+          reconcile it by hand (<code>:87-93</code>). That is the same class the webhook
+          handler (<code>ProcessPaymentWebhookHandler.cs:159,189</code>) and the client-initiated check
+          (<code>VerifyPaymentHandler.cs:72</code>) record a payment through, so none of them can accept what another refuses
+          (<code>OrderPaymentRecorder.cs:12-14</code>). The sweep gets no private path into the aggregate, so it cannot reach a
           state the webhook could not.</p>
           <p><strong>And it loses races on purpose.</strong> If a webhook transitions the order between the sweep&#39;s load and its save,
-          the save throws <code>DbUpdateConcurrencyException</code>, which is logged and skipped, not retried (<code>:386-396</code>, the
-          concurrency branch <code>:391-396</code>). The concurrent writer is authoritative; the next cycle sees the final state.</p>
+          the save throws <code>DbUpdateConcurrencyException</code>, which is logged and skipped, not retried (<code>:383-395</code>, the
+          concurrency branch <code>:390-395</code>). The concurrent writer is authoritative; the next cycle sees the final state.</p>
           <p>The whole thing is configuration-gated by <code>PaymentReconciliationSettings</code>
           (<code>PaymentReconciliationSettings.cs:25-54</code>): <code>Enabled</code> defaults true (<code>:31</code>), a 10-minute poll interval
           (<code>:35</code>), a 30-minute stuck age (<code>:49</code>), and a 50-order batch (<code>:53</code>), carried as those exact values in the
@@ -754,10 +753,10 @@
           counting as a saga (<code>ADR-054:285-299</code>). The record exists
           because the mechanism is the framework&#39;s stated answer to cross-boundary consistency, not because it is
           broadly adopted. Read this article as one worked implementation, not a fleet-wide convention.</li>
-          <li><strong>A returned failure is abandoned, not retried.</strong> An invariant rejection, a refused marker or a failed
+          <li><strong>A returned failure is abandoned, not retried.</strong> A refused marker or a failed
           increment rolls the restoration back, logs a <code>Warning</code> and returns; the handler&#39;s empty <code>OnStepFailed</code>
           override keeps the event handled, so the outbox row is marked processed and no redelivery or sweep
-          revisits the order (<code>OrderCancelledSagaHandler.cs:83-87,138-144,160-164,179-184</code>, <code>ADR-054:351-365</code>). The
+          revisits the order (<code>OrderCancelledSagaHandler.cs:82-86,150-155,170-175</code>, <code>ADR-054:351-365</code>). The
           stock stays held against a cancelled order until someone acts on the log line. If that is not the
           outcome you want for a given failure, drop the override and the base throws, which buys a redelivery on a
           host with the outbox enabled; with the outbox off the throw is only logged
@@ -786,11 +785,10 @@
           (<code>ADR-054:330-338</code>, <code>appsettings.json:118</code>). That window is the price of not having a distributed
           transaction, and it should be a number you choose, not one you discover.</li>
           <li><strong>Compensation is best-effort per line, and names what it could not restore.</strong>
-          <code>RestoreInventory</code> cannot restore an order line whose <code>InventoryItem</code> row is missing, so it collects
-          those variant ids and returns them instead of skipping quietly
-          (<code>InventoryRestorationDomainService.cs:33-38</code>), and the handler logs them as a warning naming the order
-          and the variants (<code>OrderCancelledSagaHandler.cs:146-152</code>). The marker still commits, that quantity is never
-          restored, and nothing retries it. The comment above the marker says why (<code>:154-158</code>): the increases and the
+          An order line whose <code>InventoryItem</code> row is missing cannot be restored, so the handler collects
+          those variant ids instead of skipping them quietly, and logs them as a warning naming the order
+          and the variants (<code>OrderCancelledSagaHandler.cs:132-143</code>). The marker still commits, that quantity is never
+          restored, and nothing retries it. The comment above the marker says why (<code>:145-149</code>): the increases and the
           marker commit in one transaction, so withholding the marker would re-apply every <strong>matched</strong> increase on
           the next redelivery, and because the lookup already ignores the soft-delete filter, an unmatched variant
           means the row never existed at all. The warning is the record, not a repair, and ADR-054&#39;s own trade-off

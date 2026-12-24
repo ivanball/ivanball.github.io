@@ -363,29 +363,29 @@
           is the only limiter that counts them.</li>
           <li><strong>Caps each anonymous client address</strong> at <code>AnonymousPermitLimit</code> requests per one-minute window
           (default 300; <code>null</code> or 0 turns the window off,
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:127-128</code>,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:129-130</code>,
           applied at
           <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:67-82</code>).
           An anonymous request to a configured hub path prefix is counted first, in a window of its own per
           client IP at <code>AnonymousHubPermitLimit</code> (<code>:55-65</code>), which stays on when the general window is off.
           The limit is set per host, by what address the host sees:<ul>
           <li><strong>ADC and Store set it to 0 on every service</strong>
-          (<code>MMCA.ADC/infra/main.bicep:2776</code>, <code>:3059</code>, <code>:3217</code>, <code>:3396</code>; <code>MMCA.Store/infra/main.bicep:2194</code>,
-          applied at <code>:2540</code>, <code>:2697</code>, <code>:2869</code>). The templates give the reason: those services have
-          internal-only ingress, so a window keyed on the gateway&#39;s or a peer service&#39;s address would count
-          every visitor as one client
-          (<code>MMCA.ADC/infra/main.bicep:2770-2775</code>, <code>MMCA.Store/infra/main.bicep:2188-2193</code>). Whether the
-          forwarded-headers step of item 5 recovers the visitor&#39;s address behind that ingress depends on
-          what the platform&#39;s internal hop adds to <code>X-Forwarded-For</code>, which source does not settle; 0 is
-          safe either way, because the gateway
-          edge meters anonymous traffic per visitor
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs:55-62</code>).
-          Both AppHosts set the same 0
-          (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/BackgroundHopSettings.cs:52</code>,
-          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/BackgroundHopSettings.cs:51</code>), and a
+          (<code>MMCA.ADC/infra/main.bicep:2800</code>, <code>:3083</code>, <code>:3242</code>, <code>:3420</code>; <code>MMCA.Store/infra/main.bicep:2196</code>,
+          applied at <code>:2542</code>, <code>:2699</code>, <code>:2871</code>), because their ingress is internal-only and the gateway edge
+          already meters anonymous traffic per visitor
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Gateway/GatewayRateLimitingSettings.cs:55-63</code>).
+          Store&#39;s template adds that every request reaches its services from the gateway or a peer service,
+          so a window here would count every visitor as one client
+          (<code>MMCA.Store/infra/main.bicep:2190-2195</code>); ADC&#39;s records that its services do see the visitor&#39;s
+          address, which its UI host forwards, and that a second window is not wanted
+          (<code>MMCA.ADC/infra/main.bicep:2791-2799</code>).
+          Both AppHosts set the same 0 through the framework&#39;s <code>WithoutAnonymousRateLimit</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/OriginSigningExtensions.cs:93</code>;
+          <code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:245-248</code>,
+          <code>MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:269-271</code>), and a
           <code>BackgroundHopDeploymentTests</code> class in each repo pins template and AppHost
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs:121</code>,
-          <code>:137</code>;
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs:122</code>,
+          <code>:138</code>;
           <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs:105</code>,
           <code>:120</code>).</li>
           <li><strong>Helpdesk runs it at 300</strong>, because its API is reachable directly rather than only through a
@@ -394,13 +394,13 @@
           </li>
           <li><strong>Counts a trusted UI host&#39;s anonymous calls per visitor.</strong> A request that presents
           <code>RateLimiting:TrustedCallerSecret</code> in <code>TrustedCallerHeaderName</code> (default
-          <code>X-Internal-Caller-Key</code>, <code>RateLimitingSettings.cs:141</code>, <code>:147</code>) as a single header value, compared
+          <code>X-Internal-Caller-Key</code>, <code>RateLimitingSettings.cs:143</code>, <code>:149</code>) as a single header value, compared
           in constant time (<code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:133-148</code>), is counted
           against the visitor address it forwards rather than against its own (<code>:103-121</code>). With no secret
           configured, the default, no caller is trusted. Helpdesk&#39;s AppHost gives its API and its Blazor
-          UI host one generated value (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs:81</code>,
-          <code>:90</code>), and the UI host stamps it through <code>AddTrustedCallerHeader</code>
-          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:89</code>).</li>
+          UI host one generated value (<code>MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs:111</code>,
+          <code>:151</code>), and the UI host stamps it through <code>AddTrustedCallerHeader</code>
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:121</code>).</li>
           <li><strong>Caps each authenticated caller</strong> to <code>globalPermitLimit</code> (default 300) requests per fixed
           one-minute window, partitioned by the subject (<code>sub</code>) claim, then identity name, then remote IP,
           rejecting overage with <code>429 Too Many Requests</code>.</li>
@@ -483,14 +483,14 @@
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpHostingExtensions.cs:136</code>, ADR-138). It also
           registers <code>RateLimitPolicyWellKnown</code> (<code>&quot;wellknown&quot;</code>, <code>:53</code>, registered at <code>:475-477</code>): one window
           per client IP (<code>WellKnownRateLimitPartition</code>, <code>:349-363</code>, <code>NoLimiter</code> for an unattributable IP)
-          at <code>WellKnownPermitLimit</code> requests per minute (default 60, <code>RateLimitingSettings.cs:106-107</code>).
+          at <code>WellKnownPermitLimit</code> requests per minute (default 60, <code>RateLimitingSettings.cs:107-108</code>).
           The JWKS and OIDC discovery endpoints name it themselves
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/JwksEndpointExtensions.cs:55</code>,
           <code>.../Endpoints/OidcDiscoveryEndpointExtensions.cs:79</code>), so it applies even though the global
           limiter bypasses <code>/.well-known</code> (<code>WebApplicationBuilderExtensions.RateLimiting.cs:76</code>). Both
           gateways declare an edge policy of the same name and attach it to their <code>/.well-known</code> routes
           (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/appsettings.json:66</code>, attached at <code>:178</code> and <code>:184</code>;
-          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:44</code>, attached at <code>:142</code>). The
+          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/appsettings.json:45</code>, attached at <code>:143</code>). The
           framework registers no general-purpose tightening policy: an action that needs a tighter cap than
           the global default needs a policy its host registers. The two opt-in policies that once filled
           that role were removed because no consumer named them (see the Revision
@@ -515,13 +515,13 @@
           <code>.../Controllers/BestSellersController.cs:42</code>). It is separate from <code>auth-ip</code> so a busy checkout&#39;s
           repeated re-pricing cannot spend the bucket that guest-order placement also draws on
           (<code>QuoteRateLimiting.cs:14-17</code>). ADC&#39;s Engagement module has <code>ticket-claim-ip</code>
-          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/RateLimiting/TicketClaimRateLimiting.cs:33</code>,
-          added at <code>:48-55</code> from <code>.../MMCA.ADC.Engagement.API/DependencyInjection.cs:64</code>), named by the ticket
+          (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/RateLimiting/TicketClaimRateLimiting.cs:34</code>,
+          added at <code>:49-56</code> from <code>.../MMCA.ADC.Engagement.API/DependencyInjection.cs:64</code>), named by the ticket
           claim action (<code>.../MMCA.ADC.Engagement.API/Controllers/TicketsController.cs:172</code>): 10 claims per 60
           minutes per public client address
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Shared/Tickets/TicketSettings.cs:42</code>, <code>:31</code>),
           built by the same helper, with <code>NoLimiter</code> for a private, loopback or unknown address
-          (<code>TicketClaimRateLimiting.cs:72-77</code>, <code>:90-102</code>).</li>
+          (<code>TicketClaimRateLimiting.cs:73-78</code>, <code>:91-103</code>).</li>
           <li><strong>The client IP these partitions key on is whatever the edge forwards, and that is trusted from any
           proxy.</strong> Every IP-keyed partition above reads <code>HttpContext.Connection.RemoteIpAddress</code>, with one
           exception: the anonymous window reads, for a proven trusted caller only, the right-most
@@ -561,14 +561,14 @@
           registration cap in <code>LoginProtectionService</code>, which normalizes inside the service rather than where
           the controller reads the address, so the session record behind sign-in history keeps the real
           address; the stored key is a hex SHA-256 of the client-address key
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:145-148</code>).
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:147-150</code>).
           A public wrapper exposes the same key to consumer limiters
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/ClientAddressPartitionKey.cs:27</code>,
           <code>:36</code>).
           The idempotency filter&#39;s anonymous subject is deliberately not this key: it keeps users&#39; cached
           replays apart and is not a limiter, so masking it to /64 would let neighbours share each other&#39;s
           replays (<code>ClientAddressKey.cs:21-22</code>; the raw <code>anon:{address}</code> subject at
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:602-603</code>,
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:548-549</code>,
           ADR-017).</li>
           </ol>
           <h2 id="rationale">Rationale</h2>
@@ -623,9 +623,9 @@
           <code>KnownProxies</code> (the shared options only clear them,
           <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/CommonForwardedHeaders.cs:49</code>). The first
           is declared in infrastructure instead: both Bicep templates give every service container app
-          internal-only ingress (<code>external: false</code>, <code>MMCA.ADC/infra/main.bicep:2680</code>, <code>:2989</code>, <code>:3156</code>,
-          <code>:3322</code>; <code>MMCA.Store/infra/main.bicep:2374</code>, <code>:2606</code>, <code>:2743</code>) and expose only the gateway and the
-          UI host (ADC <code>:3526</code>, <code>:3696</code>; Store <code>:2923</code>, <code>:3052</code>), so traffic from outside the environment
+          internal-only ingress (<code>external: false</code>, <code>MMCA.ADC/infra/main.bicep:2701</code>, <code>:3013</code>, <code>:3181</code>,
+          <code>:3346</code>; <code>MMCA.Store/infra/main.bicep:2376</code>, <code>:2608</code>, <code>:2745</code>) and expose only the gateway and the
+          UI host (ADC <code>:3549</code>, <code>:3720</code>; Store <code>:2925</code>, <code>:3057</code>), so traffic from outside the environment
           reaches a service only through the gateway. A caller already inside the container-apps
           environment can still reach a service directly.</li>
           <li><strong>Per-user partitioning depends on the authenticated principal being populated</strong> when the limiter
@@ -650,11 +650,11 @@
           per instance until Redis recovers (<code>true</code>, <code>WebApplicationBuilderExtensions.RateLimiting.cs:340</code>,
           <code>:172</code>): a login throttle, or a cap on calls that can drive a paid model, is worse open than local
           (<code>:234-239</code>;
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs:226-246</code>,
-          <code>AcquireLocally</code> at <code>:259</code>). After a fault the connection&#39;s <code>RedisOutageCircuit</code> gives every
-          request that same answer without contacting Redis until it probes again (<code>:77</code>, <code>:146</code>,
-          <code>:205-210</code>). ADC production sets <code>RateLimiting__Distributed=true</code> on all four services
-          (<code>MMCA.ADC/infra/main.bicep:2769</code>, <code>:3057</code>, <code>:3215</code>, <code>:3394</code>). The AppHost does the same only in
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs:227-247</code>,
+          <code>AcquireLocally</code> at <code>:260</code>). After a fault the connection&#39;s <code>RedisOutageCircuit</code> gives every
+          request that same answer without contacting Redis until it probes again (<code>:78</code>, <code>:147</code>,
+          <code>:206-211</code>). ADC production sets <code>RateLimiting__Distributed=true</code> on all four services
+          (<code>MMCA.ADC/infra/main.bicep:2790</code>, <code>:3081</code>, <code>:3240</code>, <code>:3418</code>). The AppHost does the same only in
           its opt-in multi-replica run: it reads <code>MmcaReplicas.FromEnvironment(&quot;ADC_REPLICAS&quot;)</code> and passes
           <code>distributedRateLimiting: true</code> for the four services and <code>false</code> for the gateway
           (<code>MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:452-457</code>), and the framework helper floors
@@ -662,10 +662,10 @@
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/MmcaReplicas.cs:43</code>, <code>:67-76</code>). So there
           every framework service window shares one Redis budget across replicas, <code>auth-ip</code> included, and only
           the in-memory <code>ticket-claim-ip</code> policy and the gateway and UI host edge limiters scale with replica
-          count (<code>MMCA.ADC/infra/main.bicep:2761-2768</code>;
-          the UI app scales to <code>conferenceScaledMaxReplicas</code>, <code>:3809-3810</code>); ADC raises its
+          count (<code>MMCA.ADC/infra/main.bicep:2782-2789</code>;
+          the UI app scales to <code>conferenceScaledMaxReplicas</code>, <code>:3833-3834</code>); ADC raises its
           conference-day <code>RateLimiting__AuthIpPermitLimit</code> to <code>&#39;1200&#39;</code> so that one shared window keeps the
-          capacity four per-replica windows of 300 had (<code>:2920</code>, rationale <code>:2909-2917</code>). Store sets no
+          capacity four per-replica windows of 300 had (<code>:2944</code>, rationale <code>:2933-2941</code>). Store sets no
           <code>Distributed</code> value, so every Store limiter stays per-instance.</li>
           </ul>
           <h2 id="revision-2026-08-18">Revision (2026-08-18)</h2>

@@ -800,10 +800,12 @@
           f. Transitions the cart to <code>CheckedOut</code> status</li>
           <li>Apply the quoted shipping and tax to the order (<code>Order.ApplyCharges</code>), refuse the checkout when the
           bag changed between the quote and the order (<code>Order.Charges.BagChanged</code>, <code>OrderQuoteApplier.cs:28</code>),
-          and refuse a total below what the payment provider can charge (<code>CheckOutHandler.cs:188</code>)</li>
+          and refuse a total below what the payment provider can charge (<code>OrderPlacement.cs:122</code>)</li>
           <li>In the same transaction: the order insert, the <strong>atomic conditional inventory decrements</strong>, the cart
-          transition, then the shipping label (only when the order has a shipping address; a label failure is
-          logged, never fatal) and the order&#39;s payment deadline (Section 3.17)</li>
+          transition, then the scheduled retry of the shipping label (only when the order has a shipping
+          address) and the order&#39;s payment deadline (Section 3.17)</li>
+          <li>After the commit, request the shipping label; a failure is logged, never fatal, and the scheduled
+          retry issues the label later (<code>OrderPlacement.cs:63-68</code>)</li>
           <li>Return the Order details</li>
           </ol>
           <p><strong>Business Rules Applied:</strong></p>
@@ -829,10 +831,11 @@
           fail-fast. The real oversell guard is <code>IInventoryAllocationService.DecrementAsync</code>, which issues one
           atomic conditional <code>UPDATE</code> per variant: a row that no longer has enough stock matches zero rows, the
           Result fails, and the whole transaction rolls back. Because that path uses <code>ExecuteUpdateAsync</code> it
-          bypasses the save pipeline, so <strong>no <code>InventoryAdjusted</code> domain event is raised on checkout</strong>.</p>
+          bypasses the save pipeline, so <strong>no inventory domain event is raised on checkout</strong>.</p>
           <p><strong>Implemented in:</strong></p>
           <ul>
           <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs</code></li>
+          <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs</code></li>
           <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutPreflight.cs</code></li>
           <li><code>Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/PlacedOrderFinalizer.cs</code></li>
           <li><code>Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/CheckOutDomainService.cs</code></li>
@@ -1289,7 +1292,7 @@
           <tr>
           <td><code>POST /Admin/Users/{userId}/lock</code></td>
           <td><code>users:manage</code></td>
-          <td><code>User.Deactivate()</code> (raises <code>UserDeactivated</code>), then revoke every live refresh session (<code>UserAdministrationService.cs:72</code>, <code>:82</code>)</td>
+          <td><code>User.Deactivate()</code> (raises <code>UserDeactivated</code>), then revoke every live refresh session (<code>UserAdministrationService.cs:59</code>, <code>UserAdministrationServiceBase.cs:146</code>)</td>
           </tr>
           <tr>
           <td><code>POST /Admin/Users/{userId}/unlock</code></td>
@@ -1299,7 +1302,7 @@
           <tr>
           <td><code>PUT /Admin/Users/{userId}/roles</code></td>
           <td><code>users:manage</code></td>
-          <td>Exactly one role (<code>User.Role.ExactlyOne</code> otherwise); <code>User.ChangeRole()</code> raises <code>UserRoleChanged</code>, then every live session is revoked. Assigning the role the account already holds is a no-op success (<code>UserAdministrationService.cs:103</code>, <code>:134</code>)</td>
+          <td>Exactly one role (<code>User.Role.ExactlyOne</code> otherwise); <code>User.ChangeRole()</code> raises <code>UserRoleChanged</code>. The live sessions stay, and the next token refresh carries the new role. Assigning the role the account already holds is a no-op success (<code>UserAdministrationServiceBase.cs:174-236</code>)</td>
           </tr>
           <tr>
           <td><code>GET /Admin/Roles</code>, <code>GET /Admin/Roles/catalog</code>, <code>GET /Admin/Roles/{role}</code></td>
@@ -1453,8 +1456,8 @@
           <li>In one retriable transaction: inventory snapshot and fail-fast sufficiency check,
           <code>Order.CreateForGuest()</code> (guest name required, contact email validated, only the token&#39;s SHA-256
           hash kept), apply the charges, refuse an unchargeable total, insert, take the atomic inventory
-          decrements, save, then attach the shipping label and arm the payment deadline (Section 3.17)</li>
-          <li>After the commit, email the &quot;order received&quot; message carrying the private link (the token in the
+          decrements, save, then schedule the shipping label&#39;s retry and arm the payment deadline (Section 3.17)</li>
+          <li>After the commit, request the shipping label as the customer checkout does (Section 3.4), then email the &quot;order received&quot; message carrying the private link (the token in the
           URL fragment). It is sent inline rather than as an internal command, because a command row would put
           the plaintext token back at rest; a send failure is logged and does not fail the checkout</li>
           <li>Return the order and the token</li>
@@ -1830,7 +1833,7 @@
           <tr>
           <td>Chargeable total</td>
           <td>A total below the payment provider&#39;s minimum (<code>Stripe:MinimumChargeAmount</code>, 0.50) is refused before anything is written (<code>Order.Total.BelowMinimumCharge</code>)</td>
-          <td><code>CheckOutHandler.cs:188</code>, <code>StripeSettings.cs:55</code></td>
+          <td><code>OrderPlacement.cs:122</code>, <code>StripeSettings.cs:85</code></td>
           </tr>
           <tr>
           <td>Payment matches the order</td>
@@ -1940,7 +1943,7 @@
           <tr>
           <td>Inventory restoration</td>
           <td>Cancelling an order restores all order line quantities to inventory, once, after the cancellation commits</td>
-          <td><code>OrderCancelledSagaHandler.cs</code>, <code>InventoryRestorationDomainService.cs</code></td>
+          <td><code>OrderCancelledSagaHandler.cs</code>, <code>InventoryAllocationService.cs</code></td>
           </tr>
           <tr>
           <td>Unpaid orders expire</td>
@@ -2030,7 +2033,7 @@
           <tr>
           <td>Exactly one role</td>
           <td>An administrator role change names exactly one role (<code>User.Role.ExactlyOne</code>)</td>
-          <td><code>UserAdministrationService.cs:103</code></td>
+          <td><code>UserAdministrationService.cs:77</code></td>
           </tr>
           <tr>
           <td>Deactivated accounts refused</td>
@@ -2038,9 +2041,9 @@
           <td><code>AuthenticationService.cs:112</code></td>
           </tr>
           <tr>
-          <td>Credential and privilege changes end sessions</td>
-          <td>Locking an account, changing its role, changing the password and resetting it revoke every live refresh session</td>
-          <td><code>UserAdministrationService.cs:82</code>, <code>:134</code>, <code>ResetPasswordHandlerBase.cs</code></td>
+          <td>Locks and credential changes end sessions</td>
+          <td>Locking an account, changing the password and resetting it revoke every live refresh session; a role change does not</td>
+          <td><code>UserAdministrationServiceBase.cs:146</code>, <code>ResetPasswordHandlerBase.cs</code></td>
           </tr>
           <tr>
           <td>Lock and unlock are state setters</td>
@@ -2560,15 +2563,9 @@
           </tr>
           <tr>
           <td><code>InventoryItemChanged</code></td>
-          <td>Lifecycle: <code>Added</code>, <code>Deleted</code> (no <code>Updated</code> is raised)</td>
-          <td><code>InventoryItem.Create</code>; <code>InventoryItem.Delete</code> (soft delete)</td>
+          <td>Lifecycle: <code>Added</code>, <code>Deleted</code> (no <code>Updated</code> is raised; a quantity change raises no event)</td>
+          <td><code>InventoryItem.Create</code> and <code>InventoryItem.Restore</code> (<code>Added</code>); <code>InventoryItem.Delete</code> (soft delete)</td>
           <td>A variant becomes trackable, or stops being tracked</td>
-          </tr>
-          <tr>
-          <td><code>InventoryAdjusted</code></td>
-          <td>Business event (carries the old and new available quantity)</td>
-          <td><code>InventoryItem.SetInventory</code>, only when the quantity actually changes; <code>IncreaseInventory</code> and <code>DecreaseInventory</code> reach it through that method</td>
-          <td>Available quantity updated</td>
           </tr>
           </tbody></table></div>
           <h3 id="identity-events">Identity Events</h3>
@@ -2756,7 +2753,7 @@
           <p>The five order lifecycle emails (payment, shipping, payment failed, delivered, cancelled) resolve their recipient through <code>OrderRecipient</code>: a customer&#39;s address is looked up in Identity through <code>ICustomerService</code> (so mail follows a later address change), a guest order uses its own frozen <code>ContactEmail</code>. Scheduling them as durable internal commands keeps the mail alive across a host that dies after the order transition committed (<a href="../adr/114-internal-commands-durable-job-queue.html">ADR-114</a>).</p>
           <h3 id="83-shipping-label-provider">8.3 Shipping Label Provider</h3>
           <p><strong>Purpose:</strong> Issues the shipping label every order with a ship-to address gets at placement.</p>
-          <p><strong>Integration Points:</strong> <code>IShippingLabelProvider</code>. The registered implementation is <code>MockShippingLabelProvider</code>: it issues a label the moment the order is created, with an invented label number (<code>CASA-{order}-{random}</code>) and a 20-character tracking number that starts with <code>MOCK</code>, and makes no network call. A real carrier integration replaces the provider, not the <code>ShippingLabel</code> shape.</p>
+          <p><strong>Integration Points:</strong> <code>IShippingLabelProvider</code>. The registered implementation is <code>MockShippingLabelProvider</code>: it issues a label as soon as the checkout commits, with an invented label number (<code>CASA-{order}-{random}</code>) and a 20-character tracking number that starts with <code>MOCK</code>, and makes no network call. A real carrier integration replaces the provider, not the <code>ShippingLabel</code> shape.</p>
           <p><strong>Source:</strong> <code>Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Shipping/MockShippingLabelProvider.cs</code></p>
           <hr>
           <h2 id="9-authorization-model">9. Authorization Model</h2>

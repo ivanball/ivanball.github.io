@@ -271,7 +271,8 @@
           Revised 2026-12-05 (MMCA.Common v1.335.0): the per-tool limit counts on the shared limiter when rate limiting is distributed, and ADC&#39;s two list tools report how many rows matched and whether the answer was capped. See the Revision (2026-12-05) at the end.
           Revised 2026-12-06: the endpoint and per-tool limits share one caller key that limits a caller with no user and no address in one shared bucket instead of failing open (MMCA.Common v1.328.0), the hidden-text rule also refuses variation selectors (v1.328.0), <code>wellknown</code> is now a third named rate-limit policy (v1.332.0), the SDK version is described as held by lock files rather than pinned exactly, and anchors are refreshed. See the Revision (2026-12-06) at the end.
           Revised 2026-12-08 (MMCA.Common v1.341.0): Common&#39;s own build declares and locks the MCP SDK at 2.4.1 (ADC&#39;s committed lock file on <code>main</code> still resolves 2.4.0 until it moves to that release), and anchors are refreshed. See the Revision (2026-12-08) at the end.
-          Revised 2026-12-18: with MMCA.Common v1.343.0 the endpoint and per-tool limits count per instance during a Redis fault instead of failing open, each tool call the governance filter handles leaves an audit line and a count, the global limiter meters anonymous callers too by default, ADC resolves SDK 2.4.1, the tools are described as reading through entity query services as well as query handlers, and anchors are refreshed. See the Revision (2026-12-18) at the end.</p>
+          Revised 2026-12-18: with MMCA.Common v1.343.0 the endpoint and per-tool limits count per instance during a Redis fault instead of failing open, each tool call the governance filter handles leaves an audit line and a count, the global limiter meters anonymous callers too by default, ADC resolves SDK 2.4.1, the tools are described as reading through entity query services as well as query handlers, and anchors are refreshed. See the Revision (2026-12-18) at the end.
+          Revised 2026-12-24 (MMCA.Common v1.353.0): ADC&#39;s tools and its REST controllers take their public rows from one class, and a tool&#39;s read through an entity query service is named and timed; see the Revision (2026-12-24).</p>
           <h2 id="context">Context</h2>
           <p>AI clients (Claude Code, Claude Desktop, any Model Context Protocol client) can query an application
           through tools a server exposes. A consumer that wants to offer its data to such a client had no
@@ -302,8 +303,8 @@
           <ol>
           <li><strong>One package, the only reference to the SDK.</strong> <code>MMCA.Common.Mcp</code> sits under <code>Source/Presentation</code>,
           references <code>MMCA.Common.API</code> and <code>ModelContextProtocol.AspNetCore</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/MMCA.Common.Mcp.csproj:11-12</code>), at version 2.4.1
-          (<code>MMCA.Common/Directory.Packages.props:171</code>), which the committed lock files
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/MMCA.Common.Mcp.csproj:11-12</code>), at version 2.5.0
+          on <code>net11.0</code> and 2.4.1 on <code>net10.0</code> (<code>MMCA.Common/Directory.Packages.props:183</code>, <code>:70</code>, <code>:58</code>), which the committed lock files
           (<code>MMCA.Common/Directory.Build.props:20</code>) plus the CI locked-mode restore
           (<code>MMCA.Common/.github/workflows/ci.yml:149</code>, <code>release.yml:117</code>) hold for the repo&#39;s own build, and is in the solution
           (<code>MMCA.Common/MMCA.Common.slnx:28</code>). No other framework package references it.</li>
@@ -324,25 +325,25 @@
           services and query handlers the HTTP endpoints use. A tool that injects a query handler gets the
           decorator pipeline exactly as a request does, which is the pattern the package documents
           (<code>McpHostingExtensions.cs:20-26</code>); a read through <code>IEntityQueryService</code> is not a handler and is not
-          decorated, on either path. ADC&#39;s tools use both
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:57-64</code>). The
+          decorated, on either path, though it is named and timed (Revision (2026-12-24)). ADC&#39;s tools use both
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:55-61</code>). The
           package offers no write tools, resources or prompts, and the server never calls a model.</li>
           <li><strong>Per-tool governance through the SDK&#39;s request filters</strong>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs:15-21</code>):<ul>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolGovernance.cs:15-22</code>):<ul>
           <li><strong>Enable.</strong> <code>Mcp:Tools:&lt;name&gt;:Enabled</code> (default true, <code>McpToolSettings.cs:10</code>; tool names matched
           ignoring case, <code>McpSettings.cs:31</code>). A disabled tool is dropped from <code>tools/list</code> (<code>:39</code>) and a
           call to it is refused with <code>Mcp.ToolUnavailable</code> (<code>:96-99</code>).</li>
           <li><strong>Permission.</strong> An optional <code>[McpToolPermission(&quot;area:capability&quot;)]</code> on the tool method
           (<code>McpToolPermissionAttribute.cs:11</code>) is checked through <code>IAuthorizationService</code> against the same
-          <code>perm:</code> policy <code>[HasPermission]</code> resolves (<code>McpToolGovernance.cs:168-183</code>;
+          <code>perm:</code> policy <code>[HasPermission]</code> resolves (<code>McpToolGovernance.cs:169-184</code>;
           <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/PermissionPolicy.cs:12</code>, <code>:17</code>), so a
           role grant or a direct permission claim admits the caller exactly as on the module&#39;s HTTP endpoint.
-          A tool without the attribute is public at runtime (<code>McpToolGovernance.cs:170-173</code>), and must carry
+          A tool without the attribute is public at runtime (<code>McpToolGovernance.cs:171-174</code>), and must carry
           <code>[McpToolPublic]</code> instead or the endpoint refuses to start (point 6). A caller who lacks the permission, or is not signed in, does
-          not see the tool in <code>tools/list</code> (<code>:40</code>) and is refused with <code>Mcp.Forbidden</code> (<code>:101-105</code>).</li>
+          not see the tool in <code>tools/list</code> (<code>:41</code>) and is refused with <code>Mcp.Forbidden</code> (<code>:102-106</code>).</li>
           <li><strong>Rate.</strong> <code>Mcp:Tools:&lt;name&gt;:PermitsPerMinute</code> (<code>McpToolSettings.cs:19</code>; validated to be 1 or more,
           <code>McpHostingExtensions.cs:60-62</code>) limits one caller per tool, keyed exactly as the endpoint-wide
-          <code>mcp</code> policy keys it (<code>McpToolGovernance.cs:186-187</code>): user id, else identity name, else the client
+          <code>mcp</code> policy keys it (<code>McpToolGovernance.cs:187-188</code>): user id, else identity name, else the client
           address key (IPv6 masked to /64), else one shared <code>__unattributable-mcp-caller</code> bucket
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/McpCallerKey.cs:26</code>, <code>:32-36</code>), in
           a one-minute window with no queue, each partition built by the same factory as the <code>mcp</code> policy
@@ -350,14 +351,14 @@
           <code>WebApplicationBuilderExtensions.RateLimiting.cs:241-301</code>), so with <code>RateLimiting:Distributed</code> and
           a registered Redis client every replica counts against one shared allowance. During a Redis fault
           each instance counts on its own instead of failing open (<code>McpToolRateLimiter.cs:46</code>;
-          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs:209</code>,
-          <code>:231-238</code>). The call after the limit is refused with <code>Mcp.RateLimited</code>
-          (<code>McpToolGovernance.cs:107-116</code>).</li>
+          <code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RedisFixedWindowRateLimiter.cs:210</code>,
+          <code>:232-239</code>). The call after the limit is refused with <code>Mcp.RateLimited</code>
+          (<code>McpToolGovernance.cs:108-117</code>).</li>
           <li><strong>Refusals are tool results, not exceptions.</strong> Each is an <code>IsError</code> result whose text carries the
-          code (<code>:191-195</code>), so the model reads it and stops rather than retrying blindly. The filtered
-          <code>tools/list</code> is marked private to the caller (<code>:48-49</code>), since it depends on who asked.</li>
+          code (<code>:192-196</code>), so the model reads it and stops rather than retrying blindly. The filtered
+          <code>tools/list</code> is marked private to the caller (<code>:49-50</code>), since it depends on who asked.</li>
           <li><strong>Audit.</strong> The <code>tools/call</code> filter records each call it refuses or passes to a tool
-          (<code>McpToolGovernance.cs:64-85</code>): one log line under the <code>MMCA.Common.Mcp.ToolCalls</code> category
+          (<code>McpToolGovernance.cs:65-86</code>): one log line under the <code>MMCA.Common.Mcp.ToolCalls</code> category
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.Mcp/McpToolAudit.cs:34</code>), Information when the tool
           completed and Warning for a tool error, an exception or a refusal (<code>:103-110</code>), and one
           <code>mmca.mcp.tool.calls</code> count tagged by tool and outcome (<code>:50-53</code>, <code>:94-98</code>) on the
@@ -368,7 +369,7 @@
           limiter answers with 429, the global one or the endpoint-wide <code>mcp</code> policy, never reaches the
           filter, so it leaves no audit line.</li>
           <li>The filters read <code>IOptionsMonitor&lt;McpSettings&gt;.CurrentValue</code> on every request
-          (<code>McpToolGovernance.cs:34</code>, <code>:63</code>), and a changed permit count starts a fresh window
+          (<code>McpToolGovernance.cs:35</code>, <code>:64</code>), and a changed permit count starts a fresh window
           (<code>McpToolRateLimiter.cs:35-41</code>).</li>
           </ul>
           </li>
@@ -384,7 +385,7 @@
           per client address (<a href="019-rate-limiting.html">ADR-019</a>;
           <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:53-83</code>).
           Where a host sets <code>RateLimiting:AnonymousPermitLimit</code> to 0, as ADC&#39;s Conference service does behind
-          its gateway (<code>MMCA.ADC/infra/main.bicep:3059</code>), the <code>mcp</code> policy is the service&#39;s only
+          its gateway (<code>MMCA.ADC/infra/main.bicep:3083</code>), the <code>mcp</code> policy is the service&#39;s only
           endpoint-wide limit on an anonymous MCP caller. It counts per instance during a Redis fault, as the
           per-tool limit does (<code>WebApplicationBuilderExtensions.RateLimiting.cs:172</code>). A caller with no user
           and no remote address does not escape the limit: it shares the one unattributable bucket
@@ -408,7 +409,7 @@
           letters and emoji included, passes
           (<code>MMCA.Common/Tests/Presentation/MMCA.Common.Mcp.Tests/ToolDescriptionInspectionTests.cs:79-82</code>).
           It then runs <code>McpToolGovernance.ThrowIfAccessUndeclared</code> (<code>McpHostingExtensions.cs:132</code>;
-          <code>McpToolGovernance.cs:128-145</code>), which fails startup with a message naming every registered tool
+          <code>McpToolGovernance.cs:129-146</code>), which fails startup with a message naming every registered tool
           that carries neither <code>[McpToolPermission]</code> nor <code>[McpToolPublic]</code>.</li>
           <li><strong>Authentication: public tools anonymous, permissioned tools bearer.</strong> The endpoint allows anonymous
           callers; a permissioned tool is listed and callable only for a caller the host&#39;s bearer handler signed
@@ -430,7 +431,7 @@
           instead of restating them, and one that reads through an entity query service uses the service the
           HTTP endpoint uses. ADC&#39;s tools always read what an anonymous visitor of those endpoints sees,
           whoever the caller is
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:22-33</code>).</li>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:21-32</code>).</li>
           <li><strong>A separate package keeps the SDK where ADR-134 puts vendor code.</strong> A host that never offers MCP takes
           no MCP dependency, and an SDK major version (1.x to 2.x within a year) is one package&#39;s deliberate
           upgrade rather than every consumer&#39;s.</li>
@@ -803,6 +804,28 @@
           <code>:802</code> (v1.315.0, section <code>:796</code>), <code>:481</code> and <code>:482</code> (v1.328.0, section <code>:454</code>), <code>:305</code>
           (v1.332.0, section <code>:297</code>) and <code>:264</code> (v1.335.0, section <code>:240</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
+          <p>The package, its governance and its startup checks are unchanged. Three things changed in the reads
+          around ADC&#39;s tools.</p>
+          <ol>
+          <li><strong>One class decides which rows are public.</strong> ADC&#39;s Sessions and Speakers controllers and its MCP reader
+          each asked for the public-row specifications on their own, so the two surfaces could have come to publish
+          different rows. All three now take <code>PublicReadSpecifications</code>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Authorization/PublicReadSpecifications.cs:23</code>;
+          <code>ConferenceMcpReader.cs:59</code>, <code>SessionsController.cs:53</code>, <code>SpeakersController.cs:57</code>). It never looks at the
+          caller and returns a failure when a specification cannot be built. A tool answers that failure with an
+          error; a controller&#39;s read hook answers it with no rows. The reader therefore injects two query handlers
+          instead of the four the Revision (2026-12-18) item 5 names.</li>
+          <li><strong>A failed event filter is an error on the REST list too.</strong> The paged speaker list of one event used to
+          drop an event filter it could not build and answer without it. It now returns the failure
+          (<code>SpeakersController.cs:174-176</code>), as the tools already did for theirs.</li>
+          <li><strong>A read through <code>IEntityQueryService</code> is named and timed</strong> (MMCA.Common v1.353.0). It is still not
+          decorated, but when no handler is running it is <code>read:{Entity}.{Operation}</code> in the SQL comment, in
+          <code>cqrs.query.duration</code> and in the profiler, so <code>list_events</code> shows as <code>read:Event.List</code>.
+          <a href="041-observability-and-telemetry.html">ADR-041</a> owns the telemetry.</li>
+          </ol>
+          <p>A consumer whose tools publish rows its HTTP endpoints also publish should build that row rule in one class
+          and give it to both.</p>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the decorator pipeline a tool&#39;s query-handler reads go through),
           <a href="020-permission-based-authorization.html">ADR-020</a> (the <code>perm:</code> policy the permission attribute reuses),
@@ -835,6 +858,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

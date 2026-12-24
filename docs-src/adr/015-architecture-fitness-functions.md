@@ -92,6 +92,8 @@ Revised 2026-12-18: `build-and-test` is one of thirteen required merge gates, `c
 additions to the rule library are recorded (source-file length, entity read scope, request
 authorization and reserved log-template names), and the shipped public API baselines are re-counted
 at v1.346.0. See Revision (2026-12-18) at the end.
+Revised 2026-12-24 (MMCA.Common v1.353.0): a declared scope provider must also be registered, and two opt-in
+bases cover hand-written loads of scoped entities and a complete architecture map; see Revision (2026-12-24).
 
 ## Context
 The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
@@ -149,7 +151,7 @@ the governed package stays behind Infrastructure (`:27`). All four repos subclas
 MMCA.Common (`Tests/Architecture/MMCA.Common.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:14`),
 MMCA.ADC (`Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:14`),
 MMCA.Store (`Tests/Architecture/MMCA.Store.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:15`)
-and MMCA.Helpdesk (`Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:217`). The
+and MMCA.Helpdesk (`Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:251`). The
 boundary itself is recorded in [ADR-120](120-governed-chat-client-boundary.md).
 
 These tests run inside the normal `dotnet test` / CI tier, so a violated invariant fails CI like any
@@ -1333,6 +1335,36 @@ required-gate count moved again, and the shipped public API baselines grew.
    that file); the `[1.336.0]` and `[1.335.0]` entries the Revision (2026-12-06) cites, now at
    `MMCA.Common/CHANGELOG.md:218` and `:240`. The anchors in the Decision still resolve. Anchors inside
    earlier dated sections stay as recorded.
+
+## Revision (2026-12-24): registered scope providers, two opt-in bases
+
+The four enforcement layers are unchanged. Two holes in the rule library are closed: a rule could trust code
+that was not in force, and a rule could miss code without saying so. Paths are relative to
+`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/`.
+
+1. **A declared scope provider must be registered.** `EntityReadScopeDeclarationTestsBase` accepts an
+   `IEntityScopeProvider` as a controller's read-scope declaration, but a provider that is not registered
+   scopes nothing. The new fact `DeclaredScopeProviders_AreRegistered`
+   (`Bases/Api/EntityReadScopeDeclarationTestsBase.cs:133`) compares the declared providers with
+   `RegisteredServiceTypes` (`:68`). The property is empty by default, so a repo that declares a provider fails
+   until it returns the service types its modules really register. MMCA.Store does
+   (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Api/EntityReadScopeDeclarationTests.cs:43-44`);
+   MMCA.ADC and MMCA.Helpdesk declare no provider and change nothing.
+2. **Hand-written loads of a scoped entity** (opt-in). `ScopedEntityLoadTestsBase`
+   (`Bases/Security/ScopedEntityLoadTestsBase.cs:27`) fails on a type that reads or bulk-changes an entity
+   with a scope provider and never goes through `EntityScope` (`:65`), unless the load is listed in
+   `ReviewedUnscopedLoads` with a reason. A stale or unexplained entry fails (`:77`), and so does a scan
+   that finds fewer scoped entities than the repo's floor (`:93`). It judges the type, not each load, and does
+   not see a load made through `IEntityQueryService`. MMCA.Store subclasses it
+   (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Security/ScopedEntityLoadTests.cs:7`).
+3. **A complete architecture map** (opt-in). The map is written by hand and most rules read only the
+   assemblies it names. `ArchitectureMapCompletenessTestsBase`
+   (`Bases/Layering/ArchitectureMapCompletenessTestsBase.cs:9`) compares it with the module projects on disk
+   and fails on one that is missing, unless `ReviewedUnmappedProjects` lists it (`:23`). MMCA.ADC and
+   MMCA.Store subclass it, with no project listed.
+
+A consumer that writes its own handlers over scoped entities adopts the second base, and one with module
+projects adopts the third. MMCA.Common covers both with self-tests only.
 
 ## Related
 ADR-009 (resilience gate), ADR-010 (event-version gate), ADR-016 (MassTransit pin gate, and the

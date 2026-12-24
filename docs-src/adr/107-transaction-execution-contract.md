@@ -37,6 +37,9 @@ lives in its `SaveChanges` partial file).
 Revised 2026-12-18: anchors refreshed after the v1.346.0 release.
 Revised 2026-12-22 (MMCA.Common v1.350.0): a unit that finds no open context starts on a source an entity maps to, not always the
 default one; see Revision (2026-12-22).
+Revised 2026-12-24 (MMCA.Common v1.353.0): `IDbContextFactory` no longer offers begin, commit or rollback, a rollback
+that fails is logged and its transaction closed so a retry cannot commit two attempts, and Store has one writer
+for both checkouts; see Revision (2026-12-24).
 
 ## Context
 Explicit transactional writes in this workspace funnel through one method, with the two framework exceptions
@@ -45,8 +48,9 @@ described below. `IUnitOfWork.ExecuteInTransactionAsync`
 Application-layer name for it, `UnitOfWork` forwards straight through
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/UnitOfWork.cs:108-111`), and the implementation is
 `DbContextFactory.ExecuteInTransactionAsync`
-(`.../Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:579`, contract at
-`.../Factory/IDbContextFactory.cs:70`). Two kinds of caller reach it: the ADR-014 pipeline, whose
+(`.../Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:312`, contract at
+`.../Factory/IDbContextFactory.cs:55`), which hands the unit to the internal `TransactionRunner`
+(`.../Factory/TransactionRunner.cs:24`). Two kinds of caller reach it: the ADR-014 pipeline, whose
 `TransactionalCommandDecorator` calls it for any command carrying `ITransactional`
 (`.../Application/UseCases/Decorators/TransactionalCommandDecorator.cs:33`), and a handler or service that calls it
 directly.
@@ -75,9 +79,9 @@ and a failure of the commit itself must not be retried at all because its outcom
 
 The neighbouring records decide around this without deciding it. ADR-014 decides that the Transactional decorator
 wraps a command and rolls back on failure, including on a returned failed `Result`. ADR-006 lists "no cross-database
-FKs or transactions" as a trade-off of database-per-service (`006-database-per-service.md:94`). ADR-054 cites
+FKs or transactions" as a trade-off of database-per-service (`006-database-per-service.md:97`). ADR-054 cites
 "transactions are per data source and best-effort sequential" as a given it builds compensation on top of
-(`054-saga-compensation-and-reconciliation.md:302-303`). Nothing in ADR-001 through ADR-106 records the execution,
+(`054-saga-compensation-and-reconciliation.md:309-310`). Nothing in ADR-001 through ADR-106 records the execution,
 retry and ambiguity contract itself, which is the layer all three depend on.
 
 ## Decision
@@ -86,16 +90,19 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
 `TransactionCommitAmbiguousException` naming what each physical source did rather than being retried or swallowed.**
 
 1. **One entry point, per-scope state.** `IDbContextFactory` and `IUnitOfWork` are both registered scoped
-   (`.../Infrastructure/DependencyInjection.cs:116`, `:138`), and the transaction flag is an instance field
-   (`DbContextFactory.cs:87`), so the whole contract below is per request scope. `BeginTransaction` enlists every
-   transaction-capable context and skips one already carrying a transaction (`:486-496`, `:494`); a context
-   materialized later in the same scope is enlisted on creation (`:119-120`).
+   (`.../Infrastructure/DependencyInjection.cs:116`, `:138`), and the transaction flag is an instance property of the
+   factory's own context set (`TransactionActive`, `.../Factory/ScopedContextSet.cs:22`; `DbContextFactory.cs:58`), so
+   the whole contract below is per request scope. Neither interface offers begin, commit or rollback on its own:
+   those are private steps of `TransactionRunner`. Its `BeginTransaction` enlists every
+   transaction-capable context and skips one already carrying a transaction (`TransactionRunner.cs:69-79`, `:77`); a
+   context materialized later in the same scope is enlisted on creation (`DbContextFactory.cs:95-96`).
 
 2. **A re-entrant call joins the ambient transaction instead of nesting.** When the flag is already set, the method
-   awaits the operation and returns its result directly (`:589-590`). Begin, commit, rollback and the deferred-event
-   flush belong to the outermost call alone (`:530-533`), because an inner commit would make the outer scope's
-   earlier work durable ahead of its own decision. Before this, an `ITransactional` command whose handler also
-   opened a transaction hit an `InvalidOperationException` from EF (`:583-588`). Two tests pin the behavior:
+   awaits the operation and returns its result directly (`TransactionRunner.cs:35-36`). Begin, commit, rollback and the
+   deferred-event flush belong to the outermost call alone (`DbContextFactory.cs:263-265`), because an inner commit would
+   make the outer scope's earlier work durable ahead of its own decision. Before this, an `ITransactional` command whose
+   handler also opened a transaction hit an `InvalidOperationException` from EF (`TransactionRunner.cs:29-34`). Two tests
+   pin the behavior:
    `ExecuteInTransactionAsync_Nested_DoesNotThrowAndCommitsOnce` and
    `ExecuteInTransactionAsync_NestedInnerSucceedsButOuterFails_RollsBackEverything`
    (`MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/DbContextFactoryTransactionTests.cs:133`,
@@ -111,47 +118,49 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
    (`ResolveLogical`) rather than being taken literally as SQL Server, so in a host that does not
    configure SQL Server it is the engine the host does configure
    (`.../Persistence/DataSources/DataSourceResolver.cs:97`, `:110-118`). Every relational engine is
-   transaction-capable (`DbContextFactory.cs:899-900`), and that includes SQLite
+   transaction-capable (`ScopedContextSet.cs:49-50`), and that includes SQLite
    (`.../DataSources/Engines/SqliteDataSourceEngine.cs:41`). A SQL Server or PostgreSQL unit runs under a retrying
    strategy (`SQLServerDbContext.cs:63-66`, `PostgreSQLDbContext.cs:102-105`), so the rules below cover a
    PostgreSQL unit exactly as they cover a SQL Server one. A SQLite unit runs under a non-retrying strategy,
    because `SqliteDbContext` configures no `EnableRetryOnFailure` (`.../Persistence/DbContexts/SqliteDbContext.cs:23-33`);
    the reset, commit-once and ambiguity rules still apply to it, but a transient failure is never retried. The
    delegate is invoked inside
-   `strategy.ExecuteAsync` (`:605-613`). From the second attempt on, `ResetForRetry` runs first (`:607-608`): it
-   drops deferred dispatch and calls `ChangeTracker.Clear()` on every context (`:875-882`). Without it, entities the
-   failed attempt added are still `Added` and the retry inserts them a second time, with a duplicate outbox row per
-   event (`:552-556`). Anything the commit depends on therefore has to be produced inside the delegate, once per
+   `strategy.ExecuteAsync` (`TransactionRunner.cs:48-56`). From the second attempt on, `ResetForRetry` runs first
+   (`:50-51`): it drops deferred dispatch and calls `ChangeTracker.Clear()` on every context (`:230-237`). Without it,
+   entities the failed attempt added are still `Added` and the retry inserts them a second time, with a duplicate outbox
+   row per event (`DbContextFactory.cs:284-289`). Anything the commit depends on therefore has to be produced inside the delegate, once per
    attempt.
 
 4. **A returned failed `Result` rolls back exactly like a thrown exception.** The attempt inspects the result and
-   calls `RollbackTransaction()` when `IsFailure` is true (`:642-648`), which is the ADR-013 accommodation: a
-   framework that mandates Result-over-exceptions cannot let a handler that saves and then fails a later invariant
-   leave the partial mutation committed. A thrown exception, cancellation and failure alike, goes through one catch
-   that rolls back best-effort and rethrows the original exception (`:674-682`): `RollbackBestEffort` swallows a
-   rollback that itself throws (the connection may already be closed or the transaction zombied by the fault being
-   reported), clears the transaction flag and drops every context's deferred work, which is what a successful
-   rollback would have done (`:690-704`). Rethrowing the original matters because the execution strategy judges
+   calls `RollbackTransaction()` when `IsFailure` is true (`TransactionRunner.cs:98-105`), which is the ADR-013
+   accommodation: a framework that mandates Result-over-exceptions cannot let a handler that saves and then fails a
+   later invariant leave the partial mutation committed. A thrown exception, cancellation and failure alike, goes
+   through one catch that rolls back best-effort and rethrows the original exception (`:130-138`):
+   `AbandonOpenTransactions` clears the transaction flag, drops every context's deferred work and rolls each source
+   back on its own (`.../Factory/TransactionRunner.Rollback.cs:34-45`). A rollback that itself throws (the connection may
+   already be closed or the transaction zombied by the fault being reported) is logged as a warning, never thrown, and
+   its transaction is closed by disposing it (`:47-60`, `:66-76`), so no source keeps an open transaction that the next
+   attempt would join and commit with its own writes. Rethrowing the original matters because the execution strategy judges
    retriability on the exception it sees, so a rollback error must never replace the transient one. On a successful
    result, `FlushEnrolledCommandsBeforeCommitAsync` runs
-   ahead of the commit (`:652`): when every pending change is an `Added` `InternalCommandMessage` (an internal
+   ahead of the commit (`TransactionRunner.cs:108`): when every pending change is an `Added` `InternalCommandMessage` (an internal
    command scheduled after the handler's last save and enrolled on the context), it saves them inside the
    transaction so they commit with the caller's change, and any other unsaved tracked change throws
    `InvalidOperationException`, which the same catch turns into a rollback, because committing would silently
-   discard it while the unit reported success (`:716-742`, the throw at `:735-738`).
+   discard it while the unit reported success (`:151-177`, the throw at `:168-174`).
 
-5. **The commit is never retried.** `TryCommit` returns its failure instead of throwing it (`:628-632`, `:654-656`)
+5. **The commit is never retried.** `TryCommit` returns its failure instead of throwing it (`:84-88`, `:110-112`)
    so the execution strategy sees a completed attempt, and the failure is thrown outside the strategy afterwards
-   (`:619-620`). Throwing inside would not work: the strategy classifies retriability by walking the whole inner
-   exception chain, so even a wrapper carrying the transient commit error would be retried (`:615-618`). The reason
+   (`:62-63`). Throwing inside would not work: the strategy classifies retriability by walking the whole inner
+   exception chain, so even a wrapper carrying the transient commit error would be retried (`:58-61`). The reason
    the commit is excluded is that its outcome is unknowable, since a commit can fail after the database applied it
    but before the acknowledgement reached the client, and a retry against a possibly-durable commit duplicates every
-   write including the outbox rows (`:558-565`, and on the exception type at
+   write including the outbox rows (`DbContextFactory.cs:291-299`, and on the exception type at
    `.../Factory/TransactionCommitAmbiguousException.cs:10-14`).
 
 6. **The failure names what each physical source did.** `TryCommit` snapshots the enlisted contexts in commit order,
    commits them in turn, and on a throw builds the ambiguity from three groups: the sources already committed, the
-   one that threw, and the ones after it in the order that never committed (`DbContextFactory.cs:754-788`).
+   one that threw, and the ones after it in the order that never committed (`TransactionRunner.cs:189-223`).
    `TransactionCommitAmbiguousException` is public and sealed (`TransactionCommitAmbiguousException.cs:29`) and
    exposes `CommittedSources` (`:83`), `AmbiguousSource` (`:91`) and `RolledBackSources` (`:99`); its message is the
    default ambiguity text plus a "Per-source outcome" clause that omits empty groups, so a single-source failure
@@ -159,22 +168,22 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
    the ambiguous source is the whole outcome (`:88-89`); the key-fix-up save in `ApplicationDbContext` always
    reports that shape, its own source as the ambiguous one (`ApplicationDbContext.SaveChanges.cs:222`, `:240`).
 
-7. **Rollback after a commit failure is best-effort in the literal sense.** `AbandonAfterCommitFailure` rolls back
-   whatever is still open and swallows a rollback that itself throws, on the grounds that the transaction is already
-   zombied or the connection is gone and the commit ambiguity is the failure worth reporting
-   (`DbContextFactory.cs:797-820`, the swallow at `:813-818`). A source listed in `RolledBackSources` therefore wrote nothing that survives
-   (`TransactionCommitAmbiguousException.cs:93-97`).
+7. **Rollback after a commit failure is best-effort in the literal sense.** The same `AbandonOpenTransactions` as in
+   item 4 rolls back whatever is still open (`TransactionRunner.cs:215`). A rollback that itself throws is logged rather
+   than reported, on the grounds that the transaction is already zombied or the connection is gone and the commit
+   ambiguity is the failure worth reporting (`TransactionRunner.Rollback.cs:25-33`, `:47-60`). A source listed in
+   `RolledBackSources` therefore wrote nothing that survives (`TransactionCommitAmbiguousException.cs:93-97`).
 
 8. **Deferred in-process dispatch is flushed only after a successful commit, and dropped on every other path.**
    Handlers deferred while a transaction is open are flushed per context immediately after the commit succeeds
-   (`DbContextFactory.cs:666-670`, `.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:170`).
-   `RollbackTransaction` drops them (`DbContextFactory.cs:510-521`, `DomainEventSaveChangesInterceptor.cs:202`), and
-   so do `ResetForRetry` between attempts and `AbandonAfterCommitFailure` after an ambiguous commit (`:879`,
-   `:803`). The processor wake owed by internal commands enrolled in the unit follows the same rule:
-   `EnrolledCommandWake.Release` runs right after a successful commit and ahead of the event flush, so a throwing
-   in-process handler cannot swallow it (`DbContextFactory.cs:658-661`, and `:507` in `CommitTransaction`), and
+   (`TransactionRunner.cs:119-126`, `.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:170`).
+   `RollbackTransaction` drops them (`TransactionRunner.Rollback.cs:15-23`, `DomainEventSaveChangesInterceptor.cs:202`),
+   and so do `ResetForRetry` between attempts and `AbandonOpenTransactions` after an exception or an ambiguous commit
+   (`TransactionRunner.cs:234`, `TransactionRunner.Rollback.cs:40`). The processor wake owed by internal commands enrolled
+   in the unit follows the same rule: `EnrolledCommandWake.Release` runs right after a successful commit and ahead of
+   the event flush, so a throwing in-process handler cannot swallow it (`TransactionRunner.cs:114-117`), and
    every drop path above goes through `DropDeferredWork`, which drops the owed wake together with the deferred
-   dispatch (`:889-893`; the remark at `:547-549`). The consequence is stated on the exception: after an ambiguous commit the outbox rows are the only delivery
+   dispatch (`:244-248`; the remark at `DbContextFactory.cs:278-282`). The consequence is stated on the exception: after an ambiguous commit the outbox rows are the only delivery
    record that survives, and the outbox processor delivers them if the commit did land
    (`TransactionCommitAmbiguousException.cs:24-25`).
 
@@ -182,20 +191,21 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
    sources the commits are sequential, so a failure on the second leaves the first durable: the ambiguity is a
    partial commit rather than an unknown one, and the caller's replay is what reconciles it. A marker written inside
    each source's transaction that a replay could read to learn what landed would close this, and the code says it is
-   not built because a single transactional source needs none (`DbContextFactory.cs:568-577`). Reporting the
+   not built because a single transactional source needs none (`DbContextFactory.cs:300-310`). Reporting the
    per-source outcome is what makes the partial state observable in the meantime.
 
 10. **Cosmos is outside the mechanism entirely.** `SupportsTransactions` is true only for a relational engine
-    (`context.Engine.Capabilities.IsRelational`, `DbContextFactory.cs:899-900`), so it is false for a Cosmos
-    context, and begin, commit and rollback all filter on it (`:494`, `:501`, `:513`), so a
+    (`context.Engine.Capabilities.IsRelational`, `ScopedContextSet.cs:49-50`), so it is false for a Cosmos
+    context, and begin, commit and rollback all filter on it (`TransactionRunner.cs:77`, `:196`,
+    `TransactionRunner.Rollback.cs:18`, `:42`), so a
     Cosmos context in the same scope is neither enlisted nor rolled back and is never named in an ambiguity report.
 
 11. **Recovery belongs to the caller, and a blind resend is not it.** An `[Idempotent]` request does NOT replay
     safely: the ADR-017 filter stores its record only for a 2xx, so a resend under the same key re-executes the
     handler, and against a commit that did land that duplicates the write. The caller verifies first (reads the
     resource back) or surfaces the error; only a handler idempotent by its own construction may simply run again
-    (`DbContextFactory.cs:562-565`, `TransactionCommitAmbiguousException.cs:17-23`). The exception is part of the
-    frozen public surface (`.../MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:684-692`, nine entries), which is
+    (`DbContextFactory.cs:291-299`, `TransactionCommitAmbiguousException.cs:17-23`). The exception is part of the
+    frozen public surface (`.../MMCA.Common.Infrastructure/PublicAPI.Shipped.txt:682-690`, nine entries), which is
     what makes it a contract a caller can bind to rather than an internal detail. The API answers it with a coded
     500: `GlobalExceptionHandler` catches it
     (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/GlobalExceptionHandler.cs:112-114`) and
@@ -207,17 +217,18 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
     `:34`), and Common's own clients never retry it: `AuthenticatedServiceBase`
     (`.../MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:285`), the offline write queue
     (`.../MMCA.Common.UI/Services/Offline/OfflineWriteQueue.cs:285`) and the Aspire service defaults' HTTP retry
-    condition (`.../MMCA.Common.Aspire/Extensions.cs:111`). Two test classes pin the contract:
+    condition (`.../MMCA.Common.Aspire/Extensions.cs:111`). Three test classes pin the contract:
     `.../MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/DbContextFactoryCommitAmbiguityTests.cs`, whose six
     cases pin the no-rerun wrapper, the dropped dispatch, the ordinary commit path, the still-retried pre-commit
     failure, the original failure surviving a rollback that throws, and the per-source report (`:73`, `:108`,
-    `:132`, `:152`, `:171`, `:193`), and
+    `:132`, `:152`, `:171`, `:193`),
+    `.../MMCA.Common.Infrastructure.Tests/Persistence/DbContexts/Factory/RollbackFailureTests.cs` for a rollback that
+    fails (it is logged, the later sources still roll back, and its transaction is closed before the retry, `:76`,
+    `:91`, `:112`, `:124`), and
     `MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/Middleware/CommitOutcomeUnknownHandlingTests.cs` for the
     HTTP answer. No ADC, Store or Helpdesk code references the type. The one consumer mention is prose: Store's
-    `CheckOutHandler` remarks name it
-    (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:134-139`),
-    and their recovery sentence still says the `[Idempotent]` filter replays a client retry safely (`:138-139`), which
-    the framework contradicts.
+    `OrderPlacement` remarks name it and give the recovery rule above
+    (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs:22-29`).
 
 12. **Adoption is deliberately narrow.** The framework ships two `ITransactional` commands of its own,
     `SendPushNotificationCommand`
@@ -227,23 +238,23 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
     and documents one internal-command handler as not `ITransactional` because it records its outcome on its own
     save (`.../Application/Webhooks/Delivery/DeliverWebhookInternalCommandHandler.cs:16`). MMCA.ADC has ten
     `ITransactional` commands: five in Conference
-    (`LinkUserToSpeakerCommand.cs:12`, `UnlinkUserFromSpeakerCommand.cs:11`,
-    `BatchAddSessionQuestionAnswersCommand.cs:23`, `BatchAddEventQuestionAnswersCommand.cs:22`,
-    `DeleteSessionAssetCommand.cs:16`), three in Engagement (`DeleteTicketRosterCommand.cs:10`,
-    `LinkExistingAccountsCommand.cs:11`, `StartTicketRosterImportCommand.cs:18`) and two in Identity
-    (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:21`,
-    which carries the flag so the erasure lands as one write, and `RedeemSignInLinkCommand.cs:23`), plus two
-    documented opt-outs: `RefreshFromSessionizeCommand.cs:8` ("Deliberately NOT `ITransactional`", because its
+    (`LinkUserToSpeakerCommand.cs:13`, `UnlinkUserFromSpeakerCommand.cs:12`,
+    `BatchAddSessionQuestionAnswersCommand.cs:24`, `BatchAddEventQuestionAnswersCommand.cs:23`,
+    `DeleteSessionAssetCommand.cs:17`), three in Engagement (`DeleteTicketRosterCommand.cs:11`,
+    `LinkExistingAccountsCommand.cs:12`, `StartTicketRosterImportCommand.cs:19`) and two in Identity
+    (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:22`,
+    which carries the flag so the erasure lands as one write, and `RedeemSignInLinkCommand.cs:24`), plus two
+    documented opt-outs: `RefreshFromSessionizeCommand.cs:9` ("Deliberately NOT `ITransactional`", because its
     handler saves the throttle stamp on its own before the Sessionize call and then wraps the entity syncs and their
     save in an explicit transaction of its own, so it is a direct caller rather than a non-transactional path) and
     Engagement's `ProcessTicketRosterImportInternalCommand.cs:16` ("Not `ITransactional` either"). MMCA.Store has
-    four (`AddVariantCommand.cs:24`,
-    `ReorderProductImagesCommand.cs:23`, `UploadProductImageCommand.cs:25`, and Identity's
-    `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:24`,
+    four (`AddVariantCommand.cs:28`,
+    `ReorderProductImagesCommand.cs:26`, `UploadProductImageCommand.cs:29`, and Identity's
+    `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/UseCases/DeleteUser/DeleteUserCommand.cs:27`,
     which carries the flag for the same one-write erasure) plus five commands whose XML doc records
     a deliberate opt-out
-    ("Deliberately NOT `ITransactional`": `VerifyPaymentCommand.cs:10`, `ProcessPaymentWebhookCommand.cs:6`,
-    `CheckOutCommand.cs:8` and `BulkSetInventoryCommand.cs:9`; the fifth, `GuestCheckOutCommand.cs:6-7`, words it
+    ("Deliberately NOT `ITransactional`": `VerifyPaymentCommand.cs:12`, `ProcessPaymentWebhookCommand.cs:10`,
+    `CheckOutCommand.cs:12` and `BulkSetInventoryCommand.cs:14`; the fifth, `GuestCheckOutCommand.cs:9-10`, words it
     "Deliberately not `ITransactional`, for the reason `CheckOutCommand` gives"). MMCA.Helpdesk has one:
     `TicketCreateRequest`, used directly as the create command, so the ticket insert and the
     `TicketOpenedIntegrationEvent` it publishes (its outbox row, when an outbox is on) commit or roll back together
@@ -256,15 +267,15 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
     (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessDomainEventHandlerBase.cs:53`) and its
     webhook fan-out (`.../Application/Webhooks/Delivery/WebhookFanOutHandler.cs:101`); ADC's `AuthenticationService`
     for both registration and external login
-    (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:90`, `:291`), ADC's
+    (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:90`, `:294`), ADC's
     `RefreshFromSessionizeHandler` (`RefreshFromSessionizeHandler.cs:166`), `DeleteSessionHandler` and
     `DeleteEventHandler` (`DeleteSessionHandler.cs:47`, `DeleteEventHandler.cs:43`, which open the transaction
     themselves because the shared CRUD delete command is not `ITransactional`), ADC's `SessionScoringRunner`
-    (`SessionScoringRunner.cs:166`, in a scope of its own), and Store's `CheckOutHandler`
-    (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:105`),
-    `GuestCheckOutHandler` (`.../Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs:65`) and
+    (`SessionScoringRunner.cs:166`, in a scope of its own), and Store's `OrderPlacement`
+    (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs:60`), which writes
+    the order for both `CheckOutHandler` and `GuestCheckOutHandler`, and
     `UserRegisteredHandler` (`UserRegisteredHandler.cs:66`). Store's `OrderCancelledSagaHandler` reaches the method
-    through the framework base it derives (`OrderCancelledSagaHandler.cs:52`) rather than calling it itself, and
+    through the framework base it derives (`OrderCancelledSagaHandler.cs:51`) rather than calling it itself, and
     MMCA.Helpdesk has no direct caller.
 
 ## Rationale
@@ -300,23 +311,25 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
   Store's `CheckOutHandler` documents exactly this: its class doc says only the pre-flight stays outside the
   delegate, naming the non-tracking cart snapshot, the two cross-service gRPC reads (Catalog prices and the
   customer's display name, run through `CheckOutPreflight`) and the shipping and tax quote computed from them, so
-  their latency never holds database locks (`CheckOutHandler.cs:19-21`, `:30-34`). The code matches it: before
-  opening the transaction it takes the snapshot, maps the delivery addresses (`:69-79`), runs the two gRPC reads
-  (`:86-92`, `CheckOutPreflight.ResolveAsync` at `:88-90`) and quotes shipping and tax through `QuoteChargesAsync`
-  (`:94-103`, the call at `:99-101`), all once per checkout (`:58-103`). The tax quote reaches Stripe only when
+  their latency never holds database locks (`CheckOutHandler.cs:24-28`). The code matches it: before
+  opening the transaction it takes the snapshot, maps the delivery addresses (`:61-71`), runs the two gRPC reads
+  (`:78-84`, `CheckOutPreflight.ResolveAsync` at `:80-82`) and quotes shipping and tax through `QuoteChargesAsync`
+  (`:86-95`, the call at `:91-93`), all once per checkout (`:50-95`). The tax quote reaches Stripe only when
   `Tax:Enabled` is on: while it is off, the default (`TaxSettings.cs:18`), and set in no Store appsettings, bicep
   or workflow file, `StripeTaxCalculator` returns zero tax with no Stripe call
   (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Stripe/StripeTaxCalculator.cs:18-19`,
-  `:42-43`; section name `TaxSettings.cs:15`), so the network round trip the handler's comment names is opt-in. The write-phase remarks explain why the whole
-  read-execute-write unit runs inside (`:125-132`) and why a commit failure is not retried (`:134-139`, citing this
-  record for the behavior MMCA.Common shipped in v1.135.0, `MMCA.Common/CHANGELOG.md:6294`, and that Store consumes at
-  v1.346.0, `MMCA.Store/Directory.Packages.props:28`). That is discipline, not enforcement: nothing checks that a
+  `:42-43`; section name `TaxSettings.cs:15`), so the network round trip the handler's comment names is opt-in. The remarks on
+  `BuildOrderAsync` explain why the order is built inside the unit, once per attempt (`CheckOutHandler.cs:117-122`), and
+  those on `OrderPlacement` why a commit failure is not retried (`OrderPlacement.cs:22-29`, citing this
+  record for the behavior MMCA.Common shipped in v1.135.0, `MMCA.Common/CHANGELOG.md:6473`, and that Store consumes at
+  v1.353.0, `MMCA.Store/Directory.Packages.props:28`). `OrderPlacement` takes a function that builds the order, not an
+  order, which steers a checkout to build it inside the unit. That is discipline, not enforcement: nothing checks that a
   new handler keeps its commit dependencies inside the delegate.
 - **Cosmos participation is silent.** A Cosmos context in a transactional scope is skipped without a warning
-  (`DbContextFactory.cs:899-900`), so a future host mixing engines gets partial atomicity with no signal at the call
+  (`ScopedContextSet.cs:49-50`), so a future host mixing engines gets partial atomicity with no signal at the call
   site.
 - **The commit-order snapshot makes source order load-bearing.** `TryCommit` enumerates the context dictionary and
-  that enumeration order is the commit order (`DbContextFactory.cs:758-763`), so which source is durable after a
+  that enumeration order is the commit order (`TransactionRunner.cs:193-198`), so which source is durable after a
   partial failure is determined by materialization order rather than by anything the caller declared.
 
 ## Revision (2026-10-01)
@@ -607,6 +620,22 @@ MMCA.Common v1.350.0 changes which database an `ITransactional` unit opens when 
 unless an otherwise unused default database existed. The unit now starts on a source an entity maps to.
 The order is fixed (engine, then name), so the same host always opens the same one. The re-entrant,
 retriable, commit-once and ambiguity rules are unchanged.
+
+## Revision (2026-12-24)
+MMCA.Common v1.353.0. The contract is unchanged; one hole in it is closed and there is one way in.
+
+1. **One entry point.** `BeginTransaction`, `CommitTransaction` and `RollbackTransaction` are gone from
+   `IDbContextFactory`. A caller that drove them by hand had none of the retry, commit-once or deferred-dispatch
+   rules. Code that needs a transaction calls `ExecuteInTransactionAsync`.
+2. **A failed rollback cannot commit two attempts.** When a unit spanned several sources and the rollback of one
+   threw, the others kept their transactions open, and so could the failing one, so the retry ran inside them and
+   committed the writes of both attempts. Each source is now rolled back on its own, and a transaction whose rollback
+   fails is logged and closed (Decision items 4 and 7).
+3. **The code has three parts.** `DbContextFactory` creates the contexts, `UnitOfWorkSaver` saves them and
+   `TransactionRunner` runs the unit. They share a `ScopedContextSet`. All three helpers are internal.
+4. **Store has one order writer.** `OrderPlacement` holds the transaction that `CheckOutHandler` and
+   `GuestCheckOutHandler` each used to open, and its remarks now state the recovery rule correctly: check whether the
+   order exists before resending.
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the Transactional decorator that is the main caller, and whose

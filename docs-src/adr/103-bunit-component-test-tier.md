@@ -28,6 +28,8 @@ end. Revised 2026-12-08: the `AngleSharp` hold moved to 1.11.1, and anchors refr
 the v1.341.0 release. See Revision (2026-12-08) at the end. Revised 2026-12-18: the helper's call-site
 count refreshed, MMCA.Common's raised bUnit wait timeout recorded, the direct `bunit` reference scoped
 to the component-test projects, and anchors refreshed. See Revision (2026-12-18) at the end.
+Revised 2026-12-24 (MMCA.Common v1.353.0): the ADC Identity and MMCA.Common subclasses are recorded
+with what they register now, and the `AngleSharp` hold is 1.11.3; see Revision (2026-12-24).
 
 ## Context
 Three test tiers in this workspace are decided in writing and one is not. ADR-015 gates **structure**
@@ -64,19 +66,19 @@ fixes every choice above once, in one file.
   and derived test classes call `RenderUnderTest` / `RenderAs` and never touch the version-specific
   symbols, so a move off that line changes this file and no other
   (`BunitComponentTestBase.cs:32-37`). The line is pinned at `bunit` 2.15.2 in each repo's central
-  package file (`MMCA.Common/Directory.Packages.props:336-337`,
+  package file (`MMCA.Common/Directory.Packages.props:348-349`,
   `MMCA.ADC/Directory.Packages.props:77`, `MMCA.Store/Directory.Packages.props:77`,
   `MMCA.Helpdesk/Directory.Packages.props:29`), and the
   package carries a direct `AngleSharp` reference that holds it at the central version, because the
   test helpers use AngleSharp DOM types (`MMCA.Common.Testing.UI.csproj:15-17`,
-  `MMCA.Common/Directory.Packages.props:338-345`).
+  `MMCA.Common/Directory.Packages.props:350-357`).
 - **MudBlazor services plus the ADR-067 facades, registered once.** The constructor calls
   `Services.AddMudServices()` (`BunitComponentTestBase.cs:49`) and then
   `Services.AddCommonUiFacades()` (`:56`), which is the same call the production shell makes from
-  `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:205`). That
+  `AddUIShared` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:204`). That
   call registers `IToastService` -> `MudToastService`, `IAppDialogService` -> `MudAppDialogService`
   and `IPendingToastService` -> `PendingToastService` (the toast that survives a `forceLoad`
-  navigation) with `TryAdd` (`DependencyInjection.cs:308-310`), so a component test resolves the vendor-neutral
+  navigation) with `TryAdd` (`DependencyInjection.cs:285-287`), so a component test resolves the vendor-neutral
   facades and exercises the real Mud-backed toast and dialog path. The pending-toast facade is not
   Mud-backed: it wraps `sessionStorage` through `IJSRuntime`
   (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/PendingToastService.cs:7-13`), so under
@@ -178,13 +180,17 @@ fixes every choice above once, in one file.
   registrations live in one internal static `AddConferencePageDefaults(IServiceCollection)` that the
   constructor calls, so a test class that derives a shared framework page base instead calls the
   same method
-  (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/BunitTestBase.cs:24,32-71`), and
+  (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/BunitTestBase.cs:24,32-71`), ADC
+  Identity's adds what the profile's two shared account buttons need (a faked HTTP client factory and
+  token storage, `IAccountUIService` and `SignOutNavigator`,
+  `MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.UI.Tests/BunitTestBase.cs:18-29`), and
   MMCA.Common's adds the layout-chrome services only its own tests render (`ThemeService`,
-  `ICultureApplier`), the not-found page's always-false `IForbiddenReExecutionDetector` and a TryAdd
+  `ICultureApplier`), a preference reader for a user who stored none with a TryAdd of
+  `PostSignInNavigator`, the not-found page's always-false `IForbiddenReExecutionDetector` and a TryAdd
   of `SignOutNavigator`, which the layout chrome and the gates sign out through, and its static
   constructor raises bUnit's static `DefaultWaitTimeout` from 1 s to 5 s, so a test that holds a
   JSInterop call open does not lose it to the bound on a loaded machine
-  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs:19-53`). ADC Engagement and
+  (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/BunitTestBase.cs:20-55`). ADC Engagement and
   MMCA.Helpdesk have no subclass: their test classes derive from `BunitComponentTestBase` directly
   (`MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.UI.Tests/Pages/SessionLive/SessionLiveQuestionPanelTests.cs:22`,
   `MMCA.Helpdesk/Tests/Hosts/UI/MMCA.Helpdesk.UI.Web.Tests/Pages/TicketsPageTests.cs:28`).
@@ -211,7 +217,7 @@ the full solution its required build-and-test job runs (`MMCA.Helpdesk/MMCA.Help
   every UI test class in four repos (`:32-37`).
 - **Test-time and run-time resolve the same facades.** Because the base calls the production
   `AddCommonUiFacades` rather than registering its own doubles (`:56`,
-  `MMCA.Common.UI/DependencyInjection.cs:205,308-310`), a component test asserts against the real
+  `MMCA.Common.UI/DependencyInjection.cs:204,285-287`), a component test asserts against the real
   toast and dialog implementations ADR-067 put behind those interfaces, and a test that wants to
   assert on a toast opts into a double explicitly.
 - **A package matches how every other shipped test tier is delivered.** Runtime conformance
@@ -241,21 +247,21 @@ the full solution its required build-and-test job runs (`MMCA.Helpdesk/MMCA.Help
   `bunit` directly as well
   (`MMCA.ADC/Tests/Modules/Conference/MMCA.ADC.Conference.UI.Tests/MMCA.ADC.Conference.UI.Tests.csproj:10`),
   so each repo's central package file names the number
-  (`MMCA.Common/Directory.Packages.props:337`, `MMCA.ADC/Directory.Packages.props:77`,
+  (`MMCA.Common/Directory.Packages.props:349`, `MMCA.ADC/Directory.Packages.props:77`,
   `MMCA.Store/Directory.Packages.props:77`, `MMCA.Helpdesk/Directory.Packages.props:29`; MMCA.Helpdesk's
-  file also names `MMCA.Common.Testing.UI` at `:95`, which its UI test project references), so four
+  file also names `MMCA.Common.Testing.UI` at `:97`, which its UI test project references), so four
   files have to agree. The `AngleSharp` pin does not spread that way: it is named once, in
-  `MMCA.Common/Directory.Packages.props:346`, and reaches consumers transitively through the
+  `MMCA.Common/Directory.Packages.props:358`, and reaches consumers transitively through the
   package's own direct reference (`MMCA.Common.Testing.UI.csproj:17`); MMCA.Common's own UI tests
   take a direct reference as well
   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/MMCA.Common.UI.Tests.csproj:14`). It is a
   compatibility hold rather than a security pin: `bunit` 2.15.2 already floors `AngleSharp` at
-  1.10.1, above the advisory fix, and the central version is 1.11.1, which the lock file requests
+  1.10.1, above the advisory fix, and the central version is 1.11.3, which the lock file requests
   and resolves (`MMCA.Common/Source/Hosting/MMCA.Common.Testing.UI/packages.lock.json:5-10,17-29`).
   It is still constrained by the `bunit` number: an `AngleSharp` that adds an interface member an
   older `bunit` build does not implement fails every `Find` with a `TypeLoadException`, which is why
   the central file's comment ties the two together and asks that the current `bunit` be confirmed
-  to load against a new version before it is raised (`MMCA.Common/Directory.Packages.props:338-345`).
+  to load against a new version before it is raised (`MMCA.Common/Directory.Packages.props:350-357`).
 
 ## Related
 [ADR-058](058-runtime-conformance-suites-as-a-package.md) (the runtime conformance tier this sits
@@ -582,3 +588,18 @@ trade-off sentence and several anchors moved.
    `101-common-metapackage.md:69-73` (was `:68-71`), and `MMCA.ADC/Directory.Packages.props:77`,
    `MMCA.Store/Directory.Packages.props:77` and `MMCA.Helpdesk/Directory.Packages.props:29,95`
    (unchanged).
+
+## Revision (2026-12-24)
+The decision and the shared base are unchanged. Two subclasses and one pin moved.
+1. **Shared account buttons bring their services with them.** The framework now ships
+   `DownloadMyDataButton` and `DeleteMyAccountButton` ([ADR-076](076-data-subject-export.md)) and tests
+   them itself
+   (`MMCA.Common/Tests/Presentation/MMCA.Common.UI.Tests/Components/Account/DeleteMyAccountButtonTests.cs`,
+   `DownloadMyDataButtonTests.cs`). An app test that renders a page holding one gets the real button, so
+   the test registers what `AddUIShared` would: ADC Identity does it once in its subclass
+   (`MMCA.ADC/Tests/Modules/Identity/MMCA.ADC.Identity.UI.Tests/BunitTestBase.cs:18-29`), over a faked
+   HTTP client. Store does it in the one test class that needs it
+   (`MMCA.Store/Tests/Modules/Identity/MMCA.Store.Identity.UI.Tests/Pages/Users/Profile/YourDataCardTests.cs`).
+2. MMCA.Common's subclass also registers a preference reader and `PostSignInNavigator`, because every
+   sign-in page now leaves through that navigator (`BunitTestBase.cs:42-45`).
+3. `AngleSharp` is held at 1.11.3 (`MMCA.Common/Directory.Packages.props:358`); `bunit` stays at 2.15.2.

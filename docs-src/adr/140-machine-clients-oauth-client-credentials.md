@@ -61,17 +61,17 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
    (false), so an app that never adopts machine clients implements nothing (`IAuthUser.cs:25-33`).
 2. **A service account never signs in interactively.** Password login
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:66-79`,
-   through `CanSignInWithPassword` at `:180-181`), sign-in links
+   through `CanSignInWithPassword` at `:172-173`), sign-in links
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.AlternateSignIn.cs:48-54`)
    and passkeys (`AuthenticationServiceBase.AlternateSignIn.cs:94-100`) refuse it, and the private
    `IssueTokensCoreAsync` refuses it as the backstop behind every interactive path
-   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:223-241`,
-   refusal at `:229-233`): the framework's own sign-in paths mint through it directly, and the
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:219-240`,
+   refusal at `:226-230`): the framework's own sign-in paths mint through it directly, and the
    protected `IssueTokensAsync` that app-level flows such as external login call skips the
    second-factor challenge for a service account and delegates to it
-   (`AuthenticationServiceBase.Sessions.cs:189-211`, skip at `:196-208`, delegation at `:210`).
+   (`AuthenticationServiceBase.Sessions.cs:184-206`, skip at `:191-203`, delegation at `:205`).
    View-as refuses it as a target through `ViewAsSubject.IsServiceAccount`
-   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:177-181`).
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/ViewAs/ViewAsService.cs:178-182`).
 3. **One call registers it, and two checks catch a half-configuration.**
    `services.AddMachineClients(configuration)` binds the `MachineClients` section with
    `ValidateOnStart`, registers the table's model contributor (point 11), the EF client store and
@@ -143,7 +143,7 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
     (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/MachineClients/MachineClientsControllerBase.cs:44-45`,
     `:54`, `:74`, `:105`, `:133`, `:158`), and a routeless Common.UI page sits over it
     (`AddMachineClientAdministrationUI`,
-    `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:400`). Create and rotate
+    `MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:377`). Create and rotate
     also run under the operator's privilege ceiling: a client whose role grants a permission the
     caller does not hold is refused with `UserAdministration.PrivilegeCeiling` (403), the rule user
     and role administration already apply
@@ -153,7 +153,7 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
     The base passes the ceiling to both calls (`MachineClientsControllerBase.cs:91`, `:119`,
     `:181-190`). Its no-ceiling branch needs a container with no permission registry, which the
     framework's own service never runs in: `AddApplication` always registers one
-    (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:158`) and
+    (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:171`) and
     `MachineClientService` requires it (`MachineClientService.cs:45`), so the branch applies only to
     a host that replaces `IMachineClientService` and removes the registry.
 11. **The table is gated.** `MachineClients` is mapped by a model contributor
@@ -263,7 +263,7 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
   (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/IdentityUIModule.cs:44`). The entry and the
   page stay with the feature off: the framework's `MachineClientAdmin` then renders one "not enabled"
   notice in place of the create form and the list, because its list load answers not found
-  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/MachineClientAdmin.razor.cs:56-61`;
+  (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/MachineClientAdmin.razor.cs:58-63`;
   `MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/MachineClientAdmin.razor:7-13`;
   `MMCA.Common/CHANGELOG.md:1354`). The
   `AddMachineClients` migration adds `Identity.User.IsServiceAccount` (default false), creates the
@@ -287,8 +287,8 @@ writes the soft-deleted marker, and a role that could escalate can never back a 
   `CheckInsController.cs:46`, `LivePollVotingController.cs:38`, `PointsController.cs:37`,
   `SessionQuestionsController.cs:39`, `TicketsController.cs:46`), and Conference's
   `SessionQuestionAnswersController` and `EventQuestionAnswersController`
-  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionQuestionAnswersController.cs:67`,
-  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventQuestionAnswersController.cs:67`).
+  (`MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionQuestionAnswersController.cs:64`,
+  `MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventQuestionAnswersController.cs:64`).
   `MachineClientParticipationTests` pins the classification: every concrete Engagement controller is
   either one of the six participation controllers carrying the attribute or on an allow-list with a
   reason, and the two Conference controllers carry it

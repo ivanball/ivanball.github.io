@@ -237,7 +237,7 @@ Grep-tool call returns in about a second.</code></pre>
           <p>Every check is pushed as far down this ladder as it will go:</p>
           <ol>
             <li><strong>Compiler and analyzers.</strong> Warnings as errors plus five analyzers at error severity: an enormous, free verifier on every build. Most of what makes agent output trustworthy lives here, not in any prompt.</li>
-            <li><strong>Tests.</strong> Including 219 shared architecture fitness tests that turn conventions into build failures.</li>
+            <li><strong>Tests.</strong> Including 226 shared architecture fitness tests that turn conventions into build failures.</li>
             <li><strong>A script for anything derived.</strong> Models retrieve from a long context reliably; they aggregate over it badly, and fluently. Every count, sum, and index comes from a re-runnable script, never from a second pass of the same model.</li>
             <li><strong>An independent adversarial agent,</strong> for claims no machine can settle ("this decision record still matches the code"). It sees the claim, never the author's reasoning, is told to disprove rather than review, and re-reads the source itself.</li>
             <li><strong>A person reading a diff.</strong> The most expensive rung, reserved for intent and design.</li>

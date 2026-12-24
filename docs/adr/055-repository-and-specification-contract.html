@@ -341,7 +341,10 @@
           Revised 2026-12-08: anchors refreshed after the persistence detector registrations moved the
           <code>IRepository&lt;,&gt;</code> registration in <code>DependencyInjection.cs</code>; see the Revision (2026-12-08) at the end.
           Revised 2026-12-18: MMCA.Store narrows a sixth holder, the last-active-admin check in
-          <code>DeleteUserHandler</code>; see the Revision (2026-12-18) at the end.</p>
+          <code>DeleteUserHandler</code>; see the Revision (2026-12-18) at the end.
+          Revised 2026-12-24 (MMCA.Common v1.353.0): <code>IReadRepository</code> exposes one raw query, <code>TableNoTracking</code>;
+          <code>GetByIdAsync</code> with includes has no default for <code>asTracking</code>; and the query service takes its specification
+          inside a request object; see Revision (2026-12-24).</p>
           <h2 id="context">Context</h2>
           <p>Every read an application handler performs has to come from somewhere, and the shape of that contract
           decides whether the module can still be lifted into its own service later (ADR-007, ADR-008). The
@@ -369,33 +372,36 @@
           keeps the raw <code>IQueryable</code> surfaces out of Application code.</p>
           <ul>
           <li><strong>The read contract is split by responsibility.</strong> <code>IEntityReader&lt;TEntity, TIdentifierType&gt;</code>
-          (<code>IRepository.cs:21</code>) carries single-entity lookups: <code>GetByIdAsync</code> (<code>IRepository.cs:26</code>, <code>:31</code>),
-          <code>GetByIdsAsync</code> (<code>:48</code>), and the two <code>ExistsAsync</code> overloads (<code>:56</code>, <code>:62</code>).
-          <code>IEntityQuerier&lt;TEntity, TIdentifierType&gt;</code> (<code>:80</code>) carries collection work: <code>GetAllAsync</code> (<code>:85</code>),
-          <code>GetProjectedAsync</code> (<code>:105</code>), <code>GetAllForLookupAsync</code> (<code>:224</code>), and <code>CountAsync</code> (<code>:231</code>, <code>:234</code>).
+          (<code>Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IEntityReader.cs:18</code>)
+          carries single-entity lookups: <code>GetByIdAsync</code> (<code>IEntityReader.cs:26</code>, always tracked; <code>:41</code>, with
+          includes and an <code>asTracking</code> argument that has no default), <code>GetByIdsAsync</code> (<code>:58</code>), and the two
+          <code>ExistsAsync</code> overloads (<code>:66</code>, <code>:72</code>).
+          <code>IEntityQuerier&lt;TEntity, TIdentifierType&gt;</code> (<code>IRepository.cs:21</code>) carries collection work:
+          <code>GetAllAsync</code> (<code>:26</code>), <code>GetProjectedAsync</code> (<code>:46</code>), <code>GetAllForLookupAsync</code> (<code>:165</code>), and <code>CountAsync</code>
+          (<code>:172</code>, <code>:175</code>).
           It also carries the reads that keep a single row or an aggregate in the database rather than
-          folding it in memory: <code>FirstOrDefaultAsync</code> over a predicate (<code>:134</code>) or over a specification,
-          which honors the specification&#39;s ordering so &quot;first&quot; is deterministic (<code>:150</code>); the grouped
-          <code>CountByAsync</code> (<code>:169</code>) and <code>SumByAsync</code> (<code>:186</code>), which are how an Application layer that
+          folding it in memory: <code>FirstOrDefaultAsync</code> over a predicate (<code>:75</code>) or over a specification,
+          which honors the specification&#39;s ordering so &quot;first&quot; is deterministic (<code>:91</code>); the grouped
+          <code>CountByAsync</code> (<code>:110</code>) and <code>SumByAsync</code> (<code>:127</code>), which are how an Application layer that
           references no EF Core asks for a <code>GROUP BY</code> instead of projecting every row out and grouping
-          client-side; and <code>FindIncludingDeletedAsync</code> (<code>:217</code>), which returns the active and the
+          client-side; and <code>FindIncludingDeletedAsync</code> (<code>:158</code>), which returns the active and the
           soft-deleted matches as two collections from one read.
-          <code>IReadRepository</code> composes exactly those two (<code>:332-333</code>), and <code>IRepository</code> composes read plus
-          write (<code>:508</code>). The interface documentation directs new handlers at the focused sub-interfaces and
-          leaves existing code on the composite (<code>:327-328</code>).</li>
-          <li><strong>The raw queryables live on the composite only.</strong> <code>Table</code>, <code>TableNoTracking</code>,
-          <code>TableNoTrackingSingleQuery</code>, and <code>TableNoTrackingSplitQuery</code> are declared on <code>IReadRepository</code>
-          (<code>IRepository.cs:338</code>, <code>:341</code>, <code>:344</code>, <code>:347</code>) and implemented as EF <code>DbSet</code> expressions
-          (<code>EFReadRepository.cs:529</code>, <code>:532</code>, <code>:535</code>, <code>:538</code>). They are deliberately absent from
+          <code>IReadRepository</code> composes exactly those two (<code>:273-274</code>), and <code>IRepository</code> composes read plus
+          write (<code>:444</code>). The interface documentation directs new handlers at the focused sub-interfaces and
+          leaves existing code on the composite (<code>:268-269</code>).</li>
+          <li><strong>One raw queryable, on the composite only.</strong> <code>TableNoTracking</code> is declared on <code>IReadRepository</code>
+          (<code>IRepository.cs:283</code>) and implemented as an untracked EF <code>DbSet</code> expression
+          (<code>EFReadRepository.cs:532</code>). The only other queryable there, <code>QueryFor</code> (<code>IRepository.cs:299</code>), is
+          scoped by a specification. Both are deliberately absent from
           <code>IEntityReader</code> and <code>IEntityQuerier</code>, so a handler that declares the narrow dependency cannot reach
           a queryable at all.</li>
-          <li><strong>Application code must not touch those queryables, and a fitness rule fails the build.</strong>
+          <li><strong>Application code must not touch that queryable, and a fitness rule fails the build.</strong>
           <code>RawQueryableConventionTestsBase.ApplicationLayer_DoesNotUseRawQueryableSurfaces</code>
-          (<code>Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/RawQueryableConventionTestsBase.cs:72</code>)
-          scans the <code>.cs</code> files of each mapped module&#39;s Application project (<code>:52-69</code>, <code>:83-104</code>) for
-          <code>.Table</code> / <code>.TableNoTracking*</code> member access (<code>:130</code>, matched at <code>:121</code>). The stated reason is the
+          (<code>Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Cqrs/RawQueryableConventionTestsBase.cs:71</code>)
+          scans the <code>.cs</code> files of each mapped module&#39;s Application project (<code>:51-68</code>, <code>:82-103</code>) for
+          <code>.TableNoTracking</code> member access (<code>:129</code>, matched at <code>:120</code>). The stated reason is the
           extraction promise: a raw-queryable handler is EF-coupled and its query shape cannot move behind a
-          gRPC boundary (<code>:6-12</code>, <code>:112</code>).</li>
+          gRPC boundary (<code>:6-11</code>, <code>:111</code>).</li>
           <li><strong>Predicates are <code>Specification</code> expression trees.</strong> <code>ISpecification&lt;TEntity, TIdentifierType&gt;</code>
           (<code>Source/Core/MMCA.Common.Domain/Interfaces/ISpecification.cs:12</code>) exposes a single <code>Criteria</code>
           expression for LINQ-to-DB translation (<code>:17</code>) plus <code>IsSatisfiedBy</code> for in-memory evaluation
@@ -413,9 +419,9 @@
           (<code>Source/Core/MMCA.Common.Domain/Specifications/OwnedByUserSpecification.cs:20</code>, <code>:29-30</code>) and is
           closed over the entity type at the call site, which is how ADC scopes an attendee to their own
           answers
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventQuestionAnswersController.cs:100</code>,
-          inside the <code>GetExportSpecification</code> override at <code>:96-101</code>, resolved through
-          <code>OwnershipHelper.GetOwnershipSpecification</code> at <code>:97</code>).</li>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Questions/QuestionAnswersControllerBase.cs:68</code>,
+          inside the <code>GetReadSpecificationAsync</code> override at <code>:63-69</code>, resolved through
+          <code>OwnershipHelper.GetOwnershipSpecification</code> at <code>:65</code>).</li>
           <li><strong>Specifications compose.</strong> <code>AndSpecification</code> (<code>Specification.cs:80</code>), <code>OrSpecification</code> (<code>:106</code>),
           and <code>NotSpecification</code> (<code>:131</code>) each expose a <code>Criteria</code> that delegates to the internal
           <code>SpecificationComposer</code> (<code>:151</code>). <code>Combine</code> (<code>:198</code>) rebinds the right operand&#39;s parameter onto the
@@ -435,18 +441,18 @@
           no hand-written class. Composition is used in production: ADC&#39;s paged session read ANDs the
           public-session specification with the speaker-scoped one rather than substituting, because dropping
           the public filter would leak non-accepted sessions to non-privileged callers
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:121</code>,
-          <code>:141</code>, rationale at <code>:111-113</code>). Every composing call site writes the fluent form. MMCA.ADC has
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionsController.cs:116</code>,
+          <code>:136</code>, rationale at <code>:106-108</code>). Every composing call site writes the fluent form. MMCA.ADC has
           six call lines carrying seven operations, all <code>.And()</code>: for example
-          <code>publicSpecification.And(...)</code> (<code>SessionsController.cs:141</code>), the others in
-          <code>SpeakersController.cs:182</code>, the MCP reader
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:133</code>, and
+          <code>publicSpecification.And(...)</code> (<code>SessionsController.cs:136</code>), the others in
+          <code>SpeakersController.cs:180</code>, the MCP reader
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Mcp/ConferenceMcpReader.cs:130</code>, and
           <code>:278</code>, which chains two), <code>PublicConferenceVisibility.cs:150</code> and
-          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UserListEntityQueryService.cs:112</code>.
+          <code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/UserListEntityQueryService.cs:110</code>.
           No consumer calls <code>.Not()</code>: the Identity user-list read builds its filter as an
-          <code>InlineSpecification</code> (<code>UserListEntityQueryService.cs:172</code>), so <code>Not</code> has no production caller.
+          <code>InlineSpecification</code> (<code>UserListEntityQueryService.cs:158</code>), so <code>Not</code> has no production caller.
           MMCA.Store has five: two review reads
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ReviewsController.cs:104</code>,
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ReviewsController.cs:106</code>,
           <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Reviews/DomainEventHandlers/ProductReviewChangedHandler.cs:111</code>)
           and three <code>.And()</code> calls that fold optional <code>InlineSpecification</code> filters into the criteria of
           the storefront product specification, a <code>QuerySpecification</code> that composes them inside its own
@@ -456,34 +462,35 @@
           composing call lines (twelve operations), none of them <code>.Or()</code> or <code>.Not()</code>, and the hand-built
           <code>new AndSpecification&lt;...&gt;(a, b)</code> construction no longer appears in any consumer.</li>
           <li><strong>The specification enters the same query pipeline, not a parallel one.</strong> <code>IEntityQueryService</code>
-          takes an optional <code>ISpecification&lt;TEntity, TIdentifierType&gt;</code> on six reads: the two
-          <code>GetAllAsync</code> overloads, <code>GetEntityByIdAsync</code>, and <code>GetByIdAsync</code>
-          (<code>Source/Core/MMCA.Common.Application/Interfaces/Mapping/IEntityQueryService.cs:40</code>, <code>:63</code>, <code>:114</code>,
-          <code>:135</code>), the keyset <code>GetPageByCursorAsync</code> (<code>:164</code>, specification at <code>:166</code>) and the change feed
-          <code>GetChangesSinceAsync</code> (<code>:191</code>, specification at <code>:195</code>). Those two are abstract interface members
-          with no default body (the interface closes at <code>:197</code>), so a direct implementer of
+          takes an optional <code>ISpecification&lt;TEntity, TIdentifierType&gt;</code> on four reads: <code>GetAllAsync</code> and
+          <code>GetByIdAsync</code> carry it in their request object
+          (<code>Source/Core/MMCA.Common.Application/Interfaces/Mapping/EntityListRequest.cs:21</code>,
+          <code>Source/Core/MMCA.Common.Application/Interfaces/Mapping/EntityByIdRequest.cs:20</code>), and the keyset
+          <code>GetPageByCursorAsync</code>
+          (<code>Source/Core/MMCA.Common.Application/Interfaces/Mapping/IEntityQueryService.cs:101</code>, specification at
+          <code>:103</code>) and the change feed <code>GetChangesSinceAsync</code> (<code>:128</code>, specification at <code>:132</code>) take it as an
+          argument. Those two are abstract interface members
+          with no default body (the interface closes at <code>:134</code>), so a direct implementer of
           <code>IEntityQueryService</code> must supply both, while a subclass of <code>EntityQueryService</code> inherits its
           public virtual implementations. The
           other two reads on the interface take a raw predicate rather than a specification,
-          <code>GetAllForLookupAsync</code> (<code>:91</code>, predicate at <code>:93</code>) and <code>ExistsAsync</code> (<code>:147-148</code>).
-          <code>EntityQueryService</code> passes the specification&#39;s <code>Criteria</code> into the query parameters
-          alongside the dynamic filters, sorting, and paging.
-          (<strong>Superseded by the Revision (2026-11-30)</strong>: passing <code>Criteria</code> alone dropped a specification&#39;s
-          soft-delete scope, includes and tracking; both reads now start from <code>IReadRepository.QueryFor</code>
-          through <code>ListBaseQuery</code>
-          (<code>Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:719-729</code>, called at
-          <code>:389</code> on the list path and <code>:778</code> in <code>BuildQueryAsync</code>, declared at <code>:765</code>).)
+          <code>GetAllForLookupAsync</code> (<code>:51</code>, predicate at <code>:53</code>) and <code>ExistsAsync</code> (<code>:77-78</code>).
+          The list read and a by-id read that carries a specification start from <code>IReadRepository.QueryFor</code>
+          through <code>BaseQuery</code>
+          (<code>Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:538-539</code>, called at
+          <code>:308</code> and <code>:474</code>), so the specification&#39;s criteria, soft-delete scope, includes and tracking all
+          apply beside the dynamic filters, sorting and paging (Revision 2026-11-30).
           Keyset paging reaches the HTTP layer through the same service: <code>GetPageByCursorAsync</code>
-          (<code>EntityQueryService.cs:590</code>, a public virtual implementation of the interface member) delegates
-          to the repository&#39;s <code>GetPageByCursorAsync</code> (<code>:616</code>), the change feed (<code>:631</code>) reads through that
-          same repository member (<code>:645</code>), and <code>EntityControllerBase</code>
+          (<code>Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.Keyset.cs:27</code>, a public virtual
+          implementation of the interface member) delegates to the repository&#39;s <code>GetPageByCursorAsync</code> (<code>:53</code>),
+          the change feed (<code>:68</code>) reads through that same repository member (<code>:90</code>), and <code>EntityControllerBase</code>
           exposes an opt-in <code>GET cursor</code> action
           (<code>Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:417-418</code>, calling the
-          query service at <code>:438</code>) that exists only on a controller carrying <code>[SupportsCursorPaging]</code>, and a
-          separate opt-in <code>GET changes</code> action (<code>:470-471</code>, calling the query service at <code>:485</code>) that exists
+          query service at <code>:437</code>) that exists only on a controller carrying <code>[SupportsCursorPaging]</code>, and a
+          separate opt-in <code>GET changes</code> action (<code>:469-470</code>, calling the query service at <code>:484</code>) that exists
           only on a controller carrying <code>[SupportsChangeFeed]</code>.
           MMCA.Helpdesk&#39;s ticket controller opts in
-          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/TicketsController.cs:49</code>)
+          (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.API/Controllers/TicketsController.cs:51</code>)
           and MMCA.ADC&#39;s bookmarks controller reads the change feed
           (<code>MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.API/Controllers/BookmarksController.cs:132</code>);
           MMCA.Store Source uses neither. Cross-source predicates are produced the same way:
@@ -497,7 +504,7 @@
           (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Cqrs/RawQueryableConventionTests.cs:18-22</code>).
           MMCA.ADC scans the Application projects its architecture map declares, Identity, Conference,
           Engagement and the thin Notification module
-          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/AdcArchitectureMap.cs:52</code>), through the
+          (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/AdcArchitectureMap.cs:59</code>), through the
           base&#39;s default directory scan: its subclass overrides only <code>Map</code> and <code>AllowedFiles</code>
           (<code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Cqrs/RawQueryableConventionTests.cs:13</code>,
           <code>:16-31</code>). MMCA.Store scans its Catalog/Sales/Identity Application projects
@@ -511,19 +518,19 @@
           (<code>MMCA.Helpdesk/.../RawQueryableConventionTests.cs:9-12</code>). So
           only MMCA.Common and MMCA.ADC have exemptions to ratchet down. The
           rule also ships with a documented exemption list, <code>AllowedFiles</code>
-          (<code>RawQueryableConventionTestsBase.cs:44</code>), used as an adoption ratchet (<code>:27-29</code>): MMCA.Common
-          exempts six files, the generic query pipeline itself (<code>EntityQueryService.cs</code>, whose <code>ListBaseQuery</code>
-          falls back to <code>Table</code> / <code>TableNoTracking</code> when no specification is supplied, at
-          <code>EntityQueryService.cs:722</code>) plus five
+          (<code>RawQueryableConventionTestsBase.cs:43</code>), used as an adoption ratchet (<code>:26-28</code>): MMCA.Common
+          exempts five files, the generic query pipeline itself (<code>EntityQueryService.cs</code>, whose <code>BaseQuery</code>
+          starts from <code>TableNoTracking</code> when no specification is supplied, at
+          <code>EntityQueryService.cs:539</code>) plus four
           Notifications handlers
           (<code>MMCA.Common/Tests/Architecture/MMCA.Common.Architecture.Tests/Cqrs/RawQueryableConventionTests.cs:28</code>
-          for <code>EntityQueryService.cs</code>, <code>:32-36</code> for the handlers), and MMCA.ADC exempts six,
+          for <code>EntityQueryService.cs</code>, <code>:32-35</code> for the handlers), and MMCA.ADC exempts six,
           the Engagement live layer, the bookmarks projection and the Notification GDPR export
           (<code>MMCA.ADC/.../RawQueryableConventionTests.cs:16-31</code>); no Identity file remains on its list. The
           ratchet only tightens: an entry that names no scanned file, or only files with no raw-queryable use
-          left, fails the rule as stale (<code>RawQueryableConventionTestsBase.cs:40-42</code>, message at <code>:109</code>).</p>
+          left, fails the rule as stale (<code>RawQueryableConventionTestsBase.cs:39-41</code>, message at <code>:108</code>).</p>
           <p>The interface split is shipped and, since 2026-08-21, consumed. In MMCA.ADC <code>IEntityReader&lt;</code> /
-          <code>IEntityQuerier&lt;</code> appear seventy-three times across forty-one files, forty of them Application
+          <code>IEntityQuerier&lt;</code> appear seventy-five times across forty-two files, forty-one of them Application
           files plus one API controller local
           (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Sessions/SessionSelectionController.cs:92</code>):
           helper parameters narrowed to
@@ -540,7 +547,7 @@
           and <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:50</code>,
           assigned from <code>GetReadRepository</code> at <code>:51</code>),
           a handler parameter narrowed to <code>IEntityReader</code>
-          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Categories/UseCases/AssignParentCategory/CategoryAssignParentUpdateHandler.cs:120</code>),
+          (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Application/Categories/UseCases/AssignParentCategory/CategoryAssignParentUpdateHandler.cs:123</code>),
           a querier parameter on the customer-provisioning handler&#39;s <code>LogCollisionAsync</code> helper
           (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/DomainEventHandlers/UserRegisteredHandler.cs:131</code>),
           a querier local in the storefront product read, which counts and lists through the same
@@ -559,7 +566,7 @@
           (<code>MMCA.Helpdesk/Source/Modules/Tickets/MMCA.Helpdesk.Tickets.Application/Tickets/UseCases/GetById/GetTicketByIdHandler.cs:24</code>,
           with the reason written next to it at <code>:22-23</code>), so the seed teaches the narrowing rather than only
           describing it in the comments its template staging script carries
-          (<code>MMCA.Helpdesk/build/templates/stage.ps1:690</code>, <code>:1448</code>).</p>
+          (<code>MMCA.Helpdesk/build/templates/stage.ps1:1628</code>, <code>:2667</code>).</p>
           <p>What has not changed is the wiring, and that is deliberate. <code>IUnitOfWork</code> hands out only the
           composites (<code>IRepository</code> at
           <code>Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs:21</code>, <code>IReadRepository</code>
@@ -567,13 +574,13 @@
           (<code>Source/Core/MMCA.Common.Infrastructure/DependencyInjection.cs:136</code>). Every narrowed holder is
           assigned from <code>IUnitOfWork.GetReadRepository&lt;,&gt;()</code> (or <code>GetRepository&lt;,&gt;()</code> where the same handler
           also writes) and narrows by an implicit reference conversion at the assignment, because
-          <code>IReadRepository</code> derives from both narrow interfaces (<code>IRepository.cs:332-333</code>). Nothing
+          <code>IReadRepository</code> derives from both narrow interfaces (<code>IRepository.cs:273-274</code>). Nothing
           constructor-injects <code>IEntityReader</code> or <code>IEntityQuerier</code>, and nothing should: the unit of work is
           where an entity&#39;s physical data source resolves to the right context and where the repository
           instance is cached for the scope, so a narrow interface resolved straight from the container would
           bypass both. The ISP split is therefore the declared dependency shape at read-only call sites in all
           three consumer applications, sitting on an unchanged registration surface
-          (<code>IRepository.cs:327-328</code>).</p>
+          (<code>IRepository.cs:268-269</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>A narrow interface is the enforcement, not a style preference.</strong> A handler that asks for
@@ -582,20 +589,20 @@
           <li><strong>Method calls are transportable, queryables are not.</strong> <code>GetByIdAsync</code>, <code>GetProjectedAsync</code>, and
           <code>CountAsync</code> each map onto a request/response message; a composed <code>IQueryable</code> only means anything
           to the provider that will translate it, which is precisely why the rule exists
-          (<code>RawQueryableConventionTestsBase.cs:6-12</code>).</li>
+          (<code>RawQueryableConventionTestsBase.cs:6-11</code>).</li>
           <li><strong>One expression tree serves both the database and the unit test.</strong> <code>Criteria</code> is translated to SQL
           in a query and compiled in memory by <code>IsSatisfiedBy</code> (<code>Specification.cs:9-11</code>, <code>:32</code>), so an
           authorization predicate can be asserted in a domain test with no database at all.</li>
           <li><strong>Composability keeps filters additive.</strong> ANDing an authorization scope onto a business filter is a
-          single-expression construction (<code>SessionsController.cs:139-141</code>) instead of a second hand-written query path,
+          single-expression construction (<code>SessionsController.cs:134-136</code>) instead of a second hand-written query path,
           which is what makes &quot;never substitute the public filter&quot; a cheap rule to follow.</li>
           <li><strong>A textual scan was chosen deliberately over IL analysis.</strong> Plain reflection cannot see member
           usage inside method bodies, the testing package carries no Roslyn dependency on purpose, and this
           rule does not use the IL reader the call-graph rules use, so it is an honest line scan with its
           limits written down
-          (<code>RawQueryableConventionTestsBase.cs:13-23</code>).</li>
+          (<code>RawQueryableConventionTestsBase.cs:12-22</code>).</li>
           <li><strong>The ratchet beats a big-bang cleanup.</strong> Recording existing raw-queryable files in <code>AllowedFiles</code>
-          makes new code clean immediately while the list shrinks over time (<code>:27-29</code>), the same adoption
+          makes new code clean immediately while the list shrinks over time (<code>:26-28</code>), the same adoption
           posture used elsewhere in the fitness suite (ADR-015).</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
@@ -611,12 +618,12 @@
           <li><strong>The queryable ban is textual, so it is both over- and under-inclusive.</strong> It skips only whole-line
           <code>//</code> comments, so a match inside a string literal or a trailing comment is a false positive, and it
           cannot see through variable indirection or an interface alias that re-exposes a queryable
-          (<code>RawQueryableConventionTestsBase.cs:17-22</code>).</li>
+          (<code>RawQueryableConventionTestsBase.cs:16-21</code>).</li>
           <li><strong>Coverage is partial by construction.</strong> <em>(Superseded by the Revision (2026-11-23) below:
           MMCA.Helpdesk now ships a subclass, so all four repositories run the rule; kept as the record of
           the trade-off as originally accepted.)</em> Three of the four repositories run the rule; MMCA.Helpdesk
           currently does not, so its Application layer relies on review alone.</li>
-          <li><strong>The exemptions are real coupling, not paperwork.</strong> The twelve allowlisted files across
+          <li><strong>The exemptions are real coupling, not paperwork.</strong> The eleven allowlisted files across
           MMCA.Common and MMCA.ADC are EF-coupled on purpose (aggregations and projections the focused
           surface cannot express); each is intra-module or framework-owned, but every one of them would need
           rework if its module moved behind a transport boundary.</li>
@@ -1247,6 +1254,30 @@
           <code>ProductVariantService.cs:21</code>, which stays on <code>IReadRepository</code>. The dated Revisions keep their
           wording.</li>
           </ol>
+          <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
+          <p>The contract is unchanged: repository plus specification, split interfaces, no raw queryable in Application
+          code. MMCA.Common v1.353.0 removes the second ways to do the same read and makes tracking a visible choice.</p>
+          <ol>
+          <li><strong>One raw query, never tracked.</strong> <code>Table</code>, <code>TableNoTrackingSingleQuery</code> and <code>TableNoTrackingSplitQuery</code>
+          are gone from <code>IReadRepository</code>. No production code used the last two; a caller that wants a split query
+          calls <code>IQueryableExecutor.AsSplitQuery</code> on <code>TableNoTracking</code>. <code>Table</code> was the way to change rows without
+          saying so: code that changes what it reads now loads it through a member that takes <code>asTracking</code>. The
+          fitness rule matches the one remaining name.</li>
+          <li><strong>Tracking has no default where it can be missed.</strong> <code>GetByIdAsync(id)</code> tracks, while the overload with
+          includes did not unless asked, so adding an include to a load silently stopped its changes from being
+          stored. That overload
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IEntityReader.cs:41-45</code>)
+          now requires the argument. The other members keep their untracked default.</li>
+          <li><strong>The query service takes the specification in its request.</strong> <code>GetAllAsync</code> and <code>GetByIdAsync</code> read it
+          from <code>EntityListRequest</code> and <code>EntityByIdRequest</code>
+          (<a href="034-generic-entity-query-layer.html">ADR-034</a>, Revision 2026-12-24). The service has no <code>asTracking</code> of
+          its own; a specification asks with <code>WithTracking</code>. <code>GetEntityByIdAsync</code> and <code>DTOMapper</code> left the
+          interface, and <code>INavigationMetadata</code> is gone because the <code>NavigationMetadata</code> class was its only
+          implementation.</li>
+          <li><strong>The exemptions shrink.</strong> <code>MarkNotificationReadHandler</code> reads through the repository and left Common&#39;s
+          list, so five files remain there and eleven across Common and ADC. ADC&#39;s narrowing is seventy-five sites
+          across forty-two files, still with one outside its Application projects.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1276,6 +1307,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             </ul>
           </nav>
         </aside>

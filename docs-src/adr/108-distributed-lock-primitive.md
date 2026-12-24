@@ -252,10 +252,10 @@ persistence can enforce.**
     `InternalCommandCleanupService`, `RefreshSessionCleanupService`, `NotificationCleanupService`
     and `PostgreSqlDeadLetterCleanupService`. Store's `PaymentReconciliationService` instead takes a
     required, non-nullable lock
-    (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:94`)
-    and returns it as its `CycleLock` the same way (`:113`), so one Sales replica per interval asks
+    (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:95`)
+    and returns it as its `CycleLock` the same way (`:114`), so one Sales replica per interval asks
     Stripe about stranded orders; its correctness
-    rests on the rowversion token, not on the lock (`:84-87`, `:107-112`).
+    rests on the rowversion token, not on the lock (`:85-88`, `:108-113`).
     No other MMCA.Common component takes a lock today, and nothing in MMCA.Helpdesk's own source
     does. The primitive is shipped and registered in every host that calls `AddInfrastructure`
     (the passkey site stays inert while ADC keeps `Passkeys:Enabled` false). That an application takes

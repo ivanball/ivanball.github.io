@@ -483,8 +483,8 @@
           5 retries, 10-second maximum delay) owns retrying at the EF layer, and it constrains how a
           user-initiated transaction may be written (<code>SQLServerDbContext.cs:60-62</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs:47-59</code>), which
-          is why <code>DbContextFactory</code> materializes the strategy explicitly
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:603</code>). Wrapping a breaker around a call that is
+          is why <code>TransactionRunner</code> materializes the strategy explicitly
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/TransactionRunner.cs:46</code>). Wrapping a breaker around a call that is
           already being retried inside the strategy would either count one logical failure many times or force
           the strategy to be replaced. That
           is an EF execution-strategy rework, a much larger change than a breaker, and it is not what this wave

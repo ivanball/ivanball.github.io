@@ -574,7 +574,7 @@
           carry personal data (<code>ADR-114:356-364</code>).</li>
           <li><strong>The polling interval is the fallback, and production stretches it.</strong> A schedule does not wait for the
           poll to be noticed: a row saved outright signals the processor, and a row enrolled in a transaction owes
-          a wake that the unit of work releases once the commit succeeds (<code>DbContextFactory.cs:507</code>, <code>:661</code>). What
+          a wake that the unit of work releases once the commit succeeds (<code>TransactionRunner.cs:117</code>). What
           the interval bounds is how long an idle processor sleeps without a wake, because the smart wait is capped
           at it (<code>PollingLoop.cs:117</code>, <code>ADR-114:121-130</code>). <code>PollingIntervalSeconds</code> ships at 2, the same default the
           outbox ships, so the divergence is a deployment decision rather than a framework one: ADC and Store both

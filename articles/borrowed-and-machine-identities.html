@@ -212,7 +212,7 @@
           <p>The <code>ViewAsGrant</code> row is written <strong>before</strong> the token is minted, so no token exists without its audit
           record, and each new grant sweeps rows older than <code>ViewAs:RetentionDays</code> (default 90, <code>[Range(1, 3650)]</code>) instead of running a hosted service in every process.</p>
           <p><strong>The token is minted by the raw signer.</strong> <code>ViewAsService</code> calls
-          <code>ITokenService.GenerateShortLivedAccessToken</code> directly, not the session-stamping wrapper the sign-in
+          <code>ITokenService.GenerateShortLivedAccessToken</code> directly, not the <code>MintAccessToken</code> step the sign-in
           workflow uses, so the token carries no <code>sid</code> and no <code>mfa</code> claim and opens no refresh session. It
           carries the viewed account&#39;s standard claims plus two more: <code>act_sub</code>, the staff user, and <code>vag</code>, the
           grant id (<code>AuthClaimTypes.ViewAsActor</code> and <code>AuthClaimTypes.ViewAsGrant</code>). Its lifetime is the smaller

@@ -41,6 +41,9 @@ files (see Revision below).
 Revised 2026-12-18: consumers no longer allowlist `EFPermissionGrantStore` for the soft-delete rule, the
 confirmation token contract adds `ValidateAsync`, the two-factor call requires the app's store, item 9
 is marked superseded, and anchors are refreshed (see Revision below).
+Revised 2026-12-24 (MMCA.Common v1.353.0): the rules on who may lock or re-role an account run in the
+user-administration service instead of the controller, and the `mfa` claim reaches the token through an
+`AccessTokenContext`; see Revision (2026-12-24).
 Layers stored permission grants over
 [ADR-020](020-permission-based-authorization.md)'s compiled registry and extends the shared sign-in
 workflow of [ADR-050](050-jwt-refresh-token-rotation.md) with optional collaborators.
@@ -48,7 +51,7 @@ workflow of [ADR-050](050-jwt-refresh-token-rotation.md) with optional collabora
 ## Context
 The framework already owns the hard, uniform parts of identity. `AuthenticationServiceBase<TUser>`
 carries login, registration, refresh-token rotation with reuse detection and revocation
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:70`, a partial
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.cs:71`, a partial
 class whose workflows sit in its `.Login.cs`, `.Registration.cs`, `.Sessions.cs`, `.SignInGates.cs`
 and `.AlternateSignIn.cs` files), the apps
 subclass it and supply hooks for the pieces that are genuinely theirs (their `User` factory, their
@@ -110,16 +113,16 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
 2. **The sign-in hook is optional, and a host that registers no authenticator is unchanged.**
    `AuthenticationServiceBase` gained `ITwoFactorAuthenticator? twoFactor = null` and
    `IOptions<EmailConfirmationSettings>? emailConfirmationSettings = null`
-   (`.../Auth/AuthenticationServiceBase.cs:76-77`), the optional trailing-parameter shape
+   (`.../Auth/AuthenticationServiceBase.cs:77-78`), the optional trailing-parameter shape
    `ChangePasswordHandlerBase` uses for its `TimeProvider? timeProvider = null`
    (`.../Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:61`). While that argument is null,
    `ChallengeSecondFactorAsync` (`.../Auth/AuthenticationServiceBase.SignInGates.cs:50`) takes the
    authenticator from `AuthenticationValidators.TwoFactor` (`:54`). MMCA.Common registers no `AuthenticationValidators`:
    the consumer does, and when it registers the type for constructor discovery (MMCA.Store does,
-   `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:42`)
+   `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:40`)
    the container fills `TwoFactor` only when an `ITwoFactorAuthenticator` is registered
    (`.../Auth/AuthenticationValidators.cs:33`, `:43-48`, `:56-63`, `:91`; constructor doc
-   `AuthenticationServiceBase.cs:58-64`). A host that builds the bundle itself leaves `TwoFactor`
+   `AuthenticationServiceBase.cs:59-65`). A host that builds the bundle itself leaves `TwoFactor`
    null unless it passes the authenticator. With neither it answers `NotEnrolled`
    outright (`AuthenticationServiceBase.SignInGates.cs:55`), so an unadopted consumer pays not even a query, and every existing subclass
    keeps compiling because it simply passes fewer arguments.
@@ -127,13 +130,12 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
 3. **The step-up assertion is a claim, and presence is the whole test.** A verified challenge stamps
    the `amr`-style `mfa` claim (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:64`)
    with the method that satisfied it (`:67`, `:70`; the passkey method `:77` belongs to
-   [ADR-139](139-passkeys-webauthn-opt-in-sign-in.md)), through the same pass-through token wrapper
-   that already stamps `sid`: `CreateAccessTokenForSession`
-   (`.../Auth/AuthenticationServiceBase.Sessions.cs:261`, called at `:81` and `:237`) hands the app's token to
-   `AuthSessionIssuer.MintForSession` (`.../Auth/Sessions/AuthSessionIssuer.cs:164`, `:173`), which
-   appends `sid` (`:828`) and `mfa` (`:833`), plus the `auth_time` claim of ADR-139 (`:836-841`), so the
-   app's
-   `CreateAccessToken` hook keeps its signature. `IRequiresMfa`
+   [ADR-139](139-passkeys-webauthn-opt-in-sign-in.md)), the way `sid` gets there: the base passes the
+   method to the app's `CreateAccessToken` hook in an `AccessTokenContext`
+   (`.../Auth/Sessions/AccessTokenContext.cs:20`), and `MintAccessToken`
+   (`.../Auth/AuthenticationServiceBase.Sessions.cs:252`), which the hook returns, adds `sid`
+   (`AccessTokenContext.cs:34`), `mfa` (`:38`) and the `auth_time` claim of ADR-139 (`:43-46`) to the
+   app's own claims ([ADR-097](097-multi-device-refresh-sessions.md)). `IRequiresMfa`
    (`.../UseCases/Markers/IRequiresMfa.cs:28`) is checked by the decorators through the shared
    `AuthorizationGate` (`.../UseCases/Decorators/AuthorizationGate.cs:41`), which reads the claim via
    `ClaimsPrincipalExtensions.HasMultiFactor`
@@ -195,14 +197,21 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
 
 7. **The administration API is two controller bases over two services, one of which ships filled in.**
    `UsersAdminControllerBase<TUserDto>`
-   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:68`)
+   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:59`)
    takes a consumer-implemented `IUserAdministrationService<TUserDto>`
-   (`.../Auth/Administration/IUserAdministrationService.cs:25`), because only the app knows its user
-   table. `RolesAdminControllerBase` takes `IRoleAdministrationService`
+   (`.../Auth/Administration/IUserAdministrationService.cs:27`), because only the app knows its user
+   table. Who may act on whom is decided in that service, not in the controller: `SetLockedAsync` and
+   `SetRolesAsync` take the acting principal first (`:55`, `:69`), and the shared
+   `UserAdministrationServiceBase` applies `UserAdministrationRules`
+   (`.../Auth/Administration/UserAdministrationRules.cs:20`). Nobody acts on their own account
+   (`:32`), nobody gives a role that carries a permission they do not hold, or touches an account with
+   such a role (`:47`), and a role that needs a second factor goes only to an enrolled account (`:63`). The
+   controller hands the caller over and maps the refusals. A service written without that base calls
+   the rules itself. `RolesAdminControllerBase` takes `IRoleAdministrationService`
    (`.../Auth/Administration/IRoleAdministrationService.cs:40`), which the framework CAN implement in
    full because both halves are framework-owned, so `AddStoredPermissionGrants` registers a default.
    Both bases are gated on capabilities, not role names
-   (`.../Controllers/Administration/UsersAdminControllerBase.cs:67`,
+   (`.../Controllers/Administration/UsersAdminControllerBase.cs:58`,
    `.../Controllers/Administration/RolesAdminControllerBase.cs:69`), against
    `AdministrationPermissions.ManageUsers` / `ManageRoles`
    (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Permissions/AdministrationPermissions.cs:18`,
@@ -269,15 +278,15 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
     framework already applies to shared components, two consumers wanting the same one. The two role
     components are non-generic because roles and permissions are strings the framework already owns,
     so there is no app DTO to name
-    (`.../Presentation/MMCA.Common.UI/DependencyInjection.cs:360-361`); the roster is generic instead,
+    (`.../Presentation/MMCA.Common.UI/DependencyInjection.cs:337-338`); the roster is generic instead,
     over an app-owned DTO that only has to implement `IUserAdminDTO`
     (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Administration/IUserAdminDTO.cs:25`), which is
     the one place a routeless component still names app shape. The role pair talks to the controller
     base through `IRoleAdminUIService`
     (`.../UI/Services/Administration/IRoleAdminUIService.cs:22`) and its typed-client implementation
     `RoleAdminService` (`.../UI/Services/Administration/RoleAdminService.cs:24-27`), registered by
-    `AddRoleAdministrationUI()` (`.../UI/DependencyInjection.cs:367`); the roster registers through
-    `AddUserAdministrationUI<TUserDto>()` (`.../UI/DependencyInjection.cs:341`). An app that serves no
+    `AddRoleAdministrationUI()` (`.../UI/DependencyInjection.cs:344`); the roster registers through
+    `AddUserAdministrationUI<TUserDto>()` (`.../UI/DependencyInjection.cs:318`). An app that serves no
     role-administration endpoints registers nothing and renders neither role component, and an app
     that serves no `Admin/Users` endpoints never renders the roster.
 
@@ -290,10 +299,10 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
     (`.../Shared/Auth/Permissions/PermissionRegistry.cs:16`, `:55`, `:58`), so the same frozen map
     answers both questions while the hot authorization path keeps a registry that deliberately cannot
     enumerate; `AddPermissions` registers the one instance under both contracts
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs:210-211`),
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authorization/AuthorizationExtensions.cs:211-212`),
     and an unconfigured host falls back to `UnconfiguredPermissionRegistry`
     (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/UnconfiguredPermissionRegistry.cs:20-21`,
-    registered at `.../Application/DependencyInjection.cs:158`, `:164`). `SetStoredPermissionsAsync` refuses
+    registered at `.../Application/DependencyInjection.cs:171`, `:177`). `SetStoredPermissionsAsync` refuses
     two things against that list
     (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/Administration/StoredPermissionRoleAdministrationService.cs:256-262`,
     `:265-277`): `AdministrationPermissions.ManageRoles`, outright, because granting the key to this
@@ -934,6 +943,27 @@ role. Five statements are corrected or completed (items 1 to 5), one member is a
    `TotpTwoFactorService.cs:34`; MMCA.ADC `User.cs:40`; `CHANGELOG.md:2527`, `:2533`, `:1623`;
    `UPGRADING.md:2852`, `:2858`. The Context, items 5, 8 to 11, 13 and 14 and the Trade-offs now cite
    these. The dated Revisions and the Amendment keep their values.
+
+## Revision (2026-12-24)
+1. **The user-administration rules run in the service.** The refusal of one's own account, the privilege
+   ceiling and the second-factor check were private methods of `UsersAdminControllerBase`, so only an
+   HTTP request met them: a console, a job or a second controller over the same service did not. They
+   are now `UserAdministrationRules`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationRules.cs:20`),
+   registered by `AddApplication` and applied by `UserAdministrationServiceBase`. For that the mutating
+   members take the acting `ClaimsPrincipal` first, and `GetRoleAsync`, which existed only so that the
+   controller could check the ceiling, is gone. The error codes and statuses are the same, except on a
+   host that lists a role under `Authorization:MultiFactor:RequiredForRoles`, where a request that names
+   several roles, or a missing account, no longer gets the second-factor 409 first
+   (`MMCA.Common/UPGRADING.md`, 1.353.0).
+2. **The second-factor setting moved with the rule that reads it.** `MultiFactorAuthorizationSettings` is
+   in `MMCA.Common.Application.Auth.TwoFactor`; the section and its binding did not change
+   ([ADR-020](020-permission-based-authorization.md)).
+3. **The `mfa` claim is passed, not armed.** Item 3 now describes the `AccessTokenContext` of
+   [ADR-097](097-multi-device-refresh-sessions.md), Revision (2026-12-24).
+
+A service derived from the base takes `UserAdministrationRules` in its constructor and passes it on, as
+ADC's and Store's do. A hand-written `IUserAdministrationService` must call the rules itself.
 
 ## Related
 [ADR-020](020-permission-based-authorization.md) (the compiled role-to-permission registry stored

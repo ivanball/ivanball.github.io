@@ -243,8 +243,8 @@ The reason is that EF Core's connection resiliency and a Polly breaker do not co
 5 retries, 10-second maximum delay) owns retrying at the EF layer, and it constrains how a
 user-initiated transaction may be written (`SQLServerDbContext.cs:60-62`,
 `MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IUnitOfWork.cs:47-59`), which
-is why `DbContextFactory` materializes the strategy explicitly
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:603`). Wrapping a breaker around a call that is
+is why `TransactionRunner` materializes the strategy explicitly
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/TransactionRunner.cs:46`). Wrapping a breaker around a call that is
 already being retried inside the strategy would either count one logical failure many times or force
 the strategy to be replaced. That
 is an EF execution-strategy rework, a much larger change than a breaker, and it is not what this wave

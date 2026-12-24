@@ -289,6 +289,9 @@
           <code>ApplyCharges</code> into <code>Order.Checkout.cs</code> and shifted the order total and savings properties.</p>
           <p>Revised 2026-12-18: anchors refreshed after the <code>ProductVariant</code>, products controller, checkout and
           checkout-session edits moved them.</p>
+          <p>Revised 2026-12-24 (MMCA.Common v1.353.0): <code>OrderPlacement</code> applies the quoted charges and refuses a
+          total the payment provider cannot charge, once for the customer and the guest checkout; see
+          Revision (2026-12-24).</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Store sells product variants, and a variant&#39;s price is one <code>Money</code> on the variant row
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs:38</code>).
@@ -302,11 +305,11 @@
           extraction harder to reverse. Second, checkout already freezes a price: <code>CheckOutHandler</code> fetches
           unit prices from Catalog through its <code>CheckOutPreflight</code> collaborator and <code>CheckOutDomainService</code>
           copies them onto order lines
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:89-91</code>,
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:80-82</code>,
           <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutPreflight.cs:86-92</code>,
           <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/CheckOutDomainService.cs:56,162-182</code>).
           The guest checkout and the order quote use the same price fetch
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs:51</code>,
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs:42</code>,
           <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/Quote/GetOrderQuoteHandler.cs:46</code>),
           and a guest order is built through the same pricing step (<code>CheckOutDomainService.cs:92,96</code>).
           The cart stores quantities, not money.</p>
@@ -367,8 +370,8 @@
           and <code>EnsurePromotionLabelIsValid</code> (50 characters) (<code>OrderInvariants.cs:76,98-116,125-129</code>). Only
           <code>UnitPrice</code> is money owed for the merchandise: the line total and the order <code>Subtotal</code> follow from it
           alone. The payment total is <code>Order.Total</code>, which adds the shipping and tax quoted at checkout to the
-          subtotal (<code>Order.cs:138-147</code>, <code>ApplyCharges</code> at <code>Order.Checkout.cs:55-90</code>; quoted at <code>CheckOutHandler.cs:100-102</code> and
-          applied at <code>:179</code>), so the amount charged follows from the frozen unit prices plus that quote.</p>
+          subtotal (<code>Order.cs:138-147</code>, <code>ApplyCharges</code> at <code>Order.Checkout.cs:55-90</code>; quoted at <code>CheckOutHandler.cs:91-93</code> and
+          applied at <code>OrderPlacement.cs:115</code>), so the amount charged follows from the frozen unit prices plus that quote.</p>
           <p><strong>What the order saved is derived, not stored.</strong> <code>OrderLine.Savings</code> and <code>Order.TotalSavings</code> are
           computed on read from the frozen pair and excluded from the EF mapping (<code>OrderLine.cs:68</code>,
           <code>Order.cs:168</code>; ignored at <code>OrderLineConfiguration.cs:47</code> and <code>OrderConfiguration.cs:119</code>): a stored total could only ever disagree with the two numbers it restates. Both places
@@ -394,7 +397,7 @@
           (<code>MMCA.Store/Source/Services/MMCA.Store.Catalog.Contracts/Protos/product_variants.proto:106,109</code>) and
           the data-subject export line gains <code>list_price_amount = 6</code> and <code>promotion_label = 7</code>
           (<code>MMCA.Store/Source/Services/MMCA.Store.Sales.Contracts/Protos/user_sales_export.proto:123,126</code>,
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Exports/UserSalesExportService.cs:96-97</code>): new numbers on existing messages, which a peer built against the
+          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Exports/UserSalesExportService.cs:97-98</code>): new numbers on existing messages, which a peer built against the
           previous generation ignores. The <code>ProductVariantChanged</code> integration event keeps carrying the list
           price and nothing else (<code>Product.cs:560-561,580-581,625-626</code>), so ADR-010&#39;s schema-version rule is not engaged and
           ADR-083&#39;s one-lifecycle-event-per-entity taxonomy is unchanged. The two list-price columns land NOT NULL
@@ -404,9 +407,11 @@
           <p><strong>The effective price must stay above zero.</strong> Sales allows a zero line price
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/OrderInvariants.cs:42-44</code>) but refuses
           an order whose total the payment provider cannot charge, a zero total included, before anything is
-          written (<code>CheckOutHandler.cs:186</code>, before <code>AddAsync</code> at <code>:191</code>; the guest checkout and the
-          checkout-session creation run the same check at <code>GuestCheckOutHandler.cs:107</code> and
-          <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:139</code>), so a discount that resolves to zero would produce a variant
+          written. <code>OrderPlacement</code>, which writes the order for both the customer and the guest checkout, runs the
+          check before <code>AddAsync</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs:122</code>,
+          <code>AddAsync</code> at <code>:126</code>), and the checkout-session creation runs it again
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:141</code>), so a discount that resolves to zero would produce a variant
           that can be added to a cart and fails checkout whenever it leaves the order unchargeable. Catalog refuses that pairing at the write instead: <code>VariantDiscount.ApplyTo</code> fails with
           <code>EffectivePriceNotPositive</code> (<code>VariantDiscount.cs:70-71</code>, <code>ApplyTo</code> at <code>:215</code>, returned at
           <code>:235,256</code>), which in practice means a
@@ -416,12 +421,12 @@
           <p>The three write endpoints are gated on <code>catalog:pricing:manage</code>
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Authorization/CatalogPermissions.cs:29</code>,
           <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductVariantsController.cs:132-133,149-150</code>,
-          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductsController.cs:160-161</code>), a narrower
+          <code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductsController.cs:161-162</code>), a narrower
           permission than variant management. All three take the product ETag in <code>If-Match</code> (ADR-035,
-          <code>ProductVariantsController.cs:133,150</code>, <code>ProductsController.cs:161</code>); the two variant endpoints also carry the variant row version in the
-          body for ADR-035&#39;s <code>IRowVersioned</code> child overload (<code>ProductVariantSetDiscountRequest.cs:20</code>,
+          <code>ProductVariantsController.cs:133,150</code>, <code>ProductsController.cs:162</code>); the two variant endpoints also carry the variant row version in the
+          body for ADR-035&#39;s <code>IRowVersioned</code> child overload (<code>ProductVariantSetDiscountRequest.cs:19</code>,
           <code>ProductVariantClearDiscountRequest.cs:18</code>), while the product-wide request carries none
-          (<code>ProductSetDiscountRequest.cs:15-34</code>).</p>
+          (<code>ProductSetDiscountRequest.cs:14-33</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <p>A discount that belongs to exactly one variant, is replaced rather than edited, and has no life of
           its own once the variant is gone is a value object by every test we apply elsewhere
@@ -688,6 +693,15 @@
           (<code>QuoteChargesAsync</code>) unchanged; and <code>CreateCheckoutSessionHandler.cs:139</code> (<code>EnsureChargeable</code>),
           with <code>GuestCheckOutHandler.cs:107</code> unchanged.</li>
           </ol>
+          <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
+          <p>The pricing decision, the frozen columns and the wire contracts are unchanged. What moved is who writes
+          the order. The customer and the guest checkout each applied the quote, ran the chargeable-total refusal
+          and wrote the order in their own copy of the transaction. <code>OrderPlacement</code>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs:36</code>)
+          does it once for both: it applies the quote (<code>:115</code>), refuses a total the provider cannot charge
+          (<code>:122</code>), then adds the order (<code>:126</code>). Each checkout still fetches the prices and the quote itself, and
+          passes only the function that builds its order (<code>CheckOutHandler.cs:97-100</code>,
+          <code>GuestCheckOutHandler.cs:56</code>). The Decision is corrected in place.</p>
           <h2 id="related">Related</h2>
           <ul>
           <li><a href="006-database-per-service.html">ADR-006</a>, <a href="008-service-extraction-topology.html">ADR-008</a>: each service
@@ -728,6 +742,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

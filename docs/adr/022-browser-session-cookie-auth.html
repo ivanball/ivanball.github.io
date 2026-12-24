@@ -314,7 +314,7 @@
           called at <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:27</code> and
           <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30</code>), and <code>UseMmcaBlazorWebPipeline</code>
           (<code>BlazorWebHostExtensions.cs:185</code>) maps it through <code>MapCommonSameOriginApiProxy</code> (<code>:228</code>), called at
-          ADC <code>Program.cs:120</code> and <code>:122</code> and Store <code>Program.cs:86</code>. The cookies are written on two paths: by
+          ADC <code>Program.cs:121</code> and <code>:123</code> and Store <code>Program.cs:86</code>. The cookies are written on two paths: by
           the proxy transformer on a successful response from a token-issuing path, <code>auth/login</code>,
           <code>auth/register</code>, <code>auth/oauth/exchange</code>, <code>auth/sign-in-link/redeem</code> and <code>auth/passkeys/signin</code> plus
           any a host adds (<code>SameOriginApiProxySettings.cs:33</code>, <code>:54</code>; matched at
@@ -343,8 +343,8 @@
           <code>IAuthSessionIssuer.SignOutByRefreshTokenAsync</code>, which revokes only the one live session whose token
           hash matches and treats an empty, unknown, expired or already-revoked token as a no-op, never falling
           back to the user&#39;s other sessions
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/IAuthSessionIssuer.cs:125-134</code>,
-          <code>.../Auth/Sessions/AuthSessionIssuer.cs:222-244</code>). This is what makes a Server-circuit sign-out
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/IAuthSessionIssuer.cs:96-105</code>,
+          <code>.../Auth/Sessions/AuthSessionIssuer.cs:169-191</code>). This is what makes a Server-circuit sign-out
           during a view-as session revoke the staff user&#39;s own session: the circuit holds only the view-as
           token, which the UI&#39;s <code>LogoutAsync</code> spends on the exempt <code>auth/view-as/end</code> rather than on
           <code>auth/revoke/current</code> (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:115-126</code>),
