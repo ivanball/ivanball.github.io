@@ -34,6 +34,8 @@ inventory adds the machine-client, machine-token, passkey, sign-in-link redeem, 
 webhook-subscription secret POSTs, and anchors are refreshed; see Revision (2026-12-06).
 Revised 2026-12-23 (MMCA.Common v1.352.0): while Redis is disconnected a lock attempt fails at once instead
 of after the client timeout, and the filter fails open as before; see Revision (2026-12-23).
+Revised 2026-12-24 (MMCA.Common v1.353.0): the 409 for a request still running names itself with an error
+code and a header, so a client can tell it from a real conflict; see Revision (2026-12-24).
 
 ## Context
 Write endpoints (POST / PUT / PATCH) are exposed to **client retries and double-submits**: a flaky
@@ -60,7 +62,7 @@ Provide opt-in, client-driven request idempotency as an MVC action filter in `MM
   `ClaimTypes.NameIdentifier`,
   `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/ClaimsPrincipalExtensions.cs:27-29`) or,
   unauthenticated, `anon:{remote address}` (`anon:unknown` when there is no address,
-  `MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:602-603`). Keying on the bare
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.cs:548-549`). Keying on the bare
   client-supplied value made the key space global: two callers who happened to choose the same value
   shared an entry, so one user's serialized response body was replayed to another, and because
   services can share a single cache instance the collision also reached across endpoints and across
@@ -72,16 +74,16 @@ Provide opt-in, client-driven request idempotency as an MVC action filter in `MM
   cross-restart replay holds only when a distributed backing is configured. A later request with the same
   key replays the cached response and adds an `X-Idempotent-Replay: true` header so clients can tell a
   replay from a fresh execution. The replay also re-emits the stored `Location` and `ETag` headers
-  (`IdempotencyFilter.cs:434-442`, fields at `IdempotencyRecord.cs:31-32`); `Location` is resolved
-  for `Created`, `CreatedAtRoute` and `CreatedAtAction` results (`IdempotencyFilter.cs:563-584`).
+  (`IdempotencyFilter.cs:380-388`, fields at `IdempotencyRecord.cs:31-32`); `Location` is resolved
+  for `Created`, `CreatedAtRoute` and `CreatedAtAction` results (`IdempotencyFilter.cs:509-530`).
 - **The key is bound to the request body and the concrete request target.** Every record carries a
   SHA-256 `RequestBodyHash` and a SHA-256 `RequestTargetHash` of the path plus query string exactly as
   received (`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyRecord.cs:27-33`,
   computed at `IdempotencyFilter.cs:143-145` and `:209-213`). The cache key holds only the route
   template, so the target hash is what tells `PUT /orders/1` from `PUT /orders/2`. A request reusing a
   key with a different body, or against a different target, is not replayed: it gets **422** with an
-  "Idempotency-Key reuse" `ProblemDetails` (body check `IdempotencyFilter.cs:412-418`, result `:342-351`;
-  target check `:422-429`, result `:360-369`), a status distinct from the in-flight 409 because the
+  "Idempotency-Key reuse" `ProblemDetails` (body check `IdempotencyFilter.cs:358-364`, target check
+  `:368-375`; results `IdempotencyFilter.Refusals.cs:46-55`, `:64-73`), a status distinct from the in-flight 409 because the
   client must pick a new key rather than retry. Each refusal increments `idempotency.conflict` tagged
   `kind=body_mismatch` or `kind=target_mismatch` (`IdempotencyMetrics.cs:24`, `:29`).
 - **The lock spans execute-and-store, and it is an `IDistributedLock` when one is registered.** The
@@ -97,10 +99,13 @@ Provide opt-in, client-driven request idempotency as an MVC action filter in `MM
   executes too (`IdempotentAttribute.cs:15-18`). Idempotent actions are expected to be short. A duplicate that cannot
   acquire within that wait, and finds nothing cached when it gives up, gets **409 Conflict** with a
   retry-with-the-same-key `ProblemDetails`: the original is still running somewhere, so executing would
-  be the double write this filter exists to prevent (`IdempotencyFilter.cs:281-290`).
+  be the double write this filter exists to prevent (`IdempotencyFilter.cs:281-290`). That 409 carries the
+  error code `Idempotency.RequestInFlight` and the header `X-Idempotency-Status: in-flight`
+  (`IdempotencyFilter.Refusals.cs:19-34`), because it is the one 409 a client answers by sending the same
+  request again.
 - **Infrastructure faults fail open.** When the lock backend throws, the action runs without the lock
-  (`IdempotencyFilter.cs:273-279`); a cache read fault counts as a miss (`:402-407`) and a store fault
-  is logged and swallowed (`:503-507`). Each increments the `idempotency.degraded` counter
+  (`IdempotencyFilter.cs:273-279`); a cache read fault counts as a miss (`:348-353`) and a store fault
+  is logged and swallowed (`:449-453`). Each increments the `idempotency.degraded` counter
   (`IdempotencyMetrics.cs:52`, `RecordDegraded` at `:74`).
 - **The striped semaphore is the fallback for a host that registers no lock.** Without an
   `IDistributedLock` the filter serializes on a striped `SemaphoreSlim` (`KeyedSemaphoreStripe`, the
@@ -478,6 +483,27 @@ long that takes. The lock now shares the connection's outage circuit (ADR-026, R
 after the first fault a lock attempt over a lost connection fails at once with the exception an
 unreachable server raises, and the filter proceeds unguarded without waiting. While the client is
 connected every attempt is sent, so one slow command does not remove the guard.
+
+## Revision (2026-12-24)
+The decision is unchanged: a repeat that arrives while its first attempt still runs is told 409 and runs
+nothing. That 409 looked like every other conflict, so a client had to treat it as final, and the offline
+write queue dropped a write it should have kept.
+
+`IdempotentRequestInFlight`
+(`MMCA.Common/Source/Core/MMCA.Common.Shared/Http/IdempotentRequestInFlight.cs:25-59`) is now the wire
+contract for it: the Problem Details `errors` array carries the code `Idempotency.RequestInFlight`, and the
+response carries the header `X-Idempotency-Status: in-flight` for a retry rule that does not read the body
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Idempotency/IdempotencyFilter.Refusals.cs:19-34`). The
+status, title and detail are the same as before.
+
+What a client does now: on this 409 it sends the same request again under the same `Idempotency-Key`, and
+gets the first attempt's response or, when that attempt failed, runs the write. Every other 409 is final.
+Common's own clients follow the rule. The retry policy of `AuthenticatedServiceBase` resends the request
+(`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:300-301`), and
+the offline queue keeps the write for its next pass ([ADR-144](144-offline-writes-and-delta-reads.md)).
+
+The filter's three refusal answers moved to `IdempotencyFilter.Refusals.cs`; the anchors in the Decision
+are re-pointed.
 
 ## Related
 ADR-003 (handler idempotency for outbox/event consumers, a distinct concern), ADR-013 (Result is the

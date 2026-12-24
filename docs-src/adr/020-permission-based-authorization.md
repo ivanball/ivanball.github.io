@@ -89,8 +89,8 @@ one authorization model. Nothing is pre-registered per role name.
   works whether or not inbound-claim mapping is on). Baking permissions into the token is therefore
   optional: role-derived resolution is the default.
 - **Grants are the host's to declare.** `AddAuthorizationPolicies()`
-  (`MMCA.Common.API/Authorization/AuthorizationExtensions.cs:30`) wires the handler, the policy
-  provider, an empty shared registry and the role-level second-factor requirement (`:84`, inert
+  (`MMCA.Common.API/Authorization/AuthorizationExtensions.cs:31`) wires the handler, the policy
+  provider, an empty shared registry and the role-level second-factor requirement (`:85`, inert
   while its role list is empty), so any host that configures authentication gets the mechanism for
   free; it grants nothing beyond explicit claims until a host calls `AddPermissions(...)`.
 - **Framework-owned endpoints state a capability too.** The notification endpoints that ship in
@@ -108,7 +108,7 @@ the curation subset), including a curation subset (`ContentManagement` at `:79-8
 categories, sponsors, partners, activities, session assets) granted to the app's own `ContentEditor` role constant
 (`MMCA.ADC.Conference.Shared/Authorization/ConferencePermissionGrants.cs:54`), while `Organizer` holds
 the whole set plus the framework's `AdministrationPermissions.ManageFeatures` (`:53`, applied from
-`MMCA.ADC.Conference.API/DependencyInjection.cs:43`); its Engagement module defines four
+`MMCA.ADC.Conference.API/DependencyInjection.cs:44`); its Engagement module defines four
 (`engagement:live:manage` gating the conference-day live-poll management endpoints,
 `engagement:checkin:manage` gating QR badge check-in and the attendance rollup,
 `engagement:points:view-overview` gating the organizer points rollup, and
@@ -156,7 +156,7 @@ when one is configured (`.../UI/Common/Settings/LayoutSettings.cs:39`, checked w
 `.../UI/Layout/NavMenu.razor.cs:118-119`), a host's own `NavItem.RequiredRole` is honoured (`:123`),
 the roles that must present a second factor are a host-supplied list
 (`Authorization:MultiFactor:RequiredForRoles`,
-`.../API/Authorization/MultiFactor/MultiFactorAuthorizationSettings.cs:34`), the
+`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/MultiFactorAuthorizationSettings.cs:34`), the
 owner-or-admin bypass role is required configuration a host supplies
 (`OwnerOrAdminFilterOptions.BypassRole`, `.../API/Authorization/OwnerOrAdminFilterOptions.cs:24`;
 [ADR-033](033-resource-ownership-authorization.md)), the public output-cache policy takes its bypass
@@ -197,7 +197,7 @@ registered at `:42`).
 A permission change is visible after the next sign-in. A role change is visible at the next refresh, in the open app too since v1.352.0 (ADR-051):
 `SetRolesAsync` saves the role and leaves the refresh sessions live, and the refresh path mints from the
 stored role
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:209-211`,
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:230-232`,
 `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:20-21`). An access
 token already issued keeps its claims until it expires.
 
@@ -248,7 +248,7 @@ token already issued keeps its claims until it expires.
   check `[AllowAnonymous]`. On the API side, ADC and Store pin `[HasPermission]` on specific
   controller actions with per-controller unit tests (for example
   `MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.API.Tests/Controllers/CheckInsControllerTests.cs:378`,
-  `MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.API.Tests/Controllers/OrdersControllerTests.cs:478`),
+  `MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.API.Tests/Controllers/OrdersControllerTests.cs:444`),
   so an existing gate that regresses is caught, but no generic rule flags a new controller that
   carries a bare `[Authorize]` where it should state a capability: the same
   audit-the-inventory caveat as ADR-005 (`IAnonymizable`) and ADR-017 (`[Idempotent]`). Some routes

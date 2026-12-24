@@ -30,17 +30,17 @@ Five forces shaped the decision:
 - **The token path already has one choke point.** Every interactive sign-in mints through the
   private `AuthenticationServiceBase.IssueTokensCoreAsync`, which refuses a service account and
   hands off to `AuthSessionIssuer.IssueAsync`
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:223-241`),
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:219-240`),
   which opens a refresh session ([ADR-097](097-multi-device-refresh-sessions.md)). The framework's own
-  sign-ins call it directly (`AuthenticationServiceBase.Login.cs:151`,
+  sign-ins call it directly (`AuthenticationServiceBase.Login.cs:147`,
   `AuthenticationServiceBase.Registration.cs:116`, `AuthenticationServiceBase.AlternateSignIn.cs:69`,
-  `:111`); an app-level sign-in goes through the protected `IssueTokensAsync` wrapper, which runs the
-  second-factor challenge first (`AuthenticationServiceBase.Sessions.cs:189-211`). A new app-level sign-in method that mints
+  `:108`); an app-level sign-in goes through the protected `IssueTokensAsync` wrapper, which runs the
+  second-factor challenge first (`AuthenticationServiceBase.Sessions.cs:184-206`). A new app-level sign-in method that mints
   through `IssueTokensAsync` (and so reaches `IssueTokensCoreAsync`) inherits sessions, sign-in history and revocation with no second path.
 - **The second-factor claim already exists.** `mfa` is an amr-style claim whose presence is the
   assertion and whose value names the method (`otp`, `recovery`;
   `MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:49-70`), and a refresh carries it
-  over (`AuthenticationServiceBase.Sessions.cs:68`).
+  over (`AuthenticationServiceBase.Sessions.cs:69`).
 - **WebAuthn verification is security-critical parsing.** Attestation and assertion verification means
   CBOR, COSE keys, signature formats and origin binding. The maintained .NET library for it,
   Fido2NetLib, pulls `NSec.Cryptography` and the native libsodium.
@@ -60,7 +60,7 @@ Registering or deleting a passkey needs an interactive sign-in at most ten minut
 1. **One package holds the WebAuthn library, behind a core contract.** `MMCA.Common.Passkeys`
    references Application and the `Fido2` package and nothing else
    (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/MMCA.Common.Passkeys.csproj:7-13`), at 4.3.3
-   (`MMCA.Common/Directory.Packages.props:137`; the comment at `:131-136` states why it is kept to one
+   (`MMCA.Common/Directory.Packages.props:142`; the comment at `:136-141` states why it is kept to one
    reviewed version and inside this package). The CPM entry is a bare version, which NuGet reads as
    a floor (`[4.3.3, )`); what holds it to 4.3.3 is the committed lock file
    (`MMCA.Common/Source/Core/MMCA.Common.Passkeys/packages.lock.json:7-8`) restored with
@@ -108,7 +108,7 @@ Registering or deleting a passkey needs an interactive sign-in at most ten minut
    no `AddPasskeys` call the settings read as their disabled defaults, so no model changes.
    `DesignTimeDbContextOptions.EnablePasskeys`
    (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextOptions.cs:129`)
-   adds the same contributor for `dotnet ef` (`DesignTimeDbContextHelper.cs:204`).
+   adds the same contributor for `dotnet ef` (`DesignTimeDbContextHelper.cs:206`).
 5. **Challenges are single-use, five minutes, in the shared store.** `PasskeyChallenges.IssueAsync`
    stores the issued options under a random 32-hex flow id for `Lifetime` (5 minutes), and
    `RedeemAsync` reads and burns the entry inside `lock:passkeys:challenge:{flowId}`, reading the
@@ -122,10 +122,10 @@ Registering or deleting a passkey needs an interactive sign-in at most ten minut
    library, so it does not depend on the library's own check
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyService.cs:264-271`).
 7. **A passkey sign-in is a normal sign-in with `mfa=passkey`.**
-   `AuthenticationServiceBase.SignInWithPasskeyAsync` runs the app's login-candidate check, sets the
-   method to `AuthClaimTypes.MultiFactorMethodPasskey` and mints through `IssueTokensCoreAsync`
-   (`AuthenticationServiceBase.AlternateSignIn.cs:88-117`, candidate check `:102-106`, method `:108`,
-   mint `:111`;
+   `AuthenticationServiceBase.SignInWithPasskeyAsync` runs the app's login-candidate check and mints
+   through `IssueTokensCoreAsync`, passing the method `AuthClaimTypes.MultiFactorMethodPasskey`
+   (`AuthenticationServiceBase.AlternateSignIn.cs:88-110`, candidate check `:102-106`, method and
+   mint `:108`;
    `AuthClaimTypes.cs:72-77`), so the token pair, the refresh session and the sign-in history are
    the ones every other sign-in produces. A passkey is possession plus the authenticator's own user
    verification, so it satisfies the second factor itself, which is why it skips the second-factor
@@ -133,8 +133,9 @@ Registering or deleting a passkey needs an interactive sign-in at most ten minut
    Warning with no key material (`PasskeyService.cs:18-24`, `:277-281`).
 8. **Registration and deletion need a recent interactive sign-in, judged by `auth_time`.** Every
    interactive sign-in that opens a session stamps `auth_time` (Unix seconds), and a refresh carries it UNCHANGED
-   (`AuthClaimTypes.cs:99-112`; `AuthenticationServiceBase.Sessions.cs:73`;
-   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:173-190`).
+   (`AuthClaimTypes.cs:99-112`; carried at `AuthenticationServiceBase.Sessions.cs:74`, stamped at
+   `MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:91-96`, and
+   written as a claim by `AccessTokenContext.cs:41-47` beside it; [ADR-097](097-multi-device-refresh-sessions.md)).
    `PasskeyStepUp.IsSatisfiedBy` admits a caller whose `auth_time` is at most `MaxSignInAge` (10
    minutes) old; a token with no `auth_time` never qualifies
    (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Passkeys/PasskeyStepUp.cs:6-36`, `MaxSignInAge` at `:23`,
@@ -160,7 +161,7 @@ Registering or deleting a passkey needs an interactive sign-in at most ten minut
    an external login, under a per-account lock so two concurrent deletes cannot both see "one more
    remains" (`PasskeyService.cs:153-179`; `PasskeyChallenges.cs:92-94`); the app answers the external
    half by overriding `HasExternalLoginAsync`, which `HasSignInMethodBesidesPasskeysAsync` asks
-   (`AuthenticationServiceBase.AlternateSignIn.cs:125-137`; the virtual at `:148-149`, default false).
+   (`AuthenticationServiceBase.AlternateSignIn.cs:118-130`; the virtual at `:141-142`, default false).
 10. **One more token-issuing proxy path.** `auth/passkeys/signin` joins the same-origin proxy's
     default token-issuing paths
     (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxySettings.cs:33`,
@@ -233,7 +234,7 @@ Registering or deleting a passkey needs an interactive sign-in at most ten minut
   `Passkeys:RelyingPartyName` and `Passkeys:Origins` (the last three are required once enabled, or the
   host fails at startup: `PasskeySettingsValidator.cs:67-87`), adding the `PasskeyCredentials`
   migration with `EnablePasskeys`, routing a `PasskeysControllerBase` subclass, setting
-  `SignIn:OfferPasskeys` and placing `PasskeysPanel` on the profile page (`MMCA.Common/UPGRADING.md:1171-1187`).
+  `SignIn:OfferPasskeys` and placing `PasskeysPanel` on the profile page (`MMCA.Common/UPGRADING.md:1493-1510`).
 - MMCA.ADC is the first consumer to carry the code path, and carries it switched OFF in
   production. Its Identity service references
   the package (`MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/MMCA.ADC.Identity.Service.csproj:34`)
@@ -250,10 +251,10 @@ Registering or deleting a passkey needs an interactive sign-in at most ten minut
   state it as false so the client config always carries it
   (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/appsettings.json:48-54`), and the framework client-config
   endpoint forwards the `SignIn` section to the browser with no ADC line
-  (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:108-116`; `:120` on net11.0, `:122-126` on
+  (`MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:109-117`; `:121` on net11.0, `:123-127` on
   the gated net10.0 line), so the framework login
   page's passkey button and ADC's profile Passkeys card
-  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor:110`)
+  (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Pages/Users/Profile/Profile.razor:111`)
   never render where it is false; the login button also needs an available passkey capability and a
   registered passkey UI service (`Login.razor.cs:202-205`). The controller is a sealed `PasskeysControllerBase` subclass routed
   at `auth/passkeys`

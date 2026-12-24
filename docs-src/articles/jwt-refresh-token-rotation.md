@@ -66,10 +66,11 @@ with one row per signed-in device (`RefreshSession.cs:48`): the user id, a token
 expiry, and revocation bookkeeping (`:87,90,93,96,99,105,108`). Refresh tokens are deliberately absent from the
 credential contract the user aggregate exposes to the workflow: `IAuthUser` carries password material and a
 service-account flag only (`IAuthUser.cs:10-12,19,22,32`). A user holds as many live sessions as they have
-signed-in devices, bounded by a per-user cap (`AuthSessionIssuer.cs:19-20,31-32`). Every access token the
-issuer mints names the session behind it in a `sid` claim, stamped by a pass-through token service that wraps
-the real one (`SessionStampingTokenService`, `AuthSessionIssuer.cs:766`, claim added at `:824-829`), so the
-app's claim code never has to know the claim exists.
+signed-in devices, bounded by a per-user cap (`AuthSessionIssuer.cs:19-20,31-32`). Every access token
+the workflow mints names the session behind it in a `sid` claim. The app's `CreateAccessToken` hook is handed an
+`AccessTokenContext` and passes it to the base's `MintAccessToken`, which adds the context's claims beside the
+app's own (`AuthenticationServiceBase.Sessions.cs:252-267`; `AccessTokenContext.cs:30-50`, `sid` at `:34`), so
+the app's claim code never has to build the claim.
 
 **The stored value is a digest, not the token.** `TokenService.GenerateRefreshToken` draws 64 bytes from
 `RandomNumberGenerator.GetBytes` and base64-encodes them (`TokenService.cs:190,192,193`). That plaintext
@@ -109,9 +110,9 @@ An unsigned, wrong-audience, or algorithm-swapped token yields no principal and 
 (`AuthenticationServiceBase.Sessions.cs:34-38`). The user id rides the standard `sub` claim
 (`TokenService.cs:151`), read at `AuthenticationServiceBase.Sessions.cs:43` and used to load the account at
 `:50`. A second factor the user already verified rides across the rotation too: the `mfa` claim is read off
-the signature-validated presented token and stamped on the successor (`:63-68`). The sign-in instant rides
-it the same way and unchanged, as `auth_time` (`:70-73`), so a refresh never makes a session look freshly
-signed in; the wrapper stamps both claims (`AuthSessionIssuer.cs:831-842`).
+the signature-validated presented token and stamped on the successor (`:64-69`). The sign-in instant rides
+it the same way and unchanged, as `auth_time` (`:71-74`), so a refresh never makes a session look freshly
+signed in; both travel in the successor's `AccessTokenContext` (`:82`; `AccessTokenContext.cs:36-47`).
 
 **Five outcomes, two answers, and one opt-in recovery.** `ResolveRotatableSessionAsync`
 (`AuthSessionIssuer.cs:423`) is the reuse-detection step, and it separates cases that mostly look identical
@@ -279,9 +280,10 @@ neither one owns a copy. ADC's `AuthenticationService` (`AuthenticationService.c
 the base constructor (ADC `:68`, Store `:39`); the token lifetimes and the cap are configuration (the `Jwt`
 and `RefreshSessions` sections), not constructor arguments (ADC `:49-50`). What the subclasses supply is
 app-specific hooks: the claim set (ADC's `speaker_id`, Store's `customer_id`), the deactivated-account
-gates, the registration side effect. They mint through the base's `TokenService` property, which is the
-issuer's `sid`-stamping wrapper (`AuthenticationServiceBase.cs:118`). The security-relevant token workflow is
-not in either subclass.
+gates, the registration side effect. They mint through the base's `MintAccessToken` (ADC `:229-230`, Store
+`:109-110`), and the base exposes no token service, so a hook that mints there cannot leave the session claims
+out (`AuthenticationServiceBase.Sessions.cs:242-246`). The security-relevant token workflow is not in either
+subclass.
 
 That single-source property is what makes ADC's external OAuth login (ADR-036) fall in line for free. The
 external-login body (`ExternalLoginCoreAsync`, ADC `AuthenticationService.cs:296`) ends by calling the shared

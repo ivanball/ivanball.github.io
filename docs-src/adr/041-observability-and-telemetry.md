@@ -73,6 +73,7 @@ Revised 2026-12-06: the CQRS `outcome` tag gains a fourth value, `cancelled`, th
 Amended 2026-12-07 (MMCA.Common 1.339.0): `AddServiceDefaults()` also turns on log redaction with an erasing fallback, so a `[Pii]` member logged through a source-generated logger reaches every provider erased (source-generated logging only). The decision and its limits are recorded where the `[Pii]` marker is owned, in [ADR-005](005-soft-delete-vs-erasure.md) Amendment (2026-12-07, MMCA.Common 1.339.0).
 Revised 2026-12-08: the Google Cloud exporter's token service bounds the host start's wait for its first token at 10 seconds before the fetch carries on in the background, and the live-section anchors are refreshed after `OutboxProcessor` and `AuthenticationServiceBase` were split into partial files and `Extensions.cs` and `MMCA.ADC/infra/main.bicep` moved. See Revision (2026-12-08) at the end.
 Revised 2026-12-18: the meter chain carries fourteen subscriptions (thirteen `MMCA.Common.*` plus `Polly`) now that `MMCA.Common.Mcp` and `MMCA.Common.OriginSigning` are subscribed, `MMCA.Common.Auth` carries four counters, `DbUpdateExceptionHandler` logs an expected conflict at Warning, `AddCommonSerilog` removes the default console provider, Store has a sign-in-counter alert behind a switch, and the live-section anchors are refreshed. See Revision (2026-12-18) at the end.
+Revised 2026-12-24 (MMCA.Common v1.353.0): a generic read that no handler runs is named and timed too, in the SQL comment, in `cqrs.query.duration` and in the profiler, and the CQRS bullet of the Decision is corrected in place; see Revision (2026-12-24).
 
 ## Context
 The framework is a modular monolith whose modules extract into standalone services (ADR-008), so
@@ -115,16 +116,17 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
   every project in the Aspire model inherits the same pipeline.
 
 - **Custom RED metrics from the CQRS pipeline.** A single meter `MMCA.Common.Cqrs`
-  (`Source/Core/MMCA.Common.Application/UseCases/Decorators/CqrsMetrics.cs:29`, created at `:31`)
-  publishes two duration histograms: `cqrs.command.duration` (`CqrsMetrics.cs:34`-`:35`) and
-  `cqrs.query.duration` (`CqrsMetrics.cs:40`-`:41`), both in milliseconds. Every path is measured
-  without a `finally`: each logging decorator routes all four of its exits through a private
-  `RecordDuration` helper, so the measurement cannot be skipped. The command helper calls
+  (`Source/Core/MMCA.Common.Application/UseCases/Decorators/CqrsMetrics.cs:33`, created at `:35`)
+  publishes two duration histograms: `cqrs.command.duration` (`CqrsMetrics.cs:38`-`:39`) and
+  `cqrs.query.duration` (`CqrsMetrics.cs:44`-`:45`), both in milliseconds. Every path is measured
+  without a `finally`: each logging decorator records one duration on each of its four exits. The
+  command decorator does it through a private helper that calls
   `CqrsMetrics.CommandDuration.Record(...)` tagged by `command` and `outcome`
   (`Source/Core/MMCA.Common.Application/UseCases/Decorators/LoggingCommandDecorator.cs:110`, in the
-  `RecordDuration` helper declared at `:109`) and the query helper does the same for `QueryDuration`
-  (`Source/Core/MMCA.Common.Application/UseCases/Decorators/LoggingQueryDecorator.cs:103`, helper at
-  `:102`).
+  `RecordDuration` helper declared at `:109`), and the query decorator calls
+  `CqrsMetrics.RecordQueryDuration`, which tags `query` and `outcome` (`CqrsMetrics.cs:77`-`:81`).
+  A generic read that no handler runs is recorded in the query histogram as
+  `read:{Entity}.{Operation}` (Revision (2026-12-24)).
   The `outcome` tag takes `completed`, `failed` (a `Result` failure), `cancelled` (the caller's own
   token was cancelled, caught as an `OperationCanceledException` while that token reports
   cancellation, so a client disconnect or host shutdown is not counted as an exception) or
@@ -133,8 +135,8 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
   `:80`, catch at `:56`; the four values documented at `CqrsMetrics.cs:12`-`:14`), so count gives
   rate, the tag gives errors, and the histogram gives duration. The same meter also carries four
   counters the other CQRS decorators increment: `cqrs.query.cache.hit` and `cqrs.query.cache.miss`
-  (`CqrsMetrics.cs:46`-`:47`, `:52`-`:53`), `cqrs.authorization.denied.count` (`:58`-`:59`) and
-  `cqrs.timeout.count` (`:64`-`:65`). The Aspire host subscribes the meter by name through the
+  (`CqrsMetrics.cs:50`-`:51`, `:56`-`:57`), `cqrs.authorization.denied.count` (`:62`-`:63`) and
+  `cqrs.timeout.count` (`:68`-`:69`). The Aspire host subscribes the meter by name through the
   `FrameworkMeterNames` list (`Extensions.Telemetry.cs:62`, see the meter-list bullet below).
 
 - **Outbox metrics, led by a dead-letter counter.** The outbox instruments live in their own static type
@@ -357,7 +359,7 @@ for the CQRS and outbox paths, and expose cost knobs with fail-safe defaults.
   in `FrameworkActivitySourceNames` at `Extensions.Telemetry.cs:87`-`:93`,
   and the sync notes at `CqrsMetrics.cs:9`-`:10`,
   `OutboxMetrics.cs:9`-`:10`, `ConcurrencyConflictMetrics.cs:9`-`:10`,
-  `AuthenticationServiceBase.cs:216`-`:218` (on `AuthSignInMetrics` at `:221`) and
+  `AuthenticationServiceBase.cs:199`-`:201` (on `AuthSignInMetrics` at `:204`) and
   `OutboxPollFilterProcessor.cs:19`-`:27`). For the thirteen `MMCA.Common.*` meter names, the trace
   sources and the poll filter's constants (`OutboxPollFilterProcessor.cs:28`-`:31`), a rename on
   one side does not silently stop export: `FrameworkMeterExportTests` and
@@ -1348,3 +1350,25 @@ keep are left as recorded.
    `MMCA.ADC/infra/main.bicep` (every anchor moved by +6, values unchanged) the sampling comment
    `:338`-`:341` and setting `:343`-`:344`, the 65% comment `:369`-`:375`, the knobs `:377`-`:378`,
    `:381`-`:382`, `:390`-`:391`, the 73% comment `:385`-`:388` and the 63% comment `:404`-`:409`.
+
+## Revision (2026-12-24)
+The CQRS metrics covered only work that a handler does. The inherited REST list, by-id, lookup, cursor and
+change-feed reads go straight to `EntityQueryService`, so they had no use-case name in the SQL, no duration
+and no profiler step.
+
+1. **Such a read now has a name.** `MeasureAsync`
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.Telemetry.cs:28`-`:60`)
+   runs it as `read:{Entity}.{Operation}`, where the operation is `List`, `ById`, `Lookup`, `Cursor` or
+   `Changes`. The name is the `query` tag of `cqrs.query.duration`, with the four outcomes the decorator
+   uses, the name of a MiniProfiler step, and part of the comment on each SQL statement
+   (`handler:read:{Entity}.{Operation}`,
+   `MMCA.Common/Tests/Core/MMCA.Common.Infrastructure.Tests/Persistence/Repositories/GenericReadTagTests.cs:77`).
+2. **A read inside a handler is not counted twice.** When a `QueryTagScope` is open the read runs as is
+   (`EntityQueryService.Telemetry.cs:34`-`:35`): the handler's name and its own measurement cover it.
+3. **No log line is added.** The controller logs a failed read and the boundary logs an exception, as before
+   (`:20`-`:21`).
+
+A host changes nothing: the meter is the one it already exports. A chart or an alert over every `query` value
+now counts more reads, so filter on the `read:` prefix to keep the two kinds apart. The tag stays small,
+with five fixed operations per entity. The decorators still do not run on these reads,
+which [ADR-034](034-generic-entity-query-layer.md) owns.

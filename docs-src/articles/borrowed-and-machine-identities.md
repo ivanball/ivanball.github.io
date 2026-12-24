@@ -75,7 +75,7 @@ record, and each new grant sweeps rows older than `ViewAs:RetentionDays` (defaul
 3650)]`) instead of running a hosted service in every process.
 
 **The token is minted by the raw signer.** `ViewAsService` calls
-`ITokenService.GenerateShortLivedAccessToken` directly, not the session-stamping wrapper the sign-in
+`ITokenService.GenerateShortLivedAccessToken` directly, not the `MintAccessToken` step the sign-in
 workflow uses, so the token carries no `sid` and no `mfa` claim and opens no refresh session. It
 carries the viewed account's standard claims plus two more: `act_sub`, the staff user, and `vag`, the
 grant id (`AuthClaimTypes.ViewAsActor` and `AuthClaimTypes.ViewAsGrant`). Its lifetime is the smaller

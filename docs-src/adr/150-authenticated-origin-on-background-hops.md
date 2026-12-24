@@ -1,8 +1,10 @@
 # ADR-150: Authenticated Origin on Background Hops (a Signed Identity on Messages and Rows)
 
 ## Status
-Accepted (2026-12-18). Released in MMCA.Common v1.343.0 (`MMCA.Common/CHANGELOG.md:50`, the
-origin-signing entry at `:82`; adoption steps at `MMCA.Common/UPGRADING.md:93-118`).
+Accepted (2026-12-18). Released in MMCA.Common v1.343.0 (`MMCA.Common/CHANGELOG.md:229`, the
+origin-signing entry at `:261`; adoption steps at `MMCA.Common/UPGRADING.md:415-440`).
+Revised 2026-12-24 (MMCA.Common v1.353.0): the AppHost side of signing is framework code and each app's
+local copy is gone; see Revision (2026-12-24).
 
 ## Context
 Work that leaves the request that caused it still has to run as that request's caller. Three hops do
@@ -57,16 +59,16 @@ Below, `OriginSigning/` is `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/M
    With no key, `Permissive` signs and checks nothing (`OriginSigner.cs:65`).
 6. **A refused message is dead-lettered; a refused row runs without its captured identity.** The broker pipeline
    returns a dead-letter disposition with reason `origin-unverified` before any handler or retry
-   (`.../Messaging/Consumers/BrokerReceivePipeline.cs:47`, `:122-131`). An outbox or internal-command row
+   (`.../Messaging/Consumers/BrokerReceivePipeline.cs:50`, `:125-135`). An outbox or internal-command row
    goes through `AmbientOrigin.RestoreRow`, which then restores only the correlation id: no captured user,
-   roles, permissions or tenant (`AmbientOrigin.cs:299-305`; callers
+   roles, permissions or tenant (`AmbientOrigin.cs:300-306`; callers
    `.../Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:128-139` and
-   `.../Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:532`, `:688`). The scope is
-   then tenantless for an internal command (`InternalCommandProcessor.cs:528`, `:687`) and for an outbox
+   `.../Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:444`, `:600`). The scope is
+   then tenantless for an internal command (`InternalCommandProcessor.cs:440`, `:599`) and for an outbox
    row on a shared target. An outbox row on a per-tenant database target keeps that target's tenant, set
    when the scope is opened (`OutboxProcessor.Dispatch.cs:117-121`,
    `.../Persistence/DataSources/TenantDataSourceTargets.cs:107-110`) and left in place by the restore
-   (`AmbientOrigin.cs:320-324`). Each refusal logs one Error (`OriginSigner.cs:119-123`, `:234-237`).
+   (`AmbientOrigin.cs:321-325`). Each refusal logs one Error (`OriginSigner.cs:119-123`, `:234-237`).
 7. **The grace window ends at a fixed instant.** `EnforceAfterUtc` is compared with the clock on every
    check (`OriginSigner.cs:77-79`), so enforcement starts with no restart and no second deployment
    (`OriginSigningSettings.cs:17-20`); null enforces at once (`:38`). It must be a literal: a value
@@ -78,7 +80,7 @@ Below, `OriginSigning/` is `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/M
 9. **Rotation is by key id.** Every configured key verifies and `CurrentKeyId` names the one that signs
    (`OriginSigningSettings.cs:11-14`, `OriginSigner.cs:58-61`, `:144`). An operator adds the new key,
    moves `CurrentKeyId`, and removes the old key once nothing signed with it can still be pending
-   (`MMCA.Common/UPGRADING.md:113-114`). A token signing key must not be reused here;
+   (`MMCA.Common/UPGRADING.md:435-436`). A token signing key must not be reused here;
    that rule is guidance, not a check (`OriginSigningSettings.cs:14`).
 10. **A bad configuration stops the host; a missing one warns.** Options validation runs at start
     (`OriginSigning/OriginSigningRegistration.cs:27-31`) and refuses a key under 32 characters, a malformed
@@ -87,7 +89,7 @@ Below, `OriginSigning/` is `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/M
     broker or drains internal commands with signing inactive logs one startup Warning
     (`OriginSigning/OriginSigningNoticeService.cs:20-35`; registered at
     `.../MMCA.Common.Infrastructure/DependencyInjection.Messaging.cs:107` and
-    `DependencyInjection.Jobs.cs:185`).
+    `DependencyInjection.Jobs.cs:187`).
 11. **Every check is counted.** `mmca.origin.verifications` on the `MMCA.Common.OriginSigning` meter is
     tagged `hop`, `outcome` (verified, unsigned, malformed, unknown-key, mismatch) and `action` (accepted,
     rejected) (`OriginSigning/OriginSigningMetrics.cs:12`, `:16-25`). The Aspire service defaults export it
@@ -109,12 +111,12 @@ reviewed key-holding types the cryptography rule allows
   broker transport delivers through one pipeline ([ADR-118](118-message-transport-library-policy.md)), so
   a new transport inherits the check.
 - **Retrying cannot help a forged message.** It is refused before the retry loop because no retry can make
-  the origin genuine (`BrokerReceivePipeline.cs:122-124`).
+  the origin genuine (`BrokerReceivePipeline.cs:125-127`).
 - **A refused row keeps its correlation id.** The id carries no authority and still links the trace
   (`OutboxOriginSigningTests.cs:90`).
 - **One deployment is enough.** The keys, `Enforce` and the future cutoff ship together
   (`OriginSigningSettings.cs:17-20`), and the metric shows before the cutoff whether two services hold
-  different keys (`MMCA.Common/UPGRADING.md:108-109`).
+  different keys (`MMCA.Common/UPGRADING.md:430-431`).
 
 ## Trade-offs
 What the signature does not protect:
@@ -122,15 +124,15 @@ What the signature does not protect:
 - **An anonymous origin.** A message or row that carries no identity is not checked, its body included
   (`OriginSigner.cs:104-109`, `BrokerOriginSigningTests.cs:93`). A party with write access can still make a
   handler run anonymously on a payload it chose.
-- **A refused row still runs.** It loses its identity, not its payload (`AmbientOrigin.cs:304`). A handler
+- **A refused row still runs.** It loses its identity, not its payload (`AmbientOrigin.cs:305`). A handler
   that checks neither user nor tenant does its work, and so does one that checks only the tenant when the
   outbox row sits in a per-tenant database, where the target's tenant stays resolved
-  (`OutboxProcessor.Dispatch.cs:117-121`, `AmbientOrigin.cs:320-324`).
+  (`OutboxProcessor.Dispatch.cs:117-121`, `AmbientOrigin.cs:321-325`).
 - **Replay.** The signed input has no timestamp or nonce (`OriginSigner.cs:169-186`), so an exact copy of a
   signed message verifies again. Duplicate suppression belongs to the consumer inbox
   ([ADR-021](021-consumer-inbox-idempotency.md)).
 - **A holder of the key.** The key is symmetric and shared by every service on the broker or database
-  (`MMCA.Common/UPGRADING.md:101-104`), so one compromised service can sign an origin for any of them.
+  (`MMCA.Common/UPGRADING.md:423-426`), so one compromised service can sign an origin for any of them.
 - **Fields outside the envelope.** The trace and redelivery-count headers and a row's schedule and retry
   state are not inputs (`OriginEnvelope.cs:62-71`, `:85-94`).
 - **The grace window.** Until the cutoff a forged origin runs with a Warning, and the pass in step 8 signs
@@ -140,7 +142,7 @@ What the signature does not protect:
 Operational costs:
 
 - **Key sets must match.** A service with a different key fails every origin from the others
-  (`MMCA.ADC/infra/main.bicep:2591-2592`).
+  (`MMCA.ADC/infra/main.bicep:2612-2613`).
 - **Removing a key too early refuses genuine work.** Anything still pending under it reads as
   `unknown-key` (`OriginSigner.cs:144-147`).
 - **Outbox rows have no counterpart to step 8.** The pass reads only internal commands
@@ -151,39 +153,61 @@ Operational costs:
 Each of these is named and refused in source, which gives the reason but no date.
 
 - **A cutoff computed at deploy time.** It reopens the grace window on every deployment
-  (`OriginSigningSettings.cs:38-39`, `MMCA.ADC/infra/main.bicep:2604-2605`).
+  (`OriginSigningSettings.cs:38-39`, `MMCA.ADC/infra/main.bicep:2625-2626`).
 - **A key generated on every deployment.** It rotates the key each time and fails every message still in
-  flight (`MMCA.ADC/infra/main.bicep:2594-2595`, `MMCA.Store/infra/main.bicep:2165-2166`).
+  flight (`MMCA.ADC/infra/main.bicep:2615-2616`, `MMCA.Store/infra/main.bicep:2167-2168`).
 - **A signing call at each row writer.** The domain-event capture, both event buses, the command scheduler
   and any row a host adds all pass through a save, so one interceptor covers them
   (`OriginSigningSaveChangesInterceptor.cs:17-19`).
 
 ## Consequences
 - **MMCA.ADC** gives Identity, Conference, Engagement and Notification one shared key, `Enforce` and the
-  literal cutoff `2026-12-12T18:00:00Z` (`MMCA.ADC/infra/main.bicep:2606-2618`, applied at `:2714`, `:3022`,
-  `:3180`, `:3360`).
+  literal cutoff `2026-12-12T18:00:00Z` (`MMCA.ADC/infra/main.bicep:2627-2639`, applied at `:2735`, `:3046`,
+  `:3205`, `:3384`).
 - **MMCA.Store** does the same for Catalog, Sales and Identity with its own key and the same cutoff
-  (`MMCA.Store/infra/main.bicep:2174-2186`, applied at `:2539`, `:2698`, `:2868`).
+  (`MMCA.Store/infra/main.bicep:2176-2188`, applied at `:2541`, `:2700`, `:2870`).
 - **Both deploy workflows create the key only when it is absent**, and the template only references it
-  (`MMCA.ADC/.github/workflows/deploy.yml:2175-2188`, `MMCA.Store/.github/workflows/deploy.yml:1884-1894`),
+  (`MMCA.ADC/.github/workflows/deploy.yml:2181-2194`, `MMCA.Store/.github/workflows/deploy.yml:1887-1897`),
   as [ADR-061](061-runtime-secret-management.md) records. With per-app identities an operator creates and
-  grants it before the first deploy (`MMCA.ADC/infra/OPERATIONS.md:992-1028`).
-- **Both AppHosts enforce locally** with a generated, persisted key
-  (`MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/BackgroundHopSettings.cs:39-51`,
-  `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/BackgroundHopSettings.cs:38-50`). A fitness test in each
+  grants it before the first deploy (`MMCA.ADC/infra/OPERATIONS.md:994-1030`).
+- **Both AppHosts enforce locally** with a generated, persisted key, through the framework's
+  `AddOriginSigningKey` and `WithOriginSigning`
+  (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/OriginSigningExtensions.cs:48`, `:72`; called at
+  `MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:243-248` and
+  `MMCA.Store/Source/Hosting/MMCA.Store.AppHost/Program.cs:267-271`). A fitness test in each
   repo pins the key on every broker app, the literal cutoff and the AppHost copy of it
-  (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs:28`,
-  `:46`, `:137`; `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs:28`,
+  (`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs:29`,
+  `:47`, `:138`; `MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Governance/Deployment/BackgroundHopDeploymentTests.cs:28`,
   `:46`, `:120`).
 - **MMCA.Helpdesk** ships no deployment. Its AppHost hands the web host a generated key, `Enforce` and
-  the same literal cutoff (`MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs:56-66`). Tests pin
+  the same literal cutoff (`MMCA.Helpdesk/Source/Hosting/MMCA.Helpdesk.AppHost/Program.cs:86-96`). Tests pin
   the generated key, its id and the mode, not the cutoff
-  (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Hosting/AppHostOriginSigningTests.cs:22`,
-  `:46`); the template drops them when scaffolded without Aspire
-  (`MMCA.Helpdesk/.template.config/template.json:438-441`). An app built from it supplies its own key
-  (`MMCA.Helpdesk/README.md:142-153`).
+  (`MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Hosting/AppHostOriginSigningTests.cs:24`,
+  `:48`); the template drops them when scaffolded without Aspire
+  (`MMCA.Helpdesk/.template.config/template.json:537-540`). An app built from it supplies its own key
+  (`MMCA.Helpdesk/README.md:157-168`).
 - **Watch** `mmca.origin.verifications`: after the cutoff a non-zero `unsigned` or `mismatch` rate is the
   signal to look at (`OriginSigning/OriginSigningMetrics.cs:19-20`).
+
+## Revision (2026-12-24)
+The signing decision is unchanged. ADC and Store each kept the same AppHost class that generated the key and
+wrote the signing settings on every service. That code now ships once, in `MMCA.Common.Aspire.Hosting`
+(`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/OriginSigningExtensions.cs`):
+
+1. **`AddOriginSigningKey()`** adds the key as a generated secret parameter, persisted to the AppHost's user
+   secrets (`:48-58`). Its default name is the one both apps already used, so adopting it regenerates no
+   developer key (`:30-34`).
+2. **`WithOriginSigning(key, enforceAfter)`** sets the key under the id `local`, the mode `Enforce` and the
+   cutoff (`:72-86`). The cutoff stays the app's argument, because it has to equal the one its template
+   deploys; each repo's `BackgroundHopDeploymentTests` still compares the two.
+3. **`WithoutAnonymousRateLimit()`** turns off a service's anonymous per-address window (`:93-98`), which the
+   removed classes also did. [ADR-019](019-rate-limiting.md) owns why the services run without it.
+
+An AppHost adds one key and chains `WithOriginSigning` on every service that publishes, consumes or drains.
+The setting names are pinned to the option types they bind to by the framework's own tests
+(`MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Hosting.Tests/Signing/OriginSigningExtensionsTests.cs:48`,
+`:69`). MMCA.Helpdesk still writes the settings by hand. Production is not affected: the templates set their
+own.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the outbox rows whose captured context is verified before dispatch),

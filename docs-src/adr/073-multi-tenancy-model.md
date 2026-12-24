@@ -219,7 +219,7 @@ save.
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Design/DesignTimeDbContextHelper.cs:173`),
 so `dotnet ef` builds with the tenant interceptor for consumers with and without tenancy. The design-time
 pipeline is not the whole runtime one: the helper registers the audit, domain-event, tenant and
-audit-trail interceptors (`:166-180`) but not the origin-signing one, which only stamps rows during a save
+audit-trail interceptors (`:166-182`) but not the origin-signing one, which only stamps rows during a save
 and so does not affect the scaffolded model. The tenant interceptor's absence is survivable rather than
 fatal: `OnConfiguring` resolves it with `GetService` (`ApplicationDbContext.Model.cs:34`) and falls back to the two-interceptor chain (`:40`), so a
 directly-constructed test or design-time context that never registered it still builds.
@@ -229,8 +229,8 @@ directly-constructed test or design-time context that never registered it still 
 `CurrentTenantId => TenantIdAccessor?.Invoke()` (`ApplicationDbContext.cs:128`, `:135`). The scoped
 context factory assigns `() => tenantContext.TenantId` when it creates a context, inside
 `AttachScopeAccessors`
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:147-163`,
-the assignment at `:152`), and the value is read at query-compile time
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/DbContextFactory.cs:123-139`,
+the assignment at `:128`), and the value is read at query-compile time
 rather than captured at construction. Copying at creation would make correctness depend on the middleware
 having run before the first context in the scope existed, a hazard no test catches and a reordered
 pipeline reintroduces silently.
@@ -240,17 +240,17 @@ When `TenancySettings.Tenants[tenant].DataSources[key.Name]` has an entry, the s
 clones the resolver's `PhysicalDataSource`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DataSources/PhysicalDataSource.cs:21`)
 with the override connection string (and the override Cosmos database name, when one is set) and the
-**same `DataSourceKey`** (`ResolveTenantOverride`, `DbContextFactory.cs:171-196`, the clone at `:188-195`), so EF's model cache key is unchanged
+**same `DataSourceKey`** (`ResolveTenantOverride`, `DbContextFactory.cs:147-172`, the clone at `:164-171`), so EF's model cache key is unchanged
 and one model still serves every tenant. Creation goes through a new
 `IPhysicalDbContextFactory.Create(key, physical)` overload (`:38`) beside the original single member
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/IPhysicalDbContextFactory.cs:22`).
 That overload is deliberately **not** a default interface member: it is additive-breaking for any consumer
 with a custom implementation, and hiding that behind a default body would turn a compile error into a
 runtime routing surprise, so it goes in the CHANGELOG as breaking-for-implementors. The tenant is not part
-of the per-scope context cache key (still keyed by `DataSourceKey` alone, `DbContextFactory.cs:103`,
-`:110`); instead two guards run when a cached context is handed back (`:125`, `:129`).
-`GuardRoutedTenantUnchanged` (`:204`) throws if the scope's tenant changes after an overridden context
-exists, and `GuardSharedContextNotRoutable` (`:229`) throws if a context created against the shared
+of the per-scope context cache key (still keyed by `DataSourceKey` alone, `DbContextFactory.cs:78`,
+`:86`); instead two guards run when a cached context is handed back (`:101`, `:105`).
+`GuardRoutedTenantUnchanged` (`:180`) throws if the scope's tenant changes after an overridden context
+exists, and `GuardSharedContextNotRoutable` (`:205`) throws if a context created against the shared
 database before the tenant resolved is requested for a tenant that turns out to override that source.
 Both restate the one-scope-one-tenant invariant where it would otherwise break.
 
@@ -260,7 +260,7 @@ field carries the name,
 `private static readonly string[] SoftDeleteFilterOnly = [DbContexts.ApplicationDbContext.SoftDeleteFilterName]`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFReadRepository.cs:42`), and
 it is passed to `IgnoreQueryFilters` at all **eight** call sites (`:59`, `:88`, `:109`, `:204`, `:396`,
-`:474`, `:488`, `:587`): one field rather than eight inline arrays, so the set of filters a
+`:474`, `:488`, `:581`): one field rather than eight inline arrays, so the set of filters a
 soft-delete-inclusive read drops cannot diverge between two of them. The repository's `ignoreQueryFilters: true` parameter has always meant
 "include soft-deleted rows", and naming the filter keeps that meaning exactly while making it impossible
 for a soft-delete-inclusive read to cross tenants.
@@ -287,13 +287,13 @@ checked
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningSettings.cs:34`,
 `OriginSigner.cs:65`, `:106-109`), and a failed check is logged and the tenant still restored unless
 signing is enforcing (`:119-128`). A row whose origin is refused is dispatched with no tenant
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:299-305`), so on a shared
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:300-306`), so on a shared
 target it reads no tenant-owned rows, while a per-tenant target keeps the tenant its scope was opened
 with; when an origin is refused is owned by
 [ADR-150](150-authenticated-origin-on-background-hops.md). Routing does not depend on a tenant
 column, but the row does carry one: `OutboxMessage.TenantId`
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/OutboxMessage.cs:135`, assigned from the origin at
-`:194`) is a nullable string mapped with a 64-character, non-Unicode limit
+`:195`) is a nullable string mapped with a 64-character, non-Unicode limit
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/ApplicationDbContext.FrameworkTables.cs:93`,
 inside the `OutboxMessage` mapping at `:64`, the length from `TenantIdMaxLength` at
 `ApplicationDbContext.cs:197`),
@@ -348,7 +348,7 @@ per-tenant database override, so the runnable seed exercises both halves of this
 
 ## Trade-offs
 - **Reads are on discipline where writes are on an invariant.** A consumer calling EF's own parameterless
-  `IgnoreQueryFilters()` on a raw `Table` surface drops the tenant filter along with soft-delete. Writes
+  `IgnoreQueryFilters()` on the raw `TableNoTracking` query drops the tenant filter along with soft-delete. Writes
   remain guarded by `TenantSaveChangesInterceptor`. `MMCA.Common/Source` carries **no** parameterless
   `IgnoreQueryFilters()` call site: `EFFeatureFlagOverrideStore.SetAsync` names the soft-delete filter
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/FeatureFlags/EFFeatureFlagOverrideStore.cs:70`),
@@ -375,7 +375,7 @@ per-tenant database override, so the runnable seed exercises both halves of this
   `PhysicalDbContextFactory.Create` (both overloads,
   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/PhysicalDbContextFactory.cs:25`
   and `:28`) has no scope and therefore no tenant: only the scoped `DbContextFactory` assigns `TenantIdAccessor`
-  (`DbContextFactory.cs:152`), so a context obtained straight from the physical factory sees every tenant's rows.
+  (`DbContextFactory.cs:128`), so a context obtained straight from the physical factory sees every tenant's rows.
   (**Superseded by the Revision (2026-11-30)**: with no accessor such a context is neither tenanted nor
   an all-tenants scope, so it now reads no tenant-owned rows.)
 - **Fail-closed means a misconfigured claim takes the whole surface down.** A deployment whose identity

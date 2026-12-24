@@ -58,7 +58,7 @@ companion, and both apps' Web UI hosts wire it.
   called at `MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:27` and
   `MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:30`), and `UseMmcaBlazorWebPipeline`
   (`BlazorWebHostExtensions.cs:185`) maps it through `MapCommonSameOriginApiProxy` (`:228`), called at
-  ADC `Program.cs:120` and `:122` and Store `Program.cs:86`. The cookies are written on two paths: by
+  ADC `Program.cs:121` and `:123` and Store `Program.cs:86`. The cookies are written on two paths: by
   the proxy transformer on a successful response from a token-issuing path, `auth/login`,
   `auth/register`, `auth/oauth/exchange`, `auth/sign-in-link/redeem` and `auth/passkeys/signin` plus
   any a host adds (`SameOriginApiProxySettings.cs:33`, `:54`; matched at
@@ -87,8 +87,8 @@ companion, and both apps' Web UI hosts wire it.
   `IAuthSessionIssuer.SignOutByRefreshTokenAsync`, which revokes only the one live session whose token
   hash matches and treats an empty, unknown, expired or already-revoked token as a no-op, never falling
   back to the user's other sessions
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/IAuthSessionIssuer.cs:125-134`,
-  `.../Auth/Sessions/AuthSessionIssuer.cs:222-244`). This is what makes a Server-circuit sign-out
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Sessions/IAuthSessionIssuer.cs:96-105`,
+  `.../Auth/Sessions/AuthSessionIssuer.cs:169-191`). This is what makes a Server-circuit sign-out
   during a view-as session revoke the staff user's own session: the circuit holds only the view-as
   token, which the UI's `LogoutAsync` spends on the exempt `auth/view-as/end` rather than on
   `auth/revoke/current` (`MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:115-126`),

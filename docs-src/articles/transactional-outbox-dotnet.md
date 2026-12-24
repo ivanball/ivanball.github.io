@@ -56,7 +56,7 @@ automatic. Your aggregate records a domain event, and the framework does the res
 
 ```csharp
 // Inside your aggregate. You only declare that something happened:
-AddDomainEvent(new InventoryAdjusted(Id, oldAvailableQuantity, AvailableQuantity));
+AddDomainEvent(new OrderCancelled(Id, CustomerId, reason));
 // SaveChanges does the rest: with the outbox on, your data row and the OutboxMessage row,
 // one transaction, same database as the aggregate.
 ```
@@ -512,7 +512,7 @@ the SQS 15-minute cap `:203-208`, per-transport mechanism `:214-217`;
 `:94`, Identity `:102`; `MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs:203`,
 Conference `:274`, Engagement `:129`; `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:115`;
 explicit `EnableInbox: true` in the four ADC and three Store service `appsettings.json` files;
-`InventoryAdjusted` raised at `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Inventory/InventoryItem.cs:202`;
+`OrderCancelled` raised at `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/Order.Cancellation.cs:33`;
 Service Bus dead-letter alerts `brokerDeadLetterAlert` on `DeadletteredMessages`
 (`MMCA.ADC/infra/main.bicep:819`, metric `:838`; `MMCA.Store/infra/main.bicep:577`, metric `:596`).
 Carried without a line re-read this run (prose unchanged, confirmed by the 2026-11-25 pass):

@@ -43,6 +43,10 @@ Revised 2026-12-08: anchors refreshed after the `Order` aggregate split into par
 Revised 2026-12-18: anchors refreshed after the `ProductVariant`, products controller, checkout and
 checkout-session edits moved them.
 
+Revised 2026-12-24 (MMCA.Common v1.353.0): `OrderPlacement` applies the quoted charges and refuses a
+total the payment provider cannot charge, once for the customer and the guest checkout; see
+Revision (2026-12-24).
+
 ## Context
 MMCA.Store sells product variants, and a variant's price is one `Money` on the variant row
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Domain/Products/ProductVariant.cs:38`).
@@ -57,11 +61,11 @@ Any pricing model that needs Sales to understand promotions grows that wire surf
 extraction harder to reverse. Second, checkout already freezes a price: `CheckOutHandler` fetches
 unit prices from Catalog through its `CheckOutPreflight` collaborator and `CheckOutDomainService`
 copies them onto order lines
-(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:89-91`,
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:80-82`,
 `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutPreflight.cs:86-92`,
 `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/CheckOutDomainService.cs:56,162-182`).
 The guest checkout and the order quote use the same price fetch
-(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs:51`,
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs:42`,
 `MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/Quote/GetOrderQuoteHandler.cs:46`),
 and a guest order is built through the same pricing step (`CheckOutDomainService.cs:92,96`).
 The cart stores quantities, not money.
@@ -126,8 +130,8 @@ of any reference to `Catalog.Shared`. The three values land on `OrderLine.UnitPr
 and `EnsurePromotionLabelIsValid` (50 characters) (`OrderInvariants.cs:76,98-116,125-129`). Only
 `UnitPrice` is money owed for the merchandise: the line total and the order `Subtotal` follow from it
 alone. The payment total is `Order.Total`, which adds the shipping and tax quoted at checkout to the
-subtotal (`Order.cs:138-147`, `ApplyCharges` at `Order.Checkout.cs:55-90`; quoted at `CheckOutHandler.cs:100-102` and
-applied at `:179`), so the amount charged follows from the frozen unit prices plus that quote.
+subtotal (`Order.cs:138-147`, `ApplyCharges` at `Order.Checkout.cs:55-90`; quoted at `CheckOutHandler.cs:91-93` and
+applied at `OrderPlacement.cs:115`), so the amount charged follows from the frozen unit prices plus that quote.
 
 **What the order saved is derived, not stored.** `OrderLine.Savings` and `Order.TotalSavings` are
 computed on read from the frozen pair and excluded from the EF mapping (`OrderLine.cs:68`,
@@ -155,7 +159,7 @@ the order id and the customer id from it.
 (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Contracts/Protos/product_variants.proto:106,109`) and
 the data-subject export line gains `list_price_amount = 6` and `promotion_label = 7`
 (`MMCA.Store/Source/Services/MMCA.Store.Sales.Contracts/Protos/user_sales_export.proto:123,126`,
-`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Exports/UserSalesExportService.cs:96-97`): new numbers on existing messages, which a peer built against the
+`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Exports/UserSalesExportService.cs:97-98`): new numbers on existing messages, which a peer built against the
 previous generation ignores. The `ProductVariantChanged` integration event keeps carrying the list
 price and nothing else (`Product.cs:560-561,580-581,625-626`), so ADR-010's schema-version rule is not engaged and
 ADR-083's one-lifecycle-event-per-entity taxonomy is unchanged. The two list-price columns land NOT NULL
@@ -166,9 +170,11 @@ plus a guarded backfill from the unit price (`:60-63`), and `PromotionLabel` lan
 **The effective price must stay above zero.** Sales allows a zero line price
 (`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Domain/Orders/OrderInvariants.cs:42-44`) but refuses
 an order whose total the payment provider cannot charge, a zero total included, before anything is
-written (`CheckOutHandler.cs:186`, before `AddAsync` at `:191`; the guest checkout and the
-checkout-session creation run the same check at `GuestCheckOutHandler.cs:107` and
-`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:139`), so a discount that resolves to zero would produce a variant
+written. `OrderPlacement`, which writes the order for both the customer and the guest checkout, runs the
+check before `AddAsync`
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs:122`,
+`AddAsync` at `:126`), and the checkout-session creation runs it again
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:141`), so a discount that resolves to zero would produce a variant
 that can be added to a cart and fails checkout whenever it leaves the order unchargeable. Catalog refuses that pairing at the write instead: `VariantDiscount.ApplyTo` fails with
 `EffectivePriceNotPositive` (`VariantDiscount.cs:70-71`, `ApplyTo` at `:215`, returned at
 `:235,256`), which in practice means a
@@ -179,12 +185,12 @@ is not re-checked when the list price changes (`ProductVariant.cs:139-140`) and 
 The three write endpoints are gated on `catalog:pricing:manage`
 (`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.Shared/Authorization/CatalogPermissions.cs:29`,
 `MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductVariantsController.cs:132-133,149-150`,
-`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductsController.cs:160-161`), a narrower
+`MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.API/Controllers/ProductsController.cs:161-162`), a narrower
 permission than variant management. All three take the product ETag in `If-Match` (ADR-035,
-`ProductVariantsController.cs:133,150`, `ProductsController.cs:161`); the two variant endpoints also carry the variant row version in the
-body for ADR-035's `IRowVersioned` child overload (`ProductVariantSetDiscountRequest.cs:20`,
+`ProductVariantsController.cs:133,150`, `ProductsController.cs:162`); the two variant endpoints also carry the variant row version in the
+body for ADR-035's `IRowVersioned` child overload (`ProductVariantSetDiscountRequest.cs:19`,
 `ProductVariantClearDiscountRequest.cs:18`), while the product-wide request carries none
-(`ProductSetDiscountRequest.cs:15-34`).
+(`ProductSetDiscountRequest.cs:14-33`).
 
 ## Rationale
 A discount that belongs to exactly one variant, is replaced rather than edited, and has no life of
@@ -454,6 +460,16 @@ revisions stay as written.
    comment `:183-185`, before `AddAsync` at `:191`), with `:89-91` (`ResolveAsync`) and `:100-102`
    (`QuoteChargesAsync`) unchanged; and `CreateCheckoutSessionHandler.cs:139` (`EnsureChargeable`),
    with `GuestCheckOutHandler.cs:107` unchanged.
+
+## Revision (2026-12-24)
+The pricing decision, the frozen columns and the wire contracts are unchanged. What moved is who writes
+the order. The customer and the guest checkout each applied the quote, ran the chargeable-total refusal
+and wrote the order in their own copy of the transaction. `OrderPlacement`
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs:36`)
+does it once for both: it applies the quote (`:115`), refuses a total the provider cannot charge
+(`:122`), then adds the order (`:126`). Each checkout still fetches the prices and the quote itself, and
+passes only the function that builds its order (`CheckOutHandler.cs:97-100`,
+`GuestCheckOutHandler.cs:56`). The Decision is corrected in place.
 
 ## Related
 - [ADR-006](006-database-per-service.md), [ADR-008](008-service-extraction-topology.md): each service

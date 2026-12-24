@@ -109,9 +109,10 @@ signals, named by literal string in one public list, `FrameworkMeterNames` (`Ext
 because the Aspire package deliberately has no project reference to the assemblies that define them:
 
 - The CQRS pipeline publishes RED metrics through a single meter `MMCA.Common.Cqrs`
-  (`CqrsMetrics.cs:29`): two duration histograms, `cqrs.command.duration` (`CqrsMetrics.cs:34-37`) and
-  `cqrs.query.duration` (`:40-43`), both in milliseconds, recorded by the logging decorators and tagged by
-  the operation name and an `outcome` tag. Count gives rate, the tag gives errors, the histogram gives
+  (`CqrsMetrics.cs:33`): two duration histograms, `cqrs.command.duration` (`CqrsMetrics.cs:38-41`) and
+  `cqrs.query.duration` (`:44-47`), both in milliseconds, recorded by the logging decorators and tagged by
+  the operation name and an `outcome` tag. A generic entity read that no handler asked for lands in the query
+  histogram too, named `read:{Entity}.{Operation}` (`EntityQueryService.Telemetry.cs:37`). Count gives rate, the tag gives errors, the histogram gives
   duration. RED falls out of a pipeline layer that already exists (the logging decorator), so there is no
   per-handler discipline to keep up. The same meter carries `cqrs.query.cache.hit` and
   `cqrs.query.cache.miss` counters (`:46-55`), recorded by the caching query decorator, so a hit ratio per

@@ -42,15 +42,17 @@ Revised 2026-11-23: an `UnpaidOrderExpiry:MaxHoldMinutes` hold ceiling (default 
 Revised 2026-12-06: the sweep now runs on one replica per interval through the base's opt-in, fail-open `CycleLock`, so the "not replica-leased" trade-off is rewritten; a past-ceiling order whose session is still open is retired through `PaymentSessionRetirement` before it is cancelled (a payment found meanwhile is re-read and marks it paid only when `PaymentProof` accepts it); in-process dispatch now isolates each local event, so a failed handler redelivers only its own event and later events on its ordering key, not the whole save; every current-state anchor is refreshed. See the Revision below.
 Revised 2026-12-08: anchors refreshed after Store split `Order` and Common split `OutboxProcessor` and `ApplicationDbContext` into partial files, plus small ADC `UploadSessionAssetHandler` moves.
 Revised 2026-12-18: the pre-commit session retirement now lives in `OrderCancellation.CancelAsync`, shared by the customer/administrator and guest cancels, and refuses a stale `If-Match` token before calling the provider; the webhook handler re-reads the session from the provider before marking an order paid; current-state anchors are refreshed. See the Revision below.
+Revised 2026-12-24 (MMCA.Common v1.353.0): `OrderPaymentRecorder` records what the provider reports for every path but the admin override, `OrderPlacement` is the one writer that places an order, the shipping label is requested after the commit with an internal command as the retry, and the stock compensation no longer goes through an in-memory restore; see Revision (2026-12-24).
 
 ## Context
-Checkout spans a boundary no transaction covers. `CheckOutHandler` commits the order insert, the cart
-transition and the atomic conditional stock decrements in one local transaction
-(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:149-212`,
-run through `ExecuteInTransactionAsync` at `:105-107`), and the guest checkout does the same for its
-order insert and stock decrements in its own transaction delegate
-(`.../Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs:79-133`, run through
-`ExecuteInTransactionAsync` at `:65-67`),
+Checkout spans a boundary no transaction covers. One writer, `OrderPlacement`, commits the order insert
+and the atomic conditional stock decrements in one local transaction for both checkouts
+(`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Checkout/OrderPlacement.cs:106-151`,
+run through `ExecuteInTransactionAsync` at `:59-61`). `CheckOutHandler` calls it with a delegate that
+re-reads the cart and marks it checked out inside the same transaction
+(`.../ShoppingCarts/UseCases/CheckOut/CheckOutHandler.cs:97-100`, the delegate at `:129-155`), and
+`GuestCheckOutHandler` calls it with one that builds the guest order
+(`.../Orders/UseCases/GuestCheckout/GuestCheckOutHandler.cs:56`, the delegate at `:66-73`),
 but the money moves at Stripe and the confirmation arrives later, as a webhook, from outside the
 database. Two failure shapes follow directly:
 
@@ -74,8 +76,8 @@ saga-timeout backstop for steps that depend on an external system.
 - **Compensation is a domain-event handler, and the one exception has to run before the commit.**
   Both cancel commands run one shared sequence, `OrderCancellation.CancelAsync`
   (`.../Orders/UseCases/Cancel/OrderCancellation.cs:44-69`): `CancelOrderHandler` for the customer and
-  the administrator (`.../Cancel/CancelOrderHandler.cs:48`) and `GuestCancelOrderHandler` for the guest
-  link (`.../Orders/UseCases/GuestOrders/GuestCancelOrderHandler.cs:65`). Each handler only finds the
+  the administrator (`.../Cancel/CancelOrderHandler.cs:49`) and `GuestCancelOrderHandler` for the guest
+  link (`.../Orders/UseCases/GuestOrders/GuestCancelOrderHandler.cs:68`). Each handler only finds the
   order by its own rule, and their shared base `MutateEntityHandlerBase` saves. The sequence first
   refuses a stale `If-Match` token through `OrderConcurrency.EnsureCurrent`
   (`OrderCancellation.cs:56-60`), so a live session is never expired on behalf of a stale view, and ends
@@ -87,8 +89,8 @@ saga-timeout backstop for steps that depend on an external system.
   (`OrderCancellation.cs:109-110`), which reads the session's authoritative status, expires the
   hosted page, and re-reads the status when the expire fails
   (`.../Orders/PaymentSessionRetirement.cs:49-85`; the same helper serves
-  `.../UseCases/Pay/PayOrderHandler.cs:69` and the reconciliation sweep's hold ceiling,
-  `PaymentReconciliationService.cs:417`). When either read finds the session already paid, the
+  `.../UseCases/Pay/PayOrderHandler.cs:70` and the reconciliation sweep's hold ceiling,
+  `PaymentReconciliationService.cs:416`). When either read finds the session already paid, the
   sequence **refuses the cancellation** with
   `OrderCancellationErrorCodes.PaymentAlreadyCompleted` instead of transitioning
   (`OrderCancellation.cs:117-125`, the code at `.../Cancel/OrderCancellationErrorCodes.cs:18`), so
@@ -100,7 +102,7 @@ saga-timeout backstop for steps that depend on an external system.
   compensates after the fact is still its own handler: restoring stock is
   `OrderCancelledSagaHandler`, a step of the order process that derives
   `ProcessDomainEventHandlerBase<OrderCancelled, Order, OrderIdentifierType>`
-  ([ADR-143](143-process-manager-primitive.md); `.../Orders/Saga/OrderCancelledSagaHandler.cs:49-52`),
+  ([ADR-143](143-process-manager-primitive.md); `.../Orders/Saga/OrderCancelledSagaHandler.cs:48-51`),
   and notifying the customer of a failed payment is `OrderPaymentFailedSagaHandler`, which stays a
   plain `IDomainEventHandler<OrderPaymentFailed>` (`.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:23-25`).
   A new compensating action is a new handler unless it has to decide whether the commit may happen
@@ -111,10 +113,10 @@ saga-timeout backstop for steps that depend on an external system.
   base, which opens one async scope per event
   (`MMCA.Common/Source/Core/MMCA.Common.Application/ProcessManagers/ProcessDomainEventHandlerBase.cs:48`),
   `OrderPaymentFailedSagaHandler` itself (`OrderPaymentFailedSagaHandler.cs:32`), and the sweep
-  (`.../Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:277,296,342`). The ones that persist
+  (`.../Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:278,297,343`). The ones that persist
   resolve their own `IUnitOfWork` inside it (`ProcessDomainEventHandlerBase.cs:51`, handed to the step
-  as `context.UnitOfWork` at `OrderCancelledSagaHandler.cs:108`;
-  `PaymentReconciliationService.cs:278,297,343`). `OrderPaymentFailedSagaHandler` is the exception that
+  as `context.UnitOfWork` at `OrderCancelledSagaHandler.cs:107`;
+  `PaymentReconciliationService.cs:279,298,344`). `OrderPaymentFailedSagaHandler` is the exception that
   shows the rule: it resolves the internal-command scheduler, the expiry settings and the clock in its
   scope (`OrderPaymentFailedSagaHandler.cs:33,74,84-85`) and writes no aggregate of its own, because both halves of
   its compensation (the "your payment did not go through" notification and the re-armed payment
@@ -126,16 +128,15 @@ saga-timeout backstop for steps that depend on an external system.
   (`.../Domain/Orders/Order.Cancellation.cs:45-68`, the guards at `:47-54` and `:56-63`). The whole restoration runs as the step base's one `ExecuteInTransactionAsync`
   delegate, which loads the order tracked and hands it to the step
   (`ProcessDomainEventHandlerBase.cs:53`), with the order's lines included
-  (`OrderCancelledSagaHandler.cs:55`). The step checks the marker first
-  (`OrderCancelledSagaHandler.cs:113-117`) and validates the increases through a pure domain service
-  (`.../Domain/Inventory/InventoryRestorationDomainService.cs:24-51`) against a non-tracking snapshot
-  whose in-memory increase is never saved (`OrderCancelledSagaHandler.cs:119-137`). It then saves the
+  (`OrderCancelledSagaHandler.cs:54`). The step checks the marker first
+  (`OrderCancelledSagaHandler.cs:112-116`) and reads the inventory rows without tracking, only to find
+  the variants that have one (`OrderCancelledSagaHandler.cs:118-143`). It then saves the
   marker first, so a concurrent delivery fails on the order row before it touches any stock
-  (`OrderCancelledSagaHandler.cs:159-168`), and moves the stock through
-  `IInventoryAllocationService.IncrementAsync` (`OrderCancelledSagaHandler.cs:170-185`), a relative
+  (`OrderCancelledSagaHandler.cs:150-159`), and moves the stock through
+  `IInventoryAllocationService.IncrementAsync` (`OrderCancelledSagaHandler.cs:161-176`), a relative
   atomic `ExecuteUpdate` (`.../Infrastructure/Inventory/InventoryAllocationService.cs:89,118`). A failed
   `Result` from the delegate rolls the whole unit back, marker included
-  (`MMCA.Common/.../DbContexts/Factory/DbContextFactory.cs:642-649`). Same database, one transaction: the marker
+  (`MMCA.Common/.../DbContexts/Factory/TransactionRunner.cs:98-105`). Same database, one transaction: the marker
   cannot exist without the writes it guards, and the writes cannot land unmarked.
 - **Redelivery is the retry mechanism.** A failing in-process handler leaves its outbox row
   unprocessed: the interceptor dispatches each local event of a save alone
@@ -173,60 +174,61 @@ saga-timeout backstop for steps that depend on an external system.
   `DbUpdateConcurrencyException` and its outbox retry then finds the committed marker and skips.
 - **A periodic sweep drives the transitions a lost webhook would have, and backstops the orders no
   webhook will ever speak for.** `PaymentReconciliationService`
-  (`.../Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:90`) is registered as a
+  (`.../Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:91`) is registered as a
   hosted service by the Sales module's infrastructure (`.../Infrastructure/DependencyInjection.cs:55`)
   and runs two passes per cycle against two cutoffs: the stuck-age cutoff, now minus
   `StuckAgeMinutes`, and a hold-ceiling cutoff, now minus `UnpaidOrderExpiry:MaxHoldMinutes`,
-  passed to both passes (`PaymentReconciliationService.cs:146-161`, the cutoffs at `:150` and `:153`).
+  passed to both passes (`PaymentReconciliationService.cs:147-162`, the cutoffs at `:151` and `:154`).
   The ceiling exists because every failed payment hands the shopper a fresh window, so without it an
   order could hold its stock indefinitely through repeated failures; it is measured from the order's
   creation whatever its window says (`.../Domain/Orders/Order.Checkout.cs:125`, `IsPastPaymentHold`). Both
   passes select the oldest matching orders, ordered, bounded and projected to ids entirely in SQL
-  through one shared helper (`PaymentReconciliationService.cs:272-288`) over the index
+  through one shared helper (`PaymentReconciliationService.cs:273-289`) over the index
   `IX_Order_Status_Modified`, keyed on `Status`, `LastModifiedOn` and `CreatedOn` with the soft-delete
   filter (`.../Persistence/EntityConfiguration/OrderConfiguration.cs:162-164`).
   The reconciliation pass takes orders sitting in `PaymentInitiated` with a Stripe session whose last
   transition is older than the stuck-age cutoff or that were created before the hold cutoff
-  (`PaymentReconciliationService.cs:188-190`), asks Stripe for the session's authoritative status, and
-  applies the matching transition (`PaymentReconciliationService.cs:451-476`): a paid session that
-  `PaymentProof` accepts as payment of this order (amount and currency) to `MarkAsPaid`; an order past
+  (`PaymentReconciliationService.cs:189-191`), asks Stripe for the session's authoritative status, and
+  applies the matching transition (`PaymentReconciliationService.cs:449-487`): an order past
   the hold ceiling whose session is not paid and is either expired or still open on the provider's
-  page to `MarkAsCancelled(OrderCancellationReason.PaymentExpired)` (`:458`, the predicate at
-  `:483-486`); otherwise expired to `MarkAsPaymentFailed`, still open to nothing. A past-ceiling
+  page goes to `MarkAsCancelled(OrderCancellationReason.PaymentExpired)` (`:458`, the predicate at
+  `:494-497`), which is the sweep's own rule. Everything else is `OrderPaymentRecorder`'s
+  (`.../Orders/Payments/OrderPaymentRecorder.cs:24`): a paid session that
+  `PaymentProof` accepts as payment of this order (amount and currency) to `MarkAsPaid`, an expired one
+  to `MarkAsPaymentFailed`, still open to nothing. A past-ceiling
   session still open on the provider's page is first retired through the shared
-  `PaymentSessionRetirement.RetireAsync` (`PaymentReconciliationService.cs:367-379`, the helper call
-  in `RetireOpenSessionAsync` at `:410-440`), so the page stops taking payment before the cancel. When
+  `PaymentSessionRetirement.RetireAsync` (`PaymentReconciliationService.cs:369-381`, the helper call
+  in `RetireOpenSessionAsync` at `:409-439`), so the page stops taking payment before the cancel. When
   the retirement finds the session paid, the status is re-read and `PaymentProof` decides
-  `MarkAsPaid` on the fresh read; a failed re-read leaves the order for the next cycle (`:430-439`). A
+  `MarkAsPaid` on the fresh read; a failed re-read leaves the order for the next cycle (`:429-438`). A
   session the provider could not expire and whose state stays unknown is logged at Warning and the
-  order is cancelled anyway (`:422-424`, the message at `:518`). The ceiling never cancels an
+  order is cancelled anyway (`:421-424`, the message at `:499`). The ceiling never cancels an
   order whose session the provider reports paid, or one taken and still settling. A paid session the
   proof refuses changes nothing and is logged at Warning with what an operator needs to reconcile it
-  by hand, the same refusal the webhook applies (`PaymentReconciliationService.cs:493-513`, the
-  message at `:515`).
+  by hand (`OrderPaymentRecorder.cs:85-95`, the message at `:144`).
   The expiry pass takes unpaid orders with no session to ask about, `PendingPayment` or
   `PaymentFailed` whose payment window (`PaymentWindowStartedOn`, falling back to
   `LastModifiedOn ?? CreatedOn` for rows written before that column) started before the stuck-age
-  cutoff, or that were created before the hold cutoff (`PaymentReconciliationService.cs:242-243`).
+  cutoff, or that were created before the hold cutoff (`PaymentReconciliationService.cs:243-244`).
   Those orders hold stock checkout already committed and nothing else can release it. Checkout starts
-  that window before its save (`.../CheckOut/PlacedOrderFinalizer.cs:81-90`, called at
-  `CheckOutHandler.cs:202` and `GuestCheckOutHandler.cs:120`), and every failed payment restarts it
+  that window before its save (`.../CheckOut/PlacedOrderFinalizer.cs:88-97`, called at
+  `OrderPlacement.cs:136`), and every failed payment restarts it
   (`Order.Payment.cs:113`, the restart at `:120`). The pass calls no provider: it drives the orders
-  to `Cancelled` through `MarkAsCancelled` (`PaymentReconciliationService.cs:316`), the terminal state
+  to `Cancelled` through `MarkAsCancelled` (`PaymentReconciliationService.cs:317`), the terminal state
   `OrderCancelledSagaHandler` already listens on, so the compensation and its marker return the stock
   exactly once. It passes `OrderCancellationReason.PaymentExpired`, which rides the `OrderCancelled`
   event only (`Order.Cancellation.cs:25,33`, `.../Orders/DomainEvents/OrderCancelled.cs:16`)
   and picks the payment-expired wording of the customer's cancellation email
   (`.../LifecycleEmails/SendOrderCancelledEmailInternalCommandHandler.cs:54`); the stock restoration
   does not depend on it. `Cancelled` rather than `PaymentFailed` because `PaymentFailed` is retryable
-  (`PaymentReconciliationService.cs:45-52`), so such an order keeps its stock through its retry
+  (`PaymentReconciliationService.cs:46-53`), so such an order keeps its stock through its retry
   window, but no longer than the hold ceiling: past it the pass expires the order whatever its
   window says, and a retry is refused because `Order.CanOpenPaymentSession` fails
   (`Order.Checkout.cs:135`, called at
-  `.../Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:128`). Expiry runs
+  `.../Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:130`). Expiry runs
   before reconciliation in the cycle, but the order no longer decides correctness: an order the
   reconciliation pass moves into `PaymentFailed` has its window restarted at that instant, so the
-  window cutoff cannot match it in the same cycle (`PaymentReconciliationService.cs:155-160`). The
+  window cutoff cannot match it in the same cycle (`PaymentReconciliationService.cs:156-161`). The
   sweep is configuration-gated (`.../Payments/Reconciliation/PaymentReconciliationSettings.cs:31`,
   defaults of a 10-minute interval, a 30-minute stuck age and a 50-order batch, carried in
   `MMCA.Store/Source/Services/MMCA.Store.Sales.Service/appsettings.json:120-125`). The ceiling defaults
@@ -235,18 +237,23 @@ saga-timeout backstop for steps that depend on an external system.
   `.../MMCA.Store.Sales.API/SalesModule.cs:62-65`); the settings validator checks only that
   `StuckAgeMinutes` equals `UnpaidOrderExpiry:Minutes` (`PaymentReconciliationSettingsValidator.cs:33`),
   so nothing requires the ceiling to exceed the window.
-- **The sweep gets no private path into the aggregate, and loses races on purpose.** It calls the same
-  guarded transitions as the webhook handler
-  (`.../Orders/UseCases/ProcessPaymentWebhook/ProcessPaymentWebhookHandler.cs:168,231`) and the
-  client-initiated check (`.../Orders/UseCases/VerifyPayment/VerifyPaymentHandler.cs:79`). The webhook
+- **The sweep gets no private path into the aggregate, and loses races on purpose.** It records a
+  payment or an ended session through the same `OrderPaymentRecorder`
+  (`PaymentReconciliationService.cs:469-473`) as the webhook handler
+  (`.../Orders/UseCases/ProcessPaymentWebhook/ProcessPaymentWebhookHandler.cs:159-162,189`), the
+  client-initiated check (`.../Orders/UseCases/VerifyPayment/VerifyPaymentHandler.cs:72`) and the
+  checkout that resumes an existing session (`CreateCheckoutSessionHandler.cs:253,272`), so none of
+  them accepts what another refuses. The recorder applies the guarded transitions and saves
+  (`OrderPaymentRecorder.cs:72-99` for a payment, `:109-125` for an ended session). The administrator's
+  manual pay, `PayOrderHandler`, is an override and does not go through it. The webhook
   handler itself pays an order only after re-reading the session from the provider
-  (`ProcessPaymentWebhookHandler.cs:153-166`); a failed read returns a failure so the provider
+  (`ProcessPaymentWebhookHandler.cs:140-157`); a failed read returns a failure so the provider
   redelivers, with the sweep as the backstop. Both passes
   reload each order tracked in its own scope and re-check the status under the fresh load
-  (`PaymentReconciliationService.cs:354` for reconciliation,
-  `PaymentReconciliationService.cs:309` for expiry), and a `DbUpdateConcurrencyException` from a
+  (`PaymentReconciliationService.cs:356` for reconciliation,
+  `PaymentReconciliationService.cs:310` for expiry), and a `DbUpdateConcurrencyException` from a
   webhook or a customer that won the race is logged and skipped, not retried
-  (`PaymentReconciliationService.cs:391`, `PaymentReconciliationService.cs:328`).
+  (`PaymentReconciliationService.cs:390`, `PaymentReconciliationService.cs:329`).
 
 The loop shape is deliberate and shared, and it lives in the framework rather than in the sweep.
 MMCA.Common ships it as an abstract base class, `PeriodicBackgroundService`
@@ -260,15 +267,15 @@ taken at the start of each cycle with a time-to-live of one `Interval`, so anoth
 wakes inside that window skips; a lock store that cannot be reached runs the cycle anyway
 (`CycleTurn` at `:150-209`, the acquire at `:166`, the fail-open catch at `:173-179`, the skip at
 `:181-185`). `PaymentReconciliationService` derives from it
-(`PaymentReconciliationService.cs:97`) and overrides only the four parts that are its own:
-`Interval`, read from configuration (`PaymentReconciliationService.cs:104`); `CycleLock`, the
-injected `IDistributedLock` (`:94`, overridden at `:113`, remarks at `:107-112`), so one replica asks
+(`PaymentReconciliationService.cs:98`) and overrides only the four parts that are its own:
+`Interval`, read from configuration (`PaymentReconciliationService.cs:105`); `CycleLock`, the
+injected `IDistributedLock` (`:95`, overridden at `:114`, remarks at `:108-113`), so one replica asks
 Stripe per interval; `IsEnabled`, which
 checks only the reconciliation toggle and logs its own reason before refusing to run, since a missing
 Stripe secret key is `[Required]` and validated on start so the host never runs without one
-(`PaymentReconciliationService.cs:121-133`); and `ExecuteCycleAsync`, which delegates to the
+(`PaymentReconciliationService.cs:122-134`); and `ExecuteCycleAsync`, which delegates to the
 internally visible `ReconcileOnceAsync` so one cycle is testable without the timer
-(`PaymentReconciliationService.cs:136-137`). It does not override the base's virtual
+(`PaymentReconciliationService.cs:137-138`). It does not override the base's virtual
 `LogCycleFailure` (`PeriodicBackgroundService.cs:73-74`), so a failed cycle logs the base's generic
 Error line. It is the base class's **only** subclass outside
 MMCA.Common. Inside the framework the base also carries Common's own periodic jobs
@@ -336,31 +343,27 @@ is the framework's stated answer to cross-boundary consistency, not because it i
   session stays open, holds its stock no longer than the hold ceiling (240 minutes at the shipped
   default) plus one poll interval. That window is the price of not having a
   distributed transaction.
-- **Compensation is best-effort per line, and names what it could not restore.** `RestoreInventory`
-  skips an order line whose `InventoryItem` row is missing
-  (`InventoryRestorationDomainService.cs:33-38`), but the skip is not silent: the unmatched variant
-  ids are collected and returned to the caller (`InventoryRestorationDomainService.cs:28,37,50`), and
-  the handler logs them at Warning naming each one
-  (`OrderCancelledSagaHandler.cs:146-152`, message at `OrderCancelledSagaHandler.cs:200-201`). The marker
+- **Compensation is best-effort per line, and names what it could not restore.** The step skips an
+  order line whose `InventoryItem` row is missing, but the skip is not silent: it collects the
+  unmatched variant ids and logs them at Warning naming each one
+  (`OrderCancelledSagaHandler.cs:132-143`, message at `OrderCancelledSagaHandler.cs:191-192`). The marker
   still commits anyway, so that quantity is never restored and nothing retries it: withholding the
   marker would re-apply every matched increase on the next redelivery, which is a double restore
-  (`OrderCancelledSagaHandler.cs:154-158`). The miss is narrow because the handler reads inventory with
-  `ignoreQueryFilters: true` (`OrderCancelledSagaHandler.cs:132`), so a soft-deleted row still counts
-  and a missing row means the row never existed. The stock is still lost; what changed is that the
-  loss is recorded rather than invisible.
-- **An invariant rejection abandons the compensation instead of retrying it.** When any matched
-  increase is refused by an inventory invariant, `RestoreInventory` returns a failure carrying every
-  rejected error (`InventoryRestorationDomainService.cs:41-49`), and the handler returns early with
-  nothing saved: the rejected codes go to a Warning, and neither a partial restoration nor the marker
-  reaches the database (`OrderCancelledSagaHandler.cs:138-144`, message at
-  `OrderCancelledSagaHandler.cs:203-204`). A refused `MarkInventoryRestored` ends the same way
-  (`OrderCancelledSagaHandler.cs:159-164`). A failed `IncrementAsync` after the marker save also
-  returns a failed `Result` with a Warning (`OrderCancelledSagaHandler.cs:179-184`), which rolls the
-  marker back with the transaction (`DbContextFactory.cs:642-649`). All three are returns, not throws:
+  (`OrderCancelledSagaHandler.cs:145-149`). The miss is narrow because the handler reads inventory with
+  `ignoreQueryFilters: true` (`OrderCancelledSagaHandler.cs:129`), so a soft-deleted row still counts
+  and a missing row means the row never existed. The stock is still lost, but the loss is recorded
+  rather than invisible.
+- **A refused step abandons the compensation instead of retrying it.** A refused
+  `MarkInventoryRestored` returns early with nothing saved and its codes in a Warning
+  (`OrderCancelledSagaHandler.cs:150-155`, message at `OrderCancelledSagaHandler.cs:197-198`). A failed
+  `IncrementAsync` after the marker save also
+  returns a failed `Result` with a Warning (`OrderCancelledSagaHandler.cs:171-175`, message at
+  `OrderCancelledSagaHandler.cs:194-195`), which rolls the
+  marker back with the transaction (`TransactionRunner.cs:98-105`). Both are returns, not throws:
   after the rollback the step base hands the failure to `OnStepFailed`
   (`ProcessDomainEventHandlerBase.cs:76`), whose default throws so the outbox redelivers
   (`ProcessDomainEventHandlerBase.cs:122-124`), and `OrderCancelledSagaHandler` overrides it to return
-  normally (`OrderCancelledSagaHandler.cs:83-87`), so the event counts as handled and its outbox row
+  normally (`OrderCancelledSagaHandler.cs:82-86`), so the event counts as handled and its outbox row
   is marked processed. Nothing redelivers it, and that order's
   stock stays unrestored until someone acts on the Warning.
 - **Redelivery re-runs every handler of the event, not the failed one.** The dispatcher iterates
@@ -382,15 +385,15 @@ is the framework's stated answer to cross-boundary consistency, not because it i
   or must swallow its failures itself.
 - **The sweep runs on one replica per interval, and that gate fails open.** The outbox processor
   claims rows with a lease before working them (ADR-003); the sweep instead takes the base's cycle
-  lock for one `Interval` (`PaymentReconciliationService.cs:113`,
+  lock for one `Interval` (`PaymentReconciliationService.cs:114`,
   `PeriodicBackgroundService.cs:150-188`), so at the configured `maxReplicas: 2`
-  (`MMCA.Store/infra/main.bicep:2896`, the scale block of `salesApp` at `:2723`) the second replica
+  (`MMCA.Store/infra/main.bicep:2898`, the scale block of `salesApp` at `:2725`) the second replica
   skips the cycle rather than ask Stripe about the same stuck orders. In production the lock is
   Redis-backed: `IDistributedLock` resolves to `RedisDistributedLock` when a Redis connection is
   registered (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Caching.cs:118-126`),
   the service host adds Redis caching
   (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:91`), and
-  `salesApp` receives `ConnectionStrings__redis` (`main.bicep:2819`). Two replicas can still spend a
+  `salesApp` receives `ConnectionStrings__redis` (`main.bicep:2821`). Two replicas can still spend a
   Stripe status call each on the same order when the lock store is unreachable (the cycle runs
   anyway, `PeriodicBackgroundService.cs:173-179`) or when a cycle outlasts one `Interval` and the
   lock lapses under it. Correctness never depended on the lock: it holds through the concurrency
@@ -884,6 +887,43 @@ the webhook handler confirms a payment with the provider before recording it, an
    `:2723`, `ConnectionStrings__redis` `:2819`, `maxReplicas: 2` `:2896`) and ADC's
    `DeleteSessionAssetBlobInternalCommand.cs:30-32`. The citations inside the dated Revisions above
    keep the line numbers of their dates.
+
+## Revision (2026-12-24)
+
+The saga, the marker, the redelivery path and the sweep's two passes are unchanged. Store moved the
+code around them so that each decision has one place. Paths below are under
+`MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/`.
+
+1. **One service records what the payment provider reports.** The webhook, the direct verify, the
+   checkout resume and the sweep each applied the payment rules themselves, so they could drift.
+   `OrderPaymentRecorder` (`Orders/Payments/OrderPaymentRecorder.cs:24`) now holds them:
+   `RecordPaymentAsync` (`:72-99`) pays an order only on a paid session that `PaymentProof` accepts, and
+   `RecordSessionEndedAsync` (`:109-125`) fails the payment. Each caller keeps how it found the order
+   and what it answers. The sweep keeps its hold-ceiling cancel, and the administrator's manual pay
+   stays an override outside the recorder.
+2. **A late "session expired" event for a shipped or delivered order is acknowledged.** The webhook
+   handler used to let such an event reach a transition the order refuses, so the event failed. The
+   recorder logs it at Warning and leaves any order that is already paid, shipped or delivered
+   unchanged (`:118-122`).
+3. **One writer places an order.** `OrderPlacement.PlaceAsync`
+   (`Orders/Checkout/OrderPlacement.cs:51-71`) owns the transaction for the customer and the guest
+   checkout: build the order, apply the quoted charges, decrement the stock, start the payment window,
+   save, and arm the deadline. Each checkout passes only the delegate that builds its order.
+4. **The shipping label is requested after the commit.** The carrier was called inside the checkout
+   transaction, with its locks held. The label is now issued right after the commit
+   (`OrderPlacement.cs:63-68`), and a carrier failure there is logged, not returned to the shopper
+   (`Orders/InternalCommands/ShippingLabels/ShippingLabelIssuer.cs:57-74`). The retry is the
+   `Sales.CreateShippingLabel` internal command
+   (`Orders/InternalCommands/ShippingLabels/CreateShippingLabelInternalCommand.cs:17-19`), scheduled in
+   the checkout transaction to run five minutes later
+   (`ShoppingCarts/UseCases/CheckOut/PlacedOrderFinalizer.cs:107-116`, the delay at `:48`). It does
+   nothing when the order already has a label, has no shipping address, or was cancelled
+   (`ShippingLabelIssuer.cs:29-47`).
+5. **The in-memory stock restore is gone.** The domain service that validated the increases on a
+   snapshot nobody saved, and the `InventoryAdjusted` event nothing consumed, are deleted.
+   `OrderCancelledSagaHandler` finds the variants that have an inventory row and moves the stock only
+   through the atomic `IncrementAsync` (`Orders/Saga/OrderCancelledSagaHandler.cs:118-176`). The marker
+   bullet and two trade-offs are rewritten around it.
 
 ## Related
 ADR-003 (the outbox delivery and retry this leans on for compensation redelivery; this record says

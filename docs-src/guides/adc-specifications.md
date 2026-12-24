@@ -3130,7 +3130,7 @@ Both fields are required. On the web the browser never holds either token: the B
 - An already-rotated token presented after the 10-second grace (reuse detection) -> every live refresh session of the user is revoked (BR-206). Returns HTTP 401. User must sign in again.
 - The same stale token presented after the grace because the client never received the rotation's response (lost-response recovery, BR-206): when the presented session was rotated no more than 120 minutes ago and its successor is still live and was never presented, the successor is rotated in its place and a fresh pair is returned with HTTP 200. Nothing is revoked
 
-**Session management:** `GET /auth/my-sessions` lists the caller's live sessions (one per device, marking the current one); `POST /auth/revoke/{sessionId}` signs one device out; `POST /auth/revoke` signs the caller out everywhere (BR-216). An Organizer lists a user's sessions through `GET /Admin/Users/{userId}/sessions`; locking the account or changing its role revokes them.
+**Session management:** `GET /auth/my-sessions` lists the caller's live sessions (one per device, marking the current one); `POST /auth/revoke/{sessionId}` signs one device out; `POST /auth/revoke` signs the caller out everywhere (BR-216). An Organizer lists a user's sessions through `GET /Admin/Users/{userId}/sessions`; locking the account revokes them.
 
 ---
 

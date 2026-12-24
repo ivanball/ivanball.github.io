@@ -336,7 +336,7 @@ so `IsEmailConfirmed` is recorded and never gates sign-in.
 | List a user's sessions | `GET /admin/users/{userId}/sessions` | `users:manage` | |
 | Lock user | `POST /admin/users/{userId}/lock` | `users:manage` | `User.Deactivate()` (raises `UserDeactivated`) and revokes every live refresh session; `[NonIdempotent]` so a replay re-evaluates state |
 | Unlock user | `POST /admin/users/{userId}/unlock` | `users:manage` | `User.Reactivate()` (raises `UserReactivated`); `[NonIdempotent]` |
-| Change role | `PUT /admin/users/{userId}/roles` | `users:manage` | Exactly one role (400 `User.Role.ExactlyOne` otherwise); `User.ChangeRole()` raises `UserRoleChanged` and revokes live sessions; assigning the role the account already holds is a no-op success with no revocation |
+| Change role | `PUT /admin/users/{userId}/roles` | `users:manage` | Exactly one role (400 `User.Role.ExactlyOne` otherwise); `User.ChangeRole()` raises `UserRoleChanged`; live sessions stay, and the next token refresh carries the new role; assigning the role the account already holds is a no-op success |
 | List roles | `GET /admin/roles` | `roles:manage` | Compiled plus stored grants per role |
 | Permission catalog | `GET /admin/roles/catalog` | `roles:manage` | Every permission an endpoint checks |
 | Get role | `GET /admin/roles/{role}` | `roles:manage` | |
@@ -346,8 +346,11 @@ so `IsEmailConfirmed` is recorded and never gates sign-in.
 The user surface is the framework's `UsersAdminControllerBase` and the role surface is
 `RolesAdminControllerBase` ([ADR-116](../adr/116-identity-completions-opt-in.md),
 [ADR-020](../adr/020-permission-based-authorization.md)). "Locked" maps onto the existing
-`User.IsActive` flag (`UserAdministrationService.cs:72`), so it takes effect through the sign-in and
-refresh gates in 1.2 and 1.3, and the session revocation (`:82`) makes it bite immediately.
+`User.IsActive` flag (`UserAdministrationService.cs:55-59`), so it takes effect through the sign-in and
+refresh gates in 1.2 and 1.3. The framework's `UserAdministrationServiceBase` makes it bite immediately:
+it writes the soft-deleted user marker and revokes the sessions (`UserAdministrationServiceBase.cs:145-147`).
+It also refuses, with 403, a lock, unlock or role change on the caller's own account or beyond the
+permissions the caller holds (`UserAdministrationRules.cs:32-53`).
 
 ---
 
@@ -840,10 +843,13 @@ ShoppingCartsController.CheckOutAsync()
               enough stock matches zero rows and fails the Result, rolling the transaction back
          -> unitOfWork.SaveChangesAsync()              <-- order insert + cart transition
          -> PlacedOrderFinalizer.FinalizeAsync(order)
-              -> IShippingLabelProvider.CreateLabelAsync() + order.AttachShippingLabel()
-                 (only when the order has a shipping address; a label failure is logged, never fatal)
+              -> schedules CreateShippingLabelInternalCommand for 5 minutes from now, the label's retry
+                 (only when the order has a shipping address)
               -> CheckOutDeadlineScheduler.ArmAsync()  -> schedules Sales.ExpireUnpaidOrder
                  for UnpaidOrderExpiry:Minutes (30) from now, in the SAME transaction
+    -> ShippingLabelIssuer.TryIssueAsync(order)              [after commit]
+         -> IShippingLabelProvider.CreateLabelAsync() + order.AttachShippingLabel()
+            (only when the order has a shipping address; a label failure is logged, never fatal)
     -> Return OrderDTO
 ```
 
@@ -868,7 +874,9 @@ ShoppingCartsController.CheckOutAsync()
    the payment session asks for and a payment has to match (`Order.cs:485`)
 7. Transition cart to CheckedOut status
 8. Commit the write phase in one explicit transaction: the order insert, the atomic inventory
-   decrements, the cart transition, the shipping label and the payment-deadline row
+   decrements, the cart transition, the shipping-label retry row and the payment-deadline row
+9. After the commit, request the shipping label; when that fails, the retry row issues it later
+   (`OrderPlacement.cs:63-68`)
 
 **Decision Points:**
 
@@ -878,7 +886,7 @@ ShoppingCartsController.CheckOutAsync()
 - Bag changed between the quote and the order (the subtotals differ) -> `Order.Charges.BagChanged`
   Conflict, so the shopper reviews the bag (`OrderQuoteApplier.cs:25-31`)
 - Total below what the payment provider can charge (including a zero total) -> refused before
-  anything is written (`CheckOutHandler.cs:188`)
+  anything is written (`OrderPlacement.cs:122`)
 - Tax enabled and the tax calculation fails -> the checkout stops rather than charging a guessed tax
 - Insufficient inventory at snapshot time -> Invariant error (fail-fast)
 - Insufficient inventory at commit time -> the conditional UPDATE matches no row, the transaction rolls back
@@ -898,12 +906,12 @@ ShoppingCartsController.CheckOutAsync()
 
 **Domain Events:** `OrderChanged` (`Added`), `ShoppingCartCheckedOut`.
 
-> **No `InventoryAdjusted` on the checkout path.** The decrement runs as `ExecuteUpdateAsync`, which
+> **No stock event on the checkout path.** The decrement runs as `ExecuteUpdateAsync`, which
 > bypasses the save pipeline (and therefore the audit interceptor and domain-event dispatch) by design:
 > that is what makes it a single atomic statement and the real oversell guard. The cancellation
 > restore (3.3) returns stock the same way, through `IInventoryAllocationService.IncrementAsync`.
-> `InventoryAdjusted` is still raised by the admin adjustment endpoints in 3.4, which go through the
-> aggregate.
+> The admin adjustment endpoints in 3.4 go through the aggregate, and a quantity change raises no
+> event there either.
 
 ---
 
@@ -1236,9 +1244,10 @@ never returned to a customer by these endpoints; it is read through its private 
 | Export | `GET /inventoryitems/export` | `sales:inventory:manage` | CSV export, inherited; unscoped by design (`AllowUnscopedExport`) |
 
 All mutation operations validate that the product variant exists through `IProductVariantService`
-(`ExistsAsync` per item, `GetExistingIdsAsync` for the bulk set) and publish `InventoryAdjusted` when
-the quantity actually changes. `IncreaseInventory` and `DecreaseInventory` both route through
-`SetInventory`, which is the single place the event is raised (`InventoryItem.cs:140`, `:153`, `:172`).
+(`ExistsAsync` per item, `GetExistingIdsAsync` for the bulk set). `IncreaseInventory` and
+`DecreaseInventory` both route through `SetInventory` (`InventoryItem.cs:167`, `:179`, `:192`). A
+quantity change raises no domain event: `InventoryItemChanged` marks only that a record was created,
+deleted or restored (`InventoryItemChanged.cs:6-10`).
 
 The whole controller is `[HasPermission(SalesPermissions.InventoryManage)]`; there is no anonymous
 inventory read.
@@ -1278,7 +1287,8 @@ GuestOrdersController.PlaceOrderAsync()
               (guest name, contact email and token validated; only the token's SHA-256 hash is kept)
          -> OrderQuoteApplier.Apply() + IPaymentService.EnsureChargeable()
          -> AddAsync, atomic inventory decrements, SaveChangesAsync
-         -> PlacedOrderFinalizer.FinalizeAsync()  (shipping label + payment deadline, as in 3.2)
+         -> PlacedOrderFinalizer.FinalizeAsync()  (label retry + payment deadline, as in 3.2)
+    -> ShippingLabelIssuer.TryIssueAsync(order)            [after commit, as in 3.2]
     -> GuestOrderPlacedNotifier.NotifyAsync(order, token)   [after commit, best effort]
          -> "Order Received" email with the private link
             <storefront origin>/orders/guest/{id}#t=<token>

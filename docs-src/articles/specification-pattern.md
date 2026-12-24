@@ -185,20 +185,20 @@ string.
 ### 3. The pipeline and EntityQueryService (the orchestrator)
 
 `IEntityQueryPipeline` (implemented by `EntityQueryPipeline`) executes against an `IQueryable<TEntity>`
-and an immutable `EntityQueryParameters<TEntity>` bundle carrying the dynamic filters, sort, fields,
+and an immutable `EntityQueryParameters<TEntity>` bundle carrying the dynamic filters, sort,
 paging, include flags, and a default ordering. The specification does not travel in that bundle: it
 scopes the base query before the pipeline sees it, through the repository's `QueryFor`, which applies
 the specification's criteria, soft-delete scope, includes, and tracking, and the specification's own
 ordering becomes the default for a request that names no sort. The pipeline then applies the user
 filters as translated SQL `WHERE` clauses on top of that scoped query, sorts, counts before paging,
-applies `Skip`/`Take`, projects the requested columns, and materializes. An unpaginated query is capped at
+applies `Skip`/`Take`, and materializes. An unpaginated query is capped at
 `MaxUnboundedResultLimit` (1000) so a caller who forgets paging can never trigger an unbounded
 full-table load.
 
 `EntityQueryService<TEntity, TEntityDTO, TIdentifierType>` is the public face that controllers inject.
 Its `GetAllAsync` is a three-step orchestration, and the source labels the steps: **validate** all
 parameters up front via `Result.Combine` (a bad `fields` is a 400 before any DB hit), **execute** the
-query pipeline (includes, filters, sort, pagination, field selection) over the base query the
+query pipeline (includes, filters, sort, pagination) over the base query the
 specification scopes, and **shape** the
 output to the requested fields before wrapping the result in `PaginationMetadata`. Add a new entity and
 it inherits filtering, sorting, paging, sparse
@@ -238,8 +238,7 @@ reactivate a soft-deleted row instead of inserting a duplicate. The
 premise of this whole article, that query intent belongs in an object, is what the read contract
 itself assumes.
 `IReadRepository` composes exactly those two, and it alone
-exposes the raw queryables: `Table`, `TableNoTracking`, `TableNoTrackingSingleQuery`, and
-`TableNoTrackingSplitQuery`, plus `QueryFor(specification)`, which returns the unordered, unpaged
+exposes a raw queryable: `TableNoTracking`, plus `QueryFor(specification)`, which returns the unordered, unpaged
 queryable a specification scopes so the generic list read can compose its own sort and paging on
 top. A handler that declares the narrow dependency cannot reach an `IQueryable`
 at all, because the member is not on the interface it asked for.
@@ -250,7 +249,7 @@ answered across a gRPC boundary, and the module quietly loses the monolith-to-mi
 promise. `GetByIdAsync`, `GetProjectedAsync`, and `CountAsync` each map onto a request/response message;
 a composed `IQueryable` does not. So the rule is not left to code review:
 `ApplicationLayer_DoesNotUseRawQueryableSurfaces` is a fitness function that reads the `.cs` files of
-each mapped module's Application project, flags `.Table` / `.TableNoTracking*` member access, and fails
+each mapped module's Application project, flags `.TableNoTracking` member access, and fails
 the build on a hit. It is deliberately a textual line scan rather than IL analysis (the testing package
 carries no Roslyn dependency, and this rule does not use the IL reader the package's call-graph rules
 use), and its limits are documented on the rule itself. Existing violations go into an `AllowedFiles`
@@ -276,8 +275,8 @@ glossing:
   override versus when to bypass is judgment.
 - **The queryable ban is a textual scan, and it is opt-in.** It skips only whole-line `//` comments, so
   a match inside a string literal or a trailing comment is a false positive, and it cannot see through
-  variable indirection or an alias that re-exposes a queryable. It matches only the four `Table`
-  members, so a `.QueryFor(` call in Application code passes unflagged. All four repositories subclass the rule,
+  variable indirection or an alias that re-exposes a queryable. It matches only
+  `.TableNoTracking`, so a `.QueryFor(` call in Application code passes unflagged. All four repositories subclass the rule,
   but a new repository is scanned only once it subclasses the base too. The allowlisted files are real
   coupling, not paperwork: each one would need rework if its module moved behind a transport boundary.
 
