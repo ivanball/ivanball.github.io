@@ -44,6 +44,8 @@ is marked superseded, and anchors are refreshed (see Revision below).
 Revised 2026-12-24 (MMCA.Common v1.353.0): the rules on who may lock or re-role an account run in the
 user-administration service instead of the controller, and the `mfa` claim reaches the token through an
 `AccessTokenContext`; see Revision (2026-12-24).
+Revised 2026-12-24 (MMCA.Common v1.354.0): the challenge also covers an outside sign-in, which asks for the code
+instead of refusing the account; see Revision (2026-12-24): outside sign-ins.
 Layers stored permission grants over
 [ADR-020](020-permission-based-authorization.md)'s compiled registry and extends the shared sign-in
 workflow of [ADR-050](050-jwt-refresh-token-rotation.md) with optional collaborators.
@@ -116,16 +118,22 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
    (`.../Auth/AuthenticationServiceBase.cs:77-78`), the optional trailing-parameter shape
    `ChangePasswordHandlerBase` uses for its `TimeProvider? timeProvider = null`
    (`.../Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:61`). While that argument is null,
-   `ChallengeSecondFactorAsync` (`.../Auth/AuthenticationServiceBase.SignInGates.cs:50`) takes the
-   authenticator from `AuthenticationValidators.TwoFactor` (`:54`). MMCA.Common registers no `AuthenticationValidators`:
+   `ChallengeSecondFactorAsync` (`.../Auth/AuthenticationServiceBase.SignInGates.cs:49`) takes the
+   authenticator from `AuthenticationValidators.TwoFactor` (`:53`). MMCA.Common registers no `AuthenticationValidators`:
    the consumer does, and when it registers the type for constructor discovery (MMCA.Store does,
    `MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:40`)
    the container fills `TwoFactor` only when an `ITwoFactorAuthenticator` is registered
    (`.../Auth/AuthenticationValidators.cs:33`, `:43-48`, `:56-63`, `:91`; constructor doc
    `AuthenticationServiceBase.cs:59-65`). A host that builds the bundle itself leaves `TwoFactor`
    null unless it passes the authenticator. With neither it answers `NotEnrolled`
-   outright (`AuthenticationServiceBase.SignInGates.cs:55`), so an unadopted consumer pays not even a query, and every existing subclass
+   outright (`AuthenticationServiceBase.SignInGates.cs:54`), so an unadopted consumer pays not even a query, and every existing subclass
    keeps compiling because it simply passes fewer arguments.
+
+   The challenge covers both ways in that can carry a code. A password sign-in runs it in `LoginAsync`, an outside
+   sign-in ([ADR-036](036-external-oauth-login.md)) in `IssueTokensAsync`
+   (`.../Auth/AuthenticationServiceBase.Sessions.cs:187-209`), and both check the same lockout first and count a
+   wrong code against the account (`AuthenticationServiceBase.SignInGates.cs:70-85`, `:114-137`). An app's
+   `ExternalLoginAsync` passes the code it receives to `IssueTokensAsync` and never answers the factor itself.
 
 3. **The step-up assertion is a claim, and presence is the whole test.** A verified challenge stamps
    the `amr`-style `mfa` claim (`MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:64`)
@@ -133,7 +141,7 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
    [ADR-139](139-passkeys-webauthn-opt-in-sign-in.md)), the way `sid` gets there: the base passes the
    method to the app's `CreateAccessToken` hook in an `AccessTokenContext`
    (`.../Auth/Sessions/AccessTokenContext.cs:20`), and `MintAccessToken`
-   (`.../Auth/AuthenticationServiceBase.Sessions.cs:252`), which the hook returns, adds `sid`
+   (`.../Auth/AuthenticationServiceBase.Sessions.cs:255`), which the hook returns, adds `sid`
    (`AccessTokenContext.cs:34`), `mfa` (`:38`) and the `auth_time` claim of ADR-139 (`:43-46`) to the
    app's own claims ([ADR-097](097-multi-device-refresh-sessions.md)). `IRequiresMfa`
    (`.../UseCases/Markers/IRequiresMfa.cs:28`) is checked by the decorators through the shared
@@ -446,11 +454,11 @@ the two-factor page, adopted by one consumer so far, routes only behind its own 
       `OnUserProvisionedAsync` (`:154`) and `OnEmailOwnershipProvedAsync` (`:172`) are the app's
       post-save hooks.
     - **A link never bypasses a second factor.** `IAuthenticationService.SignInVerifiedEmailOwnerAsync`
-      (`.../Auth/IAuthenticationService.cs:190`) is a default member that rejects (`:195-196`), so existing
+      (`.../Auth/IAuthenticationService.cs:205`) is a default member that rejects (`:209-210`), so existing
       implementations keep compiling. `AuthenticationServiceBase` implements it
-      (`.../Auth/AuthenticationServiceBase.AlternateSignIn.cs:42`): it refuses a service account
-      (`:50`), runs the app's sign-in gate (`:56`) and refuses any account whose challenge answers
-      anything but `NotEnrolled` (`:62-66`), because owning the
+      (`.../Auth/AuthenticationServiceBase.AlternateSignIn.cs:48`): it refuses a service account
+      (`:56`), runs the app's sign-in gate (`:62`) and refuses any account whose challenge answers
+      anything but `NotEnrolled` (`:68-72`), because owning the
       mailbox does not prove the second factor.
 
     The same release (1.273.0, `MMCA.Common/CHANGELOG.md:1623`) also changed the shared credential pages. A
@@ -964,6 +972,14 @@ role. Five statements are corrected or completed (items 1 to 5), one member is a
 
 A service derived from the base takes `UserAdministrationRules` in its constructor and passes it on, as
 ADC's and Store's do. A hand-written `IUserAdministrationService` must call the rules itself.
+
+## Revision (2026-12-24): outside sign-ins (MMCA.Common v1.354.0)
+Turning a second factor on used to lock an account out of its Google, Apple, GitHub or OpenID Connect sign-in:
+`IssueTokensAsync` ran the challenge without a code and nothing could supply one. The completion now keeps the
+identity on the server and asks for the code, for 5 minutes and up to 5 wrong codes
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/WaitingExternalSignIns.cs:32`, `:38`). Item 2
+states the rule. An emailed sign-in link still refuses such an account (item 14). An app that registers no authenticator sees no
+change beyond the three new arguments.
 
 ## Related
 [ADR-020](020-permission-based-authorization.md) (the compiled role-to-permission registry stored

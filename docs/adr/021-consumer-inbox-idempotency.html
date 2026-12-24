@@ -327,6 +327,8 @@
           also a dedup horizon past which the receive pipeline dead-letters an event unrun; origin
           verification (ADR-150) runs before the inbox; the one-queue-per-host naming replaces the removed
           <code>MessageBus:EndpointPrefix</code>; and anchors are refreshed. See the Revision (2026-12-18) at the end.</p>
+          <p>Revised 2026-12-24 (MMCA.Common v1.354.0): when a handler&#39;s scope writes to several databases, the one that holds
+          the inbox row is saved and committed last; see Revision (2026-12-24).</p>
           <h2 id="context">Context</h2>
           <p>ADR-003 makes integration-event delivery <strong>at-least-once</strong>: the outbox guarantees a published event
           is not lost, and the MassTransit broker redelivers on consumer failure. At-least-once means a
@@ -409,13 +411,16 @@
           handlers did not take that path under that Revision: they derive from
           <code>ScopedIntegrationEventHandlerBase</code> and open their own scope per delivery
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:13-15</code>,
-          scope created at <code>:76</code>), so their saves never carried the consumer&#39;s staged row, and the window
+          scope created at <code>:91</code>), so their saves never carried the consumer&#39;s staged row, and the window
           stayed open for them (Revision (2026-10-06)). <strong>Narrowed again by the Revision (2026-11-30)</strong>: the
-          base now stages its own row through <code>IInboxRecorder</code> in the scope it opens (<code>:81-84</code>, before
-          <code>HandleScopedAsync</code> at <code>:86</code>), so its first save on that scope commits the row with its writes, and
-          it revokes the row when the handler then fails (<code>:101</code>). The window stays open for a handler that
-          writes nothing on its scope or writes to a different source, and handlers must still be
-          idempotent.)</p>
+          base now stages its own row through <code>IInboxRecorder</code> in the scope it opens (<code>:96-99</code>, before
+          <code>HandleScopedAsync</code> at <code>:101</code>), so its first save on that scope commits the row with its writes, and
+          it revokes the row when the handler then fails (<code>:116</code>). <strong>Narrowed
+          again by the Revision (2026-12-24)</strong>: a scope that also writes to other databases saves and commits the
+          one holding the row last
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/ScopedContextSet.cs:55-61</code>),
+          so a crash before it leads to a redelivery, never to a skipped write. The window stays open for a
+          handler that writes nothing on its scope, and handlers must still be idempotent.)</p>
           <p>In production <code>EnableInbox: true</code> is set explicitly on all four ADC service hosts
           (<code>MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/appsettings.json:55</code>,
           <code>MMCA.ADC.Conference.Service/appsettings.json:68</code>, <code>MMCA.ADC.Engagement.Service/appsettings.json:91</code>,
@@ -497,9 +502,10 @@
           the same physical source. Under that Revision it stayed open otherwise, including for every
           framework handler built on <code>ScopedIntegrationEventHandlerBase</code>, which saves on a scope of its own;
           see the Revision (2026-10-06). <strong>Narrowed by the Revision (2026-11-30)</strong>: that base now stages its
-          own row in its scope (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:81-84</code>),
+          own row in its scope (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:96-99</code>),
           so the window is closed for a subclass that saves on that scope and stays open for a handler that
-          writes nothing on it or writes to a different source.)</li>
+          writes nothing on it. A handler that also writes to another database can see its event twice, never
+          lose the write, apart from the two cases of the Revision (2026-12-24).)</li>
           <li><strong>Opt-in per service.</strong> A broker-consuming service that forgets <code>EnableInbox</code> gets no dedup (and no
           <code>InboxMessages</code> table), the same audit-the-inventory caveat as ADR-005 / ADR-017 / ADR-020.
           Enabling it also requires the migration that creates the table. (<strong>Superseded</strong>: the Revision
@@ -1134,6 +1140,28 @@
           <code>.../Persistence/DbContexts/ApplicationDbContext.Model.cs:173</code> (its definition at
           <code>ApplicationDbContext.FrameworkTables.cs:138</code> holds).</li>
           </ol>
+          <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
+          <p>MMCA.Common v1.354.0. The key, the store and the one-save path are unchanged. What changes is a handler whose scope
+          writes to more than one database.</p>
+          <ol>
+          <li><strong>The inbox&#39;s database is written last.</strong> The databases of a scope are saved, and committed, one after the
+          other. The row could be durable before the handler&#39;s other databases were, so a crash in between marked the
+          message as handled and lost the rest. A context that holds an inbox row now goes last in both orders
+          (<code>ScopedContextSet.cs:55-61</code>; the save loop at <code>UnitOfWorkSaver.cs:46-53</code>, the commit at
+          <code>TransactionRunner.cs:196-199</code>, all in
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/</code>). A crash before it leaves
+          the message unmarked, and the redelivery runs the handler again over what the crash left behind.</li>
+          <li><strong>Two writes stay outside the promise</strong>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:47-58</code>).<ul>
+          <li><em>A second save.</em> The first save of the scope marks the message. A handler that saves more than once does it
+          inside <code>IUnitOfWork.ExecuteInTransactionAsync</code>. A save after <code>RequestExplicitKeyInsert</code> counts as several.</li>
+          <li><em>A database reached through a domain event</em> that an aggregate in the inbox&#39;s own database raised. The event is
+          handled only once that database, row included, is written. With the outbox on, its outbox row brings it back
+          after the lease, as long as the event&#39;s handler saves its own work. With the outbox off nothing does.</li>
+          </ul>
+          </li>
+          <li><strong>Commit order.</strong> <a href="107-transaction-execution-contract.html">ADR-107</a> records the same rule for the unit of work.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1166,6 +1194,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             </ul>
           </nav>
         </aside>

@@ -324,7 +324,9 @@
           base, the three consumer order tests, Common&#39;s two conformance order tests and the timeout core
           refreshed after MMCA.Common v1.324.0 and later releases. See the Revision (2026-12-08) at the end.
           Revised 2026-12-18: anchors refreshed after the ADC Conference, Store Catalog, Store Sales and Helpdesk
-          hosts moved their pipeline registration lines.</p>
+          hosts moved their pipeline registration lines.
+          Revised 2026-12-24 (MMCA.Common v1.354.0): <code>RegistrationGraphSnapshot</code> refuses a composition in which a singleton
+          holds a scoped service. See the Revision (2026-12-24) at the end.</p>
           <h2 id="context">Context</h2>
           <p>Commands and queries share cross-cutting concerns: validation, transactions, cache invalidation,
           logging / timing, and feature gating. Putting that logic inside each handler scatters it, makes the
@@ -1169,6 +1171,14 @@
           (<code>AddMmcaApplicationPipeline</code>) still match, as do ADC Identity <code>:286</code>, Engagement <code>:225</code> and
           Notification <code>:117</code>, and Store Identity <code>:124</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
+          <p>MMCA.Common v1.354.0. The pipeline and its order are unchanged. <code>RegistrationGraphSnapshot.Capture</code>, with which a host
+          pins its composed registrations (Revision (2026-11-30, v1.324.0)), now throws when a singleton&#39;s constructor ends up
+          with a scoped service, directly or through another registration, and names each one
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Registrations/RegistrationGraphSnapshot.cs:42-45</code>). An
+          integration event handler is a singleton, for example: it takes <code>IServiceScopeFactory</code> and opens a scope per call.
+          <code>ScopedCaptureCheck.Find</code> (<code>ScopedCaptureCheck.cs:27</code>) runs the same check without a snapshot. A registration written
+          as a factory or an instance is not looked into (<code>:11-16</code>).</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1207,6 +1217,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             </ul>
           </nav>
         </aside>

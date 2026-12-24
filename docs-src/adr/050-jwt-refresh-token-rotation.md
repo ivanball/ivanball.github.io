@@ -88,6 +88,9 @@ base's 401. That difference is gone: see Revision (2026-10-06) at the end.
 The Common anchors for the class, the lifetime guard, the sliding expiry, the atomic rotation and
 the reuse revocation are refreshed in the body.
 
+Revised 2026-12-24 (MMCA.Common v1.354.0): `IssueTokensAsync` takes a second-factor code and runs the challenge
+under the sign-in lockout; see Revision (2026-12-24).
+
 ## Context
 Identity issues two credentials on every successful sign-in: a short-lived, stateless JWT access
 token that every service validates by signature and expiry (ADR-004), and a long-lived refresh token
@@ -133,11 +136,12 @@ with a token mismatch triggering revocation.
   refresh token was therefore invalid the moment a new one was issued. Today no shared entry point
   serves both paths: login (`AuthenticationServiceBase.Login.cs:147`) and registration
   (`AuthenticationServiceBase.Registration.cs:116`) call the private `IssueTokensCoreAsync`
-  (`AuthenticationServiceBase.Sessions.cs:219`, which delegates to `sessionIssuer.IssueAsync` at
-  `:234`), as do the sign-in link (`AuthenticationServiceBase.AlternateSignIn.cs:69`) and passkey
-  (`AuthenticationServiceBase.AlternateSignIn.cs:108`) paths. The protected `IssueTokensAsync`
-  (`AuthenticationServiceBase.Sessions.cs:184`) runs the second-factor challenge (`:191-203`) before
-  calling that core (`:205`) and has no caller inside the base. `RefreshTokenAsync`
+  (`AuthenticationServiceBase.Sessions.cs:222`, which delegates to `sessionIssuer.IssueAsync` at
+  `:237`), as do the sign-in link (`AuthenticationServiceBase.AlternateSignIn.cs:75`) and passkey
+  (`AuthenticationServiceBase.AlternateSignIn.cs:114`) paths. The protected `IssueTokensAsync`
+  (`AuthenticationServiceBase.Sessions.cs:187`) takes the second-factor code the caller
+  brought, if any, and runs the challenge (`:202-204`) before calling that core (`:208`); it has no caller inside
+  the base. `RefreshTokenAsync`
   (`AuthenticationServiceBase.Sessions.cs:20`) calls neither, delegating instead to
   `sessionIssuer.RotateAsync` (`AuthenticationServiceBase.Sessions.cs:79`). That method
   (`Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:100`) runs
@@ -227,14 +231,14 @@ with a token mismatch triggering revocation.
   external OAuth path (ADR-036) issues the same refresh credential when it exchanges an
   external identity for the local token pair, by routing into the protected `IssueTokensAsync`
   (`AuthenticationService.cs:402`), which runs the base's second-factor challenge before issuing
-  (`AuthenticationServiceBase.Sessions.cs:191-203`). That challenge answers not-enrolled in ADC because no
+  (`AuthenticationServiceBase.Sessions.cs:202-204`). That challenge answers not-enrolled in ADC because no
   authenticator reaches it: ADC's constructor passes `twoFactor: null` (`AuthenticationService.cs:69`),
   the virtual `ChallengeSecondFactorAsync` then falls back to `validators.TwoFactor`
-  (`AuthenticationServiceBase.SignInGates.cs:50-56`, fallback at `:54-56`), which is set only when a host calls
+  (`AuthenticationServiceBase.SignInGates.cs:49-55`, fallback at `:53-55`), which is set only when a host calls
   `AddTwoFactorAuthentication`
   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49`), and ADC
   neither calls it nor overrides the challenge. The core then issues for any account that is not a
-  service account (it refuses one, `AuthenticationServiceBase.Sessions.cs:226-230`).
+  service account (it refuses one, `AuthenticationServiceBase.Sessions.cs:229-233`).
 
 ## Rationale
 - **Short access token plus refresh keeps the hot path stateless.** Every service validates the access
@@ -591,6 +595,15 @@ rotation grace window, the issuance entry points and the refresh path's delegati
    bullet is declared at
    `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49` (was `:48`);
    ADC still does not call it. The 2026-12-08 and earlier revisions keep the anchors they recorded.
+
+## Revision (2026-12-24)
+MMCA.Common v1.354.0. The rotation is unchanged. The issuance an app-level sign-in ends in,
+`IssueTokensAsync`, takes `twoFactorCode`, `ipAddress` and `userAgent` as required arguments. Without a code, an
+account with an enrolled factor is refused with `Authentication.TwoFactorRequired` and no session is opened. With
+one, a locked account is refused before the code is looked at, a wrong code counts like a wrong password, and the
+new session's token carries the `mfa` claim for the factor that verified
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.SignInGates.cs:94-137`). The flow
+that brings the code is [ADR-036](036-external-oauth-login.md)'s.
 
 ## Related
 ADR-004 (the stateless RS256/JWKS access token this refresh flow reissues, and the algorithm pinning

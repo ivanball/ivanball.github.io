@@ -44,6 +44,8 @@ export and the write handlers; the System.Linq.Dynamic.Core pin is 1.8.1.
 Revised 2026-12-24 (MMCA.Common v1.353.0): the generic reads take one request object, `fields=` trims the
 response and neither narrows the query nor loads anything, and a read that no handler runs is named and
 timed; see Revision (2026-12-24).
+Revised 2026-12-24 (MMCA.Common v1.354.0): a sort, filter or lookup on a member the database does not store answers
+400; see Revision (2026-12-24): stored members.
 ## Context
 Every module exposes many entities, and most of them need the same read and write
 surface: list, page, look up for a dropdown, fetch by id, create, delete. Hand
@@ -111,7 +113,7 @@ contract, supplied by two controller bases over a shared query pipeline.
 
 3. **Sparse fieldsets via `fields`.** A comma-separated `fields` query parameter
    (`EntityControllerBase.cs:111`, `:165`, `:384`) trims the response after mapping
-   (`Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:344-346` for lists,
+   (`Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:343-345` for lists,
    `:425-427` by id, through `QueryFieldService.ShapeCollectionData` and `ShapeData`,
    `Source/Core/MMCA.Common.Application/Services/Query/QueryFieldService.cs:100`, `:79`). It does not
    change the SQL and it loads nothing: a related record or a child list named in `fields` is filled
@@ -120,7 +122,7 @@ contract, supplied by two controller bases over a shared query pipeline.
    does not carry, a sort alias included, answers 400. The property getters of a field set are cached,
    capped at `MaxCacheEntries` 512 (`QueryFieldService.cs:36`); once the cache is full, a new field set
    is filtered per request (`:622-623`, rechecked under the lock at `:630-631`). When the query service
-   has an `IEntityDTOProjector` (`EntityQueryService.cs:85`) and `CanProject` holds (`:527-530`: no
+   has an `IEntityDTOProjector` (`EntityQueryService.cs:84`) and `CanProject` holds (`:527-530`: no
    unsupported includes, and no specification that asks for tracking), the list read runs
    `EntityQueryPipeline.ExecuteProjectedAsync`
    (`Source/Core/MMCA.Common.Application/Services/Query/EntityQueryPipeline.cs:62`), which selects
@@ -203,28 +205,29 @@ contract, supplied by two controller bases over a shared query pipeline.
   not unbounded in the engine: each property is filtered only by a registered
   `IFilterStrategy` whose `SupportedOperators` are validated before the database is
   touched (`QueryFilterService.ValidateFilters`, `QueryFilterService.cs:182`,
-  invoked at `Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:273`),
+  invoked through `Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:272`), and a
+  sort, filter or lookup name must be a member the database stores (`EntityQueryService.Keyset.cs:126-181`),
   and `MaxUnboundedResultLimit` (`EntityQueryPipeline.cs:25`) plus the `MaxPageSize`
   clamp (`EntityControllerBase.cs:171`) bound the result size.
 - **Composes with manual DTO mapping (ADR-001).** Entities are projected to DTOs by
-  an injected `IEntityDTOMapper` (`EntityQueryService.cs:36`, property at `:91`) via
-  `DTOMapper.MapToDTOs` (`EntityQueryService.cs:334`); a `DTOToEntityPropertyMap`
-  (`EntityQueryService.cs:109`) translates DTO field names to entity property paths
+  an injected `IEntityDTOMapper` (`EntityQueryService.cs:35`, property at `:90`) via
+  `DTOMapper.MapToDTOs` (`EntityQueryService.cs:333`); a `DTOToEntityPropertyMap`
+  (`EntityQueryService.cs:108`) translates DTO field names to entity property paths
   for filter and sort, so the wire contract speaks DTO names while the engine speaks
   entity names.
 - **Composes with populators (ADR-002).** The unsupported-include path delegates to
-  `INavigationPopulator` (`EntityQueryService.cs:37`), the same cross-source batch
+  `INavigationPopulator` (`EntityQueryService.cs:36`), the same cross-source batch
   loader that bridges relationships EF cannot JOIN.
 
 ## Trade-offs
 - **The wire contract tracks the entity model.** The filterable and sortable surface is the entity's
   property set, as far as the DTO exposes it. A model change is an API change
-  unless mediated by the DTO and `DTOToEntityPropertyMap` (`EntityQueryService.cs:109`),
+  unless mediated by the DTO and `DTOToEntityPropertyMap` (`EntityQueryService.cs:108`),
   which is the boundary that decouples the two when needed.
 - **Dynamic filtering is an injection and over-fetch surface.** Arbitrary
   client-supplied property/operator/value triples are an attack surface; it is
-  bounded by validating properties and operators up front
-  (`QueryFilterService.ValidateFilters`, `QueryFilterService.cs:182`), routing each
+  bounded by validating properties, that they are stored, and operators up front
+  (`QueryFilterService.ValidateFilters`, `QueryFilterService.cs:182`; `EntityQueryService.Keyset.cs:155-181`), routing each
   type through its registered `IFilterStrategy` rather than free-form expression
   evaluation, and capping rows with `MaxUnboundedResultLimit`
   (`EntityQueryPipeline.cs:25`). `fields` never reaches the entity: a name is accepted only when the
@@ -698,3 +701,18 @@ controllers call the query service, what `fields=` does, and what a read reports
 4. **Two statements an earlier release had overtaken are corrected.** Since v1.349.0 the cursor read takes
    the filter dictionary ([ADR-145](145-opt-in-cursor-paging.md)) and an enumeration column is filterable
    by member name without registration.
+
+## Revision (2026-12-24): stored members (MMCA.Common v1.354.0)
+A name that passed the response contract but that the entity only computes reached the database provider, which
+cannot translate it, so the read answered 500. The list, paged, export, lookup and cursor reads now refuse it with
+400: `Error.InvalidEntityField` for a sort column or a lookup's name property, `Filter.Property.NotFound` for a
+filter, the answers an unknown name gets.
+
+1. **The EF model decides, not the CLR property**
+   (`Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFReadRepository.Columns.cs:16`). A property
+   without a setter can be stored and a settable one can be ignored. A collection and a whole owned value object have
+   no column of their own. A reference to another entity counts as stored.
+2. **A mapped name is trusted for a sort or a filter.** A name in `DTOToEntityPropertyMap` is the service's own
+   statement of what it reads, so it is not checked. A lookup's name property always is.
+3. **A repository without a model answers as before.** `IReadRepository.HasNoColumn` has a default that refuses
+   nothing (`Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:299`).

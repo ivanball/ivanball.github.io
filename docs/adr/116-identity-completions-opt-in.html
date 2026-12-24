@@ -302,6 +302,8 @@
           Revised 2026-12-24 (MMCA.Common v1.353.0): the rules on who may lock or re-role an account run in the
           user-administration service instead of the controller, and the <code>mfa</code> claim reaches the token through an
           <code>AccessTokenContext</code>; see Revision (2026-12-24).
+          Revised 2026-12-24 (MMCA.Common v1.354.0): the challenge also covers an outside sign-in, which asks for the code
+          instead of refusing the account; see Revision (2026-12-24): outside sign-ins.
           Layers stored permission grants over
           <a href="020-permission-based-authorization.html">ADR-020</a>&#39;s compiled registry and extends the shared sign-in
           workflow of <a href="050-jwt-refresh-token-rotation.html">ADR-050</a> with optional collaborators.</p>
@@ -367,16 +369,21 @@
           (<code>.../Auth/AuthenticationServiceBase.cs:77-78</code>), the optional trailing-parameter shape
           <code>ChangePasswordHandlerBase</code> uses for its <code>TimeProvider? timeProvider = null</code>
           (<code>.../Users/UseCases/ChangePassword/ChangePasswordHandlerBase.cs:61</code>). While that argument is null,
-          <code>ChallengeSecondFactorAsync</code> (<code>.../Auth/AuthenticationServiceBase.SignInGates.cs:50</code>) takes the
-          authenticator from <code>AuthenticationValidators.TwoFactor</code> (<code>:54</code>). MMCA.Common registers no <code>AuthenticationValidators</code>:
+          <code>ChallengeSecondFactorAsync</code> (<code>.../Auth/AuthenticationServiceBase.SignInGates.cs:49</code>) takes the
+          authenticator from <code>AuthenticationValidators.TwoFactor</code> (<code>:53</code>). MMCA.Common registers no <code>AuthenticationValidators</code>:
           the consumer does, and when it registers the type for constructor discovery (MMCA.Store does,
           <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/DependencyInjection.cs:40</code>)
           the container fills <code>TwoFactor</code> only when an <code>ITwoFactorAuthenticator</code> is registered
           (<code>.../Auth/AuthenticationValidators.cs:33</code>, <code>:43-48</code>, <code>:56-63</code>, <code>:91</code>; constructor doc
           <code>AuthenticationServiceBase.cs:59-65</code>). A host that builds the bundle itself leaves <code>TwoFactor</code>
           null unless it passes the authenticator. With neither it answers <code>NotEnrolled</code>
-          outright (<code>AuthenticationServiceBase.SignInGates.cs:55</code>), so an unadopted consumer pays not even a query, and every existing subclass
+          outright (<code>AuthenticationServiceBase.SignInGates.cs:54</code>), so an unadopted consumer pays not even a query, and every existing subclass
           keeps compiling because it simply passes fewer arguments.</p>
+          <p>The challenge covers both ways in that can carry a code. A password sign-in runs it in <code>LoginAsync</code>, an outside
+          sign-in (<a href="036-external-oauth-login.html">ADR-036</a>) in <code>IssueTokensAsync</code>
+          (<code>.../Auth/AuthenticationServiceBase.Sessions.cs:187-209</code>), and both check the same lockout first and count a
+          wrong code against the account (<code>AuthenticationServiceBase.SignInGates.cs:70-85</code>, <code>:114-137</code>). An app&#39;s
+          <code>ExternalLoginAsync</code> passes the code it receives to <code>IssueTokensAsync</code> and never answers the factor itself.</p>
           </li>
           <li><p><strong>The step-up assertion is a claim, and presence is the whole test.</strong> A verified challenge stamps
           the <code>amr</code>-style <code>mfa</code> claim (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/AuthClaimTypes.cs:64</code>)
@@ -384,7 +391,7 @@
           <a href="139-passkeys-webauthn-opt-in-sign-in.html">ADR-139</a>), the way <code>sid</code> gets there: the base passes the
           method to the app&#39;s <code>CreateAccessToken</code> hook in an <code>AccessTokenContext</code>
           (<code>.../Auth/Sessions/AccessTokenContext.cs:20</code>), and <code>MintAccessToken</code>
-          (<code>.../Auth/AuthenticationServiceBase.Sessions.cs:252</code>), which the hook returns, adds <code>sid</code>
+          (<code>.../Auth/AuthenticationServiceBase.Sessions.cs:255</code>), which the hook returns, adds <code>sid</code>
           (<code>AccessTokenContext.cs:34</code>), <code>mfa</code> (<code>:38</code>) and the <code>auth_time</code> claim of ADR-139 (<code>:43-46</code>) to the
           app&#39;s own claims (<a href="097-multi-device-refresh-sessions.html">ADR-097</a>). <code>IRequiresMfa</code>
           (<code>.../UseCases/Markers/IRequiresMfa.cs:28</code>) is checked by the decorators through the shared
@@ -697,11 +704,11 @@
           <code>OnUserProvisionedAsync</code> (<code>:154</code>) and <code>OnEmailOwnershipProvedAsync</code> (<code>:172</code>) are the app&#39;s
           post-save hooks.</li>
           <li><strong>A link never bypasses a second factor.</strong> <code>IAuthenticationService.SignInVerifiedEmailOwnerAsync</code>
-          (<code>.../Auth/IAuthenticationService.cs:190</code>) is a default member that rejects (<code>:195-196</code>), so existing
+          (<code>.../Auth/IAuthenticationService.cs:205</code>) is a default member that rejects (<code>:209-210</code>), so existing
           implementations keep compiling. <code>AuthenticationServiceBase</code> implements it
-          (<code>.../Auth/AuthenticationServiceBase.AlternateSignIn.cs:42</code>): it refuses a service account
-          (<code>:50</code>), runs the app&#39;s sign-in gate (<code>:56</code>) and refuses any account whose challenge answers
-          anything but <code>NotEnrolled</code> (<code>:62-66</code>), because owning the
+          (<code>.../Auth/AuthenticationServiceBase.AlternateSignIn.cs:48</code>): it refuses a service account
+          (<code>:56</code>), runs the app&#39;s sign-in gate (<code>:62</code>) and refuses any account whose challenge answers
+          anything but <code>NotEnrolled</code> (<code>:68-72</code>), because owning the
           mailbox does not prove the second factor.</li>
           </ul>
           <p>The same release (1.273.0, <code>MMCA.Common/CHANGELOG.md:1623</code>) also changed the shared credential pages. A
@@ -1219,6 +1226,13 @@
           </ol>
           <p>A service derived from the base takes <code>UserAdministrationRules</code> in its constructor and passes it on, as
           ADC&#39;s and Store&#39;s do. A hand-written <code>IUserAdministrationService</code> must call the rules itself.</p>
+          <h2 id="revision-2026-12-24-outside-sign-ins-mmcacommon-v13540">Revision (2026-12-24): outside sign-ins (MMCA.Common v1.354.0)</h2>
+          <p>Turning a second factor on used to lock an account out of its Google, Apple, GitHub or OpenID Connect sign-in:
+          <code>IssueTokensAsync</code> ran the challenge without a code and nothing could supply one. The completion now keeps the
+          identity on the server and asks for the code, for 5 minutes and up to 5 wrong codes
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/WaitingExternalSignIns.cs:32</code>, <code>:38</code>). Item 2
+          states the rule. An emailed sign-in link still refuses such an account (item 14). An app that registers no authenticator sees no
+          change beyond the three new arguments.</p>
           <h2 id="related">Related</h2>
           <p><a href="020-permission-based-authorization.html">ADR-020</a> (the compiled role-to-permission registry stored
           grants layer over),
@@ -1263,6 +1277,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2026-12-24-outside-sign-ins-mmcacommon-v13540">Revision (2026-12-24): outside sign-ins (MMCA.Common v1.354.0)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

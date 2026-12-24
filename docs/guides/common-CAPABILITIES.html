@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>MMCA.Common Capability Catalog · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="As of: 2026-12-22 (framework v1.349.0). Every entry was checked against the feature releases through v1.349.0.">
+  <meta name="description" content="As of: 2026-12-22 (framework v1.349.0). Every entry was checked against the feature releases through v1.349.0; the default limits and the entries on…">
   <link rel="canonical" href="https://ivanball.github.io/docs/guides/common-CAPABILITIES.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="MMCA.Common Capability Catalog">
-  <meta property="og:description" content="As of: 2026-12-22 (framework v1.349.0). Every entry was checked against the feature releases through v1.349.0.">
+  <meta property="og:description" content="As of: 2026-12-22 (framework v1.349.0). Every entry was checked against the feature releases through v1.349.0; the default limits and the entries on…">
   <meta property="og:url" content="https://ivanball.github.io/docs/guides/common-CAPABILITIES.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="MMCA.Common Capability Catalog">
-  <meta name="twitter:description" content="As of: 2026-12-22 (framework v1.349.0). Every entry was checked against the feature releases through v1.349.0.">
+  <meta name="twitter:description" content="As of: 2026-12-22 (framework v1.349.0). Every entry was checked against the feature releases through v1.349.0; the default limits and the entries on…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Guides & Specifications","item":"https://ivanball.github.io/docs/guides/index.html"},{"@type":"ListItem","position":4,"name":"Common · MMCA.Common Capability Catalog","item":"https://ivanball.github.io/docs/guides/common-CAPABILITIES.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -128,7 +128,7 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="mmcacommon-capability-catalog">MMCA.Common Capability Catalog</h1>
-          <p><em>As of: 2026-12-22 (framework v1.349.0). Every entry was checked against the feature releases through v1.349.0.</em></p>
+          <p><em>As of: 2026-12-22 (framework v1.349.0). Every entry was checked against the feature releases through v1.349.0; the default limits and the entries on external sign-in, eventing, the query contract, the notification controllers and the controller rule were checked again on 2026-12-24 against v1.354.0.</em></p>
           <p>Everything an adopting team gets from the MMCA.Common framework: a .NET 10 package set for building a modular monolith on DDD, Clean Architecture, and CQRS, with a tested path to extract modules into microservices later. Every item below is grounded in a real shipped type, guide, CI job, or consumer call site (MMCA.ADC, MMCA.Store, MMCA.Helpdesk), verified against framework source at v1.349.0.</p>
           <div class="table-wrap"><table>
           <thead>
@@ -477,7 +477,7 @@
           <li><strong>Database per module from day one.</strong> Even inside the monolith each module owns its database with its own outbox and inbox tables, and relationships that cross a database boundary degrade automatically (FK constraint and navigation removed, scalar column and index kept), so extraction costs no data migration rework.</li>
           <li><strong>YARP gateway as a package.</strong> <code>AddMmcaGateway()</code> composes four things from configuration: cluster request profiles layered per property (defaults, then per-cluster overrides), health-check defaults (passive on by default, active probing configured and one flag away), trace headers that strip any client-supplied value before stamping the gateway&#39;s own, and named per-route rate-limiter policies. <code>UseCommonForwardedHeaders()</code> ships alongside. The package&#39;s only runtime dependency is YARP; the host still loads its route table and maps the proxy.</li>
           <li><strong>gRPC cross-service calls with Result over the wire.</strong> <code>AddTypedGrpcClient</code> gives service discovery over h2c, JWT forwarding, the standard resilience pipeline, and a pinned <code>SocketsHttpHandler</code> so HTTP/2 negotiation and connection rollover survive the global client defaults. <code>AddGrpcServiceDefaults()</code> adds the <code>Result</code> interceptor, turns detailed errors off, and enables reflection. <code>ResultGrpcExtensions</code> maps all ten error types in both directions, so a caller branches on <code>Result</code> instead of catching <code>RpcException</code>; <code>ex.ToResult(cancellationToken)</code> takes the call&#39;s token and rethrows the caller&#39;s own cancellation rather than turning it into a failure (<code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/ResultGrpcExtensions.cs:212</code>). Every typed client gives a unary call with no deadline the default <code>HttpResilienceDefaults.GrpcCallDeadline</code> (5 seconds), and its circuit breaker also counts the gRPC statuses that say the peer is unwell (Unavailable, Internal, Unknown, DeadlineExceeded) and an expired deadline, never a business-rule status (<code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:87</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.Grpc/Resilience/GrpcCircuitBreakerPredicate.cs:55</code>). Any <code>*.Contracts</code> project auto-compiles its protos. The hand-written adapter over the generated client is the consuming module&#39;s Anti-Corruption Layer, the one place the peer&#39;s wire model is translated into the module&#39;s own contract (<a href="../adr/007-grpc-extraction.html">ADR-007</a>), and lifting a module out follows the Strangler Fig route: stand the service host up beside the monolith, move traffic through the typed client, retire the in-process path last (<a href="../adr/008-service-extraction-topology.html">ADR-008</a>).</li>
-          <li><strong>Transport-agnostic eventing.</strong> The same <code>IEventBus</code> publish call works in-process (monolith) or over RabbitMQ / Azure Service Bus (extracted), selected purely by <code>MessageBus:Provider</code>; the outbox turns itself on when a broker appears (<a href="../adr/100-outbox-opt-in-resolved-from-messaging-mode.html">ADR-100</a>).</li>
+          <li><strong>Transport-agnostic eventing.</strong> The same <code>IEventBus</code> publish call works in-process (monolith) or over RabbitMQ / Azure Service Bus (extracted), selected purely by <code>MessageBus:Provider</code>; the outbox turns itself on when a broker appears (<a href="../adr/100-outbox-opt-in-resolved-from-messaging-mode.html">ADR-100</a>). What happens to a handler that fails depends on it. In-process with the outbox off, which is the default there, the failure is logged at Error and the event is not tried again; the save or the publish that raised it still succeeds, and the later events still run. Set <code>MessageBus:EnableOutbox=true</code>, or choose a broker, and the event is stored and tried again (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/InProcessDispatch.cs:90-109</code>, <code>:147</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:179</code>, <code>:187</code>).</li>
           <li><strong>Broker parity locally.</strong> The AppHost can provision the official Azure Service Bus emulator, so a development stack exercises the production transport rather than a stand-in.</li>
           <li><strong>Cross-service trust without shared secrets.</strong> <code>WithJwksDiscovery(identity, gateway)</code> routes JWT metadata discovery through the gateway (extracted services listen HTTP/2-only on cleartext), <code>GetRequiredJwtAuthority()</code> fails at startup if the authority was never injected, and OIDC discovery lets each service derive the issuer instead of pinning it.</li>
           <li><strong>Extraction readiness is enforced.</strong> <code>MicroserviceExtractionTestsBase</code> fails the build if a broker client (RabbitMQ.Client, Azure.Messaging.ServiceBus, Amazon SQS or SNS, MassTransit) or a Grpc or Protobuf type reaches Domain, Application, or Shared (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Rules/Layering/ArchitectureRules.Transport.cs:16-22</code>); <code>ServiceContractPurityTestsBase</code> keeps a <code>[ServiceContract]</code> free of the producer&#39;s internals; <code>ContractImplementationTestsBase</code> keeps implementations non-public; <code>ProtoContractTestsBase</code> diffs the live proto against a committed snapshot and fails on a removed, renumbered, retyped or renamed rpc, field or enum value against the published contract (the <code>.proto</code> files at the merge base, read through git) unless <code>AcceptedBreakingChanges</code> names it with a reason; <code>ServiceCallCycleTestsBase</code> fails on a cycle among the typed gRPC clients the service hosts register unless <code>AllowedCycles</code> lists it with a reason (<a href="../adr/015-architecture-fitness-functions.html">ADR-015</a>).</li>
@@ -517,17 +517,17 @@
           <h2 id="messaging-and-eventing">Messaging and eventing</h2>
           <p>Reliable events with two deliberately distinct paths: in-process domain events and durable integration events.</p>
           <ul>
-          <li><strong>Transactional outbox.</strong> The save interceptor writes every captured domain event to <code>OutboxMessages</code> in the same transaction as the data; local events dispatch in-process after commit and their rows are stamped processed, while integration event rows stay pending for <code>OutboxProcessor</code>. The processor drains on signal or a smart wait, batches, retries with jittered exponential backoff capped at the claim lease, dead-letters loudly, claims rows under a lease so replicas scale out safely, delivers in order per key for events implementing <code>IHasOrderingKey</code>, and captures W3C trace context so a consumer&#39;s work correlates back to the request that caused it (<a href="../adr/003-outbox-dual-dispatch.html">ADR-003</a>).</li>
+          <li><strong>Transactional outbox.</strong> The save interceptor writes every captured domain event to <code>OutboxMessages</code> in the same transaction as the data; local events dispatch in-process after commit and their rows are stamped processed, while integration event rows stay pending for <code>OutboxProcessor</code>. The processor drains on signal or a smart wait, batches, retries with jittered exponential backoff capped at the claim lease, dead-letters loudly, claims rows under a lease so replicas scale out safely, delivers in order per key for events implementing <code>IHasOrderingKey</code>, and captures W3C trace context so a consumer&#39;s work correlates back to the request that caused it (<a href="../adr/003-outbox-dual-dispatch.html">ADR-003</a>). All of this needs the outbox on. An in-process host leaves it off unless <code>MessageBus:EnableOutbox=true</code>, and then no row is written: a handler that throws is logged at Error and its event is lost, with no second try (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/InProcessDispatch.cs:76-109</code>). The retry numbers are under <em>Default limits</em>.</li>
           <li><strong>An operator surface, not a SQL script.</strong> <code>IOutboxAdministration</code> lists and replays dead letters and counts pending rows across every source the host owns; replay resets the retry count and lease but keeps the last error and original timestamp. <code>RepublishProcessedAsync(fromUtc, toUtc, ct)</code> returns already-processed integration-event rows of a window of at most seven days to the pending pool (domain-event rows are never reset), so a consumer that lost events can be fed again; it is refused without the consumer inbox (<code>Outbox.RepublishRequiresInbox</code>) and for a window older than the inbox horizon (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IOutboxAdministration.cs:91</code>).</li>
           <li><strong>Durable deferred commands.</strong> <code>IInternalCommandScheduler.ScheduleAsync(command, runAt)</code> writes its row on the caller&#39;s own context, so scheduling inside an <code>ITransactional</code> command is atomic with the aggregate change; <code>InternalCommandProcessor</code> claims due rows under a lease and runs each in a fresh scope through the full decorator pipeline, restoring the scheduling user, tenant, and correlation id (<a href="../adr/114-internal-commands-durable-job-queue.html">ADR-114</a>).</li>
           <li><strong>Owner-routed publish and schedule.</strong> In a host with a database per module, <code>IEventBus.PublishForAsync&lt;TOwner&gt;</code> and <code>IInternalCommandScheduler.ScheduleForAsync&lt;TOwner&gt;</code> write the outbox or deferred-command row to the database that owns <code>TOwner</code>, inside the caller&#39;s transaction; the owner-less calls still write to <code>Outbox:DataSource</code> and <code>InternalCommands:DataSource</code>. An owner no entity type configuration registers never falls back to the configured source: the buses throw <code>InvalidOperationException</code>, the scheduler returns a failure with the code <code>InternalCommands.UnknownOwner</code>. The opt-in <code>OwnerRoutedMessagingTestsBase</code> (MMCA.Common.Testing.Architecture) reports module code that calls the owner-less members, with <code>ReviewedOwnerlessCallers</code> for a message that belongs with no entity (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Interfaces/Events/IEventBus.cs:46</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/InternalCommands/IInternalCommandScheduler.cs:94</code>, <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Messaging/OwnerRoutedMessagingTestsBase.cs:17</code>; <a href="../adr/006-database-per-service.html">ADR-006</a>).</li>
           <li><strong>Failure isolation.</strong> A circuit breaker guards the broker publish call only, so a broker outage stops publishing without stopping retry-state persistence. Five instruments (<code>outbox.processed.count</code>, <code>dead_letter.count</code>, <code>dispatch.lag</code>, <code>pending.depth</code>, <code>oldest_pending.age</code>) plus broker fault and breaker counters report health.</li>
           <li><strong>Retention as a privacy control.</strong> Processed rows purge after <code>Outbox:RetentionDays</code> (payloads can carry personal data); dead-lettered rows keep a separate, wider window so they stay long enough to diagnose and replay. Eleven outbox knobs in all.</li>
-          <li><strong>Consumer-side inbox.</strong> <code>EfInboxStore</code> dedups broker redeliveries inside the handler&#39;s own transaction, giving effectively-once handling on top of at-least-once delivery.</li>
-          <li><strong>Broker choice by config.</strong> Framework-owned transports written over the vendor SDKs, behind <code>IMessageBus</code> and chosen by <code>MessageBus:Provider</code>: InProcess, RabbitMQ, and PostgreSQL are built in, while Azure Service Bus (<code>AddAzureServiceBusTransport()</code>, MMCA.Common.Azure) and Amazon SQS (<code>AddAmazonSqsTransport()</code>, MMCA.Common.Aws) come from adapter packages, and a provider with no registered transport fails, naming the package and the call. No messaging library sits underneath (<a href="../adr/118-message-transport-library-policy.html">ADR-118</a>). Every delivery runs through one shared receive pipeline with two retry tiers: in-process exponential retry (5 attempts, 1s to 30s) then second-level redelivery on the host&#39;s queue (<code>MessageBus:RedeliveryIntervalsSeconds</code>, default 60s, 600s, 3600s), on every transport (RabbitMQ through per-interval delay queues with no plugin, PostgreSQL through the row&#39;s visibility time, Service Bus and SQS through native scheduling, each interval shortened to SQS&#39;s 15-minute delay cap). A host declares what it consumes through <code>IBrokerConsumerBuilder</code> and receives on one queue of its own, so two services consuming one event each get a copy; <code>BrokerNaming</code> derives every topic and queue name in lower kebab case, so publishers and consumers in different hosts agree. Every topic carries the <code>Application:Namespace</code> prefix, which a broker host must set (the same value on every service of one application; <code>AddBrokerMessaging</code> refuses a broker transport without it), <code>MessageBus:QueueName</code> pins the host&#39;s queue name (default: the application name without <code>-service</code>), and <code>MessageBus:ProvisionTopology</code> (default true) lets the transport create topics, the queue and the bindings, or, set false, assume they were provisioned out of band (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/IBrokerConsumerBuilder.cs:16</code>, <code>Messaging/Broker/BrokerNaming.cs:13</code>, <code>Configuration/ApplicationNamespace.cs:38</code>, <code>Messaging/MessageBusSettings.cs:72</code>, <code>:85</code>). A broker paired with <code>EnableOutbox=false</code> fails at startup; a host running with the outbox or inbox off logs one startup notice.</li>
+          <li><strong>Consumer-side inbox.</strong> <code>EfInboxStore</code> dedups broker redeliveries inside the handler&#39;s own transaction, giving effectively-once handling on top of at-least-once delivery. When a handler writes to several databases, the one that holds its inbox row is saved and committed last (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/ScopedContextSet.cs:55-61</code>), so a crash in between leads to a second run, not to a lost write. A handler that saves more than once does it inside <code>IUnitOfWork.ExecuteInTransactionAsync</code>, and handlers stay idempotent; <a href="../adr/021-consumer-inbox-idempotency.html">ADR-021</a> names the two writes this does not cover.</li>
+          <li><strong>Broker choice by config.</strong> Framework-owned transports written over the vendor SDKs, behind <code>IMessageBus</code> and chosen by <code>MessageBus:Provider</code>: InProcess, RabbitMQ, and PostgreSQL are built in, while Azure Service Bus (<code>AddAzureServiceBusTransport()</code>, MMCA.Common.Azure) and Amazon SQS (<code>AddAmazonSqsTransport()</code>, MMCA.Common.Aws) come from adapter packages, and a provider with no registered transport fails, naming the package and the call. No messaging library sits underneath (<a href="../adr/118-message-transport-library-policy.html">ADR-118</a>). Every delivery runs through one shared receive pipeline with two retry tiers: in-process exponential retry (5 retries, 1s to 30s) then second-level redelivery on the host&#39;s queue (<code>MessageBus:RedeliveryIntervalsSeconds</code>, default 60s, 600s, 3600s), on every transport (RabbitMQ through per-interval delay queues with no plugin, PostgreSQL through the row&#39;s visibility time, Service Bus and SQS through native scheduling, each interval shortened to SQS&#39;s 15-minute delay cap). A host declares what it consumes through <code>IBrokerConsumerBuilder</code> and receives on one queue of its own, so two services consuming one event each get a copy; <code>BrokerNaming</code> derives every topic and queue name in lower kebab case, so publishers and consumers in different hosts agree. Every topic carries the <code>Application:Namespace</code> prefix, which a broker host must set (the same value on every service of one application; <code>AddBrokerMessaging</code> refuses a broker transport without it), <code>MessageBus:QueueName</code> pins the host&#39;s queue name (default: the application name without <code>-service</code>), and <code>MessageBus:ProvisionTopology</code> (default true) lets the transport create topics, the queue and the bindings, or, set false, assume they were provisioned out of band (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/Broker/IBrokerConsumerBuilder.cs:16</code>, <code>Messaging/Broker/BrokerNaming.cs:13</code>, <code>Configuration/ApplicationNamespace.cs:38</code>, <code>Messaging/MessageBusSettings.cs:72</code>, <code>:85</code>). A broker paired with <code>EnableOutbox=false</code> fails at startup; a host running with the outbox or inbox off logs one startup notice.</li>
           <li><strong>Schema-versioned events with upcasting.</strong> <code>BaseIntegrationEvent</code> carries a <code>SchemaVersion</code>; <code>IEventUpcaster</code> registrations migrate old payloads on consumption. <code>EventUpcasterRegistry</code> rejects duplicate sources, self-maps, and cycles at construction and restamps message identity after each hop so inbox dedup keeps working; a startup validator and a contract fitness test freeze the wire shape.</li>
           <li><strong>Two event paths, one aggregate API.</strong> <code>AddDomainEvent</code> on the aggregate feeds both in-process dispatch (post-commit, compiled-delegate dispatcher) and outbox-backed integration events. Three consumer verbs: <code>RegisterIntegrationEventConsumer</code> (a message whose redeliveries are spent is dead-lettered with one structured error plus <code>broker.fault.count</code>, tagged with the event type, the queue and the dead-letter <code>reason</code>; <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/BrokerMetrics.cs:85</code>), <code>RegisterUpcastedIntegrationEventConsumer</code> for draining a retired contract, and <code>RegisterOutputCacheEvictionConsumer</code>.</li>
-          <li><strong>Handler bases that keep the retry promise honest.</strong> <code>SafeDomainEventHandler</code> logs a failure with full context and then lets it propagate so the outbox actually redelivers; <code>ScopedIntegrationEventHandlerBase</code> gives a cross-module handler its own DI scope.</li>
+          <li><strong>Handler bases that keep the retry promise honest.</strong> <code>SafeDomainEventHandler</code> logs a failure with full context and then lets it propagate, so the outbox, when it is on, actually redelivers; <code>ScopedIntegrationEventHandlerBase</code> gives a cross-module handler its own DI scope.</li>
           <li><strong>Saga support.</strong> Compensation plus a reconciliation backstop pattern for cross-module workflows (used by Store&#39;s order payment flow).</li>
           <li><strong>Process managers (opt-in).</strong> <code>ProcessManagerAggregateRoot&lt;TId&gt;</code> holds a long-running workflow&#39;s state and decides a due timeout (<code>DecideTimeout(timeout, utcNow)</code> returns a <code>ProcessTimeoutDecision</code>); <code>services.AddProcessManagers()</code> registers <code>IProcessTimeoutScheduler</code>, which arms a timeout through the internal-command scheduler; <code>ProcessTimeoutHandlerBase&lt;TCommand, TProcess, TId&gt;</code> loads the process tracked, lets it decide, saves once, and treats a lost concurrency race as handled; <code>ProcessDomainEventHandlerBase&lt;TEvent, TProcess, TId&gt;</code> runs each step in one scope and one transaction. A <code>NotYetDue</code> timeout completes its row without re-arming, so a step that still wants the timeout schedules it again and a host keeps a reconciliation sweep. <code>ProcessTimeoutConventionTestsBase</code> requires each timeout command to declare a stable <code>[InternalCommandName]</code> and have exactly one handler. No table, no migration, and nothing registered by <code>AddApplication</code>, so a host that never calls it is unchanged (<a href="../adr/143-process-manager-primitive.html">ADR-143</a>).</li>
           <li><strong>Stable wire names.</strong> <code>[EventName]</code> decouples event class names from wire contracts for rows written after the attribute is applied; renaming with pending rows is a documented drain-then-rename move.</li>
@@ -539,7 +539,7 @@
           <p>Controllers and middleware that erase most CRUD endpoint code and keep the pipeline order under test.</p>
           <h3 id="read-side">Read side</h3>
           <ul>
-          <li><strong>Five generic read endpoints for free.</strong> <code>EntityControllerBase</code> gives list, paged list, lookup, by-id, and CSV export, with dynamic filters bound from <code>?filters[Name].operator=contains&amp;filters[Name].value=...</code> (typed strategies chosen by the leaf property of a dotted path; an enum column, nullable or not, filters by member name, case-insensitive, with <code>EQUALS</code>, <code>NOT EQUALS</code>, <code>IN</code>, <code>IS</code> / <code>IS NOT</code> and the empty checks, and an undeclared name is a 400 <code>Filter.Value.Invalid</code>; <code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/EnumFilterStrategy.cs:31</code>), sparse fieldsets, sorting, and pagination headers. Helpdesk&#39;s CSV export endpoint is zero lines of module code: the controller base supplies it.</li>
+          <li><strong>Five generic read endpoints for free.</strong> <code>EntityControllerBase</code> gives list, paged list, lookup, by-id, and CSV export, with dynamic filters bound from <code>?filters[Name].operator=contains&amp;filters[Name].value=...</code> (typed strategies chosen by the leaf property of a dotted path; an enum column, nullable or not, filters by member name, case-insensitive, with <code>EQUALS</code>, <code>NOT EQUALS</code>, <code>IN</code>, <code>IS</code> / <code>IS NOT</code> and the empty checks, and an undeclared name is a 400 <code>Filter.Value.Invalid</code>; <code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/EnumFilterStrategy.cs:31</code>), sparse fieldsets, sorting, and pagination headers. A sort or filter column, or a lookup&#39;s name property, has to be stored: a member the entity only computes answers 400 on the list, paged, lookup, export and cursor reads (<code>Error.InvalidEntityField</code> for a sort or a lookup, <code>Filter.Property.NotFound</code> for a filter), as an unknown name does, instead of failing in the database. A name the service maps to another column through <code>DTOToEntityPropertyMap</code> is taken as given (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.Keyset.cs:126-146</code>, <code>:155-181</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFReadRepository.Columns.cs:16</code>). Helpdesk&#39;s CSV export endpoint is zero lines of module code: the controller base supplies it.</li>
           <li><strong>One row-scoping hook governs all five.</strong> <code>GetReadSpecificationAsync</code> is ANDed with the caller&#39;s filters on list, paged, lookup, by-id, and export alike, and a row it excludes returns 404 rather than 403, so a scoped read is never an existence oracle and export cannot drift wider than the list it mirrors.</li>
           <li><strong>ETags from the generic path.</strong> <code>GetByIdAsync</code> publishes the DTO&#39;s <code>RowVersion</code> as a weak ETag; <code>SetConcurrencyETag</code>, protected on <code>ApiControllerBase</code> and resolving the token from the row&#39;s runtime type, lets any controller&#39;s hand-written reads emit the identical header.</li>
           <li><strong>Cursor paging, opt-in per controller.</strong> <code>[SupportsCursorPaging]</code> on an entity controller adds <code>GET {controller}/cursor</code> (<code>EntityControllerBase.GetCursorPageAsync</code>) over <code>IEntityQueryService.GetPageByCursorAsync</code>, with the sort column validated against the response contract; a controller without it has no such endpoint and an unchanged OpenAPI document. Common.UI ships no cursor client, so the adopter writes the GET (<a href="../adr/145-opt-in-cursor-paging.html">ADR-145</a>). The cursor read takes the same <code>filters[Key].operator</code> / <code>filters[Key].value</code> dictionary as <code>paged</code>, validated by the list read&#39;s own call and applied before the seek predicate, so every page is a full page of the narrowed set; the cursor does not carry the filters, so a caller sends them with every page (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:428</code>, <code>KeysetPageRequest.Filters</code> at <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Abstractions/KeysetPagination.cs:89</code>; <code>MMCA.Common/CHANGELOG.md:18</code>).</li>
@@ -567,7 +567,7 @@
           <li><strong>Reloadable flags, so a kill switch flips without a deploy.</strong> <code>AddReloadableFeatureFlags(configuration, params Assembly[] featureAssemblies)</code>, called after <code>AddAPI()</code>, layers stored overrides (on, off, a sticky per-user percentage, or targeted users and groups) over the <code>FeatureManagement</code> configuration; configuration stays the default and an override wins until cleared (a soft delete, so the audit fields record who cleared it). Overrides live in the owning service&#39;s database (<code>FeatureFlags:DataSourceName</code>), are read as one snapshot through <code>ICacheService</code> that every write invalidates (seconds across replicas with the two-level cache; <code>FeatureFlags:OverrideCacheSeconds</code>, default 30, bounds staleness otherwise), and only a flag declared with <code>[FeatureFlag]</code> in the given assemblies can be overridden (<code>FeatureFlag.Undeclared</code>, 404). When the snapshot cannot be loaded every flag answers from configuration and a Warning is logged. <code>FeatureFlagsControllerBase</code> (abstract, no route, <code>features:manage</code>) lists each declared flag with its lifetime, owner, configured, override and effective values, sets an override with a required <code>Reason</code>, and clears one; the routeless <code>FeatureFlagAdmin</code> page shows one table across the sources given to <code>AddFeatureFlagAdministrationUI(params string[] sources)</code>. One <code>FeatureFlagOverrides</code> migration per owning database (<code>DesignTimeDbContextOptions.EnableFeatureFlagOverrides</code>) (<a href="../adr/031-feature-flag-management.html">ADR-031</a>).</li>
           <li><strong>Localized error codes and culture.</strong> <code>AddErrorResources()</code> per module returns localized, coded errors the UI displays directly; <code>UseCommonRequestLocalization()</code> and <code>MapCultureEndpoint()</code> (<code>GET /culture/set</code>, allow-listed against the configured <code>Localization:SupportedCultures</code>, Development-only pseudo-locale) ship as extensions.</li>
           <li><strong>Module-aware plumbing.</strong> Controllers of config-disabled modules are removed from MVC&#39;s application parts so no live endpoint is left behind; <code>AddModuleHealthChecks</code> emits one <code>module-{Name}</code> check per module, Degraded when disabled.</li>
-          <li><strong>Ready-to-mount extras.</strong> <code>AddNotificationControllers()</code> adds three concrete controllers (send and history, inbox, devices); <code>MapNotificationHub()</code> maps the SignalR hub only when push is enabled; <code>MapAppAssociationEndpoints</code> serves Apple app-site-association and Android asset-links for deep links; <code>AddMiniProfilerIfEnabled</code> mounts <code>/profiler</code> behind a settings flag.</li>
+          <li><strong>Ready-to-mount extras.</strong> <code>AddNotificationControllers()</code> adds three concrete controllers (send and history, inbox, devices), and a host built with <code>AddAPI</code> serves each one only when it registered the services that controller takes: <code>AddNotificationApplicationServices</code> for the inbox and the sender&#39;s side, an <code>IPushDeviceRegistrar</code> (which <code>AddInfrastructure</code> registers) for the devices. In any other host the inbox answers 404 and is absent from the OpenAPI document (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Notifications/NotificationControllerFeatureProvider.cs:22-44</code>); <code>MapNotificationHub()</code> maps the SignalR hub only when push is enabled; <code>MapAppAssociationEndpoints</code> serves Apple app-site-association and Android asset-links for deep links; <code>AddMiniProfilerIfEnabled</code> mounts <code>/profiler</code> behind a settings flag.</li>
           </ul>
           <h2 id="identity-auth-and-authorization">Identity, auth, and authorization</h2>
           <p>A full identity building-block set you compose when you want it; a fresh app runs issuer-less until then.</p>
@@ -589,7 +589,7 @@
           <li><strong>Password security.</strong> PBKDF2-HMAC-SHA512 with 210,000 iterations (OWASP&#39;s SHA-512 figure) recorded in each hash&#39;s versioned header so a changed count re-derives the record at its next sign-in (for a user type that implements <code>IPasswordRehashableUser</code>), a 32-byte salt, and constant-time verification as the only supported algorithm (<a href="../adr/102-pbkdf2-only-password-hashing.html">ADR-102</a>), pinned by known-answer tests.</li>
           <li><strong>Brute-force protection is six configured numbers.</strong> <code>ILoginProtectionService</code> applies lockout with exponential backoff to one account from one client network (IPv4 /24, IPv6 /64) after <code>MaxFailedAttempts</code>, and to the account everywhere after <code>MaxFailedAttemptsPerAccount</code>, plus a per-IP registration rate limit, on counters keyed on normalized identity, so capitalization cannot defeat the backoff; a locked-out attempt carries the remaining lockout as its <code>RetryAfter</code>, answered as a <code>Retry-After</code> header (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.Lockout.cs:74</code>, <code>LoginProtectionSettings.cs:20</code>, <code>:30</code>). The counters live in <code>ICounterStore</code>, atomic with a fixed window, and the lockout is also recorded there, so it holds through a cache outage per replica (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Auth/LoginProtectionService.cs:44</code>).</li>
           <li><strong>Reset tokens are hashed, capped, and throttled.</strong> <code>IPasswordResetTokenService</code> keeps one active token per address, stores only its digest, discards it after a bounded number of wrong guesses, and throttles requests per email per window, all on cache TTL with no schema and no sweeper (<a href="../adr/091-cache-backed-password-reset.html">ADR-091</a>).</li>
-          <li><strong>External OAuth.</strong> Google, GitHub, and Apple via <code>AddExternalAuthProviders</code>, each gated independently on its <code>ClientId</code>, with a ten-minute <code>ExternalLogin</code> cookie carrying the external principal to completion, GitHub&#39;s email scope requested explicitly, Apple&#39;s ES256 client secret minted from key material rather than a static secret, and a <code>POST exchange</code> action for the native mobile callback.</li>
+          <li><strong>External OAuth.</strong> Google, GitHub, and Apple via <code>AddExternalAuthProviders</code>, each gated independently on its <code>ClientId</code>, with a ten-minute <code>ExternalLogin</code> cookie carrying the external principal to completion, GitHub&#39;s email scope requested explicitly, Apple&#39;s ES256 client secret minted from key material rather than a static secret, and a <code>POST exchange</code> action that swaps the single-use completion code for the tokens on web and native heads. An account with an enrolled second factor is asked for it here too: the provider&#39;s part is kept on the server, the shared <code>/auth/oauth-complete</code> page asks for the code (an authenticator code or a recovery code), and the exchange signs in with it. One sign-in waits 5 minutes and allows 5 wrong codes, and each wrong code also counts toward the account&#39;s sign-in lockout. Neither the typed code nor a token is ever in an address (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/WaitingExternalSignIns.cs:32</code>, <code>:38</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:251-263</code>, <code>:338</code>; <a href="../adr/036-external-oauth-login.html">ADR-036</a>).</li>
           <li><strong>Any OpenID Connect provider by configuration.</strong> Each <code>OAuth:Oidc:&lt;Name&gt;</code> section that sets a <code>ClientId</code> (with <code>Authority</code> and <code>ClientSecret</code> required; optional <code>Scopes</code>, <code>DisplayName</code>, <code>Domains</code> and <code>TrustEmail</code>, default false) becomes an OpenID Connect scheme: authorization code flow with PKCE into the same <code>ExternalLogin</code> cookie, callback <code>/auth/callback/&lt;Name&gt;</code>. A misconfigured section fails startup naming the key; the names google, github, apple, complete, exchange and discover are reserved, and a domain claimed by two providers fails startup. The provider key the app&#39;s <code>ExternalLoginAsync</code> receives is <code>{tid}|{oid}</code> when the ID token carries both (Entra ID), else <code>{iss}|{sub}</code>, never the email, and <code>email_verified=true</code> reaches the app only when the provider sets <code>TrustEmail</code> AND the token asserts it. <code>GET auth/oauth/{provider}</code> starts the flow (404 for an unknown name) and anonymous <code>GET auth/oauth/discover?email=</code> maps an email domain to its provider; the Common.UI login shows one button per provider and, when any provider declares <code>Domains</code>, a &quot;Sign in with your organization&quot; email-first step (<a href="../adr/036-external-oauth-login.html">ADR-036</a>).</li>
           <li><strong>Passkeys (WebAuthn), off by default.</strong> A phishing-resistant sign-in and second factor for web heads. Reference <code>MMCA.Common.Passkeys</code> and call <code>services.AddPasskeys(configuration)</code> (<code>Passkeys:Enabled</code>, <code>RelyingPartyId</code>, <code>RelyingPartyName</code>, <code>Origins</code>, <code>DataSourceName</code>, validated at startup); <code>Passkeys:Enabled</code> true without the call fails startup naming it. <code>PasskeysControllerBase</code> (routed by the app at <code>auth/passkeys</code>) registers a passkey for a signed-in user whose interactive sign-in (<code>auth_time</code>) is under 10 minutes old, lists, renames and deletes them (the last one only while a password or an external login remains, under a per-account lock), and signs in anonymously on the <code>auth-ip</code> policy with discoverable credentials. Challenges are single-use and live 5 minutes in the shared cache; a signature counter that does not advance is refused (0 to 0 allowed for synced passkeys). A passkey sign-in mints the normal token pair and refresh session with <code>mfa=passkey</code>, and <code>auth/passkeys/signin</code> is a default token-issuing path of the same-origin proxy. Credentials are hard-deleted rows in <code>PasskeyCredentials</code>, mapped only where enabled (<code>DesignTimeDbContextOptions.EnablePasskeys</code>). Common.UI ships a <code>PasskeysPanel</code> for the profile page and a passkey button plus browser autofill on Login behind <code>SignIn:OfferPasskeys</code>; an app whose users have external logins overrides <code>AuthenticationServiceBase.HasExternalLoginAsync</code>. MMCA.ADC carries the call switched off in production: its Identity service&#39;s <code>appsettings.json</code> sets <code>Passkeys:Enabled</code> false, and only its Development configuration and the AppHost turn it on (<a href="../adr/139-passkeys-webauthn-opt-in-sign-in.html">ADR-139</a>).</li>
           </ul>
@@ -604,8 +604,8 @@
           <ul>
           <li><strong>Reusable account use cases.</strong> <code>AuthenticationServiceBase</code> implements login, register, refresh, revoke, sessions, and external login; seven handler bases cover change password, change and get preferences, forgot and reset password, delete account, and data export; three controller bases expose login, register, refresh, revoke, my-sessions, revoke-by-session, password, preferences, forgot-password, and reset-password. An Identity module becomes thin subclassing.</li>
           <li><strong>Auth UI included.</strong> Login, register, forgot and reset password, OAuth completion, and session management pages ship in the UI package (a registration refused because the address already has an account opens sign-in with the address prefilled through navigation history state, never the URL), every return URL passes through an open-redirect guard, and client-side password and URL validation attributes mirror the server rules (section 10).</li>
-          <li><strong>Opt-in identity completions.</strong> <code>AddTwoFactorAuthentication(configuration)</code> (RFC 6238 codes; the consumer supplies <code>ITwoFactorStore</code>), <code>AddEmailConfirmation(configuration)</code> (hashed single-use tokens), and the <code>UsersAdminControllerBase&lt;TUserDto&gt;</code> / <code>RolesAdminControllerBase</code> admin surface; a consumer adopting none changes nothing (<a href="../adr/116-identity-completions-opt-in.html">ADR-116</a>). The self-service two-factor endpoints come from <code>TwoFactorControllerBase&lt;TBeginCommand, TConfirmCommand, TDisableCommand, TRegenerateCommand&gt;</code>, routed by the app at <code>auth/two-factor</code> (status, start and confirm enrollment with a recent sign-in, replace recovery codes, turn off; turning the factor on or off ends the account&#39;s sessions), and <code>services.AddTwoFactorUI()</code> in each UI host adds the account page, its menu item and the listener that sends a session refused for want of a second factor there. <code>Authorization:MultiFactor:RequiredForRoles</code> lists roles that confer nothing on a session without the <code>mfa</code> claim: their permission endpoints answer 403 <code>Authorization.MultiFactorRequired</code> while plain <code>[Authorize]</code> endpoints stay reachable for enrollment, and with a two-factor store registered the role action refuses a listed role to an account that has not enrolled (<code>UserAdministration.SecondFactorNotEnrolled</code>). When the host requires a confirmed address before sign-in, <code>auth/register</code> answers 202 with <code>RegistrationPendingResponse</code> and opens no session, and <code>EmailConfirmationResendPrompt</code> (on the sign-in and register pages) asks for a fresh link. <code>SendSignInLinkHandlerBase.OnNoAccountAsync</code> lets an app re-issue an invitation for an address that holds no account without changing the answer. <code>RoleAdminList</code> and <code>RoleAdminEdit</code> take a <code>RoleLabel</code> function, as <code>UserAdminList</code> does, to show a role&#39;s display name instead of its stored value (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/TwoFactor/TwoFactorControllerBase.cs:60</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/TwoFactor/DependencyInjection.cs:24</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/MultiFactorAuthorizationSettings.cs:34</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Responses/AuthenticationResponse.cs:21</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/EmailConfirmationResendPrompt.razor.cs:21</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:166</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/RoleAdminList.razor.cs:55</code>, <code>RoleAdminEdit.razor.cs:86</code>).</li>
-          <li><strong>An administrator locks and unlocks an account.</strong> <code>UsersAdminControllerBase&lt;TUserDto&gt;</code> serves <code>POST {userId}/lock</code> and <code>POST {userId}/unlock</code> (204), gated on the <code>users:manage</code> permission, beside reading one account, its live sessions and its sign-in history, and replacing its roles. <code>UserAdministrationServiceBase.SetLockedAsync</code> saves the change, writes the soft-deleted user marker so every host answers 401 to the access tokens the account already holds, and revokes its refresh sessions, so a lock takes effect at once; an unlock clears the marker. The application supplies only how its user aggregate expresses a lock (<code>IsLocked</code>, <code>ApplyLockState</code>). The service takes the acting administrator and applies <code>UserAdministrationRules</code>: the lock is refused with 403 on the caller&#39;s own account and, when a permission registry is registered, on an account whose role grants a permission the caller does not hold (<code>UserAdministration.PrivilegeCeiling</code>); a marker that did not reach the shared store answers 503 <code>UserAdministration.LockMarkerNotWritten</code> with the lock saved and the sessions revoked. The <code>UserAdminList&lt;TUser&gt;</code> page carries the lock and unlock action. Refusing a locked or deactivated account when it next signs in or refreshes is the application&#39;s: <code>AuthenticationServiceBase</code> calls two overridable gates, <code>ValidateLoginCandidateAsync</code> and <code>ValidateRefreshCandidateAsync</code>, which allow everyone by default (<a href="../adr/116-identity-completions-opt-in.html">ADR-116</a>; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:215</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:102</code>, <code>UserAdministrationRules.cs:20</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.SignInGates.cs:103</code>).</li>
+          <li><strong>Opt-in identity completions.</strong> <code>AddTwoFactorAuthentication(configuration)</code> (RFC 6238 codes; the consumer supplies <code>ITwoFactorStore</code>), <code>AddEmailConfirmation(configuration)</code> (hashed single-use tokens), and the <code>UsersAdminControllerBase&lt;TUserDto&gt;</code> / <code>RolesAdminControllerBase</code> admin surface; a consumer adopting none changes nothing (<a href="../adr/116-identity-completions-opt-in.html">ADR-116</a>). An enrolled second factor is asked for on a password sign-in and on an outside sign-in (Google, Apple, GitHub, OpenID Connect). For the second, the app passes the code, the address and the user agent it receives in <code>ExternalLoginAsync</code> to <code>IssueTokensAsync</code> and returns its errors unchanged; that call runs the challenge, the lockout check and the count of wrong codes (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:187-209</code>, <code>AuthenticationServiceBase.SignInGates.cs:114-137</code>). An emailed sign-in link still refuses such an account. The self-service two-factor endpoints come from <code>TwoFactorControllerBase&lt;TBeginCommand, TConfirmCommand, TDisableCommand, TRegenerateCommand&gt;</code>, routed by the app at <code>auth/two-factor</code> (status, start and confirm enrollment with a recent sign-in, replace recovery codes, turn off; turning the factor on or off ends the account&#39;s sessions), and <code>services.AddTwoFactorUI()</code> in each UI host adds the account page, its menu item and the listener that sends a session refused for want of a second factor there. <code>Authorization:MultiFactor:RequiredForRoles</code> lists roles that confer nothing on a session without the <code>mfa</code> claim: their permission endpoints answer 403 <code>Authorization.MultiFactorRequired</code> while plain <code>[Authorize]</code> endpoints stay reachable for enrollment, and with a two-factor store registered the role action refuses a listed role to an account that has not enrolled (<code>UserAdministration.SecondFactorNotEnrolled</code>). When the host requires a confirmed address before sign-in, <code>auth/register</code> answers 202 with <code>RegistrationPendingResponse</code> and opens no session, and <code>EmailConfirmationResendPrompt</code> (on the sign-in and register pages) asks for a fresh link. <code>SendSignInLinkHandlerBase.OnNoAccountAsync</code> lets an app re-issue an invitation for an address that holds no account without changing the answer. <code>RoleAdminList</code> and <code>RoleAdminEdit</code> take a <code>RoleLabel</code> function, as <code>UserAdminList</code> does, to show a role&#39;s display name instead of its stored value (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/TwoFactor/TwoFactorControllerBase.cs:60</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/TwoFactor/DependencyInjection.cs:24</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/MultiFactorAuthorizationSettings.cs:34</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Auth/Responses/AuthenticationResponse.cs:21</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Auth/EmailConfirmationResendPrompt.razor.cs:21</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/SignInLinks/SendSignInLinkHandlerBase.cs:166</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Pages/Administration/RoleAdminList.razor.cs:55</code>, <code>RoleAdminEdit.razor.cs:86</code>).</li>
+          <li><strong>An administrator locks and unlocks an account.</strong> <code>UsersAdminControllerBase&lt;TUserDto&gt;</code> serves <code>POST {userId}/lock</code> and <code>POST {userId}/unlock</code> (204), gated on the <code>users:manage</code> permission, beside reading one account, its live sessions and its sign-in history, and replacing its roles. <code>UserAdministrationServiceBase.SetLockedAsync</code> saves the change, writes the soft-deleted user marker so every host answers 401 to the access tokens the account already holds, and revokes its refresh sessions, so a lock takes effect at once; an unlock clears the marker. The application supplies only how its user aggregate expresses a lock (<code>IsLocked</code>, <code>ApplyLockState</code>). The service takes the acting administrator and applies <code>UserAdministrationRules</code>: the lock is refused with 403 on the caller&#39;s own account and, when a permission registry is registered, on an account whose role grants a permission the caller does not hold (<code>UserAdministration.PrivilegeCeiling</code>); a marker that did not reach the shared store answers 503 <code>UserAdministration.LockMarkerNotWritten</code> with the lock saved and the sessions revoked. The <code>UserAdminList&lt;TUser&gt;</code> page carries the lock and unlock action. Refusing a locked or deactivated account when it next signs in or refreshes is the application&#39;s: <code>AuthenticationServiceBase</code> calls two overridable gates, <code>ValidateLoginCandidateAsync</code> and <code>ValidateRefreshCandidateAsync</code>, which allow everyone by default (<a href="../adr/116-identity-completions-opt-in.html">ADR-116</a>; <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Administration/UsersAdminControllerBase.cs:215</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:102</code>, <code>UserAdministrationRules.cs:20</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.SignInGates.cs:157</code>, <code>:161</code>).</li>
           <li><strong>Opt-in sign-in links.</strong> <code>AddSignInLinks(configuration)</code> registers <code>ISignInLinkTokenService</code> (section <code>Authentication:SignInLinks</code>, <code>Enabled</code> defaults to false). The token is single use and hashed at rest, with one active token per address and <code>SignInLinkPurpose</code> (<code>SignIn</code> 15 minutes, <code>Invite</code> 14 days), a per-address request throttle and an attempt cap. <code>SendSignInLinkHandlerBase</code> always succeeds and never creates an account, so <code>SignInLinkControllerBase</code>&#39;s <code>POST sign-in-link</code> answers 202 to every well-formed request. <code>RedeemSignInLinkHandlerBase</code> spends the token first and creates an invited account only through the overridable <code>ProvisionUser</code> hook, and <code>SignInVerifiedEmailOwnerAsync</code> refuses an account with an enrolled second factor. The <code>/auth/sign-in-link</code> page reads the token from the URL fragment and redeems only on a tap, so a mail scanner never spends it. <code>SignIn:OfferSignInLink</code> adds &quot;Email me a sign-in link&quot; to the sign-in page (<a href="../adr/116-identity-completions-opt-in.html">ADR-116</a>).</li>
           </ul>
           <h2 id="caching-resilience-and-performance">Caching, resilience, and performance</h2>
@@ -634,7 +634,7 @@
           <p>One shared component layer serving Blazor Server, WASM, and MAUI hybrid heads on Android, iOS, Mac Catalyst, and Windows.</p>
           <ul>
           <li><strong>Module-composed application shell.</strong> <code>AddUIModule()</code> scans a module&#39;s typed services and registers its <code>IUIModule</code> descriptor; the shared router and layout consume nav items, app-bar and layout components, and routable assemblies from every module. Twelve pages ship in the shared layer: home, login, register, forgot and reset password, OAuth completion, sessions, notification inbox (with a typed deep-link route), notification list and send, not-found, and forbidden; the web head adds the error page.</li>
-          <li><strong>A composed Blazor web head (opt-in).</strong> <code>builder.AddMmcaBlazorWebHost(MmcaBlazorWebHostOptions)</code> (MMCA.Common.UI.Web) registers the shared list (configuration sources, Serilog, service defaults, Razor components with bounded server circuits, the UI rate limiter, MudBlazor, the shared UI services, the session cookie pair and its authentication, the authorization policies, token storage, the same-origin proxy, the Blazor CSP and the security headers), <code>app.UseMmcaBlazorWebPipeline()</code> applies the shared pipeline with the UI rate limiter directly after the security headers, and <code>GetMmcaRazorComponentAssemblies(clientAssembly)</code> returns the ordered additional-assembly list. Render-mode registration stays per head, and <code>E2eRenderMode.Resolve(configuration)</code> picks the mode a forced E2E run asks for. A head that keeps its own start-up is unchanged (<a href="../adr/056-blazor-render-mode-strategy.html">ADR-056</a>). Three smaller pieces: <code>.AllowHead()</code> on <code>MapRazorComponents</code> lets every page answer <code>HEAD</code>, so an uptime probe or a link checker is not told 404 for a page a <code>GET</code> renders; <code>/client-config</code> carries a <code>Modules</code> section, so a WebAssembly client registers exactly the UI modules the server head enables; and <code>.AddBrowserOriginForwarding()</code> on a server host&#39;s own API client sends the visitor&#39;s IP and user agent, as the framework&#39;s <code>&quot;APIClient&quot;</code> already does, which the API counts per visitor once the trusted-caller secret is shared. <code>ApiSettings.BrowserApiEndpoint</code> resolves the API address a browser can reach (the same-origin proxy, then the WebAssembly endpoint, then <code>Api:ApiEndpoint</code>) (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/RazorComponentsEndpointExtensions.cs:28</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs:31</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:191</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/ApiSettings.cs:56</code>).</li>
+          <li><strong>A composed Blazor web head (opt-in).</strong> <code>builder.AddMmcaBlazorWebHost(MmcaBlazorWebHostOptions)</code> (MMCA.Common.UI.Web) registers the shared list (configuration sources, Serilog, service defaults, Razor components with bounded server circuits, the UI rate limiter, MudBlazor, the shared UI services, the session cookie pair and its authentication, the authorization policies, token storage, the same-origin proxy, the Blazor CSP and the security headers), <code>app.UseMmcaBlazorWebPipeline()</code> applies the shared pipeline with the UI rate limiter directly after the security headers, and <code>GetMmcaRazorComponentAssemblies(clientAssembly)</code> returns the ordered additional-assembly list. Each copy of the head holds at most 200 active circuits by default (<code>BlazorCircuitLimits:MaxActiveCircuits</code>) and refuses the next one, whose visitor sees the Blazor reconnect notice; raise it together with the memory of the container (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hardening/BlazorCircuitLimitSettings.cs:38</code>, <code>BoundedCircuitHandler.cs:68-81</code>, registered at <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:95</code>). Render-mode registration stays per head, and <code>E2eRenderMode.Resolve(configuration)</code> picks the mode a forced E2E run asks for. A head that keeps its own start-up is unchanged (<a href="../adr/056-blazor-render-mode-strategy.html">ADR-056</a>). Three smaller pieces: <code>.AllowHead()</code> on <code>MapRazorComponents</code> lets every page answer <code>HEAD</code>, so an uptime probe or a link checker is not told 404 for a page a <code>GET</code> renders; <code>/client-config</code> carries a <code>Modules</code> section, so a WebAssembly client registers exactly the UI modules the server head enables; and <code>.AddBrowserOriginForwarding()</code> on a server host&#39;s own API client sends the visitor&#39;s IP and user agent, as the framework&#39;s <code>&quot;APIClient&quot;</code> already does, which the API counts per visitor once the trusted-caller secret is shared. <code>ApiSettings.BrowserApiEndpoint</code> resolves the API address a browser can reach (the same-origin proxy, then the WebAssembly endpoint, then <code>Api:ApiEndpoint</code>) (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/RazorComponentsEndpointExtensions.cs:28</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs:31</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:191</code>, <code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Common/Settings/ApiSettings.cs:56</code>).</li>
           <li><strong>List pages nearly for free.</strong> <code>DataGridListPageBase</code> wires MudBlazor&#39;s grid to server-side paging, filtering, and sorting in three layouts: paged desktop grid, opt-in virtualized grid, and mobile infinite scroll. Page, size, sort, density, filters, and scroll position persist per route in session storage and round-trip through the URL query string, so a shared link reopens on the same rows. <code>ListPageShell&lt;TItem&gt;</code> renders the frame every admin list page used to copy (page header with cancel-loading, header actions, a debounced search row holding the filters, then the grid with its pager or, on a phone, <code>MobileInfiniteScrollList</code>, plus the delete confirmation) and holds no state of its own; <code>RowLinkCell</code> links a grid cell to the row&#39;s detail page; <code>CardActionsTemplate</code> gives each phone card the row actions the grid shows (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Lists/ListPageShell.razor.cs:101</code>); <code>MobilePageFetcher(...)</code> and the virtual <code>OnBeforeFetchAsync</code> let one fetch method and one filter callback serve the grid and the phone list. MMCA.ADC&#39;s admin lists use the shell, and so do six of MMCA.Store&#39;s list pages (categories, products, reviews, customers, inventory and shopping carts); MMCA.Store&#39;s order list, which swaps its body by viewer, does not (<a href="../adr/146-ui-page-bases-and-list-shell.html">ADR-146</a>).</li>
           <li><strong>Create and detail page bases.</strong> <code>CreatePageBase</code> owns <code>Form</code>, <code>IsSaving</code>, <code>IsDirty</code> with <code>MarkDirty()</code>, <code>SaveResult</code>, and <code>SubmitAsync(saveAsync, onCreated, options)</code>: it validates, runs the optional <code>PreCheck</code>, saves with <code>PageToken</code>, clears the dirty flag before <code>onCreated</code> so the unsaved-changes guard does not block the navigation, and toasts a failure through <code>CreateSubmitOptions.Localizer</code>; it raises no success toast. <code>CancellablePageBase</code> supplies the <code>PageToken</code> that <code>DetailPageBase</code> and <code>CreatePageBase</code> share. The create forms of both MMCA.ADC and MMCA.Store derive from <code>CreatePageBase</code>, and <code>FormsConventionTestsBase</code> requires it of every <code>*Create.razor</code> in a consumer that subclasses that base (<a href="../adr/146-ui-page-bases-and-list-shell.html">ADR-146</a>).</li>
           <li><strong>Result-shaped API clients.</strong> <code>EntityServiceBase</code> typed clients return <code>Result</code> for every outcome, and <code>ResultUiExtensions</code> adds localized error lists, <code>NotifyOnFailure</code> straight to a toast, and <code>IsNotFound</code> / <code>IsUnauthorized</code> predicates so a page branches on classification instead of catching.</li>
@@ -696,7 +696,7 @@
           <li>Entity and aggregate conventions, factory-returns-Result, immutability of DTOs, commands, queries, events, and value objects, naming and sealing across ten type families, domain throw discipline</li>
           <li>Handler placement, handler-injection bans, constructor arity ceiling, handler result typing, vertical slice cohesion, command validator coverage, cancellation-token conventions, generic cache-invalidation prefixes, process timeout commands (a stable name and exactly one handler)</li>
           <li>Soft delete allow-list and cascade soft delete, specification navigation limits, raw queryable ban, concurrency-attribute placement</li>
-          <li>Idempotency intent on every POST, controller conventions (no read override redeclaring public caching, no hand-written 412 or 428 on a <code>[SupportsIfMatch]</code> action), route authorization (by role, or by permission with <code>PagePermissionRouteAuthorizationTestsBase</code>, which pins the <code>[HasPagePermission]</code> each mapped page states), a declared read scope on every entity controller (<code>EntityReadScopeDeclarationTestsBase</code>: a <code>GetReadSpecificationAsync</code> override that reads one of the <code>CallerSources</code>, an <code>IEntityScopeProvider</code> for the entity, <code>[PublicCachedReads]</code>, or a reviewed unscoped entry), key-holding cryptography (RSA, ECDSA, AES, HMAC including the <code>IncrementalHash</code> and <code>CryptographicOperations</code> HMAC calls, PBKDF2, HKDF, the post-quantum key types) confined to an allow-listed set of types (<code>CryptographyUsageTestsBase</code>) (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Api/PagePermissionRouteAuthorizationTestsBase.cs:24</code>, <code>Bases/Api/EntityReadScopeDeclarationTestsBase.cs:44</code>, <code>:93</code>, <code>Bases/Security/CryptographyUsageTestsBase.cs:25</code>), anonymous-endpoint allow-list, PII and anonymizability, data residency versus deployed region (<a href="../adr/105-data-residency-build-gate.html">ADR-105</a>)</li>
+          <li>Idempotency intent on every POST, controller conventions (every controller sits on a framework controller base, <code>OAuthControllerBase</code> and <code>ServiceInfoControllerBase</code> included, and a <code>ControllersExemptFromApiControllerBase</code> entry for a controller that already does fails as stale, <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Api/ControllerConventionTestsBase.cs:16</code>, <code>:28</code>; no read override redeclaring public caching, no hand-written 412 or 428 on a <code>[SupportsIfMatch]</code> action), route authorization (by role, or by permission with <code>PagePermissionRouteAuthorizationTestsBase</code>, which pins the <code>[HasPagePermission]</code> each mapped page states), a declared read scope on every entity controller (<code>EntityReadScopeDeclarationTestsBase</code>: a <code>GetReadSpecificationAsync</code> override that reads one of the <code>CallerSources</code>, an <code>IEntityScopeProvider</code> for the entity, <code>[PublicCachedReads]</code>, or a reviewed unscoped entry), key-holding cryptography (RSA, ECDSA, AES, HMAC including the <code>IncrementalHash</code> and <code>CryptographicOperations</code> HMAC calls, PBKDF2, HKDF, the post-quantum key types) confined to an allow-listed set of types (<code>CryptographyUsageTestsBase</code>) (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Api/PagePermissionRouteAuthorizationTestsBase.cs:24</code>, <code>Bases/Api/EntityReadScopeDeclarationTestsBase.cs:44</code>, <code>:93</code>, <code>Bases/Security/CryptographyUsageTestsBase.cs:25</code>), anonymous-endpoint allow-list, PII and anonymizability, data residency versus deployed region (<a href="../adr/105-data-residency-build-gate.html">ADR-105</a>)</li>
           <li>Error-code catalog uniqueness and module prefixes, integration event versioning and base type, upcaster registry rules, frozen wire contracts for events and protos</li>
           <li>Localization completeness and localized user-visible text, sortable grid columns, brand color tokens, create-form guards and the create-page base, UI code-behind caps, Blazor Server static-state safety</li>
           <li>Module conformance (declared name, dependencies), dependency-pin governance, feature-flag lifecycle, folder width (twelve direct code files per folder), SLO alert-to-runbook pairing, and <code>WebAssetsRestoreTestsBase</code>, which requires <code>RequiresAspNetWebAssets</code> on a locked Blazor project so a Docker restore in locked mode keeps the web-assets package (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Governance/Deployment/WebAssetsRestoreTestsBase.cs:12</code>)</li>
@@ -713,7 +713,7 @@
           <li><strong>Integration fixtures at three scales.</strong> <code>SqlServerIntegrationTestFixtureBase</code> creates one throwaway database and resets it per test; <code>CrossServiceFixtureBase</code> boots several hosts in one process against Testcontainers SQL Server and RabbitMQ with one physical database per logical source, so database-per-module is exercised rather than simulated; <code>ServiceBusEmulatorFixtureBase</code> (MMCA.Common.Testing.Azure) runs the broker-parity tier against the Service Bus emulator with wall-clock-bounded start and stop phases that name the phase that hung. Overriding <code>UseDatabasePerDataSource</code> to true gives each SQL Server <code>DataSources</code> entry its own throwaway database, <code>{database}_{source}</code> on the same server, exposed through <code>DataSourceConnectionStrings</code> (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Fixtures/SqlServerIntegrationTestFixtureBase.cs:84</code>, <code>:105-108</code>).</li>
           <li><strong>Dependency outages under test.</strong> <code>DependencyOutageTestBase&lt;TFixture&gt;.RunOutageAsync(DependencyOutageScenario)</code> (MMCA.Common.Testing.Aspire) stops a database, broker or cache resource through the orchestrator and asserts the probes (a database outage fails <code>/health</code> and <code>/health/ready</code>, a broker or cache outage fails <code>/health</code> only, <code>/alive</code> stays 200 throughout), then starts it again and asserts recovery and, for a broker outage, that an outbox row written meanwhile drains; budgets live in <code>DependencyOutageBudget</code> (<a href="../adr/117-apphost-integration-test-base.html">ADR-117</a>).</li>
           <li><strong>Host and helper doubles.</strong> <code>ProductionHostApplicationFactory</code> boots a host with the environment pinned to Production so restrictive CORS, HSTS, and production-only branches are exercised; <code>JwtTokenGenerator</code> mints tokens and configures in-process validation so a fixture needs no JWKS endpoint; <code>NeutralizeGlobalRateLimiter</code> removes only the global limiter; <code>RecordingHttpForwarder</code> stands in for YARP&#39;s forwarder. <code>ServiceHostTestFactory&lt;TProgram&gt;</code> is the base for a per-service test factory (a sealed <code>ConfigureWebHost</code> applies the <code>Testing</code> environment, the <code>ConfigureHost</code> hook, the committed test key when <code>Audience</code> is set, the neutralized global limiter, then <code>ConfigureTestServices</code>, so a fake registered there wins), and <code>services.ReplaceWithFake&lt;TService, TFake&gt;()</code> removes every unkeyed registration of a service and throws naming one the host never registered (<a href="../adr/058-runtime-conformance-suites-as-a-package.html">ADR-058</a>).</li>
-          <li><strong>Unit test ergonomics.</strong> <code>HandlerTestBase</code> with an auto-mocked unit of work and repository registration helpers, <code>EntityBuilderBase</code> for arranging aggregates, <code>TestPolling.PollUntilAsync</code> for eventually-consistent assertions without sleeps, and a registration-idempotence assertion for <code>Add*</code> extensions.</li>
+          <li><strong>Unit test ergonomics.</strong> <code>HandlerTestBase</code> with an auto-mocked unit of work and repository registration helpers, <code>EntityBuilderBase</code> for arranging aggregates, <code>TestPolling.PollUntilAsync</code> for eventually-consistent assertions without sleeps, and a registration-idempotence assertion for <code>Add*</code> extensions. <code>ScopedCaptureCheck.Find(services)</code> lists every singleton whose constructor ends up with a scoped service, directly or through another registration, and <code>RegistrationGraphSnapshot.Capture</code>, which pins a host&#39;s composed registrations, throws on one; a registration written as a factory or an instance is not looked into (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing/Registrations/ScopedCaptureCheck.cs:27</code>, <code>RegistrationGraphSnapshot.cs:42-45</code>).</li>
           </ul>
           <h3 id="component-e2e-and-gates">Component, E2E, and gates</h3>
           <ul>
@@ -772,15 +772,328 @@
           <li><strong>Fleet-wide API rate limits.</strong> <code>RateLimiting:Distributed=true</code> moves the per-user and global limiters to a Redis fixed-window counter, so a limit means the same behind a load balancer as on one node; without a multiplexer it falls back to per-instance limits silently (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/RateLimiting/RateLimitingSettings.cs:72</code>). The gateway edge limiters stay per replica (see <em>Constraints worth knowing</em>).</li>
           <li><strong>SignalR backplane.</strong> <code>AddPushNotifications(configuration)</code> adds the Redis backplane, with a per-application channel prefix, whenever <code>ConnectionStrings:redis</code> is set (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Notifications.cs:47</code>, <code>:57</code>). Without it a push reaches only the clients connected to the replica that sent it.</li>
           <li><strong>Trace sampling.</strong> <code>Telemetry:TracesSampleRatio</code> in (0,1) keeps that share of traces; at volume, full sampling is the largest telemetry cost (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs:176</code>).</li>
-          <li><strong>Outbox and internal-command throughput.</strong> <code>Outbox:BatchSize</code> (default 50), <code>Outbox:PollingIntervalSeconds</code> (default 2) and <code>InternalCommands:BatchSize</code> (default 50) bound how fast one replica drains its source (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:17</code>, <code>:31</code>).</li>
+          <li><strong>Outbox and internal-command throughput.</strong> <code>Outbox:BatchSize</code> (default 50), <code>Outbox:PollingIntervalSeconds</code> (default 2) and <code>InternalCommands:BatchSize</code> (default 50) bound how fast one replica drains its source (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxSettings.cs:17</code>, <code>:36</code>).</li>
           <li><strong>Result-set ceilings.</strong> <code>ApplicationSettings:MaxPageSize</code> (default 500) caps every generic list and export page (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:64</code>); keyset requests are capped at 1000 rows.</li>
           <li><strong>JWKS key rotation.</strong> Stage the next signing key&#39;s public half in <code>Jwks:AdditionalKeys</code> before switching the signing key, so every validator already trusts it and no access token is refused mid-rotation (<a href="../adr/004-authentication-dual-fetch.html">ADR-004</a>).</li>
           <li><strong>Permission-grant freshness.</strong> <code>Authentication:PermissionGrants:CacheSeconds</code> (default 30) bounds how long an Identity replica serves a stale grant snapshot after a role edit (<a href="../adr/116-identity-completions-opt-in.html">ADR-116</a>).</li>
           </ul>
+          <h2 id="default-limits">Default limits</h2>
+          <p>What a host does before anyone configures it: how much it accepts, and when it gives up. A limit counted per copy multiplies with the number of copies (replicas) that run; the <code>RateLimiting</code> limits count per copy too, unless <code>RateLimiting:Distributed</code> is true and the host has Redis (<code>RateLimitingSettings.cs:70</code>). Each code line names a file under <code>MMCA.Common/Source/</code> and the line that holds the value; a row that says &quot;fixed&quot; has no setting.</p>
+          <div class="table-wrap"><table>
+          <thead>
+          <tr>
+          <th>Limit</th>
+          <th>Setting</th>
+          <th>Default</th>
+          <th>Code line</th>
+          </tr>
+          </thead>
+          <tbody><tr>
+          <td><strong>Capacity</strong></td>
+          <td></td>
+          <td></td>
+          <td></td>
+          </tr>
+          <tr>
+          <td>Active Blazor Server circuits, per copy of the UI host</td>
+          <td><code>BlazorCircuitLimits:MaxActiveCircuits</code></td>
+          <td>200; the next one is refused</td>
+          <td><code>BlazorCircuitLimitSettings.cs:38</code></td>
+          </tr>
+          <tr>
+          <td>Disconnected circuits kept for a reconnect, per copy</td>
+          <td><code>BlazorCircuitLimits:DisconnectedCircuitMaxRetained</code>, <code>:DisconnectedCircuitRetentionSeconds</code></td>
+          <td>25, for 60 seconds</td>
+          <td><code>BlazorCircuitLimitSettings.cs:46</code>, <code>:57</code></td>
+          </tr>
+          <tr>
+          <td>Requests to the UI host, per client IP and copy</td>
+          <td><code>UiRateLimiting:PermitLimit</code>, <code>:WindowSeconds</code></td>
+          <td>300 in 60 seconds</td>
+          <td><code>UiRateLimitingSettings.cs:59</code>, <code>:63</code></td>
+          </tr>
+          <tr>
+          <td>Requests in progress in the UI host, per copy</td>
+          <td><code>UiRateLimiting:GlobalConcurrencyLimit</code></td>
+          <td>200</td>
+          <td><code>UiRateLimitingSettings.cs:77</code></td>
+          </tr>
+          <tr>
+          <td>Requests to the gateway, per client IP and copy</td>
+          <td><code>GatewayRateLimiting:PermitLimit</code>, <code>:WindowSeconds</code></td>
+          <td>120 in 60 seconds</td>
+          <td><code>GatewayRateLimitingSettings.cs:63</code>, <code>:67</code></td>
+          </tr>
+          <tr>
+          <td>Requests in progress in the gateway, per copy</td>
+          <td><code>GatewayRateLimiting:GlobalConcurrencyLimit</code></td>
+          <td>200</td>
+          <td><code>GatewayRateLimitingSettings.cs:77</code></td>
+          </tr>
+          <tr>
+          <td>API requests of a signed-in user</td>
+          <td><code>RateLimiting:GlobalPermitLimit</code></td>
+          <td>300 a minute</td>
+          <td><code>RateLimitingSettings.cs:28</code></td>
+          </tr>
+          <tr>
+          <td>API requests of an anonymous client address</td>
+          <td><code>RateLimiting:AnonymousPermitLimit</code></td>
+          <td>300 a minute; 0 or null turns it off</td>
+          <td><code>RateLimitingSettings.cs:130</code></td>
+          </tr>
+          <tr>
+          <td>Anonymous requests to a hub path, per client address</td>
+          <td><code>RateLimiting:AnonymousHubPermitLimit</code></td>
+          <td>60 a minute</td>
+          <td><code>RateLimitingSettings.cs:98</code></td>
+          </tr>
+          <tr>
+          <td>MCP requests, per user or else client address</td>
+          <td><code>RateLimiting:McpPermitLimit</code></td>
+          <td>60 a minute</td>
+          <td><code>RateLimitingSettings.cs:43</code></td>
+          </tr>
+          <tr>
+          <td>Notification hub connections of one user, per copy</td>
+          <td><code>PushNotifications:MaxConnectionsPerUser</code></td>
+          <td>20</td>
+          <td><code>PushNotificationSettings.cs:50</code></td>
+          </tr>
+          <tr>
+          <td>Channels one hub connection may join</td>
+          <td><code>PushNotifications:MaxChannelsPerConnection</code></td>
+          <td>32</td>
+          <td><code>PushNotificationSettings.cs:63</code></td>
+          </tr>
+          <tr>
+          <td><strong>Page size</strong></td>
+          <td></td>
+          <td></td>
+          <td></td>
+          </tr>
+          <tr>
+          <td>Rows of a page when the caller names no size</td>
+          <td>the <code>pageSize</code> query parameter</td>
+          <td>10</td>
+          <td><code>EntityControllerBase.cs:167</code></td>
+          </tr>
+          <tr>
+          <td>Largest page of a list</td>
+          <td><code>ApplicationSettings:MaxPageSize</code></td>
+          <td>500</td>
+          <td><code>ApplicationSettings.cs:17</code></td>
+          </tr>
+          <tr>
+          <td>Largest page of any read, whatever <code>MaxPageSize</code> says</td>
+          <td>fixed</td>
+          <td>1000</td>
+          <td><code>KeysetPagination.cs:27</code></td>
+          </tr>
+          <tr>
+          <td>Rows of a CSV export</td>
+          <td><code>ApplicationSettings:MaxExportRows</code></td>
+          <td>100,000</td>
+          <td><code>ApplicationSettings.cs:33</code></td>
+          </tr>
+          <tr>
+          <td><strong>Sign-in attempts</strong></td>
+          <td></td>
+          <td></td>
+          <td></td>
+          </tr>
+          <tr>
+          <td>Requests to an anonymous sign-in endpoint, per client IP</td>
+          <td><code>RateLimiting:AuthIpPermitLimit</code></td>
+          <td>30 a minute</td>
+          <td><code>RateLimitingSettings.cs:35</code></td>
+          </tr>
+          <tr>
+          <td>Failed sign-ins of one account from one client network before a lockout</td>
+          <td><code>LoginProtection:MaxFailedAttempts</code></td>
+          <td>5</td>
+          <td><code>LoginProtectionSettings.cs:20</code></td>
+          </tr>
+          <tr>
+          <td>Failed sign-ins of one account from all networks before a lockout</td>
+          <td><code>LoginProtection:MaxFailedAttemptsPerAccount</code></td>
+          <td>50</td>
+          <td><code>LoginProtectionSettings.cs:30</code></td>
+          </tr>
+          <tr>
+          <td>How long failed sign-ins are counted, and the longest lockout</td>
+          <td><code>LoginProtection:FailedAttemptWindowMinutes</code>, <code>:MaxLockoutSeconds</code></td>
+          <td>30 minutes, 300 seconds</td>
+          <td><code>LoginProtectionSettings.cs:43</code>, <code>:36</code></td>
+          </tr>
+          <tr>
+          <td>Registrations from one IP</td>
+          <td><code>LoginProtection:MaxRegistrationsPerIpPerHour</code>, <code>:RegistrationRateLimitWindowMinutes</code></td>
+          <td>10 in 60 minutes</td>
+          <td><code>LoginProtectionSettings.cs:49</code>, <code>:55</code></td>
+          </tr>
+          <tr>
+          <td>Wrong second-factor codes of one outside sign-in, and how long it waits for the right one</td>
+          <td>fixed</td>
+          <td>5, and 5 minutes</td>
+          <td><code>WaitingExternalSignIns.cs:32</code>, <code>:38</code></td>
+          </tr>
+          <tr>
+          <td>Wrong tries of a password reset token, and its lifetime</td>
+          <td><code>PasswordReset:MaxValidationAttempts</code>, <code>:TokenLifetimeMinutes</code></td>
+          <td>5, and 30 minutes</td>
+          <td><code>PasswordResetSettings.cs:36</code>, <code>:29</code></td>
+          </tr>
+          <tr>
+          <td>Wrong tries of an email confirmation token, and its lifetime</td>
+          <td><code>Authentication:EmailConfirmation:MaxValidationAttempts</code>, <code>:TokenLifetimeMinutes</code></td>
+          <td>5, and 1440 minutes</td>
+          <td><code>EmailConfirmationSettings.cs:36</code>, <code>:29</code></td>
+          </tr>
+          <tr>
+          <td>Wrong tries of a sign-in link, and its lifetime</td>
+          <td><code>Authentication:SignInLinks:MaxValidationAttempts</code>, <code>:SignInLifetimeMinutes</code></td>
+          <td>5, and 15 minutes</td>
+          <td><code>SignInLinkSettings.cs:45</code>, <code>:35</code></td>
+          </tr>
+          <tr>
+          <td>Reset, confirmation or link emails to one address</td>
+          <td><code>MaxRequestsPerEmail</code> and <code>RequestWindowMinutes</code> in each of the three sections</td>
+          <td>3 in 60 minutes</td>
+          <td><code>PasswordResetSettings.cs:40</code>, <code>:44</code>; <code>EmailConfirmationSettings.cs:40</code>, <code>:44</code>; <code>SignInLinkSettings.cs:49</code>, <code>:53</code></td>
+          </tr>
+          <tr>
+          <td>Live sessions of one user; the oldest ends when one more starts</td>
+          <td><code>RefreshSessions:MaxActiveSessionsPerUser</code></td>
+          <td>10</td>
+          <td><code>RefreshSessionSettings.cs:35</code></td>
+          </tr>
+          <tr>
+          <td><strong>Retries</strong></td>
+          <td></td>
+          <td></td>
+          <td></td>
+          </tr>
+          <tr>
+          <td>Outbox: delivery attempts before a row is dead-lettered</td>
+          <td><code>Outbox:MaxRetries</code></td>
+          <td>5</td>
+          <td><code>OutboxSettings.cs:26</code></td>
+          </tr>
+          <tr>
+          <td>Outbox: total wait between those attempts</td>
+          <td><code>Outbox:RetryBackoffBaseSeconds</code>, each wait at most <code>Outbox:LeaseSeconds</code></td>
+          <td>about 150 seconds (10, 20, 40 and 80, each 20 percent more or less)</td>
+          <td><code>OutboxSettings.cs:117</code>, <code>:100</code>; formula <code>PollingLoop.cs:197-209</code></td>
+          </tr>
+          <tr>
+          <td>Internal commands: attempts before a row is dead-lettered</td>
+          <td><code>InternalCommands:MaxAttempts</code></td>
+          <td>5</td>
+          <td><code>InternalCommandsSettings.cs:41</code></td>
+          </tr>
+          <tr>
+          <td>Internal commands: total wait between those attempts</td>
+          <td><code>InternalCommands:RetryBackoffBaseSeconds</code>, each wait at most <code>:MaxRetryBackoffSeconds</code></td>
+          <td>about 150 seconds, the same steps</td>
+          <td><code>InternalCommandsSettings.cs:80</code>, <code>:89</code>; formula <code>PollingLoop.cs:197-209</code></td>
+          </tr>
+          <tr>
+          <td>Broker: attempts of one delivery</td>
+          <td><code>MessageBus:RetryLimit</code></td>
+          <td>5 retries, so 6 attempts</td>
+          <td><code>MessageBusSettings.cs:95</code></td>
+          </tr>
+          <tr>
+          <td>Broker: wait between the attempts of one delivery</td>
+          <td><code>MessageBus:RetryMinIntervalSeconds</code>, doubled up to <code>:RetryMaxIntervalSeconds</code></td>
+          <td>31 seconds in all (1, 2, 4, 8 and 16)</td>
+          <td><code>MessageBusSettings.cs:102</code>, <code>:108</code>; formula <code>BrokerTransportPolicies.cs:38-51</code></td>
+          </tr>
+          <tr>
+          <td>Broker: deliveries again after a failed one, then the dead-letter queue</td>
+          <td><code>MessageBus:RedeliveryIntervalsSeconds</code></td>
+          <td>after 60, 600 and 3600 seconds, so 24 attempts over about 73 minutes; on Amazon SQS the last wait is 900 seconds, so about 28 minutes</td>
+          <td><code>MessageBusSettings.cs:197</code>, <code>:220</code></td>
+          </tr>
+          <tr>
+          <td>Database: retries of a transient SQL Server or PostgreSQL failure</td>
+          <td>fixed</td>
+          <td>5</td>
+          <td><code>SQLServerDbContext.cs:64</code>, <code>PostgreSQLDbContext.cs:103</code></td>
+          </tr>
+          <tr>
+          <td>Database: time one command may take</td>
+          <td><code>Persistence:CommandTimeoutSeconds</code></td>
+          <td>30 seconds</td>
+          <td><code>PersistenceSettings.cs:20</code></td>
+          </tr>
+          <tr>
+          <td><strong>Retention</strong> (0 keeps the rows for good; notifications and view-as grants accept no 0)</td>
+          <td></td>
+          <td></td>
+          <td></td>
+          </tr>
+          <tr>
+          <td>Delivered outbox rows</td>
+          <td><code>Outbox:RetentionDays</code></td>
+          <td>7 days</td>
+          <td><code>OutboxSettings.cs:77</code></td>
+          </tr>
+          <tr>
+          <td>Dead-lettered outbox rows</td>
+          <td><code>Outbox:DeadLetterRetentionDays</code></td>
+          <td>0, which means the same as <code>Outbox:RetentionDays</code></td>
+          <td><code>OutboxSettings.cs:130</code></td>
+          </tr>
+          <tr>
+          <td>Finished internal commands</td>
+          <td><code>InternalCommands:RetentionDays</code></td>
+          <td>7 days</td>
+          <td><code>InternalCommandsSettings.cs:96</code></td>
+          </tr>
+          <tr>
+          <td>Dead-lettered internal commands</td>
+          <td><code>InternalCommands:DeadLetterRetentionDays</code></td>
+          <td>0, which means the same as <code>InternalCommands:RetentionDays</code></td>
+          <td><code>InternalCommandsSettings.cs:104</code></td>
+          </tr>
+          <tr>
+          <td>Inbox rows; an event older than this is dead-lettered unrun</td>
+          <td><code>Inbox:RetentionDays</code></td>
+          <td>30 days</td>
+          <td><code>InboxSettings.cs:33</code></td>
+          </tr>
+          <tr>
+          <td>Spent refresh sessions</td>
+          <td><code>RefreshSessions:RetentionDays</code></td>
+          <td>30 days</td>
+          <td><code>RefreshSessionSettings.cs:72</code></td>
+          </tr>
+          <tr>
+          <td>Notifications, read or unread</td>
+          <td><code>Notifications:RetentionDays</code></td>
+          <td>90 days</td>
+          <td><code>NotificationSettings.cs:37</code></td>
+          </tr>
+          <tr>
+          <td>Audit trail</td>
+          <td><code>AuditTrail:RetentionDays</code></td>
+          <td>90 days</td>
+          <td><code>AuditTrailSettings.cs:50</code></td>
+          </tr>
+          <tr>
+          <td>View-as grants</td>
+          <td><code>ViewAs:RetentionDays</code></td>
+          <td>90 days</td>
+          <td><code>ViewAsSettings.cs:61</code></td>
+          </tr>
+          </tbody></table></div>
+          <p>The waits are the pauses between attempts. The attempts themselves and, for the outbox and internal commands, up to one polling interval each (2 seconds: <code>OutboxSettings.cs:36</code>, <code>InternalCommandsSettings.cs:52</code>) come on top.</p>
           <h2 id="constraints-worth-knowing">Constraints worth knowing</h2>
           <p>Design choices an adopter should read before sizing a plan around them. None is a defect; each is documented in source or an ADR.</p>
           <ul>
-          <li><strong>The outbox is off in in-process mode.</strong> With <code>MessageBus:Provider=InProcess</code> nothing is written to the outbox and the processor is not registered; the durable path switches on when a broker is configured (<a href="../adr/100-outbox-opt-in-resolved-from-messaging-mode.html">ADR-100</a>).</li>
+          <li><strong>The outbox is off in in-process mode.</strong> With <code>MessageBus:Provider=InProcess</code> nothing is written to the outbox and the processor is not registered; an event whose handler fails is logged and not tried again. The durable path switches on when a broker is configured or <code>MessageBus:EnableOutbox</code> is true (<a href="../adr/100-outbox-opt-in-resolved-from-messaging-mode.html">ADR-100</a>).</li>
           <li><strong>Encrypted columns are not queryable.</strong> Ciphertext is non-deterministic, so an encrypted column supports no equality or range predicate, unique index, or server-side sort; a filter on it silently returns no rows.</li>
           <li><strong>Edge rate limits count per replica.</strong> The gateway limiters live in process memory, so the effective allowance is the configured number times the replica count; a fleet-wide limit belongs on the service-side distributed limiter.</li>
           <li><strong>Breaking changes ship as minor versions.</strong> Inside 1.x the version number is not a breakage signal and there is no <code>[Obsolete]</code> window; the CHANGELOG entry names each call site to touch.</li>
@@ -830,6 +1143,7 @@
             <li><a href="#governance-versioning-and-supply-chain">Governance, versioning, and supply chain</a></li>
             <li><a href="#documentation-library">Documentation library</a></li>
             <li><a href="#enterprise-deployment-checklist">Enterprise deployment checklist</a></li>
+            <li><a href="#default-limits">Default limits</a></li>
             <li><a href="#constraints-worth-knowing">Constraints worth knowing</a></li>
             </ul>
           </nav>

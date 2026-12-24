@@ -45,6 +45,9 @@ failing with a 500; see Revision (2026-12-23).
 Revised 2026-12-24 (MMCA.Common v1.353.0): ADC's three by-email link guards moved from the sign-in service
 into `User.LinkExternalProvider`, which returns the refusal; see Revision (2026-12-24).
 
+Revised 2026-12-24 (MMCA.Common v1.354.0): an account with an enrolled second factor is asked for the code on
+the completion page and signs in there, instead of being refused; see Revision (2026-12-24): second factor.
+
 ## Context
 The framework's Identity story so far is entirely first-party: a user registers with an email and
 password, the credentials are hashed (ADR-032), and Identity mints its own RS256 JWT pair. Every auth
@@ -93,43 +96,62 @@ a local `User`.
 - **`OAuthControllerBase.CompleteAsync` performs the exchange.** The challenge endpoints redirect to
   the provider and back to `CompleteAsync`, which authenticates the `ExternalLogin` cookie, extracts
   `(provider, providerKey, email, firstName, lastName, emailVerified)` from the standard claims
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:405-417`;
+  (`ExternalIdentity.FromClaims`,
+  `MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/ExternalIdentity.cs:35-51`;
   `emailVerified` fails closed, so an absent or unparseable `email_verified` reads as unverified,
-  `:413-415`), and calls `IAuthenticationService.ExternalLoginAsync` with all six (`:242-243`). On success it signs the external cookie out immediately,
-  so the external principal lives no longer than the exchange.
+  `:46-48`), and calls `IAuthenticationService.ExternalLoginAsync` with all six, the second-factor code (none
+  yet) and the caller's address and user agent
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:228`, `SignInAsync` at
+  `:267-278`). On success, or when the only thing missing is a second-factor code, it signs the external cookie
+  out (`:236`), so the external principal lives no longer than the completion.
 - **Tokens never ride the redirect URL.** `CompleteAsync` mints a single-use opaque code, stashes the
   minted token pair server-side in the cache under a short TTL, and redirects carrying that code and
   never a token: the web redirect adds the `returnUrl`, and both targets echo the client's opaque
-  `state` when the challenge carried one (`OAuthControllerBase.cs:280-286`).
+  `state` when the challenge carried one (`OAuthControllerBase.cs:293-299`).
   The redirect target defaults to `OAuth:UIBaseUrl`, but when the stashed `returnUrl` is an absolute URI
   whose custom scheme is allow-listed in `OAuth:AllowedReturnUrlSchemes` it targets that native-app URL
   instead, so a system-browser `WebAuthenticator` window captures the code and closes (ADR-043); an
   empty allowlist (the default) keeps the web-only behavior exactly, and http/https `returnUrl`s never
   match, so the allowlist cannot become an open redirect. Completion errors follow the same branch,
   except that when the `ExternalLogin` ticket does not authenticate the stashed `returnUrl` is gone
-  and the error always goes to the web login page (`:215-220`). A provider round trip that fails
+  and the error always goes to the web login page (`:203-208`). A provider round trip that fails
   before the completion is redirected with `error=oauth_failed` instead of surfacing as a 500
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/OAuthReturnUrls.cs:63-75`). The
   UI calls `ExchangeAsync` (`POST`) out of band to swap the code for the tokens; the
   code is burned on first use, and a missing, replayed, or expired code yields HTTP 400. A client
   that sent an S256 `code_challenge` with its challenge request (RFC 7636) redeems only with the
   matching `code_verifier`, and a web flow started without one redeems with the code alone
-  (`OAuthControllerBase.cs:75-81`, `ExchangeAsync` `:318`, verifier check `:328-338`). A malformed
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/OAuthProofKey.cs:8-12`,
+  `ExchangeAsync` at `OAuthControllerBase.cs:338`, verifier check `:349-352`). A malformed
   challenge is refused with `invalid_code_challenge` on web and native alike before
   `ExternalLoginAsync` runs, so no account is created or linked and no token pair is minted
-  (`OAuthControllerBase.cs:229-233`, `OAuthReturnUrls.cs:42-50`). The same helper
+  (`OAuthControllerBase.cs:217-221`, `OAuthReturnUrls.cs:42-50`). The same helper
   refuses a native completion that sent no challenge with `code_challenge_required`, because any app
   can register the same custom scheme and capture the code (`OAuthReturnUrls.cs:49`). Only a web flow
   can therefore start without one. The framework's MAUI broker sends the challenge. Access and
   refresh tokens never land in the address bar, browser history, the `Referer` header, or
   upstream access logs.
+- **An enrolled second factor is asked for, not refused.** When `ExternalLoginAsync` answers exactly
+  `Authentication.TwoFactorRequired`, `CompleteAsync` keeps the identity the provider vouched for on the
+  server, under the same single-use code, and redirects as it does for a success, so nothing in the address says
+  that a code is needed (`OAuthControllerBase.cs:230-240`, `:251-263`). The first exchange then answers
+  `Authentication.TwoFactorRequired`, the shared `/auth/oauth-complete` page asks for an authenticator or
+  recovery code, and the next exchange carries it in the body as `TwoFactorCode` and runs
+  `ExternalLoginAsync` again with it (`:391-402`). The app passes the code, the address and the user agent to
+  `IssueTokensAsync`, which checks the lockout before it looks at the code, counts a wrong one toward the
+  account's sign-in lockout and clears the count only when the factor verified
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Sessions.cs:187-209`,
+  `AuthenticationServiceBase.SignInGates.cs:114-137`). One sign-in waits 5 minutes and ends at the fifth wrong
+  code, and a wrong code never renews the wait
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/WaitingExternalSignIns.cs:32`, `:38`,
+  `:121-128`). A lockout or a server fault leaves it waiting, and any other refusal ends it (`:114-118`).
 - **The exchange resolves to a local `User`, three ways, and guards the by-email link.**
   `ExternalLoginAsync` (app-level,
   `MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:286`)
   receives the provider's assertion as its `bool emailVerified` parameter, the contract's only proof
   of the address
-  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:167-174`,
-  parameter doc `:160-164`), opens the transaction (`AuthenticationService.cs:294`) and runs the
+  (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/IAuthenticationService.cs:179-189`,
+  parameter doc `:169-173`), opens the transaction (`AuthenticationService.cs:294`) and runs the
   workflow body in `ExternalLoginCoreAsync` (`AuthenticationService.cs:299`), which
   first looks the user up by `LoginProvider` + `ProviderKey` (`AuthenticationService.cs:309-312`). Missing,
   it **validates the provider-supplied email before it searches on it**: `Email.Create(email)`
@@ -218,8 +240,8 @@ a local `User`.
 The contract lives in the framework but the behavior is app-supplied: the `IAuthenticationService`
 interface member `ExternalLoginAsync` has no default body, and `AuthenticationServiceBase` declares
 it abstract in its partial `AuthenticationServiceBase.AlternateSignIn.cs`
-(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.AlternateSignIn.cs:19`,
-remarks `:15-18`; class doc `AuthenticationServiceBase.cs:40-42`), so every app implements it and a
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.AlternateSignIn.cs:22`,
+remarks `:15-21`; class doc `AuthenticationServiceBase.cs:40-42`), so every app implements it and a
 signature change is a compile error rather than a silent bypass. The interface remarks state the
 link-only-when-verified contract
 (`IAuthenticationService.cs:148-153`): a new account's address is confirmed, and an existing account
@@ -227,8 +249,8 @@ found by address is linked, only when `emailVerified` is true. An app that offer
 sign-in implements the member as an explicit refusal, so a host that never wires the flow degrades
 safely rather than silently succeeding. An app whose `ExternalLoginAsync` links accounts also
 overrides the protected virtual `HasExternalLoginAsync`
-(`AuthenticationServiceBase.AlternateSignIn.cs:141-142`, doc `:132-140`), which defaults to false
-and is asked only by `HasSignInMethodBesidesPasskeysAsync` (`:118-130`) before an account's last
+(`AuthenticationServiceBase.AlternateSignIn.cs:147-148`, doc `:138-146`), which defaults to false
+and is asked only by `HasSignInMethodBesidesPasskeysAsync` (`:124-136`) before an account's last
 passkey is deleted, so an externally linked account still counts as having another sign-in method
 (ADR-139). ADC overrides it with `user.IsExternalLogin` (`AuthenticationService.cs:184`, body `:187`); Store,
 which links nothing, keeps the default.
@@ -277,8 +299,8 @@ code at `:68`). Its Identity story stays local-credential + RS256 only.
   and states the contract: its provider registrations map the provider's claim onto one
   `email_verified` claim, for Google
   (`MMCA.Common/Source/Presentation/MMCA.Common.API/Authentication/ExternalAuthExtensions.cs:191`,
-  legacy `verified_email` at `:192`) and for Apple (`:238`), `OAuthControllerBase.ExtractClaims`
-  reads it fail-closed (`OAuthControllerBase.cs:414`) and passes it as the `emailVerified` argument,
+  legacy `verified_email` at `:192`) and for Apple (`:238`), `ExternalIdentity.FromClaims`
+  reads it fail-closed (`ExternalIdentity.cs:47-48`) and passes it as the `emailVerified` argument,
   and the interface remarks say an implementation links by address only when it is true
   (`IAuthenticationService.cs:148-151`). ADC's Identity service host only calls
   `AddExternalAuthProviders`
@@ -764,6 +786,28 @@ The registration event moved the same way. Since v1.353.0 only the aggregate may
 so the service calls `User.AnnounceRegistration`
 (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.Announcements.cs:17`). The Decision
 and Trade-offs are corrected in place. Store still offers no external sign-in.
+
+## Revision (2026-12-24): second factor on an outside sign-in
+MMCA.Common v1.354.0. An outside sign-in of an account with an enrolled second factor used to end in a redirect
+to the sign-in page with `error=Authentication.TwoFactorRequired`, where nothing could take the code, so such an
+account could not sign in through a provider at all. It now signs in with the code.
+
+1. **The identity waits on the server, not the token pair.** No session is opened before the factor is proved.
+   The entry sits under the key of the exchange code, so a flow started with a proof key needs its verifier here
+   too, and a call without it finds nothing and uses up no try.
+2. **The limits are constants.** 5 minutes and 5 wrong codes for one sign-in. The account's own lockout still
+   applies on top, across every sign-in.
+3. **The contract changed.** `ExternalLoginAsync` takes `twoFactorCode`, `ipAddress` and `userAgent`, and
+   `IssueTokensAsync` takes the same three. An app returns the errors of `IssueTokensAsync` unchanged, because
+   the completion waits only when the missing code is the one error
+   (`WaitingExternalSignIns.cs:45-46`). `ExternalLoginAsync` runs twice for such an account, with the same
+   identity, so its account checks apply both times. The address and the user agent also reach the session, which
+   recorded neither for an outside sign-in before.
+4. **Adoption.** ADC is still the only app with external sign-in. It registers no two-factor store, so no account
+   there is asked for a code. The step itself lives in the framework's page and works on web and native heads.
+
+Anchors into `OAuthControllerBase.cs` are refreshed: the claims reading moved to `ExternalIdentity`, the proof
+key to `OAuthProofKey` and the wait is `WaitingExternalSignIns`.
 
 ## Related
 ADR-004 (the RS256/JWKS token this flow exchanges the external identity *for*, and validates

@@ -342,6 +342,8 @@
           base&#39;s 401. That difference is gone: see Revision (2026-10-06) at the end.
           The Common anchors for the class, the lifetime guard, the sliding expiry, the atomic rotation and
           the reuse revocation are refreshed in the body.</p>
+          <p>Revised 2026-12-24 (MMCA.Common v1.354.0): <code>IssueTokensAsync</code> takes a second-factor code and runs the challenge
+          under the sign-in lockout; see Revision (2026-12-24).</p>
           <h2 id="context">Context</h2>
           <p>Identity issues two credentials on every successful sign-in: a short-lived, stateless JWT access
           token that every service validates by signature and expiry (ADR-004), and a long-lived refresh token
@@ -385,11 +387,12 @@
           refresh token was therefore invalid the moment a new one was issued. Today no shared entry point
           serves both paths: login (<code>AuthenticationServiceBase.Login.cs:147</code>) and registration
           (<code>AuthenticationServiceBase.Registration.cs:116</code>) call the private <code>IssueTokensCoreAsync</code>
-          (<code>AuthenticationServiceBase.Sessions.cs:219</code>, which delegates to <code>sessionIssuer.IssueAsync</code> at
-          <code>:234</code>), as do the sign-in link (<code>AuthenticationServiceBase.AlternateSignIn.cs:69</code>) and passkey
-          (<code>AuthenticationServiceBase.AlternateSignIn.cs:108</code>) paths. The protected <code>IssueTokensAsync</code>
-          (<code>AuthenticationServiceBase.Sessions.cs:184</code>) runs the second-factor challenge (<code>:191-203</code>) before
-          calling that core (<code>:205</code>) and has no caller inside the base. <code>RefreshTokenAsync</code>
+          (<code>AuthenticationServiceBase.Sessions.cs:222</code>, which delegates to <code>sessionIssuer.IssueAsync</code> at
+          <code>:237</code>), as do the sign-in link (<code>AuthenticationServiceBase.AlternateSignIn.cs:75</code>) and passkey
+          (<code>AuthenticationServiceBase.AlternateSignIn.cs:114</code>) paths. The protected <code>IssueTokensAsync</code>
+          (<code>AuthenticationServiceBase.Sessions.cs:187</code>) takes the second-factor code the caller
+          brought, if any, and runs the challenge (<code>:202-204</code>) before calling that core (<code>:208</code>); it has no caller inside
+          the base. <code>RefreshTokenAsync</code>
           (<code>AuthenticationServiceBase.Sessions.cs:20</code>) calls neither, delegating instead to
           <code>sessionIssuer.RotateAsync</code> (<code>AuthenticationServiceBase.Sessions.cs:79</code>). That method
           (<code>Source/Core/MMCA.Common.Application/Auth/Sessions/AuthSessionIssuer.cs:100</code>) runs
@@ -479,14 +482,14 @@
           external OAuth path (ADR-036) issues the same refresh credential when it exchanges an
           external identity for the local token pair, by routing into the protected <code>IssueTokensAsync</code>
           (<code>AuthenticationService.cs:402</code>), which runs the base&#39;s second-factor challenge before issuing
-          (<code>AuthenticationServiceBase.Sessions.cs:191-203</code>). That challenge answers not-enrolled in ADC because no
+          (<code>AuthenticationServiceBase.Sessions.cs:202-204</code>). That challenge answers not-enrolled in ADC because no
           authenticator reaches it: ADC&#39;s constructor passes <code>twoFactor: null</code> (<code>AuthenticationService.cs:69</code>),
           the virtual <code>ChallengeSecondFactorAsync</code> then falls back to <code>validators.TwoFactor</code>
-          (<code>AuthenticationServiceBase.SignInGates.cs:50-56</code>, fallback at <code>:54-56</code>), which is set only when a host calls
+          (<code>AuthenticationServiceBase.SignInGates.cs:49-55</code>, fallback at <code>:53-55</code>), which is set only when a host calls
           <code>AddTwoFactorAuthentication</code>
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49</code>), and ADC
           neither calls it nor overrides the challenge. The core then issues for any account that is not a
-          service account (it refuses one, <code>AuthenticationServiceBase.Sessions.cs:226-230</code>).</li>
+          service account (it refuses one, <code>AuthenticationServiceBase.Sessions.cs:229-233</code>).</li>
           </ul>
           <h2 id="rationale">Rationale</h2>
           <ul>
@@ -844,6 +847,14 @@
           <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/DependencyInjection.Auth.cs:49</code> (was <code>:48</code>);
           ADC still does not call it. The 2026-12-08 and earlier revisions keep the anchors they recorded.</li>
           </ol>
+          <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
+          <p>MMCA.Common v1.354.0. The rotation is unchanged. The issuance an app-level sign-in ends in,
+          <code>IssueTokensAsync</code>, takes <code>twoFactorCode</code>, <code>ipAddress</code> and <code>userAgent</code> as required arguments. Without a code, an
+          account with an enrolled factor is refused with <code>Authentication.TwoFactorRequired</code> and no session is opened. With
+          one, a locked account is refused before the code is looked at, a wrong code counts like a wrong password, and the
+          new session&#39;s token carries the <code>mfa</code> claim for the factor that verified
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.SignInGates.cs:94-137</code>). The flow
+          that brings the code is <a href="036-external-oauth-login.html">ADR-036</a>&#39;s.</p>
           <h2 id="related">Related</h2>
           <p>ADR-004 (the stateless RS256/JWKS access token this refresh flow reissues, and the algorithm pinning
           <code>GetPrincipalFromExpiredToken</code> relies on), ADR-032 (the password hashing that gates the login which opens
@@ -879,6 +890,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

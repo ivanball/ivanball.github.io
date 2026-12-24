@@ -33,6 +33,9 @@ Revised 2026-12-08: anchors refreshed after the `OutboxProcessor` split into par
 Revised 2026-12-18: anchors refreshed after the public API baseline, `DependencyInjection.Auth.cs` and
 ADC Bicep line shifts.
 
+Revised 2026-12-24 (MMCA.Common v1.354.0): the OAuth exchange-code lock has a 30 second TTL, because the section it
+guards can now hold a whole sign-in; see Revision (2026-12-24).
+
 ## Context
 Both deployed apps run more than one replica of every service. ADC's Conference container app
 (`MMCA.ADC/infra/main.bicep:2974`) scales with `minReplicas: 1` and
@@ -181,10 +184,10 @@ persistence can enforce.**
     on the process-local fallback of point 7, is not excluded across replicas); a redemption that cannot take the lock is answered as an invalid token (`:114`).
     The fifth is the framework's OAuth exchange-code redemption: `OAuthControllerBase` takes a
     required, non-nullable lock as its fourth primary-constructor parameter
-    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:56`) and
-    always reads and burns the single-use code under `lock:{cacheKey}` (taken at `:343-345`, redeemed
-    at `:351-354`) with a 10 second TTL (`:109`) and a 5 second wait (`:110`); a redeem that cannot
-    take the lock is answered as an invalid code (`:346-349`). There is no unlocked path, since
+    (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:61`) and
+    always reads and burns the single-use code under `lock:{cacheKey}` (taken at `:359-361`, redeemed
+    at `:367-370`) with a 30 second TTL (`:89`) and a 5 second wait (`:90`); a redeem that cannot
+    take the lock is answered as an invalid code (`:362-365`). There is no unlocked path, since
     `AddCaching` always registers a lock (`DependencyInjection.Caching.cs:118`, point 8). ADC's `OAuthController` passes the lock through
     (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/OAuthController.cs:25`).
     The sixth is Store's Stripe webhook registration: `StripeWebhookRegistrationService` runs as a
@@ -617,6 +620,13 @@ only anchors moved.
      `:2966` and `:3299`, Notification's fixed `maxReplicas: 2` at `:3499`, the Redis resource at
      `:2178` with `highAvailability: 'Disabled'` at `:2186`, and the per-app
      `ConnectionStrings__redis` injections at `:2760`, `:3055`, `:3213` and `:3392`.
+
+## Revision (2026-12-24)
+MMCA.Common v1.354.0. The primitive, its implementations and the call sites are unchanged. The OAuth exchange-code
+redemption holds its lock for up to 30 seconds instead of 10
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:86-90`): for an account with a
+second factor the section also checks the code, counts a wrong one and opens the session
+([ADR-036](036-external-oauth-login.md)), and a lease that ended early would let two calls spend one sign-in.
 
 ## Related
 [ADR-017](017-request-idempotency.md) (the HTTP idempotency filter, the first consumer, whose
