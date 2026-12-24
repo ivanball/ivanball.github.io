@@ -262,17 +262,17 @@
           time-based code (<code>:67</code>), <code>recovery</code> for a single-use recovery code (<code>:70</code>) or <code>passkey</code> for a WebAuthn
           sign-in (<code>:77</code>, covered below).</p>
           <p>Three details make this cheap to adopt.</p>
-          <p><strong>The claim is stamped without the app&#39;s hook participating.</strong> <code>LoginAsync</code> arms a private field with
-          the outcome (<code>AuthenticationServiceBase.Login.cs:147</code>) and clears it in a <code>finally</code> (<code>:153-156</code>); the
-          token is minted through <code>CreateAccessTokenForSession</code>, which hands that field and the sign-in instant
-          to the session issuer&#39;s <code>MintForSession</code>, and the issuer appends <code>mfa</code> (and <code>auth_time</code>) to whatever
-          claim set the app&#39;s <code>CreateAccessToken</code> returned (<code>AuthenticationServiceBase.Sessions.cs:247-257</code>,
-          <code>:261-262</code>). No subclass signature changed, so no consumer edits a method to start emitting <code>mfa</code>.</p>
+          <p><strong>The claim is stamped without the app naming it.</strong> <code>LoginAsync</code> passes the outcome&#39;s method to the
+          issuance (<code>AuthenticationServiceBase.Login.cs:147</code>), which puts it in an <code>AccessTokenContext</code> beside
+          the session id and the sign-in instant and hands that to the app&#39;s <code>CreateAccessToken</code> hook
+          (<code>AuthenticationServiceBase.Sessions.cs:234-239</code>). The hook passes the context to <code>MintAccessToken</code>,
+          which appends <code>mfa</code> (and <code>auth_time</code>) to whatever claims the app adds (<code>:252-267</code>,
+          <code>AccessTokenContext.cs:30-50</code>). No app code mentions <code>mfa</code> in order to emit it.</p>
           <p><strong>A rotation does not silently drop it.</strong> <code>RefreshTokenAsync</code> reads the method back off the presented
-          token (<code>AuthenticationServiceBase.Sessions.cs:68</code>) and carries it into the new one, then clears the
-          field in a <code>finally</code> (<code>:86-90</code>). Without that, a step-up would quietly expire at the next refresh, a
-          user who did present a second factor would look like one who never had, and every role that requires
-          a second factor would become unreachable without a fresh sign-in (<code>:63-67</code>).</p>
+          token (<code>AuthenticationServiceBase.Sessions.cs:69</code>) and carries it into the new one through the same
+          context (<code>:82</code>). Without that, a step-up would quietly expire at the next refresh, a user who did
+          present a second factor would look like one who never had, and every role that requires a second
+          factor would become unreachable without a fresh sign-in (<code>:64-68</code>).</p>
           <p><strong>Presence is the assertion, and absence denies.</strong> A token for an account with no second factor
           carries no <code>mfa</code> claim at all, so a role that requires a second factor denies that caller rather than
           degrading to a plain role check (<code>AuthClaimTypes.cs:49-63</code>). The requirement is enforced where the
@@ -512,19 +512,23 @@
           <h2 id="the-administration-api-is-two-bases-gated-on-capabilities">The administration API is two bases, gated on capabilities</h2>
           <p><code>RolesAdminControllerBase</code> (<code>:70</code>) needs no app-supplied service, because
           <code>AddStoredPermissionGrants()</code> registers a complete one; an app implements the interface only to
-          change that behavior (<code>:32-35</code>). <code>UsersAdminControllerBase&lt;TUserDto&gt;</code> (<code>:68</code>) takes a
+          change that behavior (<code>:32-35</code>). <code>UsersAdminControllerBase&lt;TUserDto&gt;</code> (<code>:59</code>) takes a
           consumer-implemented <code>IUserAdministrationService&lt;TUserDto&gt;</code>, because only the app knows its user
           table, and serves one account, its live sessions and its sign-in history, lock, unlock and role
-          replacement (<code>:80</code>, <code>:101</code>, <code>:125</code>, <code>:224</code>, <code>:257</code>, <code>:291</code>), plus a view-as action that also
-          requires <code>AdministrationPermissions.ViewAsUsers</code> (<code>:160-161</code>). The roster itself is the app&#39;s generic
-          paged entity endpoint, not an action on the base (<code>:21-23</code>). The role, lock and unlock actions carry
-          two refusals of their own: no administrator grants more than they hold
-          (<code>UserAdministration.PrivilegeCeiling</code>, <code>:48-56</code>), and a role listed under
-          <code>Authorization:MultiFactor:RequiredForRoles</code> goes only to an account that has turned on two-factor
-          (<code>UserAdministration.SecondFactorNotEnrolled</code>, <code>:57-63</code>).</p>
+          replacement (<code>:71</code>, <code>:92</code>, <code>:116</code>, <code>:215</code>, <code>:237</code>, <code>:260</code>), plus a view-as action that also
+          requires <code>AdministrationPermissions.ViewAsUsers</code> (<code>:151-152</code>). The roster itself is the app&#39;s generic
+          paged entity endpoint, not an action on the base (<code>:20-21</code>). The role, lock and unlock actions hand
+          the service the acting administrator (<code>:226</code>, <code>:247</code>, <code>:274</code>), and the service decides what that
+          caller may do to the account. <code>UserAdministrationServiceBase&lt;TUser, TUserDto&gt;</code>, the base an app
+          derives its service from, applies three refusals from <code>UserAdministrationRules</code>: nobody acts on their
+          own account (<code>UserAdministration.Self</code>, <code>UserAdministrationRules.cs:32-38</code>), nobody grants or
+          administers more than they hold (<code>UserAdministration.PrivilegeCeiling</code>, <code>:47-53</code>), and a role listed
+          under <code>Authorization:MultiFactor:RequiredForRoles</code> goes only to an account that has turned on
+          two-factor (<code>UserAdministration.SecondFactorNotEnrolled</code>, <code>:63-81</code>). An app that implements the
+          interface by hand must call the rules itself (<code>:14-15</code>).</p>
           <p>Both are gated on capabilities, never on role names:
           <code>[HasPermission(AdministrationPermissions.ManageRoles)]</code> at <code>RolesAdminControllerBase.cs:69</code> and
-          <code>[HasPermission(AdministrationPermissions.ManageUsers)]</code> at <code>UsersAdminControllerBase.cs:67</code>. That
+          <code>[HasPermission(AdministrationPermissions.ManageUsers)]</code> at <code>UsersAdminControllerBase.cs:58</code>. That
           matters more here than anywhere else in an app: an administration surface gated on the string
           <code>&quot;Admin&quot;</code> is the one place where a role rename becomes a privilege escalation.</p>
           <p>The roles base serves three reads and one write, and the third read is the one an editor cannot work
@@ -629,9 +633,8 @@
           A host that never references the package carries no WebAuthn library at all.</p>
           <p><strong>A passkey sign-in is an ordinary sign-in with <code>mfa=passkey</code>.</strong> <code>SignInWithPasskeyAsync</code>
           (<code>AuthenticationServiceBase.AlternateSignIn.cs:88</code>) refuses a service account (<code>:94-100</code>), runs the
-          app&#39;s own login-candidate gate (<code>:102-106</code>), arms the method field with
-          <code>AuthClaimTypes.MultiFactorMethodPasskey</code> (<code>:108</code>) and mints through the same <code>IssueTokensCoreAsync</code>
-          the password sign-in uses (<code>:111</code>), clearing the field in a <code>finally</code> (<code>:113-116</code>). It is the third
+          app&#39;s own login-candidate gate (<code>:102-106</code>), and mints through the same <code>IssueTokensCoreAsync</code> the
+          password sign-in uses, with <code>AuthClaimTypes.MultiFactorMethodPasskey</code> as the method (<code>:108</code>). It is the third
           value the <code>mfa</code> claim can carry (<code>AuthClaimTypes.cs:77</code>): possession of the device plus the
           authenticator&#39;s own user verification is multi-factor by itself, and a refresh carries it over like
           the other two (<code>:72-76</code>). A role that requires a second factor therefore admits a passkey session
@@ -773,7 +776,7 @@
           <p><strong>What we covered:</strong> why a second factor cannot be added to a shared sign-in chain as a step, how
           <code>AuthenticationServiceBase</code> takes the authenticator (directly or through the validators bundle) and
           the confirmation settings as optional collaborators so the unadopted path is unreachable, where both
-          gates sit relative to the password check and why, how the <code>mfa</code> claim is stamped by a token wrapper
+          gates sit relative to the password check and why, how the <code>mfa</code> claim is stamped from the token context
           and carried through rotation with presence as the whole test, why the framework ships no user table
           for two-factor material, how stored permission grants union with the compiled registry behind a
           model contributor whose registration maps the table, the three refusals <code>SetStoredPermissionsAsync</code>

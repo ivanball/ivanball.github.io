@@ -282,7 +282,8 @@
           Revised 2026-11-30: the <code>Result</code> dispatch bullet no longer names a domain exception type that MMCA.Common v1.323.0 removed; see Revision below.
           Revised 2026-12-06: <code>ChildEntityServiceBase</code> join POSTs are keyed and every join call is retried (the &quot;outside <code>RetryPolicy</code>, no key&quot; bullet and two trade-offs were wrong), <code>SendRequestAsync</code> is recorded on the root with non-CRUD services dispatching through it, a <code>CommitOutcomeUnknown</code> 500 is recorded as never retried by either layer, <code>GetAllAsync</code>&#39;s paged re-read past the server page cap is recorded, the <code>ChildEntityServiceBase</code> count is three and the ADC list-page split is six direct and seven through <code>EventFilteredListPageBase</code>, and anchors are refreshed; see Revision below.
           Revised 2026-12-08: the per-circuit UI state rule is recorded as running in all four repos (Helpdesk declares a subclass), Common&#39;s <code>ApiFileFetcher</code> is recorded as running its GET through <code>IdempotentReadRetry</code>, the list-page base is cited across its partial files, and anchors are refreshed; see Revision below.
-          Revised 2026-12-18: Store&#39;s guest-cart merge is recorded as single-flight and four ADC reads (the speaker, event and category-item lookups and <code>LiveEventService</code>) as memoized per scope, the quote path is cited in its new <code>CartStateService.Quote.cs</code> partial, and anchors are refreshed; see Revision below.</p>
+          Revised 2026-12-18: Store&#39;s guest-cart merge is recorded as single-flight and four ADC reads (the speaker, event and category-item lookups and <code>LiveEventService</code>) as memoized per scope, the quote path is cited in its new <code>CartStateService.Quote.cs</code> partial, and anchors are refreshed; see Revision below.
+          Revised 2026-12-24 (MMCA.Common v1.353.0): the retry policy also resends a write whose first attempt is still running, Store sends the API&#39;s own request records, and Store&#39;s <code>UserDataService</code> gives way to the framework&#39;s <code>AccountUIService</code>; see Revision (2026-12-24).</p>
           <h2 id="context">Context</h2>
           <p>ADR-034 decided the <strong>server</strong> half of entity data access: a generic controller base with a dynamic
           query contract, where filters arrive as <code>filters[Property].operator</code> / <code>filters[Property].value</code> query
@@ -323,15 +324,15 @@
           derived service that replays the request reads the renewed token (<code>StorageRenewsRejectedTokens</code>,
           <code>:106</code>; <code>ReadRenewedAccessTokenAsync</code>, <code>:117</code>) instead of refreshing a second time (the token
           lifecycle itself is ADR-051&#39;s). The client itself is registered once, in <code>AddUIShared</code>
-          (<code>.../MMCA.Common.UI/DependencyInjection.cs:170-193</code>): base address from <code>ApiSettings</code>
-          (<code>SameOriginApiEndpoint</code> when set, otherwise <code>ApiEndpoint</code>, <code>:182</code>), <code>Accept: application/json</code> (<code>:190</code>), <code>AuthDelegatingHandler</code> plus <code>CultureDelegatingHandler</code>, and a transport timeout
-          pinned to the shared 90-second budget (<code>:188</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:21</code>)
+          (<code>.../MMCA.Common.UI/DependencyInjection.cs:169-192</code>): base address from <code>ApiSettings</code>
+          (<code>SameOriginApiEndpoint</code> when set, otherwise <code>ApiEndpoint</code>, <code>:181</code>), <code>Accept: application/json</code> (<code>:189</code>), <code>AuthDelegatingHandler</code> plus <code>CultureDelegatingHandler</code>, and a transport timeout
+          pinned to the shared 90-second budget (<code>:187</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Shared/Resilience/HttpResilienceDefaults.cs:21</code>)
           so the BCL&#39;s uncoordinated 100-second default cannot cut a call off mid-policy. When
-          <code>Api:SameOriginApiEndpoint</code> is configured (<code>:166-167</code>, the opt-in same-origin proxy a WebAssembly
+          <code>Api:SameOriginApiEndpoint</code> is configured (<code>:165-166</code>, the opt-in same-origin proxy a WebAssembly
           client receives from its Server host), one more handler, <code>SameOriginProxyRequestHandler</code>, is added
-          innermost (<code>:195-201</code>, the add at <code>:200</code>), so it sees and strips every <code>Authorization</code> header the outer handlers
+          innermost (<code>:194-200</code>, the add at <code>:199</code>), so it sees and strips every <code>Authorization</code> header the outer handlers
           attached and stamps the proxy&#39;s CSRF header; without it the chain keeps only the two handlers
-          <code>AddUIShared</code> adds (<code>:192-193</code>). A host that calls <code>AddServiceDefaults</code> also wraps the client in the
+          <code>AddUIShared</code> adds (<code>:191-192</code>). A host that calls <code>AddServiceDefaults</code> also wraps the client in the
           standard resilience and service-discovery handlers through <code>ConfigureHttpClientDefaults</code>
           (<code>MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.cs:72-139</code>).</li>
           <li><strong>Typed CRUD is <code>EntityServiceBase&lt;TEntityDTO, TIdentifierType&gt;</code></strong>
@@ -350,7 +351,7 @@
           server&#39;s <code>ApplicationSettings.MaxPageSize</code> (the controller&#39;s GET-all reads one page of
           <code>MaxPageSize</code> rows,
           <code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:110</code>, page size
-          at <code>:124</code>, the cap clamped at <code>:59-64</code>; its paging metadata reports more rows than it carried),
+          at <code>:126</code>, the cap clamped at <code>:59-64</code>; its paging metadata reports more rows than it carried),
           the whole set is read again through <code>/paged</code> in stable id order by <code>PagedReadAll</code> (<code>:78-88</code>,
           remarks at <code>:52-57</code>, the page URL built by <code>AllPagesUrl</code>, <code>:262-265</code>). A read for a
           missing entity is a <code>NotFound</code> failure, not a default value (<code>:161-164</code>): the caller tells it apart
@@ -373,8 +374,9 @@
           waited out in place of the backoff (below) can wait up to eight seconds per retry. Every retried response is disposed in <code>onRetry</code> (<code>:425-429</code>, the
           dispose at <code>:427</code>) so only the
           final one reaches the caller. <code>IsRetryableResponse</code> (<code>:278-302</code>) retries 5xx <strong>except</strong> 501 and
-          505 (permanent verdicts, <code>:280</code>) and adds 408 and 429 (the server explicitly inviting a later
-          attempt, <code>:300-301</code>), but only for a request that is safe to send again: <code>IsReplaySafe</code>
+          505 (permanent verdicts, <code>:280</code>) and adds 408, 429 and the one 409 the server marks as &quot;the first
+          attempt is still running&quot; (<code>IdempotentRequestInFlight</code>, <a href="017-request-idempotency.html">ADR-017</a>), all
+          three inviting a later attempt (<code>:300-301</code>; any other 409 is final), but only for a request that is safe to send again: <code>IsReplaySafe</code>
           (<code>:314-328</code>, checked at <code>:295</code>) answers false for a POST or PATCH carrying no <code>Idempotency-Key</code>,
           so a keyless write that got a response is never replayed. A 500 the server marked as a commit
           with an unknown outcome (<code>CommitOutcomeUnknown</code>) is never retried, keyed or not, because the write
@@ -452,7 +454,7 @@
           pulled the domain wording out of the ProblemDetails body and <strong>rethrew</strong> it as a domain exception
           before falling back to <code>EnsureSuccessStatusCode</code>: that helper is deleted, not deprecated, and the
           framework no longer ships a domain exception type for a client to rethrow into (removed in
-          v1.323.0, <code>MMCA.Common/CHANGELOG.md:657</code>). <code>ChildEntityServiceBase</code> dispatches through the same
+          v1.323.0, <code>MMCA.Common/CHANGELOG.md:836</code>). <code>ChildEntityServiceBase</code> dispatches through the same
           <code>SendRequestAsync</code> (<code>.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:45</code>, <code>:61</code>, <code>:83</code>).</li>
           <li><strong>Join entities use <code>ChildEntityServiceBase</code></strong>
           (<code>.../MMCA.Common.UI/Services/Api/ChildEntityServiceBase.cs:20</code>), the many-to-many sibling: two
@@ -489,7 +491,7 @@
           takes the factory and <code>IOptions&lt;ApiSettings&gt;</code> but no token store,
           <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/ProductVariantLookupService.cs:23</code>,
           and <code>BestSellerService</code>). Such a bare-factory client leaves the bearer to <code>AuthDelegatingHandler</code>
-          (<code>.../MMCA.Common.UI/DependencyInjection.cs:192</code>), which attaches the token held by its own
+          (<code>.../MMCA.Common.UI/DependencyInjection.cs:191</code>), which attaches the token held by its own
           handler-scope storage to a request with no <code>Authorization</code> header
           (<code>.../MMCA.Common.UI/Services/Auth/AuthDelegatingHandler.cs:231-236</code>). That storage resolves in
           the <code>IHttpClientFactory</code> handler scope, which in a browser host is not the instance the component
@@ -520,7 +522,7 @@
           and <code>.../Services/Lookups/ProductVariantLookupService.cs:44,94</code>), which enrich the admin grids
           (the variant lookup also serves the storefront through <code>BestSellerService</code>,
           <code>.../Services/Storefront/BestSellerService.cs:26,53</code>, and the public guest order page,
-          <code>.../Pages/GuestOrders/GuestOrderDetail.razor.cs:46</code>), and one in <code>BestSellerService</code>
+          <code>.../Pages/GuestOrders/GuestOrderDetail.razor.cs:47</code>), and one in <code>BestSellerService</code>
           (<code>.../Services/Storefront/BestSellerService.cs:39</code>), which fills the storefront&#39;s Best Sellers
           rows: the home page&#39;s
           (<code>MMCA.Store/Source/Modules/Catalog/MMCA.Store.Catalog.UI/Pages/Home/StoreHome.razor.cs:96</code>,
@@ -568,7 +570,7 @@
           plus Identity&#39;s <code>UserListService</code>
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.UI/Services/UserListService.cs:21</code>), eight in
           Store
-          (<code>Catalog.UI/Services/ProductService.cs:30</code> (base at <code>:34</code>), <code>CategoryService.cs:24</code> and
+          (<code>Catalog.UI/Services/ProductService.cs:32</code> (base at <code>:36</code>), <code>CategoryService.cs:24</code> and
           <code>Reviews/ReviewService.cs:24</code>; <code>Sales.UI/Services/Orders/OrderService.cs:21</code>,
           <code>ShoppingCarts/ShoppingCartService.cs:18</code>, <code>Inventory/InventoryItemService.cs:20</code>;
           <code>Identity.UI/Services/CustomerService.cs:25</code> and <code>UserListService.cs:22</code>), and one inside
@@ -586,29 +588,27 @@
           <code>Services/Speakers/SpeakerDashboardService.cs:16</code>,
           <code>Services/Sessions/Selection/SessionSelectionService.cs:16</code> and
           <code>Services/SessionAssets/SessionAssetService.cs:26</code>) and Identity&#39;s
-          <code>Services/UserService.cs:23</code>; nine in the framework
+          <code>Services/UserService.cs:23</code>; ten in the framework
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/</code>:
-          <code>Notifications/NotificationInboxService.cs:34</code>,
+          <code>Account/AccountUIService.cs:12</code>, <code>Notifications/NotificationInboxService.cs:34</code>,
           <code>Legal/LegalAcceptanceUIService.cs:25</code>,
           <code>Administration/UserAdminService.cs:29</code>, <code>Administration/RoleAdminService.cs:27</code>,
           <code>Administration/FeatureFlagAdminService.cs:25</code>, <code>Administration/MachineClientAdminService.cs:25</code>,
           <code>Administration/ViewAsGrantsService.cs:27</code>, <code>Auditing/AuditHistoryService.cs:24</code> and
-          <code>Auth/TwoFactor/TwoFactorUIService.cs:27</code>); and four in Store: <code>UserDataService</code>
-          (<code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.UI/Services/UserDataService.cs:20</code>),
-          <code>CustomerLookupService</code>
+          <code>Auth/TwoFactor/TwoFactorUIService.cs:27</code>); and three in Store: <code>CustomerLookupService</code>
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/Lookups/CustomerLookupService.cs:33</code>,
           see the <code>IdempotentReadRetry</code> bullet), <code>CartStateService</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/ShoppingCarts/CartStateService.cs:48</code>,
-          base at <code>:58</code>, a partial class whose quote path sits in <code>CartStateService.Quote.cs</code>), which sends its
-          writes mostly through the inherited <code>SendRequestAsync</code> (for example <code>:155</code>, <code>:286</code>, <code>:558</code>; the
-          inherited <code>RetryPolicy</code> is still run by hand at <code>:381</code>, <code>:430</code> and
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.UI/Services/ShoppingCarts/CartStateService.cs:50</code>,
+          base at <code>:60</code>, a partial class whose quote path sits in <code>CartStateService.Quote.cs</code>), which sends its
+          writes mostly through the inherited <code>SendRequestAsync</code> (for example <code>:157</code>, <code>:288</code>, <code>:560</code>; the
+          inherited <code>RetryPolicy</code> is still run by hand at <code>:383</code>, <code>:432</code> and
           <code>CartStateService.Quote.cs:86</code>) and uses <code>NewIdempotencyKey()</code> under the same rule: one key per add
-          request, reused by every attempt (<code>:555</code> in <code>SendAddItemAsync</code>, <code>:549</code>, which runs once per user add
-          at <code>:116</code> and once per line, <code>:619</code>, when <code>MergeGuestCartCoreAsync</code>, <code>:606</code>, merges a guest cart;
-          <code>:282</code> per checkout, shared by the checkout PUT at <code>:286</code> and the payment POST at <code>:318</code>). The key
+          request, reused by every attempt (<code>:557</code> in <code>SendAddItemAsync</code>, <code>:551</code>, which runs once per user add
+          at <code>:118</code> and once per line, <code>:621</code>, when <code>MergeGuestCartCoreAsync</code>, <code>:608</code>, merges a guest cart;
+          <code>:284</code> per checkout, shared by the checkout PUT at <code>:288</code> and the payment POST at <code>:320</code>). The key
           does not dedup two merges of the same bag, since each would mint its own, so <code>MergeGuestCartAsync</code>
-          (<code>:581</code>) is single-flight: concurrent callers for one customer await the merge already running
-          (<code>:586-588</code>) instead of sending the lines again. The service also mints one key per quote request in
+          (<code>:583</code>) is single-flight: concurrent callers for one customer await the merge already running
+          (<code>:588-590</code>) instead of sending the lines again. The service also mints one key per quote request in
           <code>FetchQuoteAsync</code> (<code>CartStateService.Quote.cs:68</code>, the key at <code>:85</code>, sent through
           <code>CheckoutApiService.QuoteRequest</code>, <code>:88</code>), but that key is not a dedup key: the quote writes
           nothing, its endpoint is <code>[NonIdempotent]</code>
@@ -759,7 +759,9 @@
           <li><strong>No generated client means drift is caught at runtime, not at build time.</strong> A server-side rename of
           a query parameter or a DTO property does not fail the UI build; it fails the call. The mitigation is
           that both halves live in one solution and share the DTO types, so the common case (a DTO change) is
-          a compile error anyway; the exposed case is the query-string vocabulary, which is asserted on each
+          a compile error anyway, and so is a renamed request property wherever the client sends the API&#39;s own
+          request record. A body built as an anonymous object is still exposed (ADC&#39;s join creates,
+          <code>ChildEntityServices.cs:25</code>, <code>:38</code>, <code>:51</code>), and so is the query-string vocabulary, which is asserted on each
           side separately (<code>MMCA.Common/Tests/Presentation/MMCA.Common.API.Tests/ModelBinders/QueryFilterModelBinderTests.cs</code>
           for the binder, <code>EntityServiceBaseTests.cs</code> for the emitter) rather than end to end.</li>
           <li><strong>Retry budgets stack across hops, and are deliberately bounded rather than eliminated.</strong> A host that
@@ -1333,6 +1335,24 @@
           <code>MMCA.Common/CHANGELOG.md:657</code>; and the <code>DataGridListPageBase</code> partial-file anchors in the
           list-page section, which all hold.</li>
           </ol>
+          <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
+          <p>The decision is unchanged. Three facts moved.</p>
+          <ol>
+          <li><strong>A write whose first attempt is still running is retried.</strong> The server answers such a repeat with a
+          409 it marks (<code>IdempotentRequestInFlight</code>, <a href="017-request-idempotency.html">ADR-017</a>), and <code>RetryPolicy</code>
+          waits and sends the same key again
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Services/Api/AuthenticatedServiceBase.cs:300-301</code>).
+          Before, the user saw a conflict for a write that was about to succeed. A service on the framework
+          bases gets this with no change.</li>
+          <li><strong>Store sends the API&#39;s own request records.</strong> Its product, category, customer, inventory and cart
+          services used to post anonymous objects, so a renamed property failed only at runtime. The records
+          now sit in each module&#39;s Shared project, under the aggregate&#39;s <code>Requests</code> folder (for example
+          <code>MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Shared/Customers/Requests/CustomerChangeNameRequest.cs:7</code>),
+          and the UI and the API use the same type. A new write should do the same.</li>
+          <li><strong>Direct-root services stay at twenty-nine, split differently.</strong> Store&#39;s <code>UserDataService</code> is gone
+          and the framework gains <code>AccountUIService</code>, which deletes the signed-in user&#39;s account for both apps
+          (<a href="076-data-subject-export.html">ADR-076</a>).</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="034-generic-entity-query-layer.html">ADR-034</a> (the server surface this contract calls, and the filter
           grammar the client constructs), <a href="017-request-idempotency.html">ADR-017</a> (the server-side filter whose
@@ -1374,6 +1394,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

@@ -284,6 +284,8 @@
           registration (ADR-148) beside the store, moving the <code>SignInSessions</code> section registration.
           Revised 2026-12-18: the rate-limit trade-off names the service-side global limiter as the only per-user
           bound, with each gateway&#39;s per-client-IP edge limiter in front of it, and its anchors are refreshed.
+          Revised 2026-12-24 (MMCA.Common v1.353.0): the framework ships the profile&#39;s download and delete
+          buttons, and both apps place them; see Revision (2026-12-24).
           The implementation shipped in the MMCA.Common &quot;enterprise capability wave&quot; release.
           It is opt-in: an app subclasses <code>ExportUserDataHandlerBase</code> and registers its own
           <code>IUserDataExportSection</code> implementations, and the shipped controller base is subclassed and routed by
@@ -714,6 +716,26 @@
           delegates to it), the user-id partition key <code>:139-142</code>, the <code>CreateLimitedPartition</code> call <code>:144</code>
           and the <code>GlobalLimiter</code> wiring <code>:454-455</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
+          <p>The endpoint, the handler base and the sections are unchanged. What is new is the client half: each app
+          had its own download code and its own delete-account steps, and the two had drifted (Store&#39;s delete left
+          the device registered for push).</p>
+          <ol>
+          <li><strong>Download.</strong> <code>DownloadMyDataButton</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/Components/Account/DownloadMyDataButton.razor:5-14</code>)
+          calls <code>users/{id}/export</code> as the signed-in user and saves the file under the name the server sends,
+          or <code>user-data-{id}.json</code> when it sends none (<code>DownloadMyDataButton.razor.cs:17-19</code>).</li>
+          <li><strong>Delete.</strong> <code>DeleteMyAccountButton</code>, the erasure half (<a href="005-soft-delete-vs-erasure.html">ADR-005</a>),
+          asks for confirmation, takes the device off the push list while the token still works, deletes the
+          account through <code>IAccountUIService</code>, then signs out and lands on the home page. When the delete is
+          refused, the device is registered again and the user stays on the page
+          (<code>DeleteMyAccountButton.razor.cs:62-105</code>). A push failure never decides the deletion (<code>:107-120</code>).</li>
+          <li><strong>What an app does.</strong> It places the two buttons in its own card and keeps its own text around them:
+          ADC in <code>LegalAndDataCard.razor:43</code> and <code>Profile.razor:136</code>, Store in <code>YourDataCard.razor:15-16</code>.
+          <code>AddUIShared</code> registers the client
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI/DependencyInjection.cs:214</code>), so the apps no longer
+          ship an export or delete-account client of their own.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="005-soft-delete-vs-erasure.html">ADR-005</a> (the erasure half of the same privacy obligation, whose
           <code>IAnonymizable</code> opt-in and <code>[Pii]</code> guard are this contract&#39;s mirror: one erases what the other copies),
@@ -752,6 +774,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

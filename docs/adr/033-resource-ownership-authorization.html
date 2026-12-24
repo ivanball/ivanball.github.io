@@ -265,7 +265,7 @@
           resolving a role to a permission so an endpoint can require a capability instead of a role name. It
           explicitly scoped out the orthogonal question, &quot;is this <strong>my</strong> order&quot;, recording that &quot;Per-resource
           ownership (&quot;a customer may read only their own data&quot;) stays a separate concern (<code>OwnerOrAdminFilter</code>),
-          and a route needing both composes the two&quot; (<code>020-permission-based-authorization.md:215-216</code>).</p>
+          and a route needing both composes the two&quot; (<code>020-permission-based-authorization.md:218-219</code>).</p>
           <p>That carve-out names a mechanism that already ships in framework code but had no decision record of
           its own. RBAC and permissions are principal-scoped: a customer with the Customer role may read orders,
           but that role says nothing about <em>which</em> orders. Two endpoint shapes need a different, resource-scoped
@@ -326,14 +326,17 @@
           <li><p><strong>Registered row scope, for reads and writes.</strong> <code>IEntityScopeProvider&lt;TEntity, TIdentifierType&gt;</code>
           (<code>Source/Core/MMCA.Common.Application/UseCases/Crud/Scoping/IEntityScopeProvider.cs:29</code>) declares an
           entity&#39;s row scope once, as a scoped DI service returning a <code>Specification</code> or <code>null</code> for an unscoped
-          caller (<code>IEntityScopeProvider.cs:36</code>). Where one is registered:</p>
+          caller (<code>IEntityScopeProvider.cs:36</code>). <code>ScanModuleApplicationServices</code> registers every provider in a
+          module&#39;s Application assembly
+          (<code>Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:87</code>), so a provider is in
+          force as soon as it is written. Where one is registered:</p>
           <ul>
           <li>The default <code>EntityControllerBase.GetReadSpecificationAsync</code> returns its scope
-          (<code>Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:681-683</code>, through
-          <code>Source/Presentation/MMCA.Common.API/Scoping/EntityReadScope.cs:40-48</code>), falling back to
-          <code>GetExportSpecification</code> only when no provider is registered.</li>
+          (<code>Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:684-686</code>, through
+          <code>Source/Presentation/MMCA.Common.API/Scoping/EntityReadScope.cs:38-45</code>). It is the only read hook: a
+          controller that overrides it replaces the provider&#39;s scope on the reads, while the writes keep it.</li>
           <li>The framework CRUD write handlers (update, delete, child entity) filter the row they load by it in
-          the same query (<code>DeleteEntityHandler.cs:113</code>, <code>MutateEntityHandlerBase.cs:159</code>,
+          the same query (<code>DeleteEntityHandler.cs:114</code>, <code>MutateEntityHandlerBase.cs:141</code>,
           <code>ChildEntityHandlerBase.cs:133</code>, all through <code>EntityScope.LoadAsync</code>, which resolves the provider
           from the unit of work, <code>UnitOfWork.cs:52-57</code>), so an out-of-scope id answers not found whichever
           path sent the command. A hand-written handler, or one that overrides the load, keeps the scope by
@@ -343,9 +346,9 @@
           </ul>
           <p>Without a provider, the built-in update and delete endpoints look the target up through the read
           specification first and answer the same 404 a read would (<code>RefuseOutOfScopeWriteAsync</code>,
-          <code>AggregateRootEntityControllerBase.cs:170-193</code>, called at <code>:115-116</code> and
+          <code>AggregateRootEntityControllerBase.cs:172-188</code>, called at <code>:115-116</code> and
           <code>CrudEntityControllerBase.cs:107-108</code>), unless the controller turns <code>ScopeWritesToReadSpecification</code>
-          off (<code>AggregateRootEntityControllerBase.cs:136</code>). That pre-check protects the endpoint only, not
+          off (<code>AggregateRootEntityControllerBase.cs:138</code>). That pre-check protects the endpoint only, not
           another sender of the same command.</p>
           </li>
           <li><p><strong>Framework gates for the ambiguous <code>null</code> and for one record.</strong> The same helper ships
@@ -385,14 +388,14 @@
           </li>
           <li><p><strong>Three failure shapes, by design.</strong> The single-resource filter denies with 403 (<code>ForbidResult</code>). A
           by-id read or a write that applies the row scope answers 404 for a row outside it, the same as for a
-          row that does not exist (<code>AggregateRootEntityControllerBase.cs:183-192</code>,
+          row that does not exist (<code>AggregateRootEntityControllerBase.cs:185-187</code>,
           <code>DeleteEntityHandler.cs:74-75</code>). The collection path narrows rather than rejects, returning a
           filtered (possibly empty) result set to any caller it can scope. It answers 403 only when it cannot
           scope: the <code>RequireResolvableOwner</code> gate refuses a caller whose owner claim does not resolve
           (<code>OwnershipHelper.cs:107-109</code>), and the CSV export refuses an unscoped read the controller has not
-          opted in to (<code>EntityControllerBase.cs:288-289</code>). The export also runs a separate caller gate first,
-          the controller&#39;s <code>AuthorizeExport</code> (<code>EntityControllerBase.cs:276-278</code>), which decides who may export
-          at all rather than whether the rows can be scoped (<code>EntityControllerBase.cs:564-566</code>), so it may
+          opted in to (<code>EntityControllerBase.cs:291-292</code>). The export also runs a separate caller gate first,
+          the controller&#39;s <code>AuthorizeExport</code> (<code>EntityControllerBase.cs:279-281</code>), which decides who may export
+          at all rather than whether the rows can be scoped (<code>EntityControllerBase.cs:563-565</code>), so it may
           refuse a caller the collection path could scope. All of these are recorded in Adoption. Every shape
           flows through the caller&#39;s normal <code>Result</code>/HTTP edge (ADR-013), not exceptions.</p>
           </li>
@@ -402,7 +405,7 @@
           audit of the whole controller, not just of the routes that motivated it.</p>
           <p><strong>Adoption.</strong> MMCA.Store wires both in production. The filter guards
           <code>MMCA.Store/.../Sales.API/Controllers/ShoppingCartsController.cs:50</code> and
-          <code>MMCA.Store/.../Identity.API/Controllers/CustomersController.cs:35</code> as a <code>[ServiceFilter]</code>. The
+          <code>MMCA.Store/.../Identity.API/Controllers/CustomersController.cs:33</code> as a <code>[ServiceFilter]</code>. The
           ownership specification scopes list/get queries, and both customer-owned Sales aggregates declare it
           through a registered scope provider rather than in the controller:</p>
           <ul>
@@ -417,64 +420,67 @@
           <code>MMCA.Store/.../Sales.Application/Orders/Specifications/OrdersByCustomerSpecification.cs:13</code>, filtering
           by <code>CustomerId</code>, <code>OrdersByCustomerSpecification.cs:18</code>).</li>
           </ul>
-          <p>Both are registered scoped (<code>MMCA.Store/.../Sales.Application/DependencyInjection.cs:80-81</code>) and share one
-          decision, <code>CustomerScope.OwnCustomerId</code>
-          (<code>MMCA.Store/.../Sales.Application/Orders/Scoping/CustomerScope.cs:16-23</code>): <code>null</code> for an admin
-          (<code>IsInRole(RoleNames.Admin)</code>, <code>:20</code>), otherwise the caller&#39;s <code>customer_id</code> claim (<code>:22</code>), which is also
+          <p>Both are registered by the module scan (<code>MMCA.Store/.../Sales.Application/DependencyInjection.cs:93</code>) and
+          share one decision, <code>CustomerScope.OwnCustomerId</code>
+          (<code>MMCA.Store/.../Sales.Application/Orders/Scoping/CustomerScope.cs:15-22</code>): <code>null</code> for an admin
+          (<code>IsInRole(RoleNames.Admin)</code>, <code>:19</code>), otherwise the caller&#39;s <code>customer_id</code> claim (<code>:21</code>), which is also
           <code>null</code> when the claim does not resolve.</p>
-          <p>Neither controller overrides <code>GetReadSpecificationAsync</code> or <code>GetExportSpecification</code>. The inherited hook
+          <p>Neither controller overrides <code>GetReadSpecificationAsync</code>. The inherited hook
           returns the provider&#39;s scope to the list, the paged list, the by-id read and every page the CSV export
-          streams (<code>EntityControllerBase.cs:285</code>). Where a controller runs the query itself it passes the same hook:
+          streams (<code>EntityControllerBase.cs:288</code>). Where a controller runs the query itself it passes the same hook:
           <code>ShoppingCartsController.GetByIdAsync</code> (<code>ShoppingCartsController.cs:218</code>) and the three <code>OrdersController</code>
-          reads (<code>OrdersController.cs:106</code>, <code>:144</code>, <code>:178</code>). The same providers scope the customer-facing writes: the
+          reads (<code>OrdersController.cs:108</code>, <code>:148</code>, <code>:184</code>). The same providers scope the customer-facing writes: the
           customer and admin order handlers on <code>MutateEntityHandlerBase</code> and the cart&#39;s <code>RemoveItemHandler</code>
           (<code>RemoveItemHandler.cs:34</code>, on <code>RemoveChildEntityHandlerBase</code>) take the scope from the framework, while
-          <code>VerifyPaymentHandler</code> (<code>VerifyPaymentHandler.cs:33</code>) and the cart&#39;s add, change-quantity, clear and
+          <code>VerifyPaymentHandler</code> (<code>VerifyPaymentHandler.cs:34</code>) and the cart&#39;s add, change-quantity, clear and
           check-out handlers (through <code>ShoppingCartLoad.cs:32</code>) call <code>EntityScope.LoadAsync</code> themselves.</p>
-          <p>Other Sales handlers load an order without the scope. Three serve guest orders, which carry no customer
-          id, so a signed-in customer&#39;s scope would refuse them:</p>
+          <p>Other Sales handlers load an order without the scope. Among them are three that serve guest orders, which
+          carry no customer id, so a signed-in customer&#39;s scope would refuse them:</p>
           <ul>
           <li><code>GuestCancelOrderHandler</code> overrides the load and keeps the order only when its access token matches
-          (<code>GuestCancelOrderHandler.cs:53-54</code>).</li>
+          (<code>GuestCancelOrderHandler.cs:55-56</code>).</li>
           <li><code>ClaimGuestOrderHandler</code> checks the access token and the account&#39;s email before it moves the order into
           the caller&#39;s account (<code>ClaimGuestOrderHandler.cs:34-44</code>).</li>
-          <li><code>CreateCheckoutSessionHandler</code> (<code>CreateCheckoutSessionHandler.cs:83</code>) checks neither itself: the guest
+          <li><code>CreateCheckoutSessionHandler</code> (<code>CreateCheckoutSessionHandler.cs:85</code>) checks neither itself: the guest
           endpoint proves the token, and <code>OrdersController</code> validates ownership, before either sends the command
-          (<code>CreateCheckoutSessionHandler.cs:74-82</code>).</li>
+          (<code>CreateCheckoutSessionHandler.cs:76-84</code>).</li>
           </ul>
           <p>Handlers that act for the system rather than a customer load unscoped too, such as
           <code>ProcessPaymentWebhookHandler</code>, which finds the order by its Stripe identifiers
-          (<code>ProcessPaymentWebhookHandler.cs:320</code>, <code>:331</code>), and <code>ExpireUnpaidOrderInternalCommandHandler</code>, on the
-          process-timeout base (<code>ExpireUnpaidOrderInternalCommandHandler.cs:46</code>).</p>
+          (<code>ProcessPaymentWebhookHandler.cs:274</code>, <code>:285</code>), and <code>ExpireUnpaidOrderInternalCommandHandler</code>, on the
+          process-timeout base (<code>ExpireUnpaidOrderInternalCommandHandler.cs:46</code>).
+          Store&#39;s <code>ScopedEntityLoadTests</code>
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Security/ScopedEntityLoadTests.cs:14-61</code>)
+          lists every such hand-written load with the reason it may see every row, and fails on one it does not list.</p>
           <p>The export runs two refusals before it reads a row. First, <code>EntityControllerBase.ExportAsync</code> calls
           the per-request caller gate <code>AuthorizeExport()</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:276-278</code>), ahead
-          of field validation and any query. The base gate returns success (<code>EntityControllerBase.cs:570</code>); a
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:279-281</code>), ahead
+          of field validation and any query. The base gate returns success (<code>EntityControllerBase.cs:569</code>); a
           controller overrides it to name its export audience, refusing everyone else in one of two styles
-          (<code>EntityControllerBase.cs:556-558</code>): with <code>ExportNotPermitted()</code>, a 403 <code>Error.Forbidden</code> carrying
-          <code>ExportNotPermittedErrorCode</code> (<code>Export.NotPermitted</code>, <code>EntityControllerBase.cs:548</code>, built at
-          <code>:577-582</code>), as ADC&#39;s Q&amp;A exports do, or by returning an existing gate&#39;s own <code>Result</code> so its error code
+          (<code>EntityControllerBase.cs:555-557</code>): with <code>ExportNotPermitted()</code>, a 403 <code>Error.Forbidden</code> carrying
+          <code>ExportNotPermittedErrorCode</code> (<code>Export.NotPermitted</code>, <code>EntityControllerBase.cs:547</code>, built at
+          <code>:576-581</code>), as ADC&#39;s Q&amp;A exports do, or by returning an existing gate&#39;s own <code>Result</code> so its error code
           survives, as both Store Sales exports do through their ownership gate (below). Second, the export fails
           closed on a <code>null</code> scope: it refuses with <code>Error.Forbidden</code> when the read specification is <code>null</code>
-          and the controller has not opted in through <code>AllowUnscopedExport</code> (<code>EntityControllerBase.cs:288-289</code>,
-          the refusal built by <code>UnscopedExportRefused</code> at <code>:718-723</code>), which defaults to <code>false</code>
-          (<code>EntityControllerBase.cs:603</code>). Both Sales controllers opt in
-          only for the bypass role, <code>AllowUnscopedExport =&gt; OwnershipHelper.IsAdmin(currentUserService, RoleNames.Admin)</code> (<code>ShoppingCartsController.cs:197</code>, <code>OrdersController.cs:214</code>), so an admin exports
+          and the controller has not opted in through <code>AllowUnscopedExport</code> (<code>EntityControllerBase.cs:291-292</code>,
+          the refusal built by <code>UnscopedExportRefused</code> at <code>:693-698</code>), which defaults to <code>false</code>
+          (<code>EntityControllerBase.cs:602</code>). Both Sales controllers opt in
+          only for the bypass role, <code>AllowUnscopedExport =&gt; OwnershipHelper.IsAdmin(currentUserService, RoleNames.Admin)</code> (<code>ShoppingCartsController.cs:197</code>, <code>OrdersController.cs:220</code>), so an admin exports
           the whole table and a non-admin with an unresolvable claim still gets a 403. <code>CustomersController</code>
-          opts in unconditionally (<code>CustomersController.cs:48</code>), because its export is already gated by
+          opts in unconditionally (<code>CustomersController.cs:46</code>), because its export is already gated by
           <code>[HasPermission(IdentityPermissions.CustomersManage)]</code> and its holders list every customer unscoped.
           <code>OrdersController</code> does not use the class-level filter for its
           mutating routes; it runs an explicit per-mutation ownership check, a private <code>ValidateOwnershipAsync</code>
-          (<code>OrdersController.cs:339-355</code>) that delegates to <code>OwnershipHelper.ValidateOwnershipAsync</code>
-          (<code>OrdersController.cs:343</code>), which lets the bypass role through via <code>IsAdmin</code>
+          (<code>OrdersController.cs:345-361</code>) that delegates to <code>OwnershipHelper.ValidateOwnershipAsync</code>
+          (<code>OrdersController.cs:349</code>), which lets the bypass role through via <code>IsAdmin</code>
           (<code>OwnershipHelper.cs:152-155</code>). The only ownership logic the controller supplies is the existence predicate
-          (<code>OrdersController.cs:347-349</code>). Its two denial branches return different statuses on purpose:</p>
+          (<code>OrdersController.cs:353-355</code>). Its two denial branches return different statuses on purpose:</p>
           <ul>
           <li><strong>Missing owner claim</strong> (the caller carries no <code>customer_id</code>, checked at <code>OwnershipHelper.cs:157-160</code>):
           <code>Error.Forbidden</code>, a 403 (<code>OwnershipHelper.cs:180-181</code>). Nothing was looked up, so there is no
           resource whose existence a 403 could leak; this matches the filter&#39;s own missing-claim <code>ForbidResult</code>.</li>
           <li><strong>Owner mismatch</strong> (the claim is present but the order is someone else&#39;s, the existence check at
-          <code>OrdersController.cs:347-349</code>): <code>Error.NotFound</code>, a 404 rather than a 403
+          <code>OrdersController.cs:353-355</code>): <code>Error.NotFound</code>, a 404 rather than a 403
           (<code>OwnershipHelper.cs:175-177</code>), so the response does not reveal that another customer&#39;s order exists.</li>
           </ul>
           <p><strong>A <code>null</code> specification means two different things, so the collection reads gate on it.</strong> Store&#39;s two
@@ -484,16 +490,16 @@
           (<code>ShoppingCartsController.cs:86-88</code>, <code>OrdersController.cs:87-89</code>) that calls the shared
           <code>OwnershipHelper.RequireResolvableOwner</code> (<code>OwnershipHelper.cs:97-110</code>), and the same method backs
           each controller&#39;s <code>AuthorizeExport</code> override (<code>ShoppingCartsController.cs:190</code>,
-          <code>OrdersController.cs:207</code>), so the collection reads and the export refuse the same caller with the
+          <code>OrdersController.cs:213</code>), so the collection reads and the export refuse the same caller with the
           same error.
           Store&#39;s scope providers, like <code>OwnershipHelper.GetOwnershipSpecification</code>, return <code>null</code> both for an
           admin (scoping deliberately skipped) and for a non-admin whose <code>customer_id</code> claim cannot be
           resolved, and only the first may query unscoped. The gate lets the bypass role and any caller with a
           resolvable claim through, and answers everyone else with <code>Error.Forbidden</code>, a 403 through the same
           <code>Result</code>/HTTP edge as the rest (<code>OwnershipHelper.cs:107-109</code>, <code>:180-181</code>). It runs on every list and
-          paged-list read (<code>ShoppingCartsController.cs:104</code>, <code>:124</code>; <code>OrdersController.cs:99</code>, <code>:133</code>), on the
-          order by-id read (<code>OrdersController.cs:170</code>), and on the CSV export through <code>AuthorizeExport</code>, which
-          the inherited <code>ExportAsync</code> runs first (<code>EntityControllerBase.cs:276-278</code>). This is the concrete
+          paged-list read (<code>ShoppingCartsController.cs:104</code>, <code>:124</code>; <code>OrdersController.cs:99</code>, <code>:135</code>), on the
+          order by-id read (<code>OrdersController.cs:174</code>), and on the CSV export through <code>AuthorizeExport</code>, which
+          the inherited <code>ExportAsync</code> runs first (<code>EntityControllerBase.cs:279-281</code>). This is the concrete
           mitigation for the &quot;claim-based ownership trusts the token&quot; trade-off below: claim-less Customer
           tokens are issuable in practice, because customer linking on registration can fail without failing
           the registration itself, so &quot;no claim&quot; is treated as deny rather than as no scoping.</p>
@@ -516,22 +522,23 @@
           <code>NameIdentifier</code> claim and <code>Organizer</code> bypass role (<code>BookmarksController.cs:175-184</code>), supplying only
           the existence predicate (<code>:179-181</code>), so a non-owner gets 404 and an unresolvable claim gets 403 (the
           same existence-hiding pattern Store&#39;s <code>OrdersController</code> uses). ADC&#39;s Conference module carries the
-          row-level half too: <code>EventQuestionAnswersController</code> and <code>SessionQuestionAnswersController</code> override
-          <code>GetExportSpecification()</code> through the two-generic <code>GetOwnershipSpecification</code>
-          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Events/EventQuestionAnswersController.cs:96-101</code>,
-          and the same lines in <code>Controllers/Sessions/SessionQuestionAnswersController.cs</code>), which scopes the
-          inherited reads on them, and gate the four inherited reads (the list, the paged list, the lookup and
-          the by-id read) on a private <code>RequireResolvableOwner()</code> wrapper over the shared helper (<code>:123-131</code>,
-          called at <code>:140</code>, <code>:158</code>, <code>:169</code>, <code>:183</code> in each). A fifth read, <code>GetMineAsync</code> (<code>[HttpGet(&quot;mine&quot;)]</code>
-          at <code>:200</code>, declared at <code>:203</code> in each), takes neither: it refuses an unresolvable <code>NameIdentifier</code>
-          claim with its own inline <code>Error.Forbidden</code> (<code>:209</code>) and applies <code>OwnedByUserSpecification(callerId)</code>
-          for every role, <code>Organizer</code> included (<code>:213</code>), so an Organizer filling in their own feedback sees only
+          row-level half too. <code>EventQuestionAnswersController</code> and <code>SessionQuestionAnswersController</code> share a base that
+          overrides <code>GetReadSpecificationAsync</code> through the two-generic <code>GetOwnershipSpecification</code>
+          (<code>MMCA.ADC/Source/Modules/Conference/MMCA.ADC.Conference.API/Controllers/Questions/QuestionAnswersControllerBase.cs:63-69</code>),
+          which scopes the inherited reads on both, and gates the four inherited reads (the list, the paged list, the
+          lookup and the by-id read) on a private <code>RequireResolvableOwner()</code> wrapper over the shared helper
+          (<code>:91-99</code>, called at <code>:107</code>, <code>:124</code>, <code>:134</code>, <code>:147</code>). A fifth read, <code>GetMineAsync</code> (<code>[HttpGet(&quot;mine&quot;)]</code>
+          at <code>:122</code> in each controller), takes neither: it runs the base&#39;s <code>ReadMineAsync</code>
+          (<code>QuestionAnswersControllerBase.cs:175-203</code>), which refuses an unresolvable <code>NameIdentifier</code>
+          claim with its own inline <code>Error.Forbidden</code> (<code>:184</code>) and applies <code>OwnedByUserSpecification</code>
+          for every role, <code>Organizer</code> included (<code>:190</code>), so an Organizer filling in their own feedback sees only
           their own answers. The export is <code>Organizer</code>-only outright: both controllers override
-          <code>AuthorizeExport()</code> (<code>:235</code> in each) to return success for the <code>Organizer</code> role and
-          <code>ExportNotPermitted()</code> (a 403 <code>Export.NotPermitted</code>) for everyone else, which the inherited
-          <code>ExportAsync</code> runs before any row is read (<code>EntityControllerBase.cs:276-278</code>). So unlike Store a
+          <code>AuthorizeExport()</code> (<code>:132</code> in each) with the base&#39;s <code>OrganizerOnlyExport()</code>
+          (<code>QuestionAnswersControllerBase.cs:165</code>), which returns success for the <code>Organizer</code> role and
+          <code>ExportNotPermitted()</code> (a 403 <code>Export.NotPermitted</code>) for everyone else, and the inherited
+          <code>ExportAsync</code> runs it before any row is read (<code>EntityControllerBase.cs:279-281</code>). So unlike Store a
           non-bypass caller gets no scoped export at all, and the <code>AllowUnscopedExport</code> opt-in for <code>Organizer</code>
-          (<code>:108</code> in each) is what lets that export then run unscoped.</p>
+          (<code>QuestionAnswersControllerBase.cs:76</code>) is what lets that export then run unscoped.</p>
           <p><strong>The deny-by-default audit.</strong> Both Store controllers apply the filter at class level, so every action
           on them was reviewed and the ones with no owner parameter now carry <code>[AllowMissingOwner]</code> with the
           guard that replaces the check named at each site:</p>
@@ -555,16 +562,16 @@
           <td>the same <code>GetReadSpecificationAsync</code> scoping the list endpoints read, plus the <code>AuthorizeExport()</code> override (<code>:190</code>) over the same <code>ResolvableOwnerGate()</code></td>
           </tr>
           <tr>
-          <td><code>CustomersController.GetAllAsync</code> (both overloads, <code>:56</code>, <code>:68</code>), <code>GetAllForLookupAsync</code> (<code>:85</code>)</td>
-          <td><code>[HasPermission(IdentityPermissions.CustomersManage)]</code> (<code>:55</code>, <code>:67</code>, <code>:84</code>)</td>
+          <td><code>CustomersController.GetAllAsync</code> (both overloads, <code>:54</code>, <code>:66</code>), <code>GetAllForLookupAsync</code> (<code>:83</code>)</td>
+          <td><code>[HasPermission(IdentityPermissions.CustomersManage)]</code> (<code>:53</code>, <code>:65</code>, <code>:82</code>)</td>
           </tr>
           <tr>
-          <td><code>CustomersController.ExportAsync</code> (<code>:117</code>)</td>
-          <td><code>[HasPermission(IdentityPermissions.CustomersManage)]</code> (<code>:116</code>)</td>
+          <td><code>CustomersController.ExportAsync</code> (<code>:115</code>)</td>
+          <td><code>[HasPermission(IdentityPermissions.CustomersManage)]</code> (<code>:114</code>)</td>
           </tr>
           <tr>
-          <td><code>CustomersController.DeleteAsync</code> (<code>:151</code>)</td>
-          <td><code>[HasPermission(IdentityPermissions.CustomersManage)]</code> (<code>:149</code>, <code>[AllowMissingOwner]</code> at <code>:150</code>), so an owner cannot plain soft-delete their Customer row and skip the anonymizing erasure (ADR-005, <code>:143-146</code>)</td>
+          <td><code>CustomersController.DeleteAsync</code> (<code>:149</code>)</td>
+          <td><code>[HasPermission(IdentityPermissions.CustomersManage)]</code> (<code>:147</code>, <code>[AllowMissingOwner]</code> at <code>:148</code>), so an owner cannot plain soft-delete their Customer row and skip the anonymizing erasure (ADR-005, <code>:141-144</code>)</td>
           </tr>
           </tbody></table></div>
           <p>Store states each of those guards as a capability, never as a role name: an endpoint requires what it
@@ -572,9 +579,9 @@
           <p><code>CustomersController.CreateAsync</code> was inherited without its own policy and had been relying on the
           filter failing open. Deny-by-default closes that, but only incidentally, because the action happens to
           carry no owner parameter; it now states its own guard,
-          <code>[HasPermission(IdentityPermissions.CustomersManage)]</code> (<code>CustomersController.cs:134</code>) beside the
-          <code>[AllowMissingOwner]</code> opt-out (<code>CustomersController.cs:135</code>), matching the admin-gated create page that
-          is its only caller (<code>CustomersController.cs:127-132</code>). ADC&#39;s <code>BookmarksController</code> needs no annotation:
+          <code>[HasPermission(IdentityPermissions.CustomersManage)]</code> (<code>CustomersController.cs:132</code>) beside the
+          <code>[AllowMissingOwner]</code> opt-out (<code>CustomersController.cs:133</code>), matching the admin-gated create page that
+          is its only caller (<code>CustomersController.cs:125-130</code>). ADC&#39;s <code>BookmarksController</code> needs no annotation:
           all three filtered actions bind a <code>[FromQuery, Required]</code> non-nullable <code>userId</code>
           (<code>BookmarksController.cs:94</code>, <code>:126</code>, <code>:150</code>), so model validation rejects a missing
           value before the filter runs.</p>
@@ -602,23 +609,27 @@
           automatic: a controller that forgets it leaves its id routes unguarded by the filter, the same
           audit-the-inventory caveat as ADR-019 / ADR-020 / ADR-021. The row scope is also declared per entity or
           controller, but a missing declaration fails a build-time test: <code>EntityReadScopeDeclarationTestsBase</code>
-          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Api/EntityReadScopeDeclarationTestsBase.cs:31</code>)
-          rejects any concrete <code>EntityControllerBase</code> controller with no read-hook override, no scope provider
-          for its entity, no <code>[PublicCachedReads]</code> and no reviewed entry. Store
-          (<code>Tests/Architecture/MMCA.Store.Architecture.Tests/Api/EntityReadScopeDeclarationTests.cs:32</code>), ADC
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Api/EntityReadScopeDeclarationTestsBase.cs:43</code>)
+          rejects any concrete <code>EntityControllerBase</code> controller with no <code>GetReadSpecificationAsync</code> override that
+          reads the caller, no scope provider for its entity, no <code>[PublicCachedReads]</code> and no reviewed entry, and
+          any declared provider that is not registered. Store
+          (<code>Tests/Architecture/MMCA.Store.Architecture.Tests/Api/EntityReadScopeDeclarationTests.cs:34</code>), ADC
           (<code>Tests/Architecture/MMCA.ADC.Architecture.Tests/Api/ReadScope/EntityReadScopeDeclarationTests.cs:16</code>)
           and Helpdesk
-          (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Security/EntityReadScopeDeclarationTests.cs:18</code>)
-          subclass it. The rule checks the declaration, not its use: a hand-written read that does not pass
-          <code>GetReadSpecificationAsync</code>, a hand-written handler that loads without <code>EntityScope.LoadAsync</code>, or a
-          provider that is never registered still leaks.</li>
+          (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/Security/EntityReadScopeDeclarationTests.cs:20</code>)
+          subclass it. That rule does not see how a load is written. The opt-in <code>ScopedEntityLoadTestsBase</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Security/ScopedEntityLoadTestsBase.cs:27</code>)
+          does: a type that reads, or bulk-changes, an entity with a scope provider must go through <code>EntityScope</code> or
+          be listed with a reason. It judges the type and not each load in it, and it sees neither a load through a
+          generic type parameter nor one through <code>IEntityQueryService</code>, so a hand-written controller read that does
+          not pass <code>GetReadSpecificationAsync</code> still leaks.</li>
           <li><strong>Claim-based ownership trusts the token.</strong> Both points key on the configured owner claim
           (<code>customer_id</code> by default) being present and correct, so their correctness depends entirely on the
           upstream token validation (ADR-004); a missing claim 403s (filter) or yields a <code>null</code> spec (helper,
           which for a non-admin returns <code>null</code> and therefore no scoping, so callers must not treat a missing
           claim as &quot;admin&quot;). Store&#39;s two row-scoped controllers close that with the <code>RequireResolvableOwner()</code>
           gate recorded in Adoption, but a <code>null</code> from the helper (<code>OwnershipHelper.cs:52-58</code>) or from a
-          scope provider (<code>CustomerScope.cs:20-22</code>) is still ambiguous by itself, so every new collection
+          scope provider (<code>CustomerScope.cs:19-21</code>) is still ambiguous by itself, so every new collection
           read still opts in to the gate rather than inheriting it; the opt-in is one call to the shared
           <code>OwnershipHelper.RequireResolvableOwner</code>, not a copy kept per controller.</li>
           <li><strong>The filter assumes the owner parameter equals the owning id.</strong> <code>OwnerOrAdminFilter</code> compares its
@@ -632,7 +643,7 @@
           </ul>
           <h2 id="related">Related</h2>
           <p>ADR-020 (the role/permission RBAC layer this complements, and whose explicit
-          <code>020-permission-based-authorization.md:215-216</code> scope-out this fills), ADR-034 (the generic entity query
+          <code>020-permission-based-authorization.md:218-219</code> scope-out this fills), ADR-034 (the generic entity query
           pipeline / <code>IEntityQueryService</code> the collection-scoping <code>Specification</code> slots into), ADR-013 (failures
           surface as <code>Result</code>/HTTP at the edge, the filter as a 403 <code>ForbidResult</code>), ADR-004 (the validated
           principal and owner claim both enforcement points trust), ADR-078 (the CSV export endpoint, whose
@@ -990,6 +1001,31 @@
           <code>ResolveOwner()</code> <code>:233</code> called at <code>:140</code>, the public list specification <code>:104</code>); and the ADR-020
           carve-out quote in Context and Related, now <code>020-permission-based-authorization.md:215-216</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
+          <p>MMCA.Common v1.353.0 leaves one place to declare a read scope and closes two gaps in how a
+          scope is enforced. The ownership filter, <code>OwnershipHelper</code>, the write scoping and the 403/404 split are unchanged.</p>
+          <ol>
+          <li><strong>One read hook.</strong> <code>GetExportSpecification</code> is removed. <code>GetReadSpecificationAsync</code>
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:684-686</code>) scopes
+          every read, the export included, so a reader looks in one place and its name says what it does. A
+          controller that overrode the old hook overrides this one, and wraps the result in a <code>ValueTask</code> when it
+          has nothing to await, as ADC&#39;s <code>EventsController</code> and <code>QuestionAnswersControllerBase</code> do.</li>
+          <li><strong>An override wins over a provider on the reads.</strong> The old hook yielded to a registered provider; the
+          remaining one replaces it. An entity with a provider therefore needs no override, or an override that
+          combines both.</li>
+          <li><strong>A provider that is written is in force.</strong> <code>ScanModuleApplicationServices</code> registers it. An
+          unregistered provider scoped nothing, and nothing reported it. Store dropped its two manual
+          registrations.</li>
+          <li><strong>Two checks.</strong> <code>EntityReadScopeDeclarationTestsBase</code> gains <code>DeclaredScopeProviders_AreRegistered</code>
+          (<code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Api/EntityReadScopeDeclarationTestsBase.cs:133</code>),
+          which fails while a declared provider is missing from <code>RegisteredServiceTypes</code>; Store reads that list
+          from its module&#39;s own registration code
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Api/EntityReadScopeDeclarationTests.cs:43-44</code>).
+          The opt-in <code>ScopedEntityLoadTestsBase</code> covers the loads a handler writes itself, and Store subclasses it.
+          ADC and Helpdesk declare no provider, so neither has a load for it to judge.</li>
+          </ol>
+          <p><code>AuthorizeExport</code> (who may download) and <code>AllowUnscopedExport</code> (whether the whole table may leave) stay
+          separate from the row scope, because they answer different questions.</p>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1019,6 +1055,7 @@
             <li><a href="#revision-2026-11-23">Revision (2026-11-23)</a></li>
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             </ul>
           </nav>
         </aside>

@@ -202,7 +202,7 @@
           <p>The reason this pattern is often skipped is that wiring it by hand is tedious. In MMCA.Common it is
           automatic. Your aggregate records a domain event, and the framework does the rest.</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Inside your aggregate. You only declare that something happened:</span>
-AddDomainEvent(<span class="hljs-keyword">new</span> InventoryAdjusted(Id, oldAvailableQuantity, AvailableQuantity));
+AddDomainEvent(<span class="hljs-keyword">new</span> OrderCancelled(Id, CustomerId, reason));
 <span class="hljs-comment">// SaveChanges does the rest: with the outbox on, your data row and the OutboxMessage row,</span>
 <span class="hljs-comment">// one transaction, same database as the aggregate.</span></code></pre>
           <p><code>AddDomainEvent</code> lives on the aggregate base (<code>AuditableAggregateRootEntity</code>), so any aggregate can

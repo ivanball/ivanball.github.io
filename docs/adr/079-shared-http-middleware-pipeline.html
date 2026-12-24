@@ -372,14 +372,14 @@
           (<code>IsAnonymousHubRequest</code>, <code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:158</code>) is tested
           first and metered per client IP (<code>:55-65</code>). Any other in that branch is metered per client address
           at <code>RateLimiting:AnonymousPermitLimit</code> requests per minute (<code>:72-82</code>; default 300,
-          <code>RateLimiting/RateLimitingSettings.cs:128</code>), unless that setting is null or 0
+          <code>RateLimiting/RateLimitingSettings.cs:130</code>), unless that setting is null or 0
           (<code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:67-70</code>) or the address is unattributable
           (<code>WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:74</code>), when it gets <code>NoLimiter</code>. The seven
-          service hosts set it to 0, because their ingress is internal and every request arrives from the
-          gateway or a peer service (<code>MMCA.ADC/infra/main.bicep:2770-2776</code>, <code>:3059</code>, <code>:3217</code>, <code>:3396</code>;
-          <code>MMCA.Store/infra/main.bicep:2188-2194</code>, applied at <code>:2540</code>, <code>:2697</code>, <code>:2869</code>), so there the global
+          service hosts set it to 0, because their ingress is internal and the gateway edge already meters
+          anonymous traffic per visitor (<code>MMCA.ADC/infra/main.bicep:2791-2800</code>, <code>:3083</code>, <code>:3242</code>, <code>:3420</code>;
+          <code>MMCA.Store/infra/main.bicep:2190-2196</code>, applied at <code>:2542</code>, <code>:2699</code>, <code>:2871</code>), so there the global
           limiter meters anonymous traffic on hub paths only. The named per-client-IP policies are separate
-          and still apply: <code>wellknown</code> (default 60 a minute, <code>RateLimiting/RateLimitingSettings.cs:107</code>) on
+          and still apply: <code>wellknown</code> (default 60 a minute, <code>RateLimiting/RateLimitingSettings.cs:108</code>) on
           the JWKS and OIDC discovery endpoints (<code>Startup/Endpoints/JwksEndpointExtensions.cs:55</code>,
           <code>Startup/Endpoints/OidcDiscoveryEndpointExtensions.cs:79</code>), and <code>auth-ip</code> on the credential actions
           of a host that serves them (<code>Controllers/AuthControllerBase.cs:79</code>, <code>:104</code>). Helpdesk Web runs the
@@ -430,7 +430,7 @@
           <code>UseMmcaServiceHostAsync</code> with <code>UseMiniProfiler</code> false, Helpdesk Web by calling it directly):
           <code>MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Api/MiddlewarePipelineOrderTests.cs:20</code>,
           <code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Api/MiddlewarePipelineOrderTests.cs:19</code>
-          and <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/MiddlewarePipelineOrderTests.cs:15</code>.</li>
+          and <code>MMCA.Helpdesk/Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/MiddlewarePipelineOrderTests.cs:17</code>.</li>
           <li><strong>Conditional middleware is registered unconditionally and adapts at runtime.</strong> Both
           <code>TenantResolutionMiddleware</code> (the <code>TenantResolution</code> step, <code>MiddlewarePipelineBuilder.cs:99-105</code>) and
           <code>SoftDeletedUserMiddleware</code> (the <code>SoftDeletedUserFilter</code> step, <code>:115-117</code>) are always in the chain:
@@ -473,7 +473,7 @@
           <code>MMCA.ADC.Conference.Service/appsettings.json:25</code>, <code>MMCA.Store.Catalog.Service/appsettings.json:26</code>),
           so as configured every service host runs the zero-argument pipeline. The
           reference app calls the pipeline directly
-          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:163</code>), the one host that does, and because
+          (<code>MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:219</code>), the one host that does, and because
           that tree <strong>is</strong> the <code>mmca-app</code> template (<code>MMCA.Helpdesk/.template.config/template.json:5,7</code>,
           ADR-065), a scaffolded app gets the same line.</li>
           <li><strong>Hosts extend it by appending, after the call, or through the builder.</strong> OpenAPI needs no host
@@ -492,11 +492,11 @@
           every one of the eight production and reference hosts runs the zero-argument overload.</li>
           </ul>
           <p>Scope is REST and gRPC service hosts. The Blazor UI hosts and the YARP gateways deliberately do not
-          call it: the gateways compose a much thinner chain (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:178-236</code>,
-          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:165-193</code>), and the ADC and Store UI hosts run the
+          call it: the gateways compose a much thinner chain (<code>MMCA.ADC/Source/Hosts/MMCA.ADC.Gateway/Program.cs:180-238</code>,
+          <code>MMCA.Store/Source/Hosts/MMCA.Store.Gateway/Program.cs:167-195</code>), and the ADC and Store UI hosts run the
           framework&#39;s own Blazor host pipeline instead, <code>UseMmcaBlazorWebPipeline</code>
           (<code>MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs:185</code>; ADC
-          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:120</code>, <code>:122</code> on the net10.0 <code>#else</code> branch,
+          <code>MMCA.ADC/Source/Hosts/UI/MMCA.ADC.UI.Web/Program.cs:121</code>, <code>:123</code> on the net10.0 <code>#else</code> branch,
           Store <code>MMCA.Store/Source/Hosts/UI/MMCA.Store.UI.Web/Program.cs:86</code>), which reuses two pieces of this
           pipeline through public methods. The first is the forwarded-headers posture, opened first via
           <code>UseCommonUiForwardedHeaders()</code> (<code>BlazorWebHostExtensions.cs:189</code>), which applies the same
@@ -506,7 +506,7 @@
           pipeline&#39;s <code>RequestLocalization</code> step calls (<code>MiddlewarePipelineBuilder.cs:48</code>,
           <code>WebApplicationExtensions.cs:53</code>). The Helpdesk UI host does not call <code>UseMmcaBlazorWebPipeline</code>: it
           composes its own chain and calls the same two public methods directly
-          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:103</code>, <code>:118</code>).</p>
+          (<code>MMCA.Helpdesk/Source/Hosts/UI/MMCA.Helpdesk.UI.Web/Program.cs:179</code>, <code>:201</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>Order is behavior, so it belongs to the framework, not to each host.</strong> Four of the adjacencies above
@@ -574,9 +574,9 @@
           assumption stated in the code: the ingress is the only thing that can reach the container
           (<code>CommonForwardedHeaders.cs:19-20</code>).</li>
           <li><strong>Security-response headers are not in this pipeline.</strong> ADR-023&#39;s <code>UseCommonSecurityHeaders</code> is applied
-          by the gateways and UI hosts only (<code>MMCA.ADC.Gateway/Program.cs:193</code>, <code>MMCA.Store.Gateway/Program.cs:179</code>,
+          by the gateways and UI hosts only (<code>MMCA.ADC.Gateway/Program.cs:195</code>, <code>MMCA.Store.Gateway/Program.cs:181</code>,
           for the ADC and Store UI hosts inside <code>UseMmcaBlazorWebPipeline</code> at <code>BlazorWebHostExtensions.cs:190</code>,
-          and for the Helpdesk UI host directly at <code>MMCA.Helpdesk.UI.Web/Program.cs:104</code>). A
+          and for the Helpdesk UI host directly at <code>MMCA.Helpdesk.UI.Web/Program.cs:180</code>). A
           service host exposed directly, without a gateway in front, would serve responses without them.</li>
           <li><strong>The method summary does not restate the order.</strong> The method&#39;s summary comment
           points at the step-name contract instead of listing the steps.</li>

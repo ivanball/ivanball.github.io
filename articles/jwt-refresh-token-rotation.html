@@ -213,10 +213,11 @@
           expiry, and revocation bookkeeping (<code>:87,90,93,96,99,105,108</code>). Refresh tokens are deliberately absent from the
           credential contract the user aggregate exposes to the workflow: <code>IAuthUser</code> carries password material and a
           service-account flag only (<code>IAuthUser.cs:10-12,19,22,32</code>). A user holds as many live sessions as they have
-          signed-in devices, bounded by a per-user cap (<code>AuthSessionIssuer.cs:19-20,31-32</code>). Every access token the
-          issuer mints names the session behind it in a <code>sid</code> claim, stamped by a pass-through token service that wraps
-          the real one (<code>SessionStampingTokenService</code>, <code>AuthSessionIssuer.cs:766</code>, claim added at <code>:824-829</code>), so the
-          app&#39;s claim code never has to know the claim exists.</p>
+          signed-in devices, bounded by a per-user cap (<code>AuthSessionIssuer.cs:19-20,31-32</code>). Every access token
+          the workflow mints names the session behind it in a <code>sid</code> claim. The app&#39;s <code>CreateAccessToken</code> hook is handed an
+          <code>AccessTokenContext</code> and passes it to the base&#39;s <code>MintAccessToken</code>, which adds the context&#39;s claims beside the
+          app&#39;s own (<code>AuthenticationServiceBase.Sessions.cs:252-267</code>; <code>AccessTokenContext.cs:30-50</code>, <code>sid</code> at <code>:34</code>), so
+          the app&#39;s claim code never has to build the claim.</p>
           <p><strong>The stored value is a digest, not the token.</strong> <code>TokenService.GenerateRefreshToken</code> draws 64 bytes from
           <code>RandomNumberGenerator.GetBytes</code> and base64-encodes them (<code>TokenService.cs:190,192,193</code>). That plaintext
           lives only in the response that hands it to the client. What the store keeps is <code>RefreshSession.TokenHash</code>,
@@ -253,9 +254,9 @@
           (<code>AuthenticationServiceBase.Sessions.cs:34-38</code>). The user id rides the standard <code>sub</code> claim
           (<code>TokenService.cs:151</code>), read at <code>AuthenticationServiceBase.Sessions.cs:43</code> and used to load the account at
           <code>:50</code>. A second factor the user already verified rides across the rotation too: the <code>mfa</code> claim is read off
-          the signature-validated presented token and stamped on the successor (<code>:63-68</code>). The sign-in instant rides
-          it the same way and unchanged, as <code>auth_time</code> (<code>:70-73</code>), so a refresh never makes a session look freshly
-          signed in; the wrapper stamps both claims (<code>AuthSessionIssuer.cs:831-842</code>).</p>
+          the signature-validated presented token and stamped on the successor (<code>:64-69</code>). The sign-in instant rides
+          it the same way and unchanged, as <code>auth_time</code> (<code>:71-74</code>), so a refresh never makes a session look freshly
+          signed in; both travel in the successor&#39;s <code>AccessTokenContext</code> (<code>:82</code>; <code>AccessTokenContext.cs:36-47</code>).</p>
           <p><strong>Five outcomes, two answers, and one opt-in recovery.</strong> <code>ResolveRotatableSessionAsync</code>
           (<code>AuthSessionIssuer.cs:423</code>) is the reuse-detection step, and it separates cases that mostly look identical
           from outside. A blank token, an unknown hash, or one belonging to another account says nothing about a live
@@ -413,9 +414,10 @@
           the base constructor (ADC <code>:68</code>, Store <code>:39</code>); the token lifetimes and the cap are configuration (the <code>Jwt</code>
           and <code>RefreshSessions</code> sections), not constructor arguments (ADC <code>:49-50</code>). What the subclasses supply is
           app-specific hooks: the claim set (ADC&#39;s <code>speaker_id</code>, Store&#39;s <code>customer_id</code>), the deactivated-account
-          gates, the registration side effect. They mint through the base&#39;s <code>TokenService</code> property, which is the
-          issuer&#39;s <code>sid</code>-stamping wrapper (<code>AuthenticationServiceBase.cs:118</code>). The security-relevant token workflow is
-          not in either subclass.</p>
+          gates, the registration side effect. They mint through the base&#39;s <code>MintAccessToken</code> (ADC <code>:229-230</code>, Store
+          <code>:109-110</code>), and the base exposes no token service, so a hook that mints there cannot leave the session claims
+          out (<code>AuthenticationServiceBase.Sessions.cs:242-246</code>). The security-relevant token workflow is not in either
+          subclass.</p>
           <p>That single-source property is what makes ADC&#39;s external OAuth login (ADR-036) fall in line for free. The
           external-login body (<code>ExternalLoginCoreAsync</code>, ADC <code>AuthenticationService.cs:296</code>) ends by calling the shared
           <code>IssueTokensAsync</code> (<code>:399</code>), which runs the second-factor challenge an external sign-in owes

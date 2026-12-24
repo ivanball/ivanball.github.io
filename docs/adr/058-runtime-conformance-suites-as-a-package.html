@@ -277,7 +277,7 @@
           <h2 id="context">Context</h2>
           <p>ADR-015 turned the architecture invariants into build-gating tests, and drew its own boundary
           explicitly: the fitness suite asserts &quot;<strong>structure / registration</strong>, not runtime behavior&quot;
-          (<code>015-architecture-fitness-functions.md:175</code>). NetArchTest can prove a controller lives in the right
+          (<code>015-architecture-fitness-functions.md:177</code>). NetArchTest can prove a controller lives in the right
           assembly and that an outbound client <em>wires</em> resilience. It cannot prove that a booted host answers a
           bad page number with an RFC 9457 problem document, emits HSTS on a liveness probe, drains within a
           bounded stop, serves the OpenAPI document it claims to serve, answers two API versions, or nests the

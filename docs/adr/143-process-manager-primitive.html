@@ -6,21 +6,21 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>ADR-143: Process-Manager Primitive (Consumer-Owned Process Aggregate, Timeouts over Internal Commands) · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1300,1337); it is opt-in, with no table, no migration and…">
+  <meta name="description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1479,1516); it is opt-in, with no table, no migration and…">
   <link rel="canonical" href="https://ivanball.github.io/docs/adr/143-process-manager-primitive.html">
   <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="ADR-143: Process-Manager Primitive (Consumer-Owned Process Aggregate, Timeouts over Internal Commands)">
-  <meta property="og:description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1300,1337); it is opt-in, with no table, no migration and…">
+  <meta property="og:description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1479,1516); it is opt-in, with no table, no migration and…">
   <meta property="og:url" content="https://ivanball.github.io/docs/adr/143-process-manager-primitive.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <meta property="og:image:alt" content="Ivan Ball-llovera, Principal Software Architect">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ADR-143: Process-Manager Primitive (Consumer-Owned Process Aggregate, Timeouts over Internal Commands)">
-  <meta name="twitter:description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1300,1337); it is opt-in, with no table, no migration and…">
+  <meta name="twitter:description" content="Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0 (MMCA.Common/CHANGELOG.md:1479,1516); it is opt-in, with no table, no migration and…">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/og-image.png">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Platform","item":"https://ivanball.github.io/platform.html"},{"@type":"ListItem","position":2,"name":"Reference","item":"https://ivanball.github.io/docs/index.html"},{"@type":"ListItem","position":3,"name":"Architecture Decision Records","item":"https://ivanball.github.io/docs/adr/index.html"},{"@type":"ListItem","position":4,"name":"143 · Process-Manager Primitive (Consumer-Owned Process Aggregate, Timeouts over Internal Commands)","item":"https://ivanball.github.io/docs/adr/143-process-manager-primitive.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
@@ -260,8 +260,8 @@
           <h1 id="adr-143-process-manager-primitive-consumer-owned-process-aggregate-timeouts-over-internal-commands">ADR-143: Process-Manager Primitive (Consumer-Owned Process Aggregate, Timeouts over Internal Commands)</h1>
           <h2 id="status">Status</h2>
           <p>Accepted (2026-11-12). The primitive ships in MMCA.Common v1.289.0
-          (<code>MMCA.Common/CHANGELOG.md:1300,1337</code>); it is opt-in, with no table, no
-          migration and no configuration key (<code>MMCA.Common/UPGRADING.md:1092-1093</code>). MMCA.Store is its first
+          (<code>MMCA.Common/CHANGELOG.md:1479,1516</code>); it is opt-in, with no table, no
+          migration and no configuration key (<code>MMCA.Common/UPGRADING.md:1414-1415</code>). MMCA.Store is its first
           adopter. Revised 2026-11-23: Store&#39;s payment deadline and its unpaid-order expiry sweep now measure
           from <code>Order.PaymentWindowStartedOn</code> (falling back to the last transition only for older rows and
           for an order whose checkout could not start the window), so a
@@ -290,7 +290,7 @@
           at: it must re-derive the due instant from what is stored
           (<code>.../Orders/Saga/OrderPaymentFailedSagaHandler.cs:57-62</code>). A reconciliation sweep stays as the
           backstop for a deadline that was never written
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:55-64</code>).</p>
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Infrastructure/Payments/Reconciliation/PaymentReconciliationService.cs:56-65</code>).</p>
           <p>This record builds on four others. <a href="054-saga-compensation-and-reconciliation.html">ADR-054</a> is the
           choreographed compensation and the reconciliation backstop this primitive gives a shape to, and its
           rationale holds that <code>Order.Status</code> plus <code>Order.InventoryRestored</code> <em>are</em> the saga state.
@@ -428,7 +428,7 @@
           must find at least <code>MinimumTimeoutCommands</code> timeout commands, default 1, so a map that omits the
           declaring module fails instead of letting both rules pass without reading anything
           (<code>.../ProcessTimeoutConventionTestsBase.cs:13-15,28-34</code>). A repo subclasses the base only when it uses
-          the primitive (<code>MMCA.Common/UPGRADING.md:1111-1114</code>).</p>
+          the primitive (<code>MMCA.Common/UPGRADING.md:1433-1436</code>).</p>
           <h2 id="rationale">Rationale</h2>
           <ul>
           <li><strong>The aggregate already is the state.</strong> ADR-054&#39;s rationale holds that <code>Order.Status</code> plus
@@ -456,7 +456,7 @@
           (<code>.../ProcessDomainEventHandlerBase.cs:21-24</code>).</li>
           <li><strong>Nothing new to deploy.</strong> Timeouts ride the existing internal-command queue and steps ride
           existing domain-event dispatch, so the primitive adds no table, no package and no configuration
-          (<code>MMCA.Common/UPGRADING.md:1092-1093</code>).</li>
+          (<code>MMCA.Common/UPGRADING.md:1414-1415</code>).</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
@@ -471,19 +471,19 @@
           moves the last-modified time and so pushes the due instant past every queued row. Store keeps its
           sweep as the backstop: its own list is a deadline that was never written, a dead-lettered row and
           an order older than the deadline mechanism
-          (<code>.../Payments/Reconciliation/PaymentReconciliationService.cs:60-62</code>). Its unpaid-order expiry
+          (<code>.../Payments/Reconciliation/PaymentReconciliationService.cs:61-63</code>). Its unpaid-order expiry
           class measures from the same instant the per-order deadline does, <code>Order.PaymentWindowStartedOn</code>,
           falling back to <code>LastModifiedOn ?? CreatedOn</code> only for an order with no window start (a row
           written before that column existed, or one whose checkout could not start the window)
-          (<code>.../Payments/Reconciliation/PaymentReconciliationService.cs:224-229,243</code>); its <code>PaymentInitiated</code>
+          (<code>.../Payments/Reconciliation/PaymentReconciliationService.cs:225-230,244</code>); its <code>PaymentInitiated</code>
           class, reconciled against Stripe, still measures from <code>LastModifiedOn ?? CreatedOn</code>
-          (<code>.../Payments/Reconciliation/PaymentReconciliationService.cs:166-170,190</code>). Both classes also take any
+          (<code>.../Payments/Reconciliation/PaymentReconciliationService.cs:167-171,191</code>). Both classes also take any
           order older than the <code>UnpaidOrderExpiry:MaxHoldMinutes</code> ceiling (default 240) measured from
           creation: an unpaid one is expired, and a <code>PaymentInitiated</code> one is checked against Stripe first,
           so it can be marked paid rather than cancelled
-          (<code>.../Payments/Reconciliation/PaymentReconciliationService.cs:67-72,164,190,243</code>). The same ceiling
+          (<code>.../Payments/Reconciliation/PaymentReconciliationService.cs:68-73,165,191,244</code>). The same ceiling
           makes checkout refuse any new payment session for such an order
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:18-20</code>;
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UseCases/CreateCheckoutSession/CreateCheckoutSessionHandler.cs:19-21</code>;
           <code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/UnpaidOrderExpirySettings.cs:49-50,53</code>).
           The two windows are separate settings, <code>PaymentReconciliation:StuckAgeMinutes</code> and
           <code>UnpaidOrderExpiry:Minutes</code>, both 30 by default, and <code>PaymentReconciliationSettingsValidator</code>
@@ -537,9 +537,9 @@
           (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/InternalCommands/ExpireUnpaidOrderInternalCommandHandler.cs:40-94</code>).
           <code>OrderCancelledSagaHandler</code> derives the step base, loads the order with its lines, and overrides
           <code>OnStepFailed</code> to return normally, so a failed restoration rolls back and the event stays handled
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Saga/OrderCancelledSagaHandler.cs:49-55,83-87</code>).
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/Orders/Saga/OrderCancelledSagaHandler.cs:48-54,82-86</code>).
           The Sales Application DI calls <code>AddProcessManagers()</code>
-          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:53</code>), and Store&#39;s
+          (<code>MMCA.Store/Source/Modules/Sales/MMCA.Store.Sales.Application/DependencyInjection.cs:60</code>), and Store&#39;s
           architecture suite subclasses the convention base with a floor of 1
           (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Cqrs/ProcessTimeoutConventionTests.cs:14,18</code>).</p>
           <p>The stored name <code>Sales.ExpireUnpaidOrder</code> and the payload <code>{&quot;OrderId&quot;:n}</code> are a contract with the
@@ -559,7 +559,7 @@
           <code>ProcessDomainEventHandlerBase</code> subclasses that save for themselves; calls <code>AddProcessManagers()</code> in
           the module&#39;s Application DI and re-arms the timeout from every step that moves the process; keeps a
           reconciliation sweep; and subclasses <code>ProcessTimeoutConventionTestsBase</code>, raising the floor to its
-          known count (<code>MMCA.Common/UPGRADING.md:1096-1114</code>).</p>
+          known count (<code>MMCA.Common/UPGRADING.md:1418-1436</code>).</p>
           <h2 id="revision-2026-11-23">Revision (2026-11-23)</h2>
           <p>Re-verified against current source. The primitive itself (the base aggregate, the step and timeout
           handler bases, the scheduler, the registration and the convention gate) is unchanged; what moved is

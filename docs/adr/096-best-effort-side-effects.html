@@ -297,7 +297,7 @@
           (<code>024-push-notifications.md:120-130</code>), ADR-026 makes cross-service cache eviction best-effort so a broken
           eviction store cannot dead-letter a coherence hint, ADR-076 degrades a data-subject export per section
           rather than failing the package (<code>076-data-subject-export.md:124-131</code>), and ADR-054 makes compensation
-          best-effort per order line (<code>054-saga-compensation-and-reconciliation.md:339-350</code>). ADR-091 is not a
+          best-effort per order line (<code>054-saga-compensation-and-reconciliation.md:346-355</code>). ADR-091 is not a
           swallow: its forgot-password send runs as a retried internal command and is not wrapped, so a failed
           send propagates and the row is retried with backoff (<code>091-cache-backed-password-reset.md:147-149</code>;
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Users/UseCases/ForgotPassword/ForgotPasswordHandlerBase.cs:136</code>,
@@ -306,8 +306,8 @@
           and how a swallow is made visible to somebody who is not reading the log. Answered per call site, that
           produces a repo full of hand-rolled <code>catch (Exception)</code> blocks, each choosing its own severity, its
           own treatment of cancellation and its own decision to count nothing. ADR-041 records the counter this
-          record&#39;s helper emits and notes that it is wired to no alert (<code>041-observability-and-telemetry.md:385-394</code>,
-          <code>:412-415</code>), but it records the instrument, not the contract behind it.</p>
+          record&#39;s helper emits and notes that it is wired to no alert (<code>041-observability-and-telemetry.md:387-396</code>,
+          <code>:414-417</code>), but it records the instrument, not the contract behind it.</p>
           <h2 id="decision">Decision</h2>
           <p>One framework helper defines the contract, and a swallow that does not go through it is a deliberate,
           documented exception.</p>
@@ -546,7 +546,7 @@
           (<code>.../Submit/SubmitQuestionHandler.cs:210-212</code>).</li>
           <li><strong>The counter is failure-only and alerts on nothing.</strong> A healthy system emits zero, and zero is
           indistinguishable from a host that never wired the meter. ADR-041 puts it in exactly that gap
-          (<code>041-observability-and-telemetry.md:412-415</code>).</li>
+          (<code>041-observability-and-telemetry.md:414-417</code>).</li>
           <li><strong>The meter name is a duplicated literal.</strong> <code>MMCA.Common.Aspire</code> subscribes it by string because that
           package has no reference to Application (<code>BestEffort.cs:92-93</code>, <code>Extensions.Telemetry.cs:67</code>), so a
           rename has to move in two places. A rename that moves only one fails the build rather than silently

@@ -349,7 +349,9 @@
           (<a href="147-test-gaps-risk-ratchets-and-traceability.html">ADR-147</a>) being the thirteenth; four shipped
           additions to the rule library are recorded (source-file length, entity read scope, request
           authorization and reserved log-template names), and the shipped public API baselines are re-counted
-          at v1.346.0. See Revision (2026-12-18) at the end.</p>
+          at v1.346.0. See Revision (2026-12-18) at the end.
+          Revised 2026-12-24 (MMCA.Common v1.353.0): a declared scope provider must also be registered, and two opt-in
+          bases cover hand-written loads of scoped entities and a complete architecture map; see Revision (2026-12-24).</p>
           <h2 id="context">Context</h2>
           <p>The codebase rests on invariants that are easy to state and easy to erode by accident: clean-
           architecture layer flow (Domain depends on nothing above it), module isolation (no module reaches into
@@ -405,7 +407,7 @@
           MMCA.Common (<code>Tests/Architecture/MMCA.Common.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:14</code>),
           MMCA.ADC (<code>Tests/Architecture/MMCA.ADC.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:14</code>),
           MMCA.Store (<code>Tests/Architecture/MMCA.Store.Architecture.Tests/Layering/AiDependencyIsolationTests.cs:15</code>)
-          and MMCA.Helpdesk (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:217</code>). The
+          and MMCA.Helpdesk (<code>Tests/Architecture/MMCA.Helpdesk.Architecture.Tests/ArchitectureTests.cs:251</code>). The
           boundary itself is recorded in <a href="120-governed-chat-client-boundary.html">ADR-120</a>.</p>
           <p>These tests run inside the normal <code>dotnet test</code> / CI tier, so a violated invariant fails CI like any
           other test (the whole-solution run that carries them runs once per target framework, the
@@ -1537,6 +1539,34 @@
           <code>MMCA.Common/CHANGELOG.md:218</code> and <code>:240</code>. The anchors in the Decision still resolve. Anchors inside
           earlier dated sections stay as recorded.</li>
           </ol>
+          <h2 id="revision-2026-12-24-registered-scope-providers-two-opt-in-bases">Revision (2026-12-24): registered scope providers, two opt-in bases</h2>
+          <p>The four enforcement layers are unchanged. Two holes in the rule library are closed: a rule could trust code
+          that was not in force, and a rule could miss code without saying so. Paths are relative to
+          <code>MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/</code>.</p>
+          <ol>
+          <li><strong>A declared scope provider must be registered.</strong> <code>EntityReadScopeDeclarationTestsBase</code> accepts an
+          <code>IEntityScopeProvider</code> as a controller&#39;s read-scope declaration, but a provider that is not registered
+          scopes nothing. The new fact <code>DeclaredScopeProviders_AreRegistered</code>
+          (<code>Bases/Api/EntityReadScopeDeclarationTestsBase.cs:133</code>) compares the declared providers with
+          <code>RegisteredServiceTypes</code> (<code>:68</code>). The property is empty by default, so a repo that declares a provider fails
+          until it returns the service types its modules really register. MMCA.Store does
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Api/EntityReadScopeDeclarationTests.cs:43-44</code>);
+          MMCA.ADC and MMCA.Helpdesk declare no provider and change nothing.</li>
+          <li><strong>Hand-written loads of a scoped entity</strong> (opt-in). <code>ScopedEntityLoadTestsBase</code>
+          (<code>Bases/Security/ScopedEntityLoadTestsBase.cs:27</code>) fails on a type that reads or bulk-changes an entity
+          with a scope provider and never goes through <code>EntityScope</code> (<code>:65</code>), unless the load is listed in
+          <code>ReviewedUnscopedLoads</code> with a reason. A stale or unexplained entry fails (<code>:77</code>), and so does a scan
+          that finds fewer scoped entities than the repo&#39;s floor (<code>:93</code>). It judges the type, not each load, and does
+          not see a load made through <code>IEntityQueryService</code>. MMCA.Store subclasses it
+          (<code>MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Security/ScopedEntityLoadTests.cs:7</code>).</li>
+          <li><strong>A complete architecture map</strong> (opt-in). The map is written by hand and most rules read only the
+          assemblies it names. <code>ArchitectureMapCompletenessTestsBase</code>
+          (<code>Bases/Layering/ArchitectureMapCompletenessTestsBase.cs:9</code>) compares it with the module projects on disk
+          and fails on one that is missing, unless <code>ReviewedUnmappedProjects</code> lists it (<code>:23</code>). MMCA.ADC and
+          MMCA.Store subclass it, with no project listed.</li>
+          </ol>
+          <p>A consumer that writes its own handlers over scoped entities adopts the second base, and one with module
+          projects adopts the third. MMCA.Common covers both with self-tests only.</p>
           <h2 id="related">Related</h2>
           <p>ADR-009 (resilience gate), ADR-010 (event-version gate), ADR-016 (MassTransit pin gate, and the
           lockstep release cadence the public API baseline is pinned to), ADR-006/007/008 (the transport and
@@ -1584,6 +1614,7 @@
             <li><a href="#amendment-2026-12-07-mmcacommon-13390-grpc-contract-evolution-and-service-call-cycles">Amendment (2026-12-07, MMCA.Common 1.339.0): gRPC contract evolution and service call cycles</a></li>
             <li><a href="#revision-2026-12-08-the-required-gate-count-one-moved-anchor">Revision (2026-12-08): the required-gate count, one moved anchor</a></li>
             <li><a href="#revision-2026-12-18-four-rule-library-additions-thirteen-required-gates-re-counted-baselines">Revision (2026-12-18): four rule-library additions, thirteen required gates, re-counted baselines</a></li>
+            <li><a href="#revision-2026-12-24-registered-scope-providers-two-opt-in-bases">Revision (2026-12-24): registered scope providers, two opt-in bases</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

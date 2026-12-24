@@ -298,7 +298,10 @@
           v1.324.0 changelog entries are now cited by section heading rather than by line.
           Revised 2026-12-18: the generic delete honors the caller&#39;s read scope (404 for an entity the caller
           cannot read), and a registered <code>IEntityScopeProvider</code> supplies one row scope to the reads, the CSV
-          export and the write handlers; the System.Linq.Dynamic.Core pin is 1.8.1.</p>
+          export and the write handlers; the System.Linq.Dynamic.Core pin is 1.8.1.
+          Revised 2026-12-24 (MMCA.Common v1.353.0): the generic reads take one request object, <code>fields=</code> trims the
+          response and neither narrows the query nor loads anything, and a read that no handler runs is named and
+          timed; see Revision (2026-12-24).</p>
           <h2 id="context">Context</h2>
           <p>Every module exposes many entities, and most of them need the same read and write
           surface: list, page, look up for a dropdown, fetch by id, create, delete. Hand
@@ -321,19 +324,23 @@
           (<code>Source/Presentation/MMCA.Common.API/Controllers/EntityControllerBase.cs:34</code>,
           <code>[ApiController]</code> / <code>[Route(&quot;[controller]&quot;)]</code> / <code>[ApiVersion(&quot;1.0&quot;)]</code> at
           <code>EntityControllerBase.cs:31-33</code>) exposes four core GET routes for any entity
-          (plus a <code>[HttpGet(&quot;export&quot;)]</code> CSV action at <code>EntityControllerBase.cs:262</code>, between
+          (plus a <code>[HttpGet(&quot;export&quot;)]</code> CSV action at <code>EntityControllerBase.cs:265</code>, between
           the paged and lookup routes): <code>[HttpGet]</code> list (<code>EntityControllerBase.cs:107</code>),
-          <code>[HttpGet(&quot;paged&quot;)]</code> (<code>EntityControllerBase.cs:154</code>), <code>[HttpGet(&quot;lookup&quot;)]</code> for
-          id/name dropdown entries (<code>EntityControllerBase.cs:332</code>), and <code>[HttpGet(&quot;{id}&quot;)]</code>
-          (<code>EntityControllerBase.cs:371</code>). Two further GET routes are declared on the base but
+          <code>[HttpGet(&quot;paged&quot;)]</code> (<code>EntityControllerBase.cs:156</code>), <code>[HttpGet(&quot;lookup&quot;)]</code> for
+          id/name dropdown entries (<code>EntityControllerBase.cs:337</code>), and <code>[HttpGet(&quot;{id}&quot;)]</code>
+          (<code>EntityControllerBase.cs:375</code>). Two further GET routes are declared on the base but
           are opt-in through <code>[OptInAction]</code>: <code>[HttpGet(&quot;cursor&quot;)]</code> (<code>EntityControllerBase.cs:417</code>,
           gated on <code>SupportsCursorPagingAttribute</code> at <code>:418</code>), a keyset page ordered by the sort
-          column with <code>Id</code> as tie-break, and <code>[HttpGet(&quot;changes&quot;)]</code> (<code>EntityControllerBase.cs:470</code>,
-          gated on <code>SupportsChangeFeedAttribute</code> at <code>:471</code>), a change feed of upserts and
+          column with <code>Id</code> as tie-break, and <code>[HttpGet(&quot;changes&quot;)]</code> (<code>EntityControllerBase.cs:469</code>,
+          gated on <code>SupportsChangeFeedAttribute</code> at <code>:470</code>), a change feed of upserts and
           tombstones ordered by <code>(LastModifiedOn, Id)</code>. Both clamp the page size to <code>MaxPageSize</code>
-          (<code>:433</code>, <code>:481</code>) and are scoped by <code>GetReadSpecificationAsync</code>; the cursor read takes no
-          filters, field projection or includes and emits no pagination header (remarks at
-          <code>:412-416</code>).</p>
+          (<code>:438</code>, <code>:480</code>) and are scoped by <code>GetReadSpecificationAsync</code>; the cursor read takes the paged
+          route&#39;s <code>filters</code> dictionary (<code>:427</code>) but no field projection or includes, and emits no pagination
+          header (remarks at <code>:413-415</code>). Every action hands the query service one request: an
+          <code>EntityListRequest</code>
+          (<code>Source/Core/MMCA.Common.Application/Interfaces/Mapping/EntityListRequest.cs:16</code>) for the list,
+          paged and export reads, an <code>EntityByIdRequest</code>
+          (<code>Source/Core/MMCA.Common.Application/Interfaces/Mapping/EntityByIdRequest.cs:9</code>) for the by-id read.</p>
           </li>
           <li><p><strong>Generic write controller.</strong> <code>AggregateRootEntityControllerBase&lt;TEntity, TEntityDTO, TIdentifierType, TCreateRequest&gt;</code>
           (<code>Source/Presentation/MMCA.Common.API/Controllers/AggregateRootEntityControllerBase.cs:29</code>)
@@ -347,41 +354,41 @@
           The create action is decorated with <code>[Idempotent]</code>
           (<code>AggregateRootEntityControllerBase.cs:76</code>) so a retried POST does not create a
           duplicate (ADR-017). The delete honors the caller&#39;s read scope: unless
-          <code>ScopeWritesToReadSpecification</code> (<code>:136</code>, default <code>true</code>) is overridden to <code>false</code>,
-          <code>RefuseOutOfScopeWriteAsync</code> (<code>:170</code>, called at <code>:115-119</code>) looks the entity up through
+          <code>ScopeWritesToReadSpecification</code> (<code>:138</code>, default <code>true</code>) is overridden to <code>false</code>,
+          <code>RefuseOutOfScopeWriteAsync</code> (<code>:172</code>, called at <code>:115-119</code>) looks the entity up through
           <code>GetReadSpecificationAsync</code> and answers the same 404 as <code>GET {id}</code> when the scope excludes it.
           When an <code>IEntityScopeProvider&lt;TEntity, TIdentifierType&gt;</code>
           (<code>Source/Core/MMCA.Common.Application/UseCases/Crud/Scoping/IEntityScopeProvider.cs:29</code>) is
           registered for the entity, the controller skips that pre-check (<code>HandlersApplyScope</code>,
-          <code>:144-145</code>) because <code>DeleteEntityHandler</code> applies the scope in the query that loads the target
-          (<code>Source/Core/MMCA.Common.Application/UseCases/Crud/DeleteEntityHandler.cs:112-113</code>).</p>
+          <code>:146-147</code>) because <code>DeleteEntityHandler</code> applies the scope in the query that loads the target
+          (<code>Source/Core/MMCA.Common.Application/UseCases/Crud/DeleteEntityHandler.cs:113-114</code>).</p>
           </li>
           <li><p><strong>Sparse fieldsets via <code>fields</code>.</strong> A comma-separated <code>fields</code> query parameter
-          (<code>EntityControllerBase.cs:111</code>, <code>:163</code>, <code>:380</code>) drives a server-side projection on the
-          entity path: <code>QueryFieldService.ApplyFieldSelection</code>
-          (<code>Source/Core/MMCA.Common.Application/Services/Query/QueryFieldService.cs:362</code>) builds a
-          <code>MemberInit</code> expression that selects only the requested writable properties
-          (<code>QueryFieldService.cs:430</code>) so only those columns leave the database. The
-          compiled projections are cached per field set, capped at <code>MaxCacheEntries</code> 512
-          (<code>QueryFieldService.cs:39</code>); once the cache is full, a new field set skips the
-          server-side projection (<code>QueryFieldService.cs:382</code>, rechecked under the lock at <code>:389</code>) and
-          the response is still trimmed to the requested fields. When the query service has an
-          <code>IEntityDTOProjector</code> (<code>Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:89</code>)
-          and <code>CanProject</code> holds (<code>EntityQueryService.cs:709-712</code>: no tracking, no unsupported includes),
-          the list read runs <code>EntityQueryPipeline.ExecuteProjectedAsync</code>
+          (<code>EntityControllerBase.cs:111</code>, <code>:165</code>, <code>:384</code>) trims the response after mapping
+          (<code>Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:344-346</code> for lists,
+          <code>:425-427</code> by id, through <code>QueryFieldService.ShapeCollectionData</code> and <code>ShapeData</code>,
+          <code>Source/Core/MMCA.Common.Application/Services/Query/QueryFieldService.cs:100</code>, <code>:79</code>). It does not
+          change the SQL and it loads nothing: a related record or a child list named in <code>fields</code> is filled
+          only when <code>includeFKs</code> or <code>includeChildren</code> loads it. Every name is checked against the response
+          contract before the read (<code>ValidateFields</code>, <code>EntityQueryService.cs:507-509</code>), so a name the response
+          does not carry, a sort alias included, answers 400. The property getters of a field set are cached,
+          capped at <code>MaxCacheEntries</code> 512 (<code>QueryFieldService.cs:36</code>); once the cache is full, a new field set
+          is filtered per request (<code>:622-623</code>, rechecked under the lock at <code>:630-631</code>). When the query service
+          has an <code>IEntityDTOProjector</code> (<code>EntityQueryService.cs:85</code>) and <code>CanProject</code> holds (<code>:527-530</code>: no
+          unsupported includes, and no specification that asks for tracking), the list read runs
+          <code>EntityQueryPipeline.ExecuteProjectedAsync</code>
           (<code>Source/Core/MMCA.Common.Application/Services/Query/EntityQueryPipeline.cs:62</code>), which selects
-          the DTO&#39;s columns through the projector and never calls <code>ApplyFieldSelection</code> (called only at
-          <code>EntityQueryPipeline.cs:196</code> and <code>:234</code>); there <code>fields</code> only shapes the response (the
+          the DTO&#39;s columns through the projector. That is what keeps the SQL of a list read narrow (the
           projector path is ADR-055&#39;s).</p>
           </li>
           <li><p><strong>Dynamic per-type filtering.</strong> The paged route binds
           <code>Dictionary&lt;string, (string Operator, string Value)&gt; filters</code> through
-          <code>[ModelBinder(typeof(QueryFilterModelBinder))]</code> (<code>EntityControllerBase.cs:166</code>),
+          <code>[ModelBinder(typeof(QueryFilterModelBinder))]</code> (<code>EntityControllerBase.cs:168</code>),
           which parses <code>filters[Property].operator</code> / <code>filters[Property].value</code> query keys
           (<code>Source/Presentation/MMCA.Common.API/ModelBinders/QueryFilterModelBinder.cs:25</code>).
           <code>QueryFilterService.ApplyFilters</code>
-          (<code>Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:109</code>, a
-          single method: the doc comment at <code>:103-106</code> states there is deliberately no overload that
+          (<code>Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:110</code>, a
+          single method: the doc comment at <code>:104-107</code> states there is deliberately no overload that
           omits the field contract) resolves a <code>IFilterStrategy</code>
           (<code>Source/Core/MMCA.Common.Application/Services/Filtering/IFilterStrategy.cs:8</code>)
           per property CLR type from a strategy registry (string, bool, int, long, DateTime,
@@ -390,22 +397,22 @@
           at <code>:64-77</code>, with one generic <code>NumericFilterStrategy&lt;TNumber&gt;</code> serving int, long and decimal
           at <code>:67-74</code>), each strategy declaring its <code>SupportedOperators</code> (<code>IFilterStrategy.cs:29</code>).
           No extra type registers: <code>RegisterStrategy</code> was removed by the Revision (2026-11-30). A
-          strongly typed identifier column (ADR-115) needs no registration, because
-          <code>ResolveStrategy</code> (<code>QueryFilterService.cs:438</code>) builds a <code>StronglyTypedIdFilterStrategy</code>
-          on first use (<code>TryCreate</code> at <code>:446</code>) and memoizes it in a separate <code>IdentifierStrategies</code>
-          dictionary (<code>:84</code>, <code>GetOrAdd</code> at <code>:447</code>), apart from the frozen built-ins.</p>
+          strongly typed identifier column (ADR-115) and an enumeration column need no registration, because
+          <code>ResolveStrategy</code> (<code>QueryFilterService.cs:439</code>) builds a <code>StronglyTypedIdFilterStrategy</code> or an
+          <code>EnumFilterStrategy</code> on first use (<code>:447-448</code>) and memoizes it in a separate <code>ModelTypeStrategies</code>
+          dictionary (<code>:85</code>), apart from the frozen built-ins.</p>
           </li>
-          <li><p><strong>Sort.</strong> <code>sortColumn</code> / <code>sortDirection</code> (<code>EntityControllerBase.cs:161-162</code>)
-          feed <code>QueryFieldService.ApplySorting</code> (<code>QueryFieldService.cs:168</code>), an
+          <li><p><strong>Sort.</strong> <code>sortColumn</code> / <code>sortDirection</code> (<code>EntityControllerBase.cs:163-164</code>)
+          feed <code>QueryFieldService.ApplySorting</code> (<code>QueryFieldService.cs:165</code>), an
           <code>OrderBy(&quot;&lt;col&gt; ascending|descending&quot;)</code> through Dynamic LINQ
-          (<code>DynamicQueryConfig.Parameterized</code>, <code>:181-183</code>) over the entity property the DTO name
-          maps to (<code>ResolveSortExpression</code>, <code>:306</code>). A list read enters through the internal
-          <code>ApplyListSorting</code> (<code>:214</code>), which calls <code>ApplySorting</code> whenever the request&#39;s sort
-          resolves or no default ordering is set (<code>:223-227</code>).</p>
+          (<code>DynamicQueryConfig.Parameterized</code>, <code>:178-180</code>) over the entity property the DTO name
+          maps to (<code>ResolveSortExpression</code>, <code>:303</code>). A list read enters through the internal
+          <code>ApplyListSorting</code> (<code>:211</code>), which calls <code>ApplySorting</code> whenever the request&#39;s sort
+          resolves or no default ordering is set (<code>:220-224</code>).</p>
           </li>
           <li><p><strong>Pagination and the <code>X-Pagination</code> header.</strong> The paged route clamps the
           requested page size with <code>Math.Min(pageSize, MaxPageSize)</code>
-          (<code>EntityControllerBase.cs:169</code>), where <code>MaxPageSize</code> resolves
+          (<code>EntityControllerBase.cs:171</code>), where <code>MaxPageSize</code> resolves
           <code>IOptions&lt;ApplicationSettings&gt;</code> from the request&#39;s services and falls back to
           500 (<code>EntityControllerBase.cs:59</code>, resolution at <code>:63</code>, default at
           <code>Source/Core/MMCA.Common.Application/Settings/ApplicationSettings.cs:17</code>), then
@@ -415,7 +422,7 @@
           is read per request rather than captured in the constructor so a configuration
           change takes effect without a restart. The pagination metadata is serialized
           into the <code>X-Pagination</code> response header by <code>Response.AppendPaginationHeader</code>
-          (<code>EntityControllerBase.cs:188</code>; header name at
+          (<code>EntityControllerBase.cs:192</code>; header name at
           <code>Source/Presentation/MMCA.Common.API/Pagination/PaginationHeaderExtensions.cs:17</code>).</p>
           </li>
           <li><p><strong>A last-resort safety ceiling.</strong> Independent of the API page-size clamp,
@@ -424,17 +431,23 @@
           <code>KeysetPageRequest.MaxPageSize</code>, 1000
           (<code>Source/Core/MMCA.Common.Shared/Abstractions/KeysetPagination.cs:27</code>), and
           caps any unpaginated query with <code>query.Take(MaxUnboundedResultLimit)</code>, at three
-          call sites (<code>EntityQueryPipeline.cs:95</code>, <code>:181</code>, <code>:230</code>), and <code>ApplyPaging</code> clamps
-          a paged request to the same limit (<code>EntityQueryPipeline.cs:272-281</code>), so even a direct service
+          call sites (<code>EntityQueryPipeline.cs:95</code>, <code>:181</code>, <code>:228</code>), and <code>ApplyPaging</code> clamps
+          a paged request to the same limit (<code>EntityQueryPipeline.cs:268-277</code>), so even a direct service
           caller that omits pagination cannot trigger an unbounded full-table load.</p>
           </li>
           <li><p><strong>Two include paths.</strong> <code>includeFKs</code> / <code>includeChildren</code>
-          (<code>EntityControllerBase.cs:112-113</code> for the list overload, <code>:159-160</code> for the
+          (<code>EntityControllerBase.cs:112-113</code> for the list overload, <code>:161-162</code> for the
           paged overload) select navigation loading. <code>EntityQueryPipeline</code>
           (<code>EntityQueryPipeline.cs:14</code>) runs PATH 1 for source-supported includes via EF
           Core <code>.Include()</code> translated to SQL (<code>EntityQueryPipeline.cs:125-135</code>) and PATH 2
           for unsupported includes via manual <code>INavigationPopulator</code> batch loading after
           materialization (<code>EntityQueryPipeline.cs:52-56</code>), the populator strategy of ADR-002.</p>
+          </li>
+          <li><p><strong>Reads are named and timed.</strong> A list, by-id, lookup, cursor or change-feed read that no handler
+          runs carries the name <code>read:{Entity}.{Operation}</code> (<code>List</code>, <code>ById</code>, <code>Lookup</code>, <code>Cursor</code>, <code>Changes</code>) in
+          the SQL comment, in the <code>cqrs.query.duration</code> histogram and in the profiler step (<code>MeasureAsync</code>,
+          <code>Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.Telemetry.cs:28-60</code>). A read
+          made inside a handler keeps the handler&#39;s name and is not measured twice (<code>:34-35</code>).</p>
           </li>
           </ol>
           <h2 id="rationale">Rationale</h2>
@@ -446,46 +459,44 @@
           <li><strong>Bounded dynamic querying, not open SQL.</strong> Filtering is dynamic over the wire but
           not unbounded in the engine: each property is filtered only by a registered
           <code>IFilterStrategy</code> whose <code>SupportedOperators</code> are validated before the database is
-          touched (<code>QueryFilterService.ValidateFilters</code>, <code>QueryFilterService.cs:181</code>,
-          invoked at <code>Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:353</code>),
+          touched (<code>QueryFilterService.ValidateFilters</code>, <code>QueryFilterService.cs:182</code>,
+          invoked at <code>Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:273</code>),
           and <code>MaxUnboundedResultLimit</code> (<code>EntityQueryPipeline.cs:25</code>) plus the <code>MaxPageSize</code>
-          clamp (<code>EntityControllerBase.cs:169</code>) bound the result size.</li>
+          clamp (<code>EntityControllerBase.cs:171</code>) bound the result size.</li>
           <li><strong>Composes with manual DTO mapping (ADR-001).</strong> Entities are projected to DTOs by
-          an injected <code>IEntityDTOMapper</code> (<code>EntityQueryService.cs:40</code>, property at <code>:95</code>) via
-          <code>DTOMapper.MapToDTOs</code> (<code>EntityQueryService.cs:415</code>); a <code>DTOToEntityPropertyMap</code>
-          (<code>EntityQueryService.cs:113</code>) translates DTO field names to entity property paths
+          an injected <code>IEntityDTOMapper</code> (<code>EntityQueryService.cs:36</code>, property at <code>:91</code>) via
+          <code>DTOMapper.MapToDTOs</code> (<code>EntityQueryService.cs:334</code>); a <code>DTOToEntityPropertyMap</code>
+          (<code>EntityQueryService.cs:109</code>) translates DTO field names to entity property paths
           for filter and sort, so the wire contract speaks DTO names while the engine speaks
           entity names.</li>
           <li><strong>Composes with populators (ADR-002).</strong> The unsupported-include path delegates to
-          <code>INavigationPopulator</code> (<code>EntityQueryService.cs:41</code>), the same cross-source batch
+          <code>INavigationPopulator</code> (<code>EntityQueryService.cs:37</code>), the same cross-source batch
           loader that bridges relationships EF cannot JOIN.</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
-          <li><strong>The wire contract tracks the entity model.</strong> Filterable, sortable, and
-          projectable surface is the entity&#39;s property set. A model change is an API change
-          unless mediated by the DTO and <code>DTOToEntityPropertyMap</code> (<code>EntityQueryService.cs:113</code>),
+          <li><strong>The wire contract tracks the entity model.</strong> The filterable and sortable surface is the entity&#39;s
+          property set, as far as the DTO exposes it. A model change is an API change
+          unless mediated by the DTO and <code>DTOToEntityPropertyMap</code> (<code>EntityQueryService.cs:109</code>),
           which is the boundary that decouples the two when needed.</li>
           <li><strong>Dynamic filtering is an injection and over-fetch surface.</strong> Arbitrary
           client-supplied property/operator/value triples are an attack surface; it is
           bounded by validating properties and operators up front
-          (<code>QueryFilterService.ValidateFilters</code>, <code>QueryFilterService.cs:181</code>), routing each
+          (<code>QueryFilterService.ValidateFilters</code>, <code>QueryFilterService.cs:182</code>), routing each
           type through its registered <code>IFilterStrategy</code> rather than free-form expression
           evaluation, and capping rows with <code>MaxUnboundedResultLimit</code>
-          (<code>EntityQueryPipeline.cs:25</code>). On the entity (non-projected) path, sparse fieldsets reject
-          non-writable entity properties with <code>InvalidEntityField</code> during field validation
-          (<code>QueryFieldService.cs:632-634</code>, applied only when the read is not projected,
-          <code>EntityQueryService.cs:688-690</code>), and the projection itself selects only writable properties
-          (<code>QueryFieldService.cs:430</code>). On the projector path every name must still resolve against the
-          DTO contract, but no entity writability check applies, because no <code>MemberInit</code> over the entity
-          is built.</li>
+          (<code>EntityQueryPipeline.cs:25</code>). <code>fields</code> never reaches the entity: a name is accepted only when the
+          response contract and the DTO&#39;s own properties carry it (<code>EntityQueryService.cs:507-509</code>).</li>
+          <li><strong><code>fields</code> saves payload, not database work.</strong> On the entity path every column of the entity is read
+          whatever <code>fields</code> names, because the mapper may read any member. An entity whose rows are wide
+          enough to matter gets an <code>IEntityDTOProjector</code>, which narrows its list reads.</li>
           <li><strong>Generic endpoints are less self-documenting than bespoke ones.</strong> One generic
           shape per entity is consistent but conveys less domain intent than a named,
           purpose-built endpoint; the query contract (filter key syntax, operators) must be
           learned once rather than read off each endpoint.</li>
           <li><strong>Opting out means overriding the base.</strong> All five default reads (list, paged, CSV export,
-          lookup and by-id: <code>EntityControllerBase.cs:110</code>, <code>:158</code>, <code>:267</code>, <code>:335</code>, <code>:376</code>), the two
-          opt-in reads (cursor and change feed: <code>:422</code>, <code>:475</code>) and the two writes
+          lookup and by-id: <code>EntityControllerBase.cs:110</code>, <code>:160</code>, <code>:270</code>, <code>:340</code>, <code>:380</code>), the two
+          opt-in reads (cursor and change feed: <code>:422</code>, <code>:474</code>) and the two writes
           (<code>AggregateRootEntityControllerBase.cs:80</code>, <code>:111</code>) are <code>virtual</code>, so a controller that
           needs bespoke behavior overrides the specific action rather than abandoning the base, but
           the default surface is opt-out, not opt-in. The two opt-in reads are the exception: their
@@ -494,15 +505,15 @@
           (<code>OptInActionAttribute.cs:12-13</code>, <code>:29-32</code>; <code>SupportsCursorPagingAttribute.cs:14</code>,
           <code>SupportsChangeFeedAttribute.cs:14</code>).</li>
           <li><strong>The CSV export widens the inherited surface, so it fails closed.</strong> <code>ExportAsync</code>
-          (<code>EntityControllerBase.cs:267</code>) reads pages of <code>MaxPageSize</code> rows (<code>:292</code>) up to
-          <code>MaxExportRows</code> (default <code>DefaultMaxExportRows</code> 100_000, <code>EntityControllerBase.cs:527</code>;
+          (<code>EntityControllerBase.cs:270</code>) reads pages of <code>MaxPageSize</code> rows (<code>:295</code>) up to
+          <code>MaxExportRows</code> (default <code>DefaultMaxExportRows</code> 100_000, <code>EntityControllerBase.cs:526</code>;
           settings default at <code>Source/Core/MMCA.Common.Application/Settings/ApplicationSettings.cs:33</code>),
           announcing that ceiling in the <code>X-Export-Row-Limit</code> header (<code>ExportRowLimitHeaderName</code>
-          <code>:536</code>, appended at <code>:735</code>). When neither the controller nor a registered
-          <code>IEntityScopeProvider</code> supplies a row scope (<code>GetReadSpecificationAsync</code>, <code>:681-683</code>, resolves
-          the provider first and falls back to <code>GetExportSpecification</code>, <code>:711</code>) it refuses with a
-          403 carrying <code>Export.RowScopeRequired</code> (<code>:288-289</code>, code at <code>:542</code>) unless
-          <code>AllowUnscopedExport</code> (<code>:603</code>, default <code>false</code>) opts in, so a controller that forgot to
+          <code>EntityControllerBase.cs:535</code>, appended at <code>:710</code>). When neither the controller nor a registered
+          <code>IEntityScopeProvider</code> supplies a row scope (<code>GetReadSpecificationAsync</code>, <code>:684-686</code>, returns the
+          provider&#39;s scope unless the controller overrides it) it refuses with a
+          403 carrying <code>Export.RowScopeRequired</code> (<code>:291-292</code>, code at <code>:541</code>) unless
+          <code>AllowUnscopedExport</code> (<code>:602</code>, default <code>false</code>) opts in, so a controller that forgot to
           scope its export serves no rows rather than every row.</li>
           </ul>
           <h2 id="revision-2026-09-07">Revision (2026-09-07)</h2>
@@ -545,7 +556,7 @@
           <p>ADR-001 (manual DTO mapping: the generic controllers project through
           <code>IEntityDTOMapper</code>), ADR-002 (navigation populators: the unsupported-include path),
           ADR-013 (Result pattern at the edge: every action returns through
-          <code>HandleFailure(result.Errors)</code>, <code>EntityControllerBase.cs:129</code>), ADR-017 (idempotency:
+          <code>HandleFailure(result.Errors)</code>, <code>EntityControllerBase.cs:131</code>), ADR-017 (idempotency:
           the generic create is <code>[Idempotent]</code>, <code>AggregateRootEntityControllerBase.cs:76</code>),
           ADR-019 (rate limiting: these GET routes are the authenticated read surface the
           always-on global limiter caps per principal).</p>
@@ -914,6 +925,33 @@
           <code>ExportRowScopeRequiredErrorCode</code> <code>:542</code>, <code>AllowUnscopedExport</code> <code>:603</code>, <code>GetExportSpecification</code>
           <code>:711</code>; <code>AggregateRootEntityControllerBase.cs</code> <code>[HttpPost]</code> <code>:75</code>, <code>[HttpDelete(&quot;{id}&quot;)]</code> <code>:106</code>.</li>
           </ol>
+          <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
+          <p>The routes, the paging limits and the filter syntax are unchanged. MMCA.Common v1.353.0 changes how the
+          controllers call the query service, what <code>fields=</code> does, and what a read reports about itself.</p>
+          <ol>
+          <li><strong>One request object per read.</strong> <code>IEntityQueryService.GetAllAsync</code> took eleven parameters and
+          <code>GetByIdAsync</code> eight, and each new option broke every caller and every mock. They now take an
+          <code>EntityListRequest</code> and an <code>EntityByIdRequest</code>, where a caller names only what it needs. <code>asTracking</code>
+          left the service because no production caller asked for it (a specification still can), and
+          <code>GetEntityByIdAsync</code> and <code>DTOMapper</code> left the interface: a handler that needs an entity reads the
+          repository, and code that needs the mapper injects <code>IEntityDTOMapper</code>.</li>
+          <li><strong><code>fields=</code> only trims the response.</strong> <code>QueryFieldService.ApplyFieldSelection</code> is removed. It built the
+          entity with nothing but the requested members, so <code>fields=</code> answered 500 for an entity with value
+          objects or without a parameterless constructor, and the mapper worked on a half-filled entity. The
+          entity is now read whole and the DTO is shaped after mapping. Two answers change for a client. A name
+          that exists only as a sort alias answers 400, where it answered 200 with empty objects. A related
+          record or a child list is empty unless <code>includeFKs=true</code> or <code>includeChildren=true</code> stands beside it
+          (the by-id route already defaults <code>includeFKs</code> to true).</li>
+          <li><strong>Generic reads still skip the decorator pipeline, but not unseen.</strong> They reach the service straight
+          from a controller, so nothing named their SQL or measured them. The alternative, a query type and a
+          handler for every entity and operation, is the per-entity code this layer exists to avoid. The service
+          opens the same tag scope, histogram and profiler step a query handler gets. It writes no log line,
+          because the controller already logs a failed read. A chart or an alert over all names of
+          <code>cqrs.query.duration</code> counts more reads than before.</li>
+          <li><strong>Two statements an earlier release had overtaken are corrected.</strong> Since v1.349.0 the cursor read takes
+          the filter dictionary (<a href="145-opt-in-cursor-paging.html">ADR-145</a>) and an enumeration column is filterable
+          by member name without registration.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -943,6 +981,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             </ul>
           </nav>
         </aside>

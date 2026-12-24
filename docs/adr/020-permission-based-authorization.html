@@ -345,8 +345,8 @@
           works whether or not inbound-claim mapping is on). Baking permissions into the token is therefore
           optional: role-derived resolution is the default.</li>
           <li><strong>Grants are the host&#39;s to declare.</strong> <code>AddAuthorizationPolicies()</code>
-          (<code>MMCA.Common.API/Authorization/AuthorizationExtensions.cs:30</code>) wires the handler, the policy
-          provider, an empty shared registry and the role-level second-factor requirement (<code>:84</code>, inert
+          (<code>MMCA.Common.API/Authorization/AuthorizationExtensions.cs:31</code>) wires the handler, the policy
+          provider, an empty shared registry and the role-level second-factor requirement (<code>:85</code>, inert
           while its role list is empty), so any host that configures authentication gets the mechanism for
           free; it grants nothing beyond explicit claims until a host calls <code>AddPermissions(...)</code>.</li>
           <li><strong>Framework-owned endpoints state a capability too.</strong> The notification endpoints that ship in
@@ -364,7 +364,7 @@
           categories, sponsors, partners, activities, session assets) granted to the app&#39;s own <code>ContentEditor</code> role constant
           (<code>MMCA.ADC.Conference.Shared/Authorization/ConferencePermissionGrants.cs:54</code>), while <code>Organizer</code> holds
           the whole set plus the framework&#39;s <code>AdministrationPermissions.ManageFeatures</code> (<code>:53</code>, applied from
-          <code>MMCA.ADC.Conference.API/DependencyInjection.cs:43</code>); its Engagement module defines four
+          <code>MMCA.ADC.Conference.API/DependencyInjection.cs:44</code>); its Engagement module defines four
           (<code>engagement:live:manage</code> gating the conference-day live-poll management endpoints,
           <code>engagement:checkin:manage</code> gating QR badge check-in and the attendance rollup,
           <code>engagement:points:view-overview</code> gating the organizer points rollup, and
@@ -411,7 +411,7 @@
           <code>.../UI/Layout/NavMenu.razor.cs:118-119</code>), a host&#39;s own <code>NavItem.RequiredRole</code> is honoured (<code>:123</code>),
           the roles that must present a second factor are a host-supplied list
           (<code>Authorization:MultiFactor:RequiredForRoles</code>,
-          <code>.../API/Authorization/MultiFactor/MultiFactorAuthorizationSettings.cs:34</code>), the
+          <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/TwoFactor/MultiFactorAuthorizationSettings.cs:34</code>), the
           owner-or-admin bypass role is required configuration a host supplies
           (<code>OwnerOrAdminFilterOptions.BypassRole</code>, <code>.../API/Authorization/OwnerOrAdminFilterOptions.cs:24</code>;
           <a href="033-resource-ownership-authorization.html">ADR-033</a>), the public output-cache policy takes its bypass
@@ -450,7 +450,7 @@
           A permission change is visible after the next sign-in. A role change is visible at the next refresh, in the open app too since v1.352.0 (ADR-051):
           <code>SetRolesAsync</code> saves the role and leaves the refresh sessions live, and the refresh path mints from the
           stored role
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:209-211</code>,
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/Administration/UserAdministrationServiceBase.cs:230-232</code>,
           <code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/RefreshSessionRevocation.cs:20-21</code>). An access
           token already issued keeps its claims until it expires.</p>
           <h2 id="rationale">Rationale</h2>
@@ -502,7 +502,7 @@
           check <code>[AllowAnonymous]</code>. On the API side, ADC and Store pin <code>[HasPermission]</code> on specific
           controller actions with per-controller unit tests (for example
           <code>MMCA.ADC/Tests/Modules/Engagement/MMCA.ADC.Engagement.API.Tests/Controllers/CheckInsControllerTests.cs:378</code>,
-          <code>MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.API.Tests/Controllers/OrdersControllerTests.cs:478</code>),
+          <code>MMCA.Store/Tests/Modules/Sales/MMCA.Store.Sales.API.Tests/Controllers/OrdersControllerTests.cs:444</code>),
           so an existing gate that regresses is caught, but no generic rule flags a new controller that
           carries a bare <code>[Authorize]</code> where it should state a capability: the same
           audit-the-inventory caveat as ADR-005 (<code>IAnonymizable</code>) and ADR-017 (<code>[Idempotent]</code>). Some routes
