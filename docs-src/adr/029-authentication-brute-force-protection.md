@@ -55,6 +55,9 @@ counter-store marker lets lockouts keep applying per replica through a cache out
 is tagged by scope; a password reset no longer lifts a lockout on a known network;
 ADR-019's global limiter meters anonymous callers per address by default; see Revision (2026-12-18).
 
+Revised 2026-12-24 (MMCA.Common v1.354.0): a wrong second-factor code of an outside sign-in counts like one of a
+password sign-in, and a locked account is refused before the code is looked at; see Revision (2026-12-24).
+
 ## Context
 ADR-019's global rate limiter caps requests per authenticated principal and, by framework default,
 anonymous requests per client address: `RateLimiting:AnonymousPermitLimit`, 300 a minute, with null or 0
@@ -189,24 +192,24 @@ constructor `:44-49`). The lockout half of the class is the partial file
   (`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:46`,
   returned through `SignInFailed` at `:49`) and
   `ApiControllerBase.HandleFailure`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:50`) resolves the
-  status through `ErrorHttpMapping` (`:63`, which ranks the most severe error type,
-  `ErrorHttpMapping.cs:54-55`), so a login or change-password lockout and the registration throttle
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:47`) builds the
+  answer through `ErrorHttpMapping.BuildFailure` (`:59`), whose status is the most severe error type's
+  (`ErrorHttpMapping.cs:57-58`, `:70`), so a login or change-password lockout and the registration throttle
   both answer `429`
-  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:33`). A `429` whose
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:36`). A `429` whose
   `TooManyRequests` error carries a `RetryAfter` also gets a `Retry-After` header
-  (`ApiControllerBase.cs:75`, `:89-112`), so a locked-out client normally learns when the lockout ends
+  (`ErrorHttpMapping.cs:81`, `:95-118`), so a locked-out client normally learns when the lockout ends
   (a marker-only lockout, or one whose expiry is missing, already passed or unreadable, carries no
   header: `LoginProtectionService.Lockout.cs:148-157`, `:187-196`); the same method sends the header on a
-  `503` whose `Unavailable` error carries one (`ApiControllerBase.cs:96-98`).
+  `503` whose `Unavailable` error carries one (`ErrorHttpMapping.cs:102-105`).
 - **Centralized in framework code, not in consumer code.** The login and registration call sequence
   lives in `AuthenticationServiceBase<TUser>` (`MMCA.Common.Application.Auth`, a partial class whose
   login, sign-in-gate and registration parts sit in `AuthenticationServiceBase.Login.cs`,
   `AuthenticationServiceBase.SignInGates.cs` and `AuthenticationServiceBase.Registration.cs`):
   `CheckLockoutAsync` before credential validation, `IncrementFailedAttemptsAsync` on each failed
   attempt (a wrong password, and also a wrong second-factor code, `TwoFactorInvalidCode`, which bumps
-  the same two counters: `AuthenticationServiceBase.SignInGates.cs:69`, check `:77`, increment
-  `:79`), `ResetFailedAttemptsAsync` on a successful login (`AuthenticationServiceBase.Login.cs:144`),
+  the same two counters: `AuthenticationServiceBase.SignInGates.cs:70`, check `:79`, increment
+  `:81`), `ResetFailedAttemptsAsync` on a successful login (`AuthenticationServiceBase.Login.cs:144`),
   every one of them with the client address,
   and `CheckRegistrationRateLimitAsync` / `IncrementRegistrationCountAsync` around sign-up
   (`AuthenticationServiceBase.Registration.cs:41`, `:104`). The password branch treats a machine
@@ -866,6 +869,16 @@ it stood then.
    `DisableTwoFactorHandlerBase.cs:57-84` and `RegenerateRecoveryCodesHandlerBase.cs:60-85`; the Common
    1.325.0 counter entry `MMCA.Common/CHANGELOG.md:578` (heading `:572`).
    `AuthenticationServiceBase.Login.cs` (`:46`, `:73`, `:83`, `:144`) is unchanged.
+
+## Revision (2026-12-24)
+MMCA.Common v1.354.0. The counters, their scopes and the numbers are unchanged; one more path uses them. An outside
+sign-in of an account with a second factor takes the code now ([ADR-036](036-external-oauth-login.md)), so
+`IssueTokensAsync` runs it under this lockout: the check comes before the code is looked at, a wrong code increments
+both counters, and only a factor that verified resets them
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.SignInGates.cs:114-137`). A refused
+call that brought no code counts nothing. One outside sign-in also ends at its own fifth wrong code. The status and
+the `Retry-After` header are built in `ErrorHttpMapping.BuildFailure`, which the OAuth controller shares, so a
+lockout answers the same 429 there.
 
 ## Alternatives rejected
 - **Keeping the counters a non-atomic read-modify-write on `ICacheService`.** The counters were a get,

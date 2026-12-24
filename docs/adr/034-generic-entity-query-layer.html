@@ -301,7 +301,9 @@
           export and the write handlers; the System.Linq.Dynamic.Core pin is 1.8.1.
           Revised 2026-12-24 (MMCA.Common v1.353.0): the generic reads take one request object, <code>fields=</code> trims the
           response and neither narrows the query nor loads anything, and a read that no handler runs is named and
-          timed; see Revision (2026-12-24).</p>
+          timed; see Revision (2026-12-24).
+          Revised 2026-12-24 (MMCA.Common v1.354.0): a sort, filter or lookup on a member the database does not store answers
+          400; see Revision (2026-12-24): stored members.</p>
           <h2 id="context">Context</h2>
           <p>Every module exposes many entities, and most of them need the same read and write
           surface: list, page, look up for a dropdown, fetch by id, create, delete. Hand
@@ -365,7 +367,7 @@
           </li>
           <li><p><strong>Sparse fieldsets via <code>fields</code>.</strong> A comma-separated <code>fields</code> query parameter
           (<code>EntityControllerBase.cs:111</code>, <code>:165</code>, <code>:384</code>) trims the response after mapping
-          (<code>Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:344-346</code> for lists,
+          (<code>Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:343-345</code> for lists,
           <code>:425-427</code> by id, through <code>QueryFieldService.ShapeCollectionData</code> and <code>ShapeData</code>,
           <code>Source/Core/MMCA.Common.Application/Services/Query/QueryFieldService.cs:100</code>, <code>:79</code>). It does not
           change the SQL and it loads nothing: a related record or a child list named in <code>fields</code> is filled
@@ -374,7 +376,7 @@
           does not carry, a sort alias included, answers 400. The property getters of a field set are cached,
           capped at <code>MaxCacheEntries</code> 512 (<code>QueryFieldService.cs:36</code>); once the cache is full, a new field set
           is filtered per request (<code>:622-623</code>, rechecked under the lock at <code>:630-631</code>). When the query service
-          has an <code>IEntityDTOProjector</code> (<code>EntityQueryService.cs:85</code>) and <code>CanProject</code> holds (<code>:527-530</code>: no
+          has an <code>IEntityDTOProjector</code> (<code>EntityQueryService.cs:84</code>) and <code>CanProject</code> holds (<code>:527-530</code>: no
           unsupported includes, and no specification that asks for tracking), the list read runs
           <code>EntityQueryPipeline.ExecuteProjectedAsync</code>
           (<code>Source/Core/MMCA.Common.Application/Services/Query/EntityQueryPipeline.cs:62</code>), which selects
@@ -460,29 +462,30 @@
           not unbounded in the engine: each property is filtered only by a registered
           <code>IFilterStrategy</code> whose <code>SupportedOperators</code> are validated before the database is
           touched (<code>QueryFilterService.ValidateFilters</code>, <code>QueryFilterService.cs:182</code>,
-          invoked at <code>Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:273</code>),
+          invoked through <code>Source/Core/MMCA.Common.Application/Services/Query/EntityQueryService.cs:272</code>), and a
+          sort, filter or lookup name must be a member the database stores (<code>EntityQueryService.Keyset.cs:126-181</code>),
           and <code>MaxUnboundedResultLimit</code> (<code>EntityQueryPipeline.cs:25</code>) plus the <code>MaxPageSize</code>
           clamp (<code>EntityControllerBase.cs:171</code>) bound the result size.</li>
           <li><strong>Composes with manual DTO mapping (ADR-001).</strong> Entities are projected to DTOs by
-          an injected <code>IEntityDTOMapper</code> (<code>EntityQueryService.cs:36</code>, property at <code>:91</code>) via
-          <code>DTOMapper.MapToDTOs</code> (<code>EntityQueryService.cs:334</code>); a <code>DTOToEntityPropertyMap</code>
-          (<code>EntityQueryService.cs:109</code>) translates DTO field names to entity property paths
+          an injected <code>IEntityDTOMapper</code> (<code>EntityQueryService.cs:35</code>, property at <code>:90</code>) via
+          <code>DTOMapper.MapToDTOs</code> (<code>EntityQueryService.cs:333</code>); a <code>DTOToEntityPropertyMap</code>
+          (<code>EntityQueryService.cs:108</code>) translates DTO field names to entity property paths
           for filter and sort, so the wire contract speaks DTO names while the engine speaks
           entity names.</li>
           <li><strong>Composes with populators (ADR-002).</strong> The unsupported-include path delegates to
-          <code>INavigationPopulator</code> (<code>EntityQueryService.cs:37</code>), the same cross-source batch
+          <code>INavigationPopulator</code> (<code>EntityQueryService.cs:36</code>), the same cross-source batch
           loader that bridges relationships EF cannot JOIN.</li>
           </ul>
           <h2 id="trade-offs">Trade-offs</h2>
           <ul>
           <li><strong>The wire contract tracks the entity model.</strong> The filterable and sortable surface is the entity&#39;s
           property set, as far as the DTO exposes it. A model change is an API change
-          unless mediated by the DTO and <code>DTOToEntityPropertyMap</code> (<code>EntityQueryService.cs:109</code>),
+          unless mediated by the DTO and <code>DTOToEntityPropertyMap</code> (<code>EntityQueryService.cs:108</code>),
           which is the boundary that decouples the two when needed.</li>
           <li><strong>Dynamic filtering is an injection and over-fetch surface.</strong> Arbitrary
           client-supplied property/operator/value triples are an attack surface; it is
-          bounded by validating properties and operators up front
-          (<code>QueryFilterService.ValidateFilters</code>, <code>QueryFilterService.cs:182</code>), routing each
+          bounded by validating properties, that they are stored, and operators up front
+          (<code>QueryFilterService.ValidateFilters</code>, <code>QueryFilterService.cs:182</code>; <code>EntityQueryService.Keyset.cs:155-181</code>), routing each
           type through its registered <code>IFilterStrategy</code> rather than free-form expression
           evaluation, and capping rows with <code>MaxUnboundedResultLimit</code>
           (<code>EntityQueryPipeline.cs:25</code>). <code>fields</code> never reaches the entity: a name is accepted only when the
@@ -952,6 +955,21 @@
           the filter dictionary (<a href="145-opt-in-cursor-paging.html">ADR-145</a>) and an enumeration column is filterable
           by member name without registration.</li>
           </ol>
+          <h2 id="revision-2026-12-24-stored-members-mmcacommon-v13540">Revision (2026-12-24): stored members (MMCA.Common v1.354.0)</h2>
+          <p>A name that passed the response contract but that the entity only computes reached the database provider, which
+          cannot translate it, so the read answered 500. The list, paged, export, lookup and cursor reads now refuse it with
+          400: <code>Error.InvalidEntityField</code> for a sort column or a lookup&#39;s name property, <code>Filter.Property.NotFound</code> for a
+          filter, the answers an unknown name gets.</p>
+          <ol>
+          <li><strong>The EF model decides, not the CLR property</strong>
+          (<code>Source/Core/MMCA.Common.Infrastructure/Persistence/Repositories/EFReadRepository.Columns.cs:16</code>). A property
+          without a setter can be stored and a settable one can be ignored. A collection and a whole owned value object have
+          no column of their own. A reference to another entity counts as stored.</li>
+          <li><strong>A mapped name is trusted for a sort or a filter.</strong> A name in <code>DTOToEntityPropertyMap</code> is the service&#39;s own
+          statement of what it reads, so it is not checked. A lookup&#39;s name property always is.</li>
+          <li><strong>A repository without a model answers as before.</strong> <code>IReadRepository.HasNoColumn</code> has a default that refuses
+          nothing (<code>Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Persistence/IRepository.cs:299</code>).</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -982,6 +1000,7 @@
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2026-12-24-stored-members-mmcacommon-v13540">Revision (2026-12-24): stored members (MMCA.Common v1.354.0)</a></li>
             </ul>
           </nav>
         </aside>

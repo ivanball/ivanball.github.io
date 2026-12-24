@@ -297,7 +297,9 @@
           default one; see Revision (2026-12-22).
           Revised 2026-12-24 (MMCA.Common v1.353.0): <code>IDbContextFactory</code> no longer offers begin, commit or rollback, a rollback
           that fails is logged and its transaction closed so a retry cannot commit two attempts, and Store has one writer
-          for both checkouts; see Revision (2026-12-24).</p>
+          for both checkouts; see Revision (2026-12-24).
+          Revised 2026-12-24 (MMCA.Common v1.354.0): a context that holds an inbox row is saved and committed last; see
+          Revision (2026-12-24): commit order.</p>
           <h2 id="context">Context</h2>
           <p>Explicit transactional writes in this workspace funnel through one method, with the two framework exceptions
           described below. <code>IUnitOfWork.ExecuteInTransactionAsync</code>
@@ -344,7 +346,7 @@
           <ol>
           <li><p><strong>One entry point, per-scope state.</strong> <code>IDbContextFactory</code> and <code>IUnitOfWork</code> are both registered scoped
           (<code>.../Infrastructure/DependencyInjection.cs:116</code>, <code>:138</code>), and the transaction flag is an instance property of the
-          factory&#39;s own context set (<code>TransactionActive</code>, <code>.../Factory/ScopedContextSet.cs:22</code>; <code>DbContextFactory.cs:58</code>), so
+          factory&#39;s own context set (<code>TransactionActive</code>, <code>.../Factory/ScopedContextSet.cs:23</code>; <code>DbContextFactory.cs:58</code>), so
           the whole contract below is per request scope. Neither interface offers begin, commit or rollback on its own:
           those are private steps of <code>TransactionRunner</code>. Its <code>BeginTransaction</code> enlists every
           transaction-capable context and skips one already carrying a transaction (<code>TransactionRunner.cs:69-79</code>, <code>:77</code>); a
@@ -371,7 +373,7 @@
           (<code>ResolveLogical</code>) rather than being taken literally as SQL Server, so in a host that does not
           configure SQL Server it is the engine the host does configure
           (<code>.../Persistence/DataSources/DataSourceResolver.cs:97</code>, <code>:110-118</code>). Every relational engine is
-          transaction-capable (<code>ScopedContextSet.cs:49-50</code>), and that includes SQLite
+          transaction-capable (<code>ScopedContextSet.cs:80-81</code>), and that includes SQLite
           (<code>.../DataSources/Engines/SqliteDataSourceEngine.cs:41</code>). A SQL Server or PostgreSQL unit runs under a retrying
           strategy (<code>SQLServerDbContext.cs:63-66</code>, <code>PostgreSQLDbContext.cs:102-105</code>), so the rules below cover a
           PostgreSQL unit exactly as they cover a SQL Server one. A SQLite unit runs under a non-retrying strategy,
@@ -379,7 +381,7 @@
           the reset, commit-once and ambiguity rules still apply to it, but a transient failure is never retried. The
           delegate is invoked inside
           <code>strategy.ExecuteAsync</code> (<code>TransactionRunner.cs:48-56</code>). From the second attempt on, <code>ResetForRetry</code> runs first
-          (<code>:50-51</code>): it drops deferred dispatch and calls <code>ChangeTracker.Clear()</code> on every context (<code>:230-237</code>). Without it,
+          (<code>:50-51</code>): it drops deferred dispatch and calls <code>ChangeTracker.Clear()</code> on every context (<code>:231-238</code>). Without it,
           entities the failed attempt added are still <code>Added</code> and the retry inserts them a second time, with a duplicate outbox
           row per event (<code>DbContextFactory.cs:284-289</code>). Anything the commit depends on therefore has to be produced inside the delegate, once per
           attempt.</p>
@@ -411,9 +413,9 @@
           write including the outbox rows (<code>DbContextFactory.cs:291-299</code>, and on the exception type at
           <code>.../Factory/TransactionCommitAmbiguousException.cs:10-14</code>).</p>
           </li>
-          <li><p><strong>The failure names what each physical source did.</strong> <code>TryCommit</code> snapshots the enlisted contexts in commit order,
-          commits them in turn, and on a throw builds the ambiguity from three groups: the sources already committed, the
-          one that threw, and the ones after it in the order that never committed (<code>TransactionRunner.cs:189-223</code>).
+          <li><p><strong>The failure names what each physical source did.</strong> <code>TryCommit</code> snapshots the enlisted contexts in commit order
+          (creation order, with a context that holds an inbox row moved to the end, <code>ScopedContextSet.cs:55-61</code>), commits them in turn, and on a throw builds the ambiguity from three groups: the sources already committed, the
+          one that threw, and the ones after it in the order that never committed (<code>TransactionRunner.cs:189-224</code>).
           <code>TransactionCommitAmbiguousException</code> is public and sealed (<code>TransactionCommitAmbiguousException.cs:29</code>) and
           exposes <code>CommittedSources</code> (<code>:83</code>), <code>AmbiguousSource</code> (<code>:91</code>) and <code>RolledBackSources</code> (<code>:99</code>); its message is the
           default ambiguity text plus a &quot;Per-source outcome&quot; clause that omits empty groups, so a single-source failure
@@ -422,7 +424,7 @@
           reports that shape, its own source as the ambiguous one (<code>ApplicationDbContext.SaveChanges.cs:222</code>, <code>:240</code>).</p>
           </li>
           <li><p><strong>Rollback after a commit failure is best-effort in the literal sense.</strong> The same <code>AbandonOpenTransactions</code> as in
-          item 4 rolls back whatever is still open (<code>TransactionRunner.cs:215</code>). A rollback that itself throws is logged rather
+          item 4 rolls back whatever is still open (<code>TransactionRunner.cs:216</code>). A rollback that itself throws is logged rather
           than reported, on the grounds that the transaction is already zombied or the connection is gone and the commit
           ambiguity is the failure worth reporting (<code>TransactionRunner.Rollback.cs:25-33</code>, <code>:47-60</code>). A source listed in
           <code>RolledBackSources</code> therefore wrote nothing that survives (<code>TransactionCommitAmbiguousException.cs:93-97</code>).</p>
@@ -432,11 +434,11 @@
           (<code>TransactionRunner.cs:119-126</code>, <code>.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:170</code>).
           <code>RollbackTransaction</code> drops them (<code>TransactionRunner.Rollback.cs:15-23</code>, <code>DomainEventSaveChangesInterceptor.cs:202</code>),
           and so do <code>ResetForRetry</code> between attempts and <code>AbandonOpenTransactions</code> after an exception or an ambiguous commit
-          (<code>TransactionRunner.cs:234</code>, <code>TransactionRunner.Rollback.cs:40</code>). The processor wake owed by internal commands enrolled
+          (<code>TransactionRunner.cs:235</code>, <code>TransactionRunner.Rollback.cs:40</code>). The processor wake owed by internal commands enrolled
           in the unit follows the same rule: <code>EnrolledCommandWake.Release</code> runs right after a successful commit and ahead of
           the event flush, so a throwing in-process handler cannot swallow it (<code>TransactionRunner.cs:114-117</code>), and
           every drop path above goes through <code>DropDeferredWork</code>, which drops the owed wake together with the deferred
-          dispatch (<code>:244-248</code>; the remark at <code>DbContextFactory.cs:278-282</code>). The consequence is stated on the exception: after an ambiguous commit the outbox rows are the only delivery
+          dispatch (<code>:245-249</code>; the remark at <code>DbContextFactory.cs:278-282</code>). The consequence is stated on the exception: after an ambiguous commit the outbox rows are the only delivery
           record that survives, and the outbox processor delivers them if the commit did land
           (<code>TransactionCommitAmbiguousException.cs:24-25</code>).</p>
           </li>
@@ -448,8 +450,8 @@
           per-source outcome is what makes the partial state observable in the meantime.</p>
           </li>
           <li><p><strong>Cosmos is outside the mechanism entirely.</strong> <code>SupportsTransactions</code> is true only for a relational engine
-          (<code>context.Engine.Capabilities.IsRelational</code>, <code>ScopedContextSet.cs:49-50</code>), so it is false for a Cosmos
-          context, and begin, commit and rollback all filter on it (<code>TransactionRunner.cs:77</code>, <code>:196</code>,
+          (<code>context.Engine.Capabilities.IsRelational</code>, <code>ScopedContextSet.cs:80-81</code>), so it is false for a Cosmos
+          context, and begin, commit and rollback all filter on it (<code>TransactionRunner.cs:77</code>, <code>:197</code>,
           <code>TransactionRunner.Rollback.cs:18</code>, <code>:42</code>), so a
           Cosmos context in the same scope is neither enlisted nor rolled back and is never named in an ambiguity report.</p>
           </li>
@@ -582,11 +584,13 @@
           order, which steers a checkout to build it inside the unit. That is discipline, not enforcement: nothing checks that a
           new handler keeps its commit dependencies inside the delegate.</li>
           <li><strong>Cosmos participation is silent.</strong> A Cosmos context in a transactional scope is skipped without a warning
-          (<code>ScopedContextSet.cs:49-50</code>), so a future host mixing engines gets partial atomicity with no signal at the call
+          (<code>ScopedContextSet.cs:80-81</code>), so a future host mixing engines gets partial atomicity with no signal at the call
           site.</li>
-          <li><strong>The commit-order snapshot makes source order load-bearing.</strong> <code>TryCommit</code> enumerates the context dictionary and
-          that enumeration order is the commit order (<code>TransactionRunner.cs:193-198</code>), so which source is durable after a
-          partial failure is determined by materialization order rather than by anything the caller declared.</li>
+          <li><strong>The commit-order snapshot makes source order load-bearing.</strong> <code>TryCommit</code> commits in the order the contexts
+          were created (<code>TransactionRunner.cs:193-199</code>), so which source is durable after a partial failure is determined by
+          materialization order rather than by anything the caller declared. The one exception is the framework&#39;s own: a
+          context that holds an inbox row commits last, so when another source fails to commit the message stays unmarked
+          (<a href="021-consumer-inbox-idempotency.html">ADR-021</a>).</li>
           </ul>
           <h2 id="revision-2026-10-01">Revision (2026-10-01)</h2>
           <p>The commit phase gained a pre-commit step. Since v1.215.0 (<code>MMCA.Common/CHANGELOG.md:53</code>), a successful attempt
@@ -891,6 +895,11 @@
           <code>GuestCheckOutHandler</code> each used to open, and its remarks now state the recovery rule correctly: check whether the
           order exists before resending.</li>
           </ol>
+          <h2 id="revision-2026-12-24-commit-order-mmcacommon-v13540">Revision (2026-12-24): commit order (MMCA.Common v1.354.0)</h2>
+          <p>Commits are still sequential and independent, and the ambiguity still names what each source did. The order has one
+          rule now: a context that tracks an inbox row goes after every other one, in the save loop
+          (<code>UnitOfWorkSaver.cs:46-53</code>) and in the commit (<code>TransactionRunner.cs:196-199</code>). The row tells a redelivery to skip
+          the handler, so it must not be durable before the handler&#39;s other databases are. The rest keep their creation order.</p>
           <h2 id="related">Related</h2>
           <p><a href="014-cqrs-decorator-pipeline.html">ADR-014</a> (the Transactional decorator that is the main caller, and whose
           2026-07-19 revision decided the failed-<code>Result</code> rollback this record implements),
@@ -933,6 +942,7 @@
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-22">Revision (2026-12-22)</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2026-12-24-commit-order-mmcacommon-v13540">Revision (2026-12-24): commit order (MMCA.Common v1.354.0)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

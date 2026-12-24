@@ -40,6 +40,8 @@ default one; see Revision (2026-12-22).
 Revised 2026-12-24 (MMCA.Common v1.353.0): `IDbContextFactory` no longer offers begin, commit or rollback, a rollback
 that fails is logged and its transaction closed so a retry cannot commit two attempts, and Store has one writer
 for both checkouts; see Revision (2026-12-24).
+Revised 2026-12-24 (MMCA.Common v1.354.0): a context that holds an inbox row is saved and committed last; see
+Revision (2026-12-24): commit order.
 
 ## Context
 Explicit transactional writes in this workspace funnel through one method, with the two framework exceptions
@@ -91,7 +93,7 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
 
 1. **One entry point, per-scope state.** `IDbContextFactory` and `IUnitOfWork` are both registered scoped
    (`.../Infrastructure/DependencyInjection.cs:116`, `:138`), and the transaction flag is an instance property of the
-   factory's own context set (`TransactionActive`, `.../Factory/ScopedContextSet.cs:22`; `DbContextFactory.cs:58`), so
+   factory's own context set (`TransactionActive`, `.../Factory/ScopedContextSet.cs:23`; `DbContextFactory.cs:58`), so
    the whole contract below is per request scope. Neither interface offers begin, commit or rollback on its own:
    those are private steps of `TransactionRunner`. Its `BeginTransaction` enlists every
    transaction-capable context and skips one already carrying a transaction (`TransactionRunner.cs:69-79`, `:77`); a
@@ -118,7 +120,7 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
    (`ResolveLogical`) rather than being taken literally as SQL Server, so in a host that does not
    configure SQL Server it is the engine the host does configure
    (`.../Persistence/DataSources/DataSourceResolver.cs:97`, `:110-118`). Every relational engine is
-   transaction-capable (`ScopedContextSet.cs:49-50`), and that includes SQLite
+   transaction-capable (`ScopedContextSet.cs:80-81`), and that includes SQLite
    (`.../DataSources/Engines/SqliteDataSourceEngine.cs:41`). A SQL Server or PostgreSQL unit runs under a retrying
    strategy (`SQLServerDbContext.cs:63-66`, `PostgreSQLDbContext.cs:102-105`), so the rules below cover a
    PostgreSQL unit exactly as they cover a SQL Server one. A SQLite unit runs under a non-retrying strategy,
@@ -126,7 +128,7 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
    the reset, commit-once and ambiguity rules still apply to it, but a transient failure is never retried. The
    delegate is invoked inside
    `strategy.ExecuteAsync` (`TransactionRunner.cs:48-56`). From the second attempt on, `ResetForRetry` runs first
-   (`:50-51`): it drops deferred dispatch and calls `ChangeTracker.Clear()` on every context (`:230-237`). Without it,
+   (`:50-51`): it drops deferred dispatch and calls `ChangeTracker.Clear()` on every context (`:231-238`). Without it,
    entities the failed attempt added are still `Added` and the retry inserts them a second time, with a duplicate outbox
    row per event (`DbContextFactory.cs:284-289`). Anything the commit depends on therefore has to be produced inside the delegate, once per
    attempt.
@@ -158,9 +160,9 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
    write including the outbox rows (`DbContextFactory.cs:291-299`, and on the exception type at
    `.../Factory/TransactionCommitAmbiguousException.cs:10-14`).
 
-6. **The failure names what each physical source did.** `TryCommit` snapshots the enlisted contexts in commit order,
-   commits them in turn, and on a throw builds the ambiguity from three groups: the sources already committed, the
-   one that threw, and the ones after it in the order that never committed (`TransactionRunner.cs:189-223`).
+6. **The failure names what each physical source did.** `TryCommit` snapshots the enlisted contexts in commit order
+   (creation order, with a context that holds an inbox row moved to the end, `ScopedContextSet.cs:55-61`), commits them in turn, and on a throw builds the ambiguity from three groups: the sources already committed, the
+   one that threw, and the ones after it in the order that never committed (`TransactionRunner.cs:189-224`).
    `TransactionCommitAmbiguousException` is public and sealed (`TransactionCommitAmbiguousException.cs:29`) and
    exposes `CommittedSources` (`:83`), `AmbiguousSource` (`:91`) and `RolledBackSources` (`:99`); its message is the
    default ambiguity text plus a "Per-source outcome" clause that omits empty groups, so a single-source failure
@@ -169,7 +171,7 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
    reports that shape, its own source as the ambiguous one (`ApplicationDbContext.SaveChanges.cs:222`, `:240`).
 
 7. **Rollback after a commit failure is best-effort in the literal sense.** The same `AbandonOpenTransactions` as in
-   item 4 rolls back whatever is still open (`TransactionRunner.cs:215`). A rollback that itself throws is logged rather
+   item 4 rolls back whatever is still open (`TransactionRunner.cs:216`). A rollback that itself throws is logged rather
    than reported, on the grounds that the transaction is already zombied or the connection is gone and the commit
    ambiguity is the failure worth reporting (`TransactionRunner.Rollback.cs:25-33`, `:47-60`). A source listed in
    `RolledBackSources` therefore wrote nothing that survives (`TransactionCommitAmbiguousException.cs:93-97`).
@@ -179,11 +181,11 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
    (`TransactionRunner.cs:119-126`, `.../Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:170`).
    `RollbackTransaction` drops them (`TransactionRunner.Rollback.cs:15-23`, `DomainEventSaveChangesInterceptor.cs:202`),
    and so do `ResetForRetry` between attempts and `AbandonOpenTransactions` after an exception or an ambiguous commit
-   (`TransactionRunner.cs:234`, `TransactionRunner.Rollback.cs:40`). The processor wake owed by internal commands enrolled
+   (`TransactionRunner.cs:235`, `TransactionRunner.Rollback.cs:40`). The processor wake owed by internal commands enrolled
    in the unit follows the same rule: `EnrolledCommandWake.Release` runs right after a successful commit and ahead of
    the event flush, so a throwing in-process handler cannot swallow it (`TransactionRunner.cs:114-117`), and
    every drop path above goes through `DropDeferredWork`, which drops the owed wake together with the deferred
-   dispatch (`:244-248`; the remark at `DbContextFactory.cs:278-282`). The consequence is stated on the exception: after an ambiguous commit the outbox rows are the only delivery
+   dispatch (`:245-249`; the remark at `DbContextFactory.cs:278-282`). The consequence is stated on the exception: after an ambiguous commit the outbox rows are the only delivery
    record that survives, and the outbox processor delivers them if the commit did land
    (`TransactionCommitAmbiguousException.cs:24-25`).
 
@@ -195,8 +197,8 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
    per-source outcome is what makes the partial state observable in the meantime.
 
 10. **Cosmos is outside the mechanism entirely.** `SupportsTransactions` is true only for a relational engine
-    (`context.Engine.Capabilities.IsRelational`, `ScopedContextSet.cs:49-50`), so it is false for a Cosmos
-    context, and begin, commit and rollback all filter on it (`TransactionRunner.cs:77`, `:196`,
+    (`context.Engine.Capabilities.IsRelational`, `ScopedContextSet.cs:80-81`), so it is false for a Cosmos
+    context, and begin, commit and rollback all filter on it (`TransactionRunner.cs:77`, `:197`,
     `TransactionRunner.Rollback.cs:18`, `:42`), so a
     Cosmos context in the same scope is neither enlisted nor rolled back and is never named in an ambiguity report.
 
@@ -326,11 +328,13 @@ work, the commit phase is deliberately outside the retry, and a commit whose out
   order, which steers a checkout to build it inside the unit. That is discipline, not enforcement: nothing checks that a
   new handler keeps its commit dependencies inside the delegate.
 - **Cosmos participation is silent.** A Cosmos context in a transactional scope is skipped without a warning
-  (`ScopedContextSet.cs:49-50`), so a future host mixing engines gets partial atomicity with no signal at the call
+  (`ScopedContextSet.cs:80-81`), so a future host mixing engines gets partial atomicity with no signal at the call
   site.
-- **The commit-order snapshot makes source order load-bearing.** `TryCommit` enumerates the context dictionary and
-  that enumeration order is the commit order (`TransactionRunner.cs:193-198`), so which source is durable after a
-  partial failure is determined by materialization order rather than by anything the caller declared.
+- **The commit-order snapshot makes source order load-bearing.** `TryCommit` commits in the order the contexts
+  were created (`TransactionRunner.cs:193-199`), so which source is durable after a partial failure is determined by
+  materialization order rather than by anything the caller declared. The one exception is the framework's own: a
+  context that holds an inbox row commits last, so when another source fails to commit the message stays unmarked
+  ([ADR-021](021-consumer-inbox-idempotency.md)).
 
 ## Revision (2026-10-01)
 The commit phase gained a pre-commit step. Since v1.215.0 (`MMCA.Common/CHANGELOG.md:53`), a successful attempt
@@ -636,6 +640,12 @@ MMCA.Common v1.353.0. The contract is unchanged; one hole in it is closed and th
 4. **Store has one order writer.** `OrderPlacement` holds the transaction that `CheckOutHandler` and
    `GuestCheckOutHandler` each used to open, and its remarks now state the recovery rule correctly: check whether the
    order exists before resending.
+
+## Revision (2026-12-24): commit order (MMCA.Common v1.354.0)
+Commits are still sequential and independent, and the ambiguity still names what each source did. The order has one
+rule now: a context that tracks an inbox row goes after every other one, in the save loop
+(`UnitOfWorkSaver.cs:46-53`) and in the commit (`TransactionRunner.cs:196-199`). The row tells a redelivery to skip
+the handler, so it must not be durable before the handler's other databases are. The rest keep their creation order.
 
 ## Related
 [ADR-014](014-cqrs-decorator-pipeline.md) (the Transactional decorator that is the main caller, and whose

@@ -5,14 +5,17 @@ Accepted (2026-12-18). Released in MMCA.Common v1.343.0 (`MMCA.Common/CHANGELOG.
 origin-signing entry at `:261`; adoption steps at `MMCA.Common/UPGRADING.md:415-440`).
 Revised 2026-12-24 (MMCA.Common v1.353.0): the AppHost side of signing is framework code and each app's
 local copy is gone; see Revision (2026-12-24).
+Revised 2026-12-24 (MMCA.Common v1.354.0): an event handled in the process that raised it hands its origin on in
+memory, unsigned; see Revision (2026-12-24): in-process dispatch.
 
 ## Context
 Work that leaves the request that caused it still has to run as that request's caller. Three hops do
 this: a broker message, an outbox row ([ADR-003](003-outbox-dual-dispatch.md)) and an internal-command
 row ([ADR-114](114-internal-commands-durable-job-queue.md)). Each carries the user id, roles,
 permission claims, tenant and correlation id
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:14-18`), and the receiving
-side rebuilds a principal and a tenant from them before any handler runs (`:218-263`).
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:15-19`), and the receiving
+side rebuilds a principal and a tenant from them before any handler runs (`:220-265`). An event handled in the process
+that raised it is not a hop and is not signed (see the Revision (2026-12-24) on in-process dispatch).
 
 - **The carried identity was trusted as written.** Anyone able to publish to the broker or write to one
   of those tables could run a handler as any user, permission set and tenant (STRIDE-S-001/T-001,
@@ -61,14 +64,14 @@ Below, `OriginSigning/` is `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/M
    returns a dead-letter disposition with reason `origin-unverified` before any handler or retry
    (`.../Messaging/Consumers/BrokerReceivePipeline.cs:50`, `:125-135`). An outbox or internal-command row
    goes through `AmbientOrigin.RestoreRow`, which then restores only the correlation id: no captured user,
-   roles, permissions or tenant (`AmbientOrigin.cs:300-306`; callers
+   roles, permissions or tenant (`AmbientOrigin.cs:302-308`; callers
    `.../Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:128-139` and
    `.../Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:444`, `:600`). The scope is
    then tenantless for an internal command (`InternalCommandProcessor.cs:440`, `:599`) and for an outbox
    row on a shared target. An outbox row on a per-tenant database target keeps that target's tenant, set
    when the scope is opened (`OutboxProcessor.Dispatch.cs:117-121`,
-   `.../Persistence/DataSources/TenantDataSourceTargets.cs:107-110`) and left in place by the restore
-   (`AmbientOrigin.cs:321-325`). Each refusal logs one Error (`OriginSigner.cs:119-123`, `:234-237`).
+   `.../Persistence/DataSources/TenantDataSourceTargets.cs:110-113`) and left in place by the restore
+   (`AmbientOrigin.cs:323-327`). Each refusal logs one Error (`OriginSigner.cs:119-123`, `:234-237`).
 7. **The grace window ends at a fixed instant.** `EnforceAfterUtc` is compared with the clock on every
    check (`OriginSigner.cs:77-79`), so enforcement starts with no restart and no second deployment
    (`OriginSigningSettings.cs:17-20`); null enforces at once (`:38`). It must be a literal: a value
@@ -124,10 +127,10 @@ What the signature does not protect:
 - **An anonymous origin.** A message or row that carries no identity is not checked, its body included
   (`OriginSigner.cs:104-109`, `BrokerOriginSigningTests.cs:93`). A party with write access can still make a
   handler run anonymously on a payload it chose.
-- **A refused row still runs.** It loses its identity, not its payload (`AmbientOrigin.cs:305`). A handler
+- **A refused row still runs.** It loses its identity, not its payload (`AmbientOrigin.cs:307`). A handler
   that checks neither user nor tenant does its work, and so does one that checks only the tenant when the
   outbox row sits in a per-tenant database, where the target's tenant stays resolved
-  (`OutboxProcessor.Dispatch.cs:117-121`, `AmbientOrigin.cs:321-325`).
+  (`OutboxProcessor.Dispatch.cs:117-121`, `AmbientOrigin.cs:323-327`).
 - **Replay.** The signed input has no timestamp or nonce (`OriginSigner.cs:169-186`), so an exact copy of a
   signed message verifies again. Duplicate suppression belongs to the consumer inbox
   ([ADR-021](021-consumer-inbox-idempotency.md)).
@@ -208,6 +211,21 @@ The setting names are pinned to the option types they bind to by the framework's
 (`MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Hosting.Tests/Signing/OriginSigningExtensionsTests.cs:48`,
 `:69`). MMCA.Helpdesk still writes the settings by hand. Production is not affected: the templates set their
 own.
+
+## Revision (2026-12-24): in-process dispatch
+MMCA.Common v1.354.0. The signing decision and its three hops are unchanged.
+
+1. **A fourth place hands an origin on.** While an event is handled in the process that raised it, the scopes its
+   handlers open get the tenant and correlation id of the scope that saved
+   (`AmbientOrigin.PublishSaver`, `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:372-379`).
+   The values are read from that scope and stay in memory. Nobody with access to the broker or to a table can change
+   them, so there is nothing to sign or to verify.
+2. **The user.** In a web request none is handed on, and the handler's scope reads the request's own principal. Inside a
+   hop the user of the scope that saved is handed on, which for the hop's own scope is the restored one
+   (`AmbientOrigin.cs:365-377`).
+3. **A refused row stays refused.** Its scope has no captured user or tenant, so an event it raises hands on neither. A
+   row in a per-tenant database hands on that database's tenant, as Decision 6 describes.
+4. Anchors into `AmbientOrigin.cs` and `TenantDataSourceTargets.cs` are refreshed.
 
 ## Related
 [ADR-003](003-outbox-dual-dispatch.md) (the outbox rows whose captured context is verified before dispatch),

@@ -67,6 +67,8 @@ base, the three consumer order tests, Common's two conformance order tests and t
 refreshed after MMCA.Common v1.324.0 and later releases. See the Revision (2026-12-08) at the end.
 Revised 2026-12-18: anchors refreshed after the ADC Conference, Store Catalog, Store Sales and Helpdesk
 hosts moved their pipeline registration lines.
+Revised 2026-12-24 (MMCA.Common v1.354.0): `RegistrationGraphSnapshot` refuses a composition in which a singleton
+holds a scoped service. See the Revision (2026-12-24) at the end.
 
 ## Context
 Commands and queries share cross-cutting concerns: validation, transactions, cache invalidation,
@@ -927,3 +929,12 @@ left as historical records.
    profiler's services; `:146` (`AddInfrastructure`), `:147` (`AddAPI`) and `:158`
    (`AddMmcaApplicationPipeline`) still match, as do ADC Identity `:286`, Engagement `:225` and
    Notification `:117`, and Store Identity `:124`.
+
+## Revision (2026-12-24)
+MMCA.Common v1.354.0. The pipeline and its order are unchanged. `RegistrationGraphSnapshot.Capture`, with which a host
+pins its composed registrations (Revision (2026-11-30, v1.324.0)), now throws when a singleton's constructor ends up
+with a scoped service, directly or through another registration, and names each one
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing/Registrations/RegistrationGraphSnapshot.cs:42-45`). An
+integration event handler is a singleton, for example: it takes `IServiceScopeFactory` and opens a scope per call.
+`ScopedCaptureCheck.Find` (`ScopedCaptureCheck.cs:27`) runs the same check without a snapshot. A registration written
+as a factory or an instance is not looked into (`:11-16`).

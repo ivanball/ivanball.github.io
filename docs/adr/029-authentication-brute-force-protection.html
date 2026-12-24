@@ -312,6 +312,8 @@
           counter-store marker lets lockouts keep applying per replica through a cache outage; the lockout meter
           is tagged by scope; a password reset no longer lifts a lockout on a known network;
           ADR-019&#39;s global limiter meters anonymous callers per address by default; see Revision (2026-12-18).</p>
+          <p>Revised 2026-12-24 (MMCA.Common v1.354.0): a wrong second-factor code of an outside sign-in counts like one of a
+          password sign-in, and a locked account is refused before the code is looked at; see Revision (2026-12-24).</p>
           <h2 id="context">Context</h2>
           <p>ADR-019&#39;s global rate limiter caps requests per authenticated principal and, by framework default,
           anonymous requests per client address: <code>RateLimiting:AnonymousPermitLimit</code>, 300 a minute, with null or 0
@@ -455,16 +457,16 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.Login.cs:46</code>,
           returned through <code>SignInFailed</code> at <code>:49</code>) and
           <code>ApiControllerBase.HandleFailure</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:50</code>) resolves the
-          status through <code>ErrorHttpMapping</code> (<code>:63</code>, which ranks the most severe error type,
-          <code>ErrorHttpMapping.cs:54-55</code>), so a login or change-password lockout and the registration throttle
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/ApiControllerBase.cs:47</code>) builds the
+          answer through <code>ErrorHttpMapping.BuildFailure</code> (<code>:59</code>), whose status is the most severe error type&#39;s
+          (<code>ErrorHttpMapping.cs:57-58</code>, <code>:70</code>), so a login or change-password lockout and the registration throttle
           both answer <code>429</code>
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:33</code>). A <code>429</code> whose
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/ErrorHttpMapping.cs:36</code>). A <code>429</code> whose
           <code>TooManyRequests</code> error carries a <code>RetryAfter</code> also gets a <code>Retry-After</code> header
-          (<code>ApiControllerBase.cs:75</code>, <code>:89-112</code>), so a locked-out client normally learns when the lockout ends
+          (<code>ErrorHttpMapping.cs:81</code>, <code>:95-118</code>), so a locked-out client normally learns when the lockout ends
           (a marker-only lockout, or one whose expiry is missing, already passed or unreadable, carries no
           header: <code>LoginProtectionService.Lockout.cs:148-157</code>, <code>:187-196</code>); the same method sends the header on a
-          <code>503</code> whose <code>Unavailable</code> error carries one (<code>ApiControllerBase.cs:96-98</code>).</p>
+          <code>503</code> whose <code>Unavailable</code> error carries one (<code>ErrorHttpMapping.cs:102-105</code>).</p>
           </li>
           <li><p><strong>Centralized in framework code, not in consumer code.</strong> The login and registration call sequence
           lives in <code>AuthenticationServiceBase&lt;TUser&gt;</code> (<code>MMCA.Common.Application.Auth</code>, a partial class whose
@@ -472,8 +474,8 @@
           <code>AuthenticationServiceBase.SignInGates.cs</code> and <code>AuthenticationServiceBase.Registration.cs</code>):
           <code>CheckLockoutAsync</code> before credential validation, <code>IncrementFailedAttemptsAsync</code> on each failed
           attempt (a wrong password, and also a wrong second-factor code, <code>TwoFactorInvalidCode</code>, which bumps
-          the same two counters: <code>AuthenticationServiceBase.SignInGates.cs:69</code>, check <code>:77</code>, increment
-          <code>:79</code>), <code>ResetFailedAttemptsAsync</code> on a successful login (<code>AuthenticationServiceBase.Login.cs:144</code>),
+          the same two counters: <code>AuthenticationServiceBase.SignInGates.cs:70</code>, check <code>:79</code>, increment
+          <code>:81</code>), <code>ResetFailedAttemptsAsync</code> on a successful login (<code>AuthenticationServiceBase.Login.cs:144</code>),
           every one of them with the client address,
           and <code>CheckRegistrationRateLimitAsync</code> / <code>IncrementRegistrationCountAsync</code> around sign-up
           (<code>AuthenticationServiceBase.Registration.cs:41</code>, <code>:104</code>). The password branch treats a machine
@@ -1133,6 +1135,15 @@
           1.325.0 counter entry <code>MMCA.Common/CHANGELOG.md:578</code> (heading <code>:572</code>).
           <code>AuthenticationServiceBase.Login.cs</code> (<code>:46</code>, <code>:73</code>, <code>:83</code>, <code>:144</code>) is unchanged.</li>
           </ol>
+          <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
+          <p>MMCA.Common v1.354.0. The counters, their scopes and the numbers are unchanged; one more path uses them. An outside
+          sign-in of an account with a second factor takes the code now (<a href="036-external-oauth-login.html">ADR-036</a>), so
+          <code>IssueTokensAsync</code> runs it under this lockout: the check comes before the code is looked at, a wrong code increments
+          both counters, and only a factor that verified resets them
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Application/Auth/AuthenticationServiceBase.SignInGates.cs:114-137</code>). A refused
+          call that brought no code counts nothing. One outside sign-in also ends at its own fifth wrong code. The status and
+          the <code>Retry-After</code> header are built in <code>ErrorHttpMapping.BuildFailure</code>, which the OAuth controller shares, so a
+          lockout answers the same 429 there.</p>
           <h2 id="alternatives-rejected">Alternatives rejected</h2>
           <ul>
           <li><strong>Keeping the counters a non-atomic read-modify-write on <code>ICacheService</code>.</strong> The counters were a get,
@@ -1189,6 +1200,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             <li><a href="#alternatives-rejected">Alternatives rejected</a></li>
             <li><a href="#related">Related</a></li>
             </ul>

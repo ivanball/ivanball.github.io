@@ -91,6 +91,9 @@ v1.332.0 `CHANGELOG.md` entry down; see Revision below.
 Revised 2026-12-19: a native completion now requires an S256 `code_challenge` (in effect since v1.347.0), so a native
 build that starts the flow without one no longer signs in, and the `OAuthReturnUrls.cs` anchors are
 refreshed; see Revision below.
+Revised 2026-12-24 (MMCA.Common v1.354.0): the native flow also carries a second-factor code, typed on the shared
+completion page; see Revision (2026-12-24).
+
 ## Context
 Three mobile flows all need a URL to leave the web world and land inside the MAUI app:
 
@@ -117,8 +120,8 @@ single-use code and the UI exchanges it out-of-band via POST.
   `atldevcon://oauth-complete`), the completion redirect (and completion errors) target that URL
   instead of `OAuth:UIBaseUrl`, carrying the same single-use code plus the client's round-tripped
   `state` value when one was supplied (both targets get the same suffix:
-  `Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:280-286`, the state read
-  back from the challenge properties by `ReadChallengeState` at `:225`, the helper at `:270-271`).
+  `Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:293-299`, the state read
+  back from the challenge properties by `ReadChallengeState` at `:213`, the helper at `:283-284`).
   The allowlist check and the URL building live in
   `Source/Presentation/MMCA.Common.API/Authentication/OAuthReturnUrls.cs` (`GetAllowedMobileReturnUrl`
   at `:100`, the allowlist read at `:112`). The redirect echoes the
@@ -131,10 +134,11 @@ single-use code and the UI exchanges it out-of-band via POST.
   scheme and the challenge carried no `code_challenge`, `CompleteAsync` mints no token pair and
   redirects to the native callback with `error=code_challenge_required`
   (`OAuthReturnUrls.ChallengeRefusal`, `OAuthReturnUrls.cs:42-50`, applied at
-  `OAuthControllerBase.cs:229-233`). A web completion to `OAuth:UIBaseUrl` still works without one.
+  `OAuthControllerBase.cs:217-221`). A web completion to `OAuth:UIBaseUrl` still works without one.
   A `code_challenge` that was sent but is malformed, or whose `code_challenge_method` is not `S256`
   (or is missing), is refused on native and web completions alike with `error=invalid_code_challenge`
-  (`OAuthReturnUrls.cs:44-47`, the check at `OAuthControllerBase.cs:504-513`).
+  (`OAuthReturnUrls.cs:44-47`, the check at
+  `Source/Presentation/MMCA.Common.API/Authentication/OAuthProofKey.cs:53-62`).
 - **Client flow.** The MAUI head calls
   `WebAuthenticator` with
   `{gateway}/auth/oauth/{provider}?returnUrl={scheme}://oauth-complete&state=...&code_challenge=...&code_challenge_method=S256`
@@ -148,13 +152,15 @@ single-use code and the UI exchanges it out-of-band via POST.
   `result.Properties` at `:139`, the returned `state` at `:145`), then
   hands both to the shared `/auth/oauth-complete` page by navigating to it (`:152-153`). That page
   owns the rest, exactly as it does on web heads: it reads the verifier kept for the returned
-  `state` (`Source/Presentation/MMCA.Common.UI/Pages/Auth/OAuthComplete.razor:91`), refuses the code
-  when `OAuthFlowState.TryCompleteAsync(State)` finds no matching local attempt (`:93`), and
-  otherwise `:104` calls `IAuthUIService.ExchangeOAuthCodeAsync(Code, codeVerifier)`, which returns
-  `Result<AuthenticationResponse>` so the page branches on `result.IsFailure` (`:105`) rather than on
-  an exception. The service's `ExchangeOAuthCodeAsync`
+  `state` (`Source/Presentation/MMCA.Common.UI/Pages/Auth/OAuthComplete.razor.cs:92`), refuses the code
+  when `OAuthFlowState.TryCompleteAsync(State)` finds no matching local attempt (`:94`), and
+  otherwise calls `IAuthUIService.ExchangeOAuthCodeAsync` with the code, the verifier and no second-factor code
+  (`:102`, the call at `OAuthComplete.razor:107`), which returns
+  `Result<AuthenticationResponse>` so the page branches on `result.IsSuccess` (`:108`) rather than on
+  an exception. When the answer is `Authentication.TwoFactorRequired`, the same page asks for the code and
+  exchanges again with it (`OAuthComplete.razor.cs:106-130`, `:137-157`). The service's `ExchangeOAuthCodeAsync`
   (`Source/Presentation/MMCA.Common.UI/Services/Auth/AuthUIService.cs:86`) POSTs the existing
-  anonymous `auth/oauth/exchange`, carrying the verifier as `CodeVerifier`, through the shared
+  anonymous `auth/oauth/exchange`, carrying the verifier as `CodeVerifier` and the typed code as `TwoFactorCode`, through the shared
   `AuthenticateAsync` helper (`:94`, the helper itself at `:438`), which stores the pair via
   `ITokenStorageService` (`:475`), so the
   single-use-code contract lives in exactly one place. This rides behind the `IExternalAuthBroker`
@@ -223,13 +229,14 @@ Container Apps environment domain (the comment at
   equal the iOS `applinks` components (`:116-134`).
 - A custom-scheme URI's host and path are attacker-choosable on a device with a hostile app
   registered for the same scheme (scheme hijack). Accepted: the redirect carries only a two-minute
-  single-use code (`OAuthControllerBase.cs:104`) plus the client's own `state` value, the exchange is
+  single-use code (`OAuthControllerBase.cs:84`; five minutes for an account that still owes a second-factor
+  code) plus the client's own `state` value, the exchange is
   one-shot, the completion page refuses a code that no attempt on this device started
-  (`OAuthComplete.razor:93`), and platform app-link verification does not exist for custom schemes
+  (`OAuthComplete.razor.cs:94`), and platform app-link verification does not exist for custom schemes
   anywhere. The main mitigation is the proof key: a native flow's token pair is stashed under a
-  cache key bound to its S256 challenge (`OAuthControllerBase.cs:258-262`, the key built at
-  `:380-383`), so a captured code redeems nothing without the verifier the app kept. The proof key is
-  mandatory for a native completion (`:229-233`), so a native build that predates it is refused and
+  cache key bound to its S256 challenge (`OAuthControllerBase.cs:251-263`, the key built at
+  `:409-412`), so a captured code redeems nothing without the verifier the app kept. The proof key is
+  mandatory for a native completion (`:217-221`), so a native build that predates it is refused and
   has to be updated to sign in through a provider.
 - Completion failures that occur before authentication properties exist cannot know the native
   callback and still land on the web login page; the broker times out and the user retries.
@@ -769,3 +776,15 @@ anchors moved.
    `:112`, `AppendQuery` `:120` with the `OriginalString` echo `:126`; `OAuthControllerBase.cs`:
    the `ReadChallengeState` call `:225`. Every live citation above is updated; the dated entries keep
    the values they recorded.
+
+## Revision (2026-12-24)
+MMCA.Common v1.354.0. The callback, the allowlist, the `state` value and the proof key are unchanged.
+
+1. **A second factor works on a native head.** An account with an enrolled second factor gets the ordinary
+   callback with a single-use code. The shared page asks for the authenticator or recovery code and sends it with
+   the same exchange code and verifier. The typed code travels in the body only, never in the callback address.
+   The wait lasts 5 minutes and ends at the fifth wrong code
+   (`Source/Presentation/MMCA.Common.API/Authentication/WaitingExternalSignIns.cs:32`, `:38`);
+   [ADR-036](036-external-oauth-login.md) owns that design.
+2. **Anchors.** The page's logic moved from `OAuthComplete.razor` to `OAuthComplete.razor.cs`, except the exchange
+   call, and the proof key from `OAuthControllerBase` to `OAuthProofKey`.

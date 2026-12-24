@@ -290,6 +290,8 @@
           <code>AddInfrastructure</code> shift and the ADC Bicep line shifts.
           Revised 2026-12-18: anchors refreshed after the public API baseline, <code>DependencyInjection.Auth.cs</code> and
           ADC Bicep line shifts.</p>
+          <p>Revised 2026-12-24 (MMCA.Common v1.354.0): the OAuth exchange-code lock has a 30 second TTL, because the section it
+          guards can now hold a whole sign-in; see Revision (2026-12-24).</p>
           <h2 id="context">Context</h2>
           <p>Both deployed apps run more than one replica of every service. ADC&#39;s Conference container app
           (<code>MMCA.ADC/infra/main.bicep:2974</code>) scales with <code>minReplicas: 1</code> and
@@ -434,10 +436,10 @@
           on the process-local fallback of point 7, is not excluded across replicas); a redemption that cannot take the lock is answered as an invalid token (<code>:114</code>).
           The fifth is the framework&#39;s OAuth exchange-code redemption: <code>OAuthControllerBase</code> takes a
           required, non-nullable lock as its fourth primary-constructor parameter
-          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:56</code>) and
-          always reads and burns the single-use code under <code>lock:{cacheKey}</code> (taken at <code>:343-345</code>, redeemed
-          at <code>:351-354</code>) with a 10 second TTL (<code>:109</code>) and a 5 second wait (<code>:110</code>); a redeem that cannot
-          take the lock is answered as an invalid code (<code>:346-349</code>). There is no unlocked path, since
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:61</code>) and
+          always reads and burns the single-use code under <code>lock:{cacheKey}</code> (taken at <code>:359-361</code>, redeemed
+          at <code>:367-370</code>) with a 30 second TTL (<code>:89</code>) and a 5 second wait (<code>:90</code>); a redeem that cannot
+          take the lock is answered as an invalid code (<code>:362-365</code>). There is no unlocked path, since
           <code>AddCaching</code> always registers a lock (<code>DependencyInjection.Caching.cs:118</code>, point 8). ADC&#39;s <code>OAuthController</code> passes the lock through
           (<code>MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.API/Controllers/OAuthController.cs:25</code>).
           The sixth is Store&#39;s Stripe webhook registration: <code>StripeWebhookRegistrationService</code> runs as a
@@ -895,6 +897,12 @@
           </ul>
           </li>
           </ol>
+          <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
+          <p>MMCA.Common v1.354.0. The primitive, its implementations and the call sites are unchanged. The OAuth exchange-code
+          redemption holds its lock for up to 30 seconds instead of 10
+          (<code>MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:86-90</code>): for an account with a
+          second factor the section also checks the code, counts a wrong one and opens the session
+          (<a href="036-external-oauth-login.html">ADR-036</a>), and a lease that ended early would let two calls spend one sign-in.</p>
           <h2 id="related">Related</h2>
           <p><a href="017-request-idempotency.html">ADR-017</a> (the HTTP idempotency filter, the first consumer, whose
           409-on-lock-miss this record explains), <a href="026-caching-strategy.html">ADR-026</a> (the cache registration
@@ -933,6 +941,7 @@
             <li><a href="#revision-2026-12-06">Revision (2026-12-06)</a></li>
             <li><a href="#revision-2026-12-08">Revision (2026-12-08)</a></li>
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
+            <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

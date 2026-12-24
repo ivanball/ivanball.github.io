@@ -20,6 +20,7 @@ Revised 2026-11-23: the native-push leg is recorded as also storing its per-plat
 Revised 2026-12-06: delivery is recorded as an asynchronous keyset-paged internal-command walk (the send request saves the audit row, queues the first page and returns `Pending`; each page is its own transaction), the recipient provider as required with no null default, channel joins as failing closed without an `IChannelJoinAuthorizer`, a dead-lettered page as truncating the walk and marking the notification `Failed`, the native outcome as accumulated per page through `AddNativePushOutcome`, and anchors refreshed.
 Revised 2026-12-08: the framework password-reset and email-confirmation workflows are recorded as only scheduling an ADR-114 internal command inline and sending in the scheduled run, where a failed send propagates and the row is retried and dead-lettered (password reset no longer swallows a failed send), the Store guest order-received notifier as the one remaining swallow-on-failure email call site and as skipping a send its hourly per-recipient throttle refuses, and anchors refreshed.
 Revised 2026-12-18: inbox durability is recorded as bounded by a retention sweep (90 days by default), the send command as requiring the `notifications:manage` permission in the handler pipeline, hub connections as optionally closing when their access token expires (on in ADC), the ADC ticket-invitation email as an app-level durable send, and anchors refreshed.
+Revised 2026-12-24 (MMCA.Common v1.354.0): a host serves the framework's notification controllers only when it registered the services they take; see Revision (2026-12-24).
 ## Context
 The framework needs to deliver user-facing notifications (an organizer broadcasting a schedule change,
 a per-user alert). Two delivery models each fail on their own. A pure real-time push over a WebSocket
@@ -72,11 +73,21 @@ recipient policy both behind abstractions.
 - **Sending requires a permission in the pipeline as well as at the endpoint.**
   `SendPushNotificationCommand` implements `IRequiresPermission` with `NotificationPermissions.Manage`
   (`SendPushNotificationCommand.cs:24`, `:30`), the capability the notifications controller already
-  requires (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Notifications/NotificationsController.cs:29`),
+  requires (`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/Notifications/NotificationsController.cs:30`),
   so the ADR-014 authorization decorator checks it whichever transport the command arrives through.
   The delivery page command is marked `[AuthorizationNotRequired]`
   (`DeliverPushNotificationPageInternalCommand.cs:23`): it is system work, scheduled only by the send
   and by the page before it.
+- **Only a host with notifications has the routes.** The three framework controllers (inbox, send and
+  history, devices) come with the API package, so MVC finds them in every host.
+  `NotificationControllerFeatureProvider` keeps each one only when the host registered every service its
+  constructor takes
+  (`MMCA.Common/Source/Presentation/MMCA.Common.API/Notifications/NotificationControllerFeatureProvider.cs:22-44`,
+  added by `AddAPI` at `MMCA.Common/Source/Presentation/MMCA.Common.API/DependencyInjection.cs:77`):
+  `AddNotificationApplicationServices` for the inbox and the sender's side, an `IPushDeviceRegistrar` for the
+  devices, which `AddInfrastructure` registers. Any other host answers 404 and leaves the paths out of its
+  OpenAPI document. `ICurrentUserService` does not decide
+  (`NotificationControllerFeatureProvider.cs:37`), so a host that forgot it fails loudly.
 - **A send is idempotent only when the caller opts in.** The command may carry a `DedupKey`; when it is
   present and not whitespace the handler scopes it to the sender (the stored key is the hex SHA-256 of
   `{sentByUserId}:{clientKey}`, `SendPushNotificationHandler.cs:131-133`, whitespace treated as absent
@@ -812,3 +823,10 @@ on hub connections), one app-level email call site it did not name, and several 
    `:3497-3498`), the scale rule (`maxReplicas: 2`) at `:3499`, and the `signalr-backplane-errors`
    alert entry at `:726-731` (key at `:727`). The 2026-12-08 statement that its list gave current
    locations is superseded by this one for the anchors above.
+
+## Revision (2026-12-24)
+MMCA.Common v1.354.0. Delivery, the inbox and the hub are unchanged. A host built with `AddAPI` but without the
+notification services used to map the inbox and sender routes, answer 500 on them (401 to an anonymous caller),
+and promise them in its OpenAPI document. The routes now exist only where they can be served
+(Decision). The registrations are read once the host is built, so `AddNotificationApplicationServices` may come
+before or after `AddAPI`. A host that does serve notifications sees no change.
