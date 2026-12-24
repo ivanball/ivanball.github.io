@@ -176,7 +176,7 @@ small-app floor that [Small Apps](common-SMALL-APPS.md) is written about.
 | `--sign-in` | off | People sign in (1.101.0). Adds an Identity module (accounts, roles and the token service, in an `Identity` database of its own), makes the API host its own token issuer, requires a signed-in caller on every endpoint of the business module and a signed-in visitor on every page, and seeds a first administrator at startup from a configured email and a password delivered as a secret, only while no administrator exists. Locally the email and the name come from the AppHost's user secrets (`FirstAdministrator:Email`, `FirstAdministrator:Name`), with an example value for each one that is not set; see [Your own first administrator](#your-own-first-administrator). A user belongs to exactly one tenant. The local stack generates the signing key and the administrator's password as AppHost parameters; the deploy recipe generates an RS256 key pair once and reads the password from an environment secret. The scope is register, sign in, refresh and sign out: no user administration, no password reset by email, no external providers. `build/add-module.ps1` and `mmca-page --sign-in` keep later modules and pages signed in. SQL Server with the AppHost only: with another `--database` or with `--no-aspire` the option is ignored and `dotnet new` says so. |
 | `--no-tenancy` | off | An app without multi-tenancy (1.101.0): every caller the endpoints admit shares one set of rows. The aggregates carry no `ITenantEntity` and no `TenantId`, the API host leaves `AddMultiTenancy` out, the UI host forwards no tenant header, no tenancy test is generated, and with `--sign-in` an email is unique across the whole app. The deploy recipe takes its custom domains as a plain list of host names. No module migration ships, Identity's included, so the generated README gives the command for each. `mmca-module` and `mmca-page` take the same option, and `build/add-module.ps1` passes it by itself. Composes with every `--database`, with `--no-aspire` and with `--sign-in`. |
 | `--broker` | off | Integration events travel over a message broker (1.101.0). The AppHost starts RabbitMQ at every start (or the Azure Service Bus emulator, when the environment variable the AppHost names reads `servicebus`) and attaches it to the API host; the API host registers the Azure Service Bus transport and declares the events it consumes in `Hosting/BrokerConsumers.cs`, with a fitness test that fails when a handled event has no consumer; and the deploy recipe adds an Azure Service Bus namespace on the Standard tier with key authentication disabled, the app identity's role granted by `infra/bootstrap.ps1`. A broker turns the outbox on, so an event commits with its row and is retried until delivered. A host started without the AppHost or the recipe (the tests, a bare `dotnet run`) stays on the in-process bus. `build/add-module.ps1` declares a later module's events too. SQL Server with the AppHost only: elsewhere it is ignored with a note. |
-| `--notifications` | off | A signed-in person gets on-screen messages pushed from the API as things happen (1.101.0). The API host serves the framework's SignalR hub (`AddPushNotifications`, `MapNotificationHub`, `PushNotifications:Enabled` on) and the UI host renders `NotificationListener` for a signed-in visitor only, turning each message into a toast; under the AppHost the UI host reaches the API at the concrete endpoint the AppHost injects (`Hosting/ApiAddress.cs`), because the hub client cannot connect to a service-discovery name. With a status and an owner on the sample module it ships a worked example, a domain event handler that tells the user who raised a row when its status changes; without either, the generated `AGENTS.md` says how to send one through `IPushNotificationSender`. Delivery is in-process SignalR, so the deploy recipe pins the API app to one replica (`apiMaxReplicas`); a second replica needs a Redis backplane, which the recipe does not add. There is no inbox page and no bell. Implies `--sign-in`, because the hub admits only a signed-in person. SQL Server with the AppHost only: elsewhere it is ignored with a note, and no sign-in arrives through it. |
+| `--notifications` | off | A signed-in person gets on-screen messages pushed from the API as things happen (1.101.0). The API host serves the framework's SignalR hub (`AddPushNotifications`, `MapNotificationHub`, `PushNotifications:Enabled` on) and the UI host renders `NotificationListener` for a signed-in visitor only, turning each message into a toast; under the AppHost the UI host reaches the API at the concrete endpoint the AppHost injects (`Hosting/ApiAddress.cs`), because the hub client cannot connect to a service-discovery name. With a status and an owner on the sample module it ships a worked example, a domain event handler that tells the user who raised a row when its status changes, and opens a scope for each message to send it from (an app generated by pack 1.101.0 to 1.104.0 [needs a repair](#repairing-the-message-handler-of-packs-11010-to-11040)); without either, the generated `AGENTS.md` says how to send one through `IPushNotificationSender`. Delivery is in-process SignalR, so the deploy recipe pins the API app to one replica (`apiMaxReplicas`); a second replica needs a Redis backplane, which the recipe does not add. There is no inbox page and no bell. Implies `--sign-in`, because the hub admits only a signed-in person. SQL Server with the AppHost only: elsewhere it is ignored with a note, and no sign-in arrives through it. |
 
 ```powershell
 dotnet new mmca-app -n Contoso.Notes --module Notes --aggregate Note --database sqlite --no-aspire
@@ -204,6 +204,37 @@ Three properties are worth knowing before you pick:
   `mmca-module` declares the engine option in its own right and `build/add-module.ps1` passes it
   through. Only the app owns an orchestration project, so `--no-aspire` stays `mmca-app`'s alone;
   `mmca-command` and `mmca-query` carry no engine coupling at all.
+
+### Repairing the message handler of packs 1.101.0 to 1.104.0
+
+An app generated by one of these versions with `--notifications`, a status and an owner holds a handler,
+`NotifyRequesterOfStatusChangeHandler`, that takes `IPushNotificationSender` in its constructor. Event
+handlers are singletons and the sender needs a scope, so:
+
+- in Development the API host does not start ("Cannot consume scoped service
+  '...IPushNotificationSender' from singleton '...IDomainEventHandler...'");
+- in any other environment it starts, but in a tenant-aware app the messages reach nobody.
+
+An app generated with `--no-status`, with `--no-owner` or without `--notifications` does not hold the
+handler. The repair is in `<Module>/DomainEventHandlers/` of the first module's Application project:
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+
+public sealed class NotifyRequesterOfStatusChangeHandler(
+    IServiceScopeFactory scopeFactory,              // was: IPushNotificationSender sender
+    ILogger<NotifyRequesterOfStatusChangeHandler> logger)
+    // the base class stays as generated
+{
+    // HandleSafelyAsync becomes async; its early exit becomes a plain return, and the send:
+    await using var scope = scopeFactory.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<IPushNotificationSender>().SendToUserAsync(/* as generated */);
+}
+```
+
+A tenant-aware app also needs MMCA.Common 1.354.0 or later, where the scope a handler opens has the tenant
+of the request that saved the change. A handler of your own that takes a sender, a repository or a unit of
+work in its constructor needs the same repair.
 
 ### Your own first administrator
 

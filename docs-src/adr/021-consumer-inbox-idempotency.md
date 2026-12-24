@@ -71,7 +71,8 @@ verification (ADR-150) runs before the inbox; the one-queue-per-host naming repl
 `MessageBus:EndpointPrefix`; and anchors are refreshed. See the Revision (2026-12-18) at the end.
 
 Revised 2026-12-24 (MMCA.Common v1.354.0): when a handler's scope writes to several databases, the one that holds
-the inbox row is saved and committed last; see Revision (2026-12-24).
+the inbox row is saved and committed last; and a handler's own scope has the publisher's tenant and correlation id
+when the event is handled in the publishing process too; see Revision (2026-12-24).
 
 ## Context
 ADR-003 makes integration-event delivery **at-least-once**: the outbox guarantees a published event
@@ -157,11 +158,11 @@ the inbox row in its own transaction, so that window is closed for it. The frame
 handlers did not take that path under that Revision: they derive from
 `ScopedIntegrationEventHandlerBase` and open their own scope per delivery
 (`MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:13-15`,
-scope created at `:91`), so their saves never carried the consumer's staged row, and the window
+scope created at `:99`), so their saves never carried the consumer's staged row, and the window
 stayed open for them (Revision (2026-10-06)). **Narrowed again by the Revision (2026-11-30)**: the
-base now stages its own row through `IInboxRecorder` in the scope it opens (`:96-99`, before
-`HandleScopedAsync` at `:101`), so its first save on that scope commits the row with its writes, and
-it revokes the row when the handler then fails (`:116`). **Narrowed
+base now stages its own row through `IInboxRecorder` in the scope it opens (`:104-107`, before
+`HandleScopedAsync` at `:109`), so its first save on that scope commits the row with its writes, and
+it revokes the row when the handler then fails (`:124`). **Narrowed
 again by the Revision (2026-12-24)**: a scope that also writes to other databases saves and commits the
 one holding the row last
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/ScopedContextSet.cs:55-61`),
@@ -248,7 +249,7 @@ default.
   the same physical source. Under that Revision it stayed open otherwise, including for every
   framework handler built on `ScopedIntegrationEventHandlerBase`, which saves on a scope of its own;
   see the Revision (2026-10-06). **Narrowed by the Revision (2026-11-30)**: that base now stages its
-  own row in its scope (`MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:96-99`),
+  own row in its scope (`MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:104-107`),
   so the window is closed for a subclass that saves on that scope and stays open for a handler that
   writes nothing on it. A handler that also writes to another database can see its event twice, never
   lose the write, apart from the two cases of the Revision (2026-12-24).)
@@ -907,10 +908,16 @@ writes to more than one database.
    `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/DbContexts/Factory/`). A crash before it leaves
    the message unmarked, and the redelivery runs the handler again over what the crash left behind.
 2. **Two writes stay outside the promise**
-   (`MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:47-58`).
+   (`MMCA.Common/Source/Core/MMCA.Common.Application/DomainEvents/ScopedIntegrationEventHandlerBase.cs:55-66`).
    - *A second save.* The first save of the scope marks the message. A handler that saves more than once does it
      inside `IUnitOfWork.ExecuteInTransactionAsync`. A save after `RequestExplicitKeyInsert` counts as several.
    - *A database reached through a domain event* that an aggregate in the inbox's own database raised. The event is
      handled only once that database, row included, is written. With the outbox on, its outbox row brings it back
      after the lease, as long as the event's handler saves its own work. With the outbox off nothing does.
 3. **Commit order.** [ADR-107](107-transaction-execution-contract.md) records the same rule for the unit of work.
+4. **The publisher's origin without a broker.** The Revision (2026-09-11) restores the publisher's tenant, principal
+   and correlation id from the message headers. An event handled in the process that published it has no message and
+   no inbox row, and a handler's own scope had no tenant there during a web request. The dispatch now hands the
+   publishing scope's tenant and correlation id to that scope, so a `ScopedIntegrationEventHandlerBase` handler runs
+   under the publisher's tenant on every transport (`ScopedIntegrationEventHandlerBase.cs:20-27`). The mechanism is in
+   the Revision (2026-12-24) of [ADR-003](003-outbox-dual-dispatch.md) on v1.354.0.

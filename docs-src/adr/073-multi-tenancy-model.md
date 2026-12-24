@@ -74,6 +74,8 @@ strategy and still reads the header it trusts; see the Revision (2026-12-19) at 
 Revised 2026-12-21 (v1.349.0): issued access tokens carry the resolved tenant as a claim, live delivery is
 addressed by tenant and user, and `IEntityCacheInvalidator` evicts a cached read from outside the command
 pipeline under the same tenant key scope as the caching decorators; see the Revision (2026-12-21) at the end.
+Revised 2026-12-24 (MMCA.Common v1.354.0): a scope that an event handler opens has the saver's tenant when the event is
+handled in the process that raised it, as it already had in a background delivery; see Revision (2026-12-24).
 
 ## Context
 MMCA.Common already partitions data along two axes and neither of them is a tenant. ADR-006 partitions by
@@ -274,7 +276,7 @@ reached through the two-argument `FrameworkTableTargets.Relational` overload (`F
 `OutboxCleanupService.GetRelationalTargets` (`OutboxCleanupService.cs:244-245`) call: one shared target per
 source plus one target per tenant that overrides that source) and call `ITenantContext.SetTenant` inside
 the per-target scope before obtaining the context, through the shared `CreateTenantScope` helper
-(`TenantDataSourceTargets.cs:100-119`, which sets the tenant under `AmbientOrigin.Suppress` at `:105`;
+(`TenantDataSourceTargets.cs:103-122`, which sets the tenant under `AmbientOrigin.Suppress` at `:108`;
 called at `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:193`
 and `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:128`), so the
 factory routes to the tenant's database and the claim-lease update (`OutboxProcessor.Claim.cs:60-61`, the
@@ -287,7 +289,7 @@ checked
 (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningSettings.cs:34`,
 `OriginSigner.cs:65`, `:106-109`), and a failed check is logged and the tenant still restored unless
 signing is enforcing (`:119-128`). A row whose origin is refused is dispatched with no tenant
-(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:300-306`), so on a shared
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:302-308`), so on a shared
 target it reads no tenant-owned rows, while a per-tenant target keeps the tenant its scope was opened
 with; when an origin is refused is owned by
 [ADR-150](150-authenticated-origin-on-background-hops.md). Routing does not depend on a tenant
@@ -303,6 +305,18 @@ and it records the tenant the row was written under so delivery can restore it (
 `InitializeDatabaseAsync` gains a per-tenant pass: a fresh scope per tenant, `SetTenant`, then the same
 `DatabaseInitStrategy` semantics and migrations assembly per overridden source. Module seeding stays
 default-scope-only in v1, documented as such rather than half-implemented.
+
+### An event handler's own scope has the saver's tenant
+An event handler is a singleton and opens its own scope from the root factory. `TenantContext` seeds itself from the
+origin published on the async flow
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/TenantContext.cs:26`), so that scope has the tenant
+of the scope that saved: an outbox, broker or internal-command delivery publishes the tenant it restored
+(`AmbientOrigin.cs:256-262`), and an in-process dispatch publishes the saver's (`PublishSaver`, `:372-379`). A saver with
+no tenant publishes none. The tenant of such a scope is fixed: `SetAllTenants()` and a different `SetTenant` throw
+(`TenantContext.cs:38-50`, `:79-85`). A handler that works for another tenant opens its scope with `CreateTenantScope`
+and a target that names it; one that works for all of them passes a target with no tenant and calls
+`SetAllTenants()` on that scope (`TenantDataSourceTargets.cs:93-102`). The helper is in
+`MMCA.Common.Infrastructure`, so such a handler belongs in the module's Infrastructure project or behind an interface.
 
 ### Cache isolation lives in the decorators
 `ICacheService` is a singleton and cannot observe scoped state, so tenant awareness goes one layer up:
@@ -963,3 +977,24 @@ MMCA.Common v1.349.0. Three additions, all inert with `Tenancy:Enabled` off.
    It evicts once now and once after a delay (`:77`) and is best effort: a cache failure is logged, not
    thrown (`:70-73`). A scope with no resolved tenant evicts only the entries cached with no tenant,
    never a tenant's (`IEntityCacheInvalidator.cs:17-18`).
+
+## Revision (2026-12-24)
+MMCA.Common v1.354.0. The filter, the stamp and the routing are unchanged. What changed is the tenant of a scope that
+an event handler opens while its event is handled in the process that raised it.
+
+1. **The gap.** Such a scope had no tenant during a web request. Its reads returned no tenant-owned row, its writes of
+   one were refused, a tenant with its own database was served from the shared one, a live message to a user reached
+   nobody and a broadcast reached every tenant. The same handler under the outbox processor had the tenant.
+2. **The rule.** The scope now has the saver's tenant and correlation id, with the outbox on or off, dispatched at once
+   or after the commit. The Decision has a section on it. [ADR-003](003-outbox-dual-dispatch.md) records the dispatch.
+3. **What breaks.** With tenancy on, a handler that called `SetAllTenants()` or `SetTenant` for another tenant on a
+   plain scope now throws when the saver had a tenant. It opens the scope with `CreateTenantScope` instead
+   (`MMCA.Common/UPGRADING.md:125`).
+4. **Live delivery.** The Revision (2026-12-21) addresses a message by the tenant of the sender's scope. A sender
+   resolved from a handler's scope now has that tenant, so its message reaches the user and its broadcast stays inside
+   the tenant (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/SignalRPushNotificationSender.cs:35-38`, `:78-81`).
+5. **Process-wide caches read the shared database.** Stored permission grants and feature flag overrides are cached for
+   the whole process, so their load withdraws the published origin and a tenant's database never fills them
+   (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/PermissionGrantCache.cs:73`,
+   `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagOverrideSnapshot.cs:103`).
+6. The anchors of the background-work section are refreshed.

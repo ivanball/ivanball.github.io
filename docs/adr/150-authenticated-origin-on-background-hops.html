@@ -262,14 +262,17 @@
           <p>Accepted (2026-12-18). Released in MMCA.Common v1.343.0 (<code>MMCA.Common/CHANGELOG.md:229</code>, the
           origin-signing entry at <code>:261</code>; adoption steps at <code>MMCA.Common/UPGRADING.md:415-440</code>).
           Revised 2026-12-24 (MMCA.Common v1.353.0): the AppHost side of signing is framework code and each app&#39;s
-          local copy is gone; see Revision (2026-12-24).</p>
+          local copy is gone; see Revision (2026-12-24).
+          Revised 2026-12-24 (MMCA.Common v1.354.0): an event handled in the process that raised it hands its origin on in
+          memory, unsigned; see Revision (2026-12-24): in-process dispatch.</p>
           <h2 id="context">Context</h2>
           <p>Work that leaves the request that caused it still has to run as that request&#39;s caller. Three hops do
           this: a broker message, an outbox row (<a href="003-outbox-dual-dispatch.html">ADR-003</a>) and an internal-command
           row (<a href="114-internal-commands-durable-job-queue.html">ADR-114</a>). Each carries the user id, roles,
           permission claims, tenant and correlation id
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:14-18</code>), and the receiving
-          side rebuilds a principal and a tenant from them before any handler runs (<code>:218-263</code>).</p>
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:15-19</code>), and the receiving
+          side rebuilds a principal and a tenant from them before any handler runs (<code>:220-265</code>). An event handled in the process
+          that raised it is not a hop and is not signed (see the Revision (2026-12-24) on in-process dispatch).</p>
           <ul>
           <li><strong>The carried identity was trusted as written.</strong> Anyone able to publish to the broker or write to one
           of those tables could run a handler as any user, permission set and tenant (STRIDE-S-001/T-001,
@@ -342,14 +345,14 @@
           returns a dead-letter disposition with reason <code>origin-unverified</code> before any handler or retry
           (<code>.../Messaging/Consumers/BrokerReceivePipeline.cs:50</code>, <code>:125-135</code>). An outbox or internal-command row
           goes through <code>AmbientOrigin.RestoreRow</code>, which then restores only the correlation id: no captured user,
-          roles, permissions or tenant (<code>AmbientOrigin.cs:300-306</code>; callers
+          roles, permissions or tenant (<code>AmbientOrigin.cs:302-308</code>; callers
           <code>.../Persistence/Outbox/Processing/OutboxProcessor.Dispatch.cs:128-139</code> and
           <code>.../Persistence/InternalCommands/Processing/InternalCommandProcessor.cs:444</code>, <code>:600</code>). The scope is
           then tenantless for an internal command (<code>InternalCommandProcessor.cs:440</code>, <code>:599</code>) and for an outbox
           row on a shared target. An outbox row on a per-tenant database target keeps that target&#39;s tenant, set
           when the scope is opened (<code>OutboxProcessor.Dispatch.cs:117-121</code>,
-          <code>.../Persistence/DataSources/TenantDataSourceTargets.cs:107-110</code>) and left in place by the restore
-          (<code>AmbientOrigin.cs:321-325</code>). Each refusal logs one Error (<code>OriginSigner.cs:119-123</code>, <code>:234-237</code>).</p>
+          <code>.../Persistence/DataSources/TenantDataSourceTargets.cs:110-113</code>) and left in place by the restore
+          (<code>AmbientOrigin.cs:323-327</code>). Each refusal logs one Error (<code>OriginSigner.cs:119-123</code>, <code>:234-237</code>).</p>
           </li>
           <li><p><strong>The grace window ends at a fixed instant.</strong> <code>EnforceAfterUtc</code> is compared with the clock on every
           check (<code>OriginSigner.cs:77-79</code>), so enforcement starts with no restart and no second deployment
@@ -411,10 +414,10 @@
           <li><strong>An anonymous origin.</strong> A message or row that carries no identity is not checked, its body included
           (<code>OriginSigner.cs:104-109</code>, <code>BrokerOriginSigningTests.cs:93</code>). A party with write access can still make a
           handler run anonymously on a payload it chose.</li>
-          <li><strong>A refused row still runs.</strong> It loses its identity, not its payload (<code>AmbientOrigin.cs:305</code>). A handler
+          <li><strong>A refused row still runs.</strong> It loses its identity, not its payload (<code>AmbientOrigin.cs:307</code>). A handler
           that checks neither user nor tenant does its work, and so does one that checks only the tenant when the
           outbox row sits in a per-tenant database, where the target&#39;s tenant stays resolved
-          (<code>OutboxProcessor.Dispatch.cs:117-121</code>, <code>AmbientOrigin.cs:321-325</code>).</li>
+          (<code>OutboxProcessor.Dispatch.cs:117-121</code>, <code>AmbientOrigin.cs:323-327</code>).</li>
           <li><strong>Replay.</strong> The signed input has no timestamp or nonce (<code>OriginSigner.cs:169-186</code>), so an exact copy of a
           signed message verifies again. Duplicate suppression belongs to the consumer inbox
           (<a href="021-consumer-inbox-idempotency.html">ADR-021</a>).</li>
@@ -496,6 +499,21 @@
           (<code>MMCA.Common/Tests/Hosting/MMCA.Common.Aspire.Hosting.Tests/Signing/OriginSigningExtensionsTests.cs:48</code>,
           <code>:69</code>). MMCA.Helpdesk still writes the settings by hand. Production is not affected: the templates set their
           own.</p>
+          <h2 id="revision-2026-12-24-in-process-dispatch">Revision (2026-12-24): in-process dispatch</h2>
+          <p>MMCA.Common v1.354.0. The signing decision and its three hops are unchanged.</p>
+          <ol>
+          <li><strong>A fourth place hands an origin on.</strong> While an event is handled in the process that raised it, the scopes its
+          handlers open get the tenant and correlation id of the scope that saved
+          (<code>AmbientOrigin.PublishSaver</code>, <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:372-379</code>).
+          The values are read from that scope and stay in memory. Nobody with access to the broker or to a table can change
+          them, so there is nothing to sign or to verify.</li>
+          <li><strong>The user.</strong> In a web request none is handed on, and the handler&#39;s scope reads the request&#39;s own principal. Inside a
+          hop the user of the scope that saved is handed on, which for the hop&#39;s own scope is the restored one
+          (<code>AmbientOrigin.cs:365-377</code>).</li>
+          <li><strong>A refused row stays refused.</strong> Its scope has no captured user or tenant, so an event it raises hands on neither. A
+          row in a per-tenant database hands on that database&#39;s tenant, as Decision 6 describes.</li>
+          <li>Anchors into <code>AmbientOrigin.cs</code> and <code>TenantDataSourceTargets.cs</code> are refreshed.</li>
+          </ol>
           <h2 id="related">Related</h2>
           <p><a href="003-outbox-dual-dispatch.html">ADR-003</a> (the outbox rows whose captured context is verified before dispatch),
           <a href="021-consumer-inbox-idempotency.html">ADR-021</a> (the inbox, consulted only after the origin verifies),
@@ -525,6 +543,7 @@
             <li><a href="#alternatives-rejected">Alternatives rejected</a></li>
             <li><a href="#consequences">Consequences</a></li>
             <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
+            <li><a href="#revision-2026-12-24-in-process-dispatch">Revision (2026-12-24): in-process dispatch</a></li>
             <li><a href="#related">Related</a></li>
             </ul>
           </nav>

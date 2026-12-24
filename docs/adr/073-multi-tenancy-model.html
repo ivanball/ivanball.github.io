@@ -330,7 +330,9 @@
           strategy and still reads the header it trusts; see the Revision (2026-12-19) at the end.
           Revised 2026-12-21 (v1.349.0): issued access tokens carry the resolved tenant as a claim, live delivery is
           addressed by tenant and user, and <code>IEntityCacheInvalidator</code> evicts a cached read from outside the command
-          pipeline under the same tenant key scope as the caching decorators; see the Revision (2026-12-21) at the end.</p>
+          pipeline under the same tenant key scope as the caching decorators; see the Revision (2026-12-21) at the end.
+          Revised 2026-12-24 (MMCA.Common v1.354.0): a scope that an event handler opens has the saver&#39;s tenant when the event is
+          handled in the process that raised it, as it already had in a background delivery; see Revision (2026-12-24).</p>
           <h2 id="context">Context</h2>
           <p>MMCA.Common already partitions data along two axes and neither of them is a tenant. ADR-006 partitions by
           <strong>source name</strong> (every entity resolves to a <code>DataSourceKey(Engine, Name)</code>, each module or service owning
@@ -516,7 +518,7 @@
           <code>OutboxCleanupService.GetRelationalTargets</code> (<code>OutboxCleanupService.cs:244-245</code>) call: one shared target per
           source plus one target per tenant that overrides that source) and call <code>ITenantContext.SetTenant</code> inside
           the per-target scope before obtaining the context, through the shared <code>CreateTenantScope</code> helper
-          (<code>TenantDataSourceTargets.cs:100-119</code>, which sets the tenant under <code>AmbientOrigin.Suppress</code> at <code>:105</code>;
+          (<code>TenantDataSourceTargets.cs:103-122</code>, which sets the tenant under <code>AmbientOrigin.Suppress</code> at <code>:108</code>;
           called at <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Processing/OutboxProcessor.cs:193</code>
           and <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Outbox/Administration/OutboxCleanupService.cs:128</code>), so the
           factory routes to the tenant&#39;s database and the claim-lease update (<code>OutboxProcessor.Claim.cs:60-61</code>, the
@@ -529,7 +531,7 @@
           (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/OriginSigning/OriginSigningSettings.cs:34</code>,
           <code>OriginSigner.cs:65</code>, <code>:106-109</code>), and a failed check is logged and the tenant still restored unless
           signing is enforcing (<code>:119-128</code>). A row whose origin is refused is dispatched with no tenant
-          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:300-306</code>), so on a shared
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/AmbientOrigin.cs:302-308</code>), so on a shared
           target it reads no tenant-owned rows, while a per-tenant target keeps the tenant its scope was opened
           with; when an origin is refused is owned by
           <a href="150-authenticated-origin-on-background-hops.html">ADR-150</a>. Routing does not depend on a tenant
@@ -544,6 +546,17 @@
           <p><code>InitializeDatabaseAsync</code> gains a per-tenant pass: a fresh scope per tenant, <code>SetTenant</code>, then the same
           <code>DatabaseInitStrategy</code> semantics and migrations assembly per overridden source. Module seeding stays
           default-scope-only in v1, documented as such rather than half-implemented.</p>
+          <h3 id="an-event-handlers-own-scope-has-the-savers-tenant">An event handler&#39;s own scope has the saver&#39;s tenant</h3>
+          <p>An event handler is a singleton and opens its own scope from the root factory. <code>TenantContext</code> seeds itself from the
+          origin published on the async flow
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Context/TenantContext.cs:26</code>), so that scope has the tenant
+          of the scope that saved: an outbox, broker or internal-command delivery publishes the tenant it restored
+          (<code>AmbientOrigin.cs:256-262</code>), and an in-process dispatch publishes the saver&#39;s (<code>PublishSaver</code>, <code>:372-379</code>). A saver with
+          no tenant publishes none. The tenant of such a scope is fixed: <code>SetAllTenants()</code> and a different <code>SetTenant</code> throw
+          (<code>TenantContext.cs:38-50</code>, <code>:79-85</code>). A handler that works for another tenant opens its scope with <code>CreateTenantScope</code>
+          and a target that names it; one that works for all of them passes a target with no tenant and calls
+          <code>SetAllTenants()</code> on that scope (<code>TenantDataSourceTargets.cs:93-102</code>). The helper is in
+          <code>MMCA.Common.Infrastructure</code>, so such a handler belongs in the module&#39;s Infrastructure project or behind an interface.</p>
           <h3 id="cache-isolation-lives-in-the-decorators">Cache isolation lives in the decorators</h3>
           <p><code>ICacheService</code> is a singleton and cannot observe scoped state, so tenant awareness goes one layer up:
           <code>CachingQueryDecorator</code> and <code>CachingCommandDecorator</code> take <code>ITenantContext</code> and prefix the cache key, the
@@ -1196,6 +1209,27 @@
           thrown (<code>:70-73</code>). A scope with no resolved tenant evicts only the entries cached with no tenant,
           never a tenant&#39;s (<code>IEntityCacheInvalidator.cs:17-18</code>).</li>
           </ol>
+          <h2 id="revision-2026-12-24">Revision (2026-12-24)</h2>
+          <p>MMCA.Common v1.354.0. The filter, the stamp and the routing are unchanged. What changed is the tenant of a scope that
+          an event handler opens while its event is handled in the process that raised it.</p>
+          <ol>
+          <li><strong>The gap.</strong> Such a scope had no tenant during a web request. Its reads returned no tenant-owned row, its writes of
+          one were refused, a tenant with its own database was served from the shared one, a live message to a user reached
+          nobody and a broadcast reached every tenant. The same handler under the outbox processor had the tenant.</li>
+          <li><strong>The rule.</strong> The scope now has the saver&#39;s tenant and correlation id, with the outbox on or off, dispatched at once
+          or after the commit. The Decision has a section on it. <a href="003-outbox-dual-dispatch.html">ADR-003</a> records the dispatch.</li>
+          <li><strong>What breaks.</strong> With tenancy on, a handler that called <code>SetAllTenants()</code> or <code>SetTenant</code> for another tenant on a
+          plain scope now throws when the saver had a tenant. It opens the scope with <code>CreateTenantScope</code> instead
+          (<code>MMCA.Common/UPGRADING.md:125</code>).</li>
+          <li><strong>Live delivery.</strong> The Revision (2026-12-21) addresses a message by the tenant of the sender&#39;s scope. A sender
+          resolved from a handler&#39;s scope now has that tenant, so its message reaches the user and its broadcast stays inside
+          the tenant (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/Push/SignalRPushNotificationSender.cs:35-38</code>, <code>:78-81</code>).</li>
+          <li><strong>Process-wide caches read the shared database.</strong> Stored permission grants and feature flag overrides are cached for
+          the whole process, so their load withdraws the published origin and a tenant&#39;s database never fills them
+          (<code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Persistence/Auth/PermissionGrantCache.cs:73</code>,
+          <code>MMCA.Common/Source/Core/MMCA.Common.Infrastructure/FeatureFlags/FeatureFlagOverrideSnapshot.cs:103</code>).</li>
+          <li>The anchors of the background-work section are refreshed.</li>
+          </ol>
           
         <div class="doc-foot btn-row">
           <a class="btn btn--ghost" href="../../docs/adr/index.html">← Back to Architecture Decision Records</a>
@@ -1227,6 +1261,7 @@
             <li><a href="#revision-2026-12-18">Revision (2026-12-18)</a></li>
             <li><a href="#revision-2026-12-19">Revision (2026-12-19)</a></li>
             <li><a href="#revision-2026-12-21">Revision (2026-12-21)</a></li>
+            <li><a href="#revision-2026-12-24">Revision (2026-12-24)</a></li>
             </ul>
           </nav>
         </aside>
