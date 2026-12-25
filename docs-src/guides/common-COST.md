@@ -1,6 +1,6 @@
 # Cost & FinOps Notes (rubric §31)
 
-_As of: 2026-12-24 (framework v1.354.0)._
+_As of: 2026-12-25 (framework v1.355.0)._
 
 MMCA.Common is a library, so it cannot *provision* anything: right-sizing, scale rules, budgets,
 and per-service cost attribution live in the consumer apps' IaC (e.g. MMCA.ADC's `infra/main.bicep`,

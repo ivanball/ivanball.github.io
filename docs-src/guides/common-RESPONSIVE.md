@@ -1,6 +1,6 @@
 # Responsive Design & Cross-Browser Support (rubric §22)
 
-_As of: 2026-12-24 (framework v1.354.0)._
+_As of: 2026-12-25 (framework v1.355.0)._
 
 This document is the **supported-device and browser matrix** for the shared `MMCA.Common.UI`
 component library. It makes the responsive contract explicit (rubric section 22) so consumers know which

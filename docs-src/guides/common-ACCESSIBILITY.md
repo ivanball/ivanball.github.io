@@ -1,6 +1,6 @@
 # Accessibility (rubric §21)
 
-_As of: 2026-12-24 (framework v1.354.0)._
+_As of: 2026-12-25 (framework v1.355.0)._
 
 The shared `MMCA.Common.UI` surface targets **WCAG 2.1 AA**. Accessibility is enforced two ways: an
 automated axe-core gate in CI (the bulk of coverage) and a documented manual screen-reader pass (this

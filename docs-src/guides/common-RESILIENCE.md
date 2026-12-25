@@ -1,6 +1,6 @@
 # Resilience & Business Continuity (rubric §29)
 
-_As of: 2026-12-24 (framework v1.354.0)._
+_As of: 2026-12-25 (framework v1.355.0)._
 
 MMCA.Common is a library, so it cannot *operate* a deployment: restores, RTO/RPO, and SLO alerting
 are executed in the consumer apps' IaC (e.g. MMCA.ADC's `infra/DISASTER-RECOVERY.md`,

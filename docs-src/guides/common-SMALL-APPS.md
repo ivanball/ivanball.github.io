@@ -1,6 +1,6 @@
 # Small Apps: the lowest floor MMCA.Common has
 
-_As of: 2026-12-24 (MMCA.Templates 1.105.0, framework v1.354.0)._
+_As of: 2026-12-25 (MMCA.Templates 1.106.0, framework v1.355.0)._
 
 Two `mmca-app` options decide the shape of the **solution** rather than the shape of the sample
 module, and together they are the smallest thing the framework generates:
@@ -98,23 +98,7 @@ migration, because the sample one is SQL Server DDL against a different shape. T
 **migrated** at startup rather than created outright, so an empty migrations assembly leaves you with
 an empty file and a first request that fails on a missing table.
 
-**First, one edit.** The child entity's key is a strongly typed identifier (`NoteCommentId`), and on
-SQLite the migration tooling records that key differently from the way the running model describes it.
-Unless the configuration says the key is generated, the host stops at startup with
-`PendingModelChangesWarning`: "The model for context 'SqliteDbContext' has pending changes". In
-`Source/Modules/Notes/Contoso.Notes.Notes.Infrastructure/Persistence/EntityConfiguration/NoteCommentConfiguration.cs`,
-add the `using` at the top and the statement right after `base.Configure(builder);`:
-
-```csharp
-using Microsoft.EntityFrameworkCore;
-```
-
-```csharp
-builder.Property(p => p.Id)
-    .UseAutoincrement();
-```
-
-A solution scaffolded with `--flat` has no child entity and needs no edit. Then create the migration:
+Create the migration:
 
 ```powershell
 dotnet ef migrations add InitialCreate `

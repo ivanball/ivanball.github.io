@@ -1,6 +1,6 @@
 # Building on MMCA.Common by Hand
 
-_As of: 2026-12-24 (framework v1.354.0)._
+_As of: 2026-12-25 (framework v1.355.0)._
 
 This is the long-form walkthrough: every project, every file, and every load-bearing line that goes
 into an application on the MMCA.Common framework, in the order you would create them. MMCA.Common is
@@ -97,7 +97,7 @@ and pull Orders out into a microservice.
 > phantom `CS0103` errors against new members. Build MMCA.Common with `-c Debug`, then build your app.
 
 **Pick the framework version.** Every package moves together. Use the latest released tag
-(see [FACTS.md](https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md) for the current version; the `1.354.0` in the samples below was
+(see [FACTS.md](https://github.com/ivanball/MMCA.Common/blob/main/FACTS.md) for the current version; the `1.355.0` in the samples below was
 current when this guide was last refreshed). Choose one version and use it for every `MMCA.Common.*` entry (Phase 1). See
 [ADR-016](../adr/016-lockstep-versioning-masstransit-pin.md): there is no phased rollout and no version
 skew across the set. The rule is enforced, not just advisory: the shared
@@ -153,22 +153,22 @@ library: the broker transports are framework code, and MassTransit is banned, so
   </PropertyGroup>
   <ItemGroup>
     <!-- MMCA Common packages: all at one version, bumped in lockstep -->
-    <PackageVersion Include="MMCA.Common.Shared" Version="1.354.0" />
-    <PackageVersion Include="MMCA.Common.Domain" Version="1.354.0" />
-    <PackageVersion Include="MMCA.Common.Application" Version="1.354.0" />
-    <PackageVersion Include="MMCA.Common.Infrastructure" Version="1.354.0" />
-    <PackageVersion Include="MMCA.Common.API" Version="1.354.0" />
-    <PackageVersion Include="MMCA.Common.Grpc" Version="1.354.0" />
-    <PackageVersion Include="MMCA.Common.UI" Version="1.354.0" />
-    <PackageVersion Include="MMCA.Common.UI.Web" Version="1.354.0" />
+    <PackageVersion Include="MMCA.Common.Shared" Version="1.355.0" />
+    <PackageVersion Include="MMCA.Common.Domain" Version="1.355.0" />
+    <PackageVersion Include="MMCA.Common.Application" Version="1.355.0" />
+    <PackageVersion Include="MMCA.Common.Infrastructure" Version="1.355.0" />
+    <PackageVersion Include="MMCA.Common.API" Version="1.355.0" />
+    <PackageVersion Include="MMCA.Common.Grpc" Version="1.355.0" />
+    <PackageVersion Include="MMCA.Common.UI" Version="1.355.0" />
+    <PackageVersion Include="MMCA.Common.UI.Web" Version="1.355.0" />
     <!-- MAUI heads only: the one MAUI-TFM package (ADR-042); web-only apps skip it -->
-    <PackageVersion Include="MMCA.Common.UI.Maui" Version="1.354.0" />
-    <PackageVersion Include="MMCA.Common.Aspire" Version="1.354.0" />
-    <PackageVersion Include="MMCA.Common.Aspire.Hosting" Version="1.354.0" />
-    <PackageVersion Include="MMCA.Common.Testing" Version="1.354.0" />
-    <PackageVersion Include="MMCA.Common.Testing.E2E" Version="1.354.0" />
-    <PackageVersion Include="MMCA.Common.Testing.UI" Version="1.354.0" />
-    <PackageVersion Include="MMCA.Common.Testing.Architecture" Version="1.354.0" />
+    <PackageVersion Include="MMCA.Common.UI.Maui" Version="1.355.0" />
+    <PackageVersion Include="MMCA.Common.Aspire" Version="1.355.0" />
+    <PackageVersion Include="MMCA.Common.Aspire.Hosting" Version="1.355.0" />
+    <PackageVersion Include="MMCA.Common.Testing" Version="1.355.0" />
+    <PackageVersion Include="MMCA.Common.Testing.E2E" Version="1.355.0" />
+    <PackageVersion Include="MMCA.Common.Testing.UI" Version="1.355.0" />
+    <PackageVersion Include="MMCA.Common.Testing.Architecture" Version="1.355.0" />
     <!-- Third-party versions: copy the relevant rows from MMCA.Helpdesk/Directory.Packages.props -->
     <!-- (EF Core, Riok.Mapperly, MudBlazor, xunit.v3, bunit, Aspire.*, OpenTelemetry.*, the 5 analyzers, etc.) -->
   </ItemGroup>
@@ -890,14 +890,11 @@ public static class OrderCacheKeys
 {
     // The framework's prefix for the aggregate (its full type name), which is what the commands evict.
     public static string Prefix { get; } = EntityCachePrefix.For<Order>();
-
-    // Every input that changes the result belongs in the key. This read has only an id.
-    public static string ById(OrderIdentifierType id) =>
-        string.Create(CultureInfo.InvariantCulture, $"{Prefix}ById:{id}");
 }
 ```
 
-The read side opts in by implementing `IQueryCacheable`. The duration is a **staleness budget**, not
+The read side opts in by implementing `IQueryCacheable`. Its key is that prefix, the query's own name
+(so two queries over one id never share an entry), and every input that changes the result. The duration is a **staleness budget**, not
 a performance knob: a write through the pipeline evicts the entry immediately, so it only bounds the
 window for changes that bypass the pipeline (a migration, a manual edit, another writer on the same
 database):
@@ -907,7 +904,8 @@ database):
 [AuthorizationNotRequired("Every caller the endpoint admits may read an order.")]
 public sealed record GetOrderByIdQuery(OrderIdentifierType Id) : IQuery<Result<OrderDTO>>, IQueryCacheable
 {
-    public string CacheKey => OrderCacheKeys.ById(Id);
+    public string CacheKey =>
+        string.Create(CultureInfo.InvariantCulture, $"{OrderCacheKeys.Prefix}{nameof(GetOrderByIdQuery)}:{Id}");
     public TimeSpan CacheDuration => TimeSpan.FromMinutes(5);
 }
 ```
@@ -1117,8 +1115,8 @@ services.AddCommonRateLimiting(builder.Configuration);
 services.AddOutputCache(options => options.AddBasePolicy(policy => policy.NoCache()));
 services.AddCommonResponseCompression();
 
-// Auth. Issuer-less by default: with no Authentication:JwtBearer:Authority configured, register a bare
-// scheme so the pipeline is satisfied and [AllowAnonymous] endpoints work. Set the authority (after you
+// Auth. Issuer-less by default: with no Authentication:JwtBearer:Authority configured, register a
+// bearer scheme that accepts no token: [AllowAnonymous] endpoints work, and a protected one answers 401. Set the authority (after you
 // add Identity) to validate RS256 tokens against its JWKS instead, and set Jwt:Audience with it: there is
 // no fallback audience, so a host with an authority and no audience fails at startup.
 var jwtAuthority = builder.Configuration["Authentication:JwtBearer:Authority"];
@@ -1132,7 +1130,7 @@ if (!string.IsNullOrWhiteSpace(jwtAuthority))
 }
 else
 {
-    services.AddAuthentication();
+    services.AddAuthentication().AddJwtBearer();
     // AddAuthorizationPolicies, not the bare AddAuthorization, so both branches register the same
     // model: its fallback policy makes an endpoint that declares no authorization metadata require
     // an authenticated caller instead of publishing it anonymously.

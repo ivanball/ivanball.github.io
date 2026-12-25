@@ -1,6 +1,6 @@
 # MMCA Business Specification Document
 
-_As of: 2026-12-24 (MMCA.Store #348, MMCA.Common v1.354.0)._
+_As of: 2026-12-25 (MMCA.Store #349, MMCA.Common v1.355.0)._
 
 ## 1. System Overview
 
@@ -917,8 +917,9 @@ or repairs the link between an account and a customer profile.
 - An administrator cannot lock, unlock or re-role their own account (`UserAdministration.Self`), nor act
   on an account, or assign a role, whose permissions exceed their own
   (`UserAdministration.PrivilegeCeiling`)
-- Lock and unlock are `[NonIdempotent]` state setters: a replay re-evaluates the account and answers
-  `User.AlreadyDeactivated` or `User.AlreadyActive` (409) rather than a cached 204
+- Lock and unlock are `[NonIdempotent]` state setters: a replay re-evaluates the account. Locking a
+  locked account succeeds and revokes its sessions again; unlocking an active one answers
+  `User.AlreadyActive` (409)
 - `roles:manage` is granted in compiled code and never from a stored row, because it protects the very
   screen that edits stored rows ([ADR-020](../adr/020-permission-based-authorization.md))
 
@@ -1347,12 +1348,12 @@ members are only ever appended: `Shipped` is last in the enum even though it sit
 | Valid role | User roles must be either "Admin" or "Customer" (case-insensitive, `User.Role.Invalid`) | `UserInvariants.cs`, `UserRole.cs` |
 | Exactly one role | An administrator role change names exactly one role (`User.Role.ExactlyOne`) | `UserAdministrationService.cs:77` |
 | Deactivated accounts refused | Login and token refresh refuse an inactive account (`Auth.UserDeactivated`) | `AuthenticationService.cs:121-126` |
-| Locks and credential changes end sessions | Locking an account, changing the password and resetting it revoke every live refresh session; a lock also refuses the access tokens already issued. A role change ends no session | `UserAdministrationServiceBase.cs:141-154`, `ResetPasswordHandlerBase.cs` |
-| Administrators cannot act on themselves | An administrator cannot lock or change the role of their own account, nor act on or grant a role that carries a permission they do not hold | `UserAdministrationServiceBase.cs:110-129`, `:182-202`, `UserAdministrationRules.cs:32-53` |
+| Locks and credential changes end sessions | Locking an account, changing the password and resetting it revoke every live refresh session; a lock also refuses the access tokens already issued. A role change ends no session | `UserAdministrationServiceBase.cs:149-161`, `ResetPasswordHandlerBase.cs` |
+| Administrators cannot act on themselves | An administrator cannot lock or change the role of their own account, nor act on or grant a role that carries a permission they do not hold | `UserAdministrationServiceBase.cs:115-134`, `:190-210`, `UserAdministrationRules.cs:32-53` |
 | Last administrator stays | The last active Admin account cannot be erased (`User.LastAdmin`) | `DeleteUserHandler.cs:75-82` |
 | Sign-in throttling | 5 failed attempts from one network (50 for the account overall) lock sign-in for a time that grows to at most 300 seconds, and one IP address can register 10 accounts an hour | `LoginProtectionSettings.cs:20`, `:30`, `:36`, `:49` |
 | Two-factor codes | An account with two-factor authentication on needs a current code or an unused recovery code to sign in, and each code works once (Section 3.20) | `TwoFactorAuthenticator.cs`, `UserInvariants.cs:82-134` |
-| Lock and unlock are state setters | Locking a locked account (`User.AlreadyDeactivated`) or unlocking an active one (`User.AlreadyActive`) is a 409 | `User.cs:258`, `:286` |
+| Lock and unlock are state setters | Locking a locked account succeeds, saves nothing, and repeats the marker and the session revocation; unlocking an active one (`User.AlreadyActive`) is a 409 | `UserAdministrationServiceBase.cs:136-161`, `User.cs:286` |
 | Email confirmation is recorded, not enforced | `RequireConfirmedEmail` is false, so an unconfirmed account signs in | `User.cs:66`, `EmailConfirmationSettings.cs:55` |
 | Registration never auto-links an existing profile | A Customer that already holds the registering address is left unlinked until an administrator links it | `UserRegisteredHandler.cs`, `LinkUserCustomerHandler.cs` |
 | Access token expiry | Access tokens expire after 15 minutes (configurable) | `JwtSettings.cs:97` |
@@ -1411,7 +1412,7 @@ members are only ever appended: `Shipped` is last in the enum even though it sit
 | Withdraw a review | Customer | Remove their own review |
 | Cancel order | Customer | Cancel a pending/initiated/failed order after a confirmation (restores inventory, emails a cancellation notice) |
 | Update profile | Customer | Change name, address (the state picked from the US postal regions), or password via profile page (email change is not offered in the UI) |
-| Change password | Customer | Update account password via profile page |
+| Change password | Any signed-in user | Update account password via profile page, also when the account has no customer profile |
 | Change preferences | Any authenticated | Persist the UI culture and theme to the account |
 | Export my data | Account owner | Download the personal data held for the account as JSON |
 | Erase my account | Account owner | Delete the account and anonymize its personal data |

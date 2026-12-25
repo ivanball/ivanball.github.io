@@ -128,7 +128,7 @@
         <article class="doc-content">
           <p class="eyebrow doc-kicker">Guides &amp; specifications</p>
           <h1 id="templates-scaffolding-an-mmca-app">Templates: scaffolding an MMCA app</h1>
-          <p><em>As of: 2026-12-24 (MMCA.Templates 1.105.0, framework v1.354.0).</em></p>
+          <p><em>As of: 2026-12-25 (MMCA.Templates 1.106.0, framework v1.355.0).</em></p>
           <p><code>MMCA.Templates</code> is a <code>dotnet new</code> pack that scaffolds solutions, modules, and vertical slices on the
           <a href="https://www.nuget.org/packages?q=MMCA.Common" target="_blank" rel="noopener">MMCA.Common</a> framework. It exists because standing up
           a new app by hand means 13 projects and more than 10,000 lines of C# and Razor before a line of
@@ -418,12 +418,6 @@ Tests/
           <code>--notifications</code> need <code>--database sqlserver</code> and the AppHost. On any other shape the option is
           ignored: <code>dotnet new</code> prints a note and generates the rest.</li>
           <li><code>--notifications</code> implies <code>--sign-in</code>, so there is no need to pass both.</li>
-          <li><strong>Known fault: <code>--notifications</code> with a <code>--title</code> other than <code>Title</code> does not build</strong> when the
-          module keeps its status and its owner. The rename reaches the parameter names of
-          <code>RecordingPushSender</code>, a test class that implements <code>IPushNotificationSender</code>, and analyzer S927
-          refuses a parameter named differently from the interface&#39;s. The repair is in
-          <code>Tests/Modules/&lt;Module&gt;/&lt;App&gt;.&lt;Module&gt;.Application.Tests/Notifications/RecordingPushSender.cs</code>: name
-          the renamed parameter <code>title</code> again in its three methods, and use <code>title</code> in their bodies.</li>
           </ul>
           <p><code>--database sqlite --no-aspire</code> together are the small-app floor that
           <a href="common-SMALL-APPS.html">Small Apps</a> is written about.</p>
@@ -494,9 +488,7 @@ Tests/
           <code>SQLServerDbContext</code>. Run <code>dotnet ef migrations add InitialCreate</code> against the generated
           <code>.Migrations.Sqlite.&lt;Module&gt;</code> project with <code>--context SqliteDbContext</code> (or the
           <code>.Migrations.PostgreSQL.&lt;Module&gt;</code> project with <code>--context PostgreSQLDbContext</code>), and run it
-          <strong>before the first run of the API host</strong>. On SQLite, unless you passed <code>--flat</code>, first add <code>.UseAutoincrement()</code> to the
-          child entity&#39;s key, as <a href="common-SMALL-APPS.html">Small Apps</a> shows; without it the host stops at startup
-          with <code>PendingModelChangesWarning</code>. The generated settings name a <code>SqliteMigrationsAssembly</code>
+          <strong>before the first run of the API host</strong>. The generated settings name a <code>SqliteMigrationsAssembly</code>
           (or a <code>PostgreSQLMigrationsAssembly</code>), and a source that names one is migrated at startup rather than
           created outright, so an empty migrations assembly leaves the host with an empty database and a first
           request that fails on a missing table. The generated README says the same thing in its own &quot;Before the first run&quot; section.</li>
@@ -748,8 +740,7 @@ dotnet new mmca<span class="hljs-literal">-module</span> <span class="hljs-liter
   <span class="hljs-literal">--startup-project</span> Source/Hosting/Contoso.Support.Migrations.SqlServer.Billing `
   <span class="hljs-literal">--context</span> SQLServerDbContext</code></pre>
           <p>Every path and context name above carries the engine, so on a <code>--database sqlite</code> module the project
-          is <code>Contoso.Support.Migrations.Sqlite.Billing</code> and the context is <code>SqliteDbContext</code>, and a module with a
-          child entity needs the <code>.UseAutoincrement()</code> edit from <a href="common-SMALL-APPS.html">Small Apps</a> first. On every engine,
+          is <code>Contoso.Support.Migrations.Sqlite.Billing</code> and the context is <code>SqliteDbContext</code>. On every engine,
           create the migration before the next run of the API host: the host migrates the module&#39;s database at
           startup instead of creating it outright, so without one the module&#39;s tables do not exist and its
           requests fail.</p>
@@ -955,10 +946,10 @@ dotnet new mmca<span class="hljs-literal">-query</span> <span class="hljs-litera
           <li><strong>Keep the query&#39;s <code>CacheKey</code> inside your module&#39;s <code>*CacheKeys.Prefix</code>.</strong> The caching decorator
           matches cacheable reads to invalidating commands <strong>by string prefix</strong>, so a key that drifts out of
           the prefix goes stale silently and nothing fails.</li>
-          <li><strong>Give the query a <code>CacheKey</code> of its own.</strong> Whatever its name, the generated query loads one
-          aggregate by id and uses <code>&lt;Aggregate&gt;CacheKeys.ById</code>, the key the module&#39;s own by-id query uses. The
-          key alone selects the cache entry, so two queries that share one can be answered with each other&#39;s
-          result, for example the aggregate without its children.</li>
+          <li><strong>Keep the query&#39;s own name in its <code>CacheKey</code>.</strong> The generated key is the prefix, the query&#39;s name
+          and the id. The key alone selects the cache entry, so two queries that share one can be answered with
+          each other&#39;s result, for example the aggregate without its children. When you add an input that
+          changes the result, add it to the key too.</li>
           <li><strong>Decide who may run each slice.</strong> Both records carry <code>[AuthorizationNotRequired]</code>, so every caller
           the endpoint admits may run them. Implement <code>IRequiresPermission</code> instead to narrow one to a
           permission.</li>
