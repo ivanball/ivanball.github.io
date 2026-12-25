@@ -28,7 +28,7 @@ that declares its own dependencies so the host can assemble everything in the ri
 
 The framework ships a `dotnet new` pack, so you type none of that plumbing (ADR-065). Hand-rolling it
 costs a day before you write a line of business logic, and ADR-065 measures that starting cost against
-the framework's reference app: 13 projects, 207 files, and 17,794 lines of plumbing, an 804-line
+the framework's reference app: 13 projects, 217 files, and 18,860 lines of plumbing, an 804-line
 `.editorconfig` and the 100-line `Directory.Packages.props` that carries every package pin among
 them, several of those lines load-bearing in ways nothing tells you about until much later.
 
@@ -77,8 +77,9 @@ explains.
 
 Get that green **before** you change anything. It is the line you bisect against later, and if it is
 not green that is a template bug rather than yours: the pack is generated from the framework's runnable
-reference app, and a `template-smoke` CI job generates three solutions from it (two module shapes and
-one SQLite solution without an AppHost) and builds and tests each in package mode.
+reference app, and a `template-smoke` CI job generates five solutions from it (several module shapes, one
+SQLite solution without an AppHost, and the sign-in, broker and notification options) and builds and
+tests each in package mode.
 
 One thing the scaffold deliberately does not hand over, because a rename or a shape flag invalidates
 it and no fixed value is right for every name you could pick: **declaration order, plus one
@@ -168,8 +169,9 @@ invariants live.
 ## Step 2: raise a domain event with `AddDomainEvent`
 
 State changes that other parts of the system care about are announced as **domain events**. You do not
-publish them directly; you record them on the aggregate, and the framework turns them into durable
-outbox rows in the same transaction that saves the data.
+publish them directly; you record them on the aggregate, and the framework dispatches them once the
+save succeeds. With the transactional outbox on, it also writes them as durable rows in the same
+transaction that saves the data.
 
 Add a business method that mutates state and records the event:
 
@@ -190,12 +192,15 @@ public Result Deactivate()
 
 The sequence is always: the aggregate mutates its own state, then calls `AddDomainEvent(...)`, and the
 event sits in the aggregate's collection until `SaveChanges` runs. At save time the framework stamps the
-audit fields, captures the domain events, serializes them to `OutboxMessage` rows, commits data and
-outbox in one transaction, then dispatches in-process and marks the rows processed. You write one line;
-the durability comes for free. A domain event like this one stays inside the process; only an
-integration event (`IIntegrationEvent`) is left on the outbox for `OutboxProcessor` to publish through
-`IMessageBus`, in-process in the monolith and over a broker once a module is extracted (the
-transactional-outbox article covers that machine in full).
+audit fields, captures the events, commits the data, then dispatches the events in-process. That is
+the generated monolith's default, and it has a limit: a handler that fails is logged and nothing
+retries it. Under a message broker, or with `MessageBus:EnableOutbox=true`, the captured events are also
+serialized to `OutboxMessage` rows that commit in one transaction with the data, so a crash or a failed
+handler leaves a row for `OutboxProcessor` to retry. The aggregate code is the same one line either way.
+A domain event like this one stays inside the process. An integration event (`IIntegrationEvent`)
+dispatches in-process too while the outbox is off; with the outbox on it is left for `OutboxProcessor`
+to publish through `IMessageBus`, over a broker once a module is extracted (the transactional-outbox
+article covers that machine in full).
 
 `AddDomainEvent` lives on `AuditableAggregateRootEntity<TId>`, so any aggregate can raise events, and
 nothing in the Domain layer knows or cares how they will eventually be delivered.
@@ -248,9 +253,9 @@ handler in `IUnitOfWork.ExecuteInTransactionAsync` and rolls back on an exceptio
 save the handler's work, so the handler still calls `SaveChangesAsync` before it returns: a change
 still tracked at commit throws an `InvalidOperationException` and rolls the unit back rather than being
 silently discarded. A handler that does
-not need a transaction (a single `SaveChanges` whose atomicity the outbox already guarantees) simply
+not need a transaction (a single `SaveChanges`, which is already atomic) simply
 does not implement the marker. There is a sibling marker, `ICacheInvalidating`, that exposes a
-`CachePrefix` to evict on success the same way.
+`CachePrefix` to evict after the command, in a host that opts in to caching.
 
 ## Step 4: add a FluentValidation validator
 
@@ -339,7 +344,7 @@ var moduleHost = builder.AddModuleHost(                 // binds settings, build
     loggerFactory.CreateLogger<ModuleLoader>());
 // ...CORS, API versioning, rate limiting, compression and authentication sit here
 services.AddCommonExceptionHandlers();                  // ProblemDetails exception handlers
-services.AddInfrastructure(builder.Configuration);      // repos, UoW, DbContexts, caching, outbox
+services.AddInfrastructure(builder.Configuration);      // repos, UoW, DbContexts, caching, event bus (outbox if enabled)
 services.AddStronglyTypedIds(identifierAssemblies);     // one Shared assembly per module (ADR-115)
 // ...the opt-ins (AddAuditTrail, AddScheduledJobs, AddMultiTenancy, AddWebhooks) sit here
 services.AddAPI(moduleHost.ModulesSettings);            // controllers, idempotency, feature flags, error localization
@@ -360,8 +365,8 @@ The rules embedded in that order:
 - **`ScanModuleApplicationServices<TMarker>()`** runs once per module, from inside that module's own
   registration, which `ModuleLoader` reaches through the module's `Register`. It auto-registers that
   module's domain-event and integration-event handlers (singleton), DTO and request mappers, DTO
-  projectors and update appliers (scoped), command and query handlers (scoped), and FluentValidation
-  validators. This is why you did not register the validator from Step 4 or the handler from Step 3 by
+  projectors and update appliers (scoped), command and query handlers (scoped), row scope providers
+  (scoped), and FluentValidation validators. This is why you did not register the validator from Step 4 or the handler from Step 3 by
   hand: convention scanning found them by the marker type's assembly.
 - **`AddApplicationDecorators()` must be last** of the Application registrations. It wraps every
   already-registered handler through the framework's own `TryDecorateWith`, then **seals** the
@@ -406,9 +411,9 @@ You wrote a thin handler. The pipeline added the rest, driven by the marker inte
   the recorded duration.
 - **Caching** is in the chain because the generated host opts in with `AddQueryCaching()` (Step 6).
   It runs for queries that implement `IQueryCacheable` (supplying `CacheKey` + `CacheDuration`), and
-  invalidates for commands that implement `ICacheInvalidating` (on success, outside the transaction
-  boundary). A host without the opt-in has no caching pair at all: both markers are inert, and every
-  other position stays where it is.
+  invalidates for commands that implement `ICacheInvalidating` (outside the transaction boundary, and
+  never after a `Result.Failure`). A host without the opt-in has no caching pair at all: both markers
+  are inert, and every other position stays where it is.
 - **Validating** runs FluentValidation on both sides. On a command it runs before the transaction
   opens. On a query it sits inside Caching by design, because a cached entry was already validated
   when it was produced, so a cache hit skips the validator along with the handler.
@@ -419,8 +424,9 @@ You wrote a thin handler. The pipeline added the rest, driven by the marker inte
 - **Transactional** opens a DB transaction only when the command implements `ITransactional`, and rolls
   back on an exception. A business failure (`Result.Failure`) also rolls the transaction back:
   `ExecuteInTransactionAsync` inspects the returned value and, on `Result { IsFailure: true }`, calls
-  `RollbackTransaction()` and skips the commit, choosing atomicity over partial persistence. Cache
-  invalidation runs only on success, so a failed command evicts nothing either way.
+  `RollbackTransaction()` and skips the commit, choosing atomicity over partial persistence. A
+  `Result.Failure` evicts no cache entries, because it persisted nothing; an exception still evicts,
+  because the commit outcome is unknown and a needless eviction costs only a cache miss.
 
 Your `CreateCouponCommand` from Step 3 implemented `ITransactional`, so it now runs inside a transaction
 automatically. You never wrote `BeginTransaction`. That is the payoff of the shape: the handler stays
@@ -566,7 +572,13 @@ what breaks.*
 
 *Tags: .NET, C Sharp, Domain Driven Design, CQRS, Software Architecture*
 
-*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`; ADC,
+*Notes: 2026-12-24: outbox is opt-in for the generated monolith
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:187`,
+`Persistence/Interceptors/DomainEventSaveChangesInterceptor.cs:50-56`); an exception evicts too
+(`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Decorators/CachingCommandDecorator.cs:71-85`); row scope
+providers scanned (`DependencyInjection.ModuleScanning.cs:87`); five smoke solutions
+(`MMCA.Helpdesk/build/templates/smoke.ps1:181-242`); starting-cost tally 217 files / 18,860 lines
+(`Website/docs-src/adr/065-scaffolding-templates.md:74`). Prior entry: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`; ADC,
 Store and Helpdesk pin 1.344.0), /update-medium run wf_8bed0277-173. Changed this run, each re-read
 on disk: seed tally 178 files / 15,128 lines / 803-line `.editorconfig` / 101-line
 `Directory.Packages.props` / 12 projects -> 207 / 17,794 / 804 / 100 / 13, following ADR-065 :68-74

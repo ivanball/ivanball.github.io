@@ -167,7 +167,7 @@
           <p class="article-meta"><time datetime="2026-07-21T12:01:10Z">July 21, 2026</time> <span aria-hidden="true">·</span> Ivan Ball-llovera <span aria-hidden="true">·</span> <a href="https://medium.com/@ivanball76/notifications-as-a-vertical-slice-in-app-inbox-real-time-push-native-push-and-email-c59d5a4f3b69" target="_blank" rel="noopener">Also on Medium ↗</a></p>
           <figure class="article-hero"><img src="../assets/img/articles/article-21.webp" srcset="../assets/img/articles/article-21.webp 800w, ../assets/img/articles/article-21-1600.webp 1600w" sizes="(max-width: 900px) 100vw, 900px" alt="" width="800" height="420" decoding="async"></figure>
           <p class="article-subtitle">A framework is mostly horizontal layers and abstract base classes. Notifications is the
-          one concrete bounded context MMCA.Common ships, and it is built as a textbook vertical slice: domain,
+          one complete, ready-to-serve feature MMCA.Common ships, and it is built as a textbook vertical slice: domain,
           application ports, infrastructure adapters, and API, all owned by one feature.</p>
           <hr>
           <p>Open most &quot;Clean Architecture&quot; frameworks and you find a great deal of horizontal plumbing and very
@@ -175,7 +175,7 @@
           project, and they are full of base classes and interfaces. That is fine, and it is necessary, but it
           leaves a question unanswered for anyone trying to learn the framework: what does a complete feature
           built on this thing actually look like, top to bottom?</p>
-          <p>MMCA.Common answers that by shipping exactly one concrete bounded context: Notifications. It is the
+          <p>MMCA.Common answers that by shipping one complete, ready-to-serve feature: Notifications. It is the
           worked example. And the way it is organized is the point of this article, because it is built as a
           vertical slice rather than smeared across the horizontal layers.</p>
           <h2 id="horizontal-layer-cut-vs-vertical-slice">Horizontal layer cut vs. vertical slice</h2>
@@ -389,7 +389,9 @@
           listener that <code>SignalRPushNotificationSender</code> targets. Connection-to-user mapping is handled by SignalR&#39;s
           <code>IUserIdProvider</code> (a <code>ClaimBasedUserIdProvider</code>). <code>SignalRPushNotificationSender</code> then pushes out of band
           through <code>IHubContext&lt;NotificationHub&gt;</code>. It never holds a hub connection itself; it addresses
-          <code>Clients.User(id)</code>, <code>Clients.Users(batch)</code>, or <code>Clients.All</code>. Large audiences are chunked into batches of
+          <code>Clients.User(id)</code>, <code>Clients.Users(batch)</code>, or <code>Clients.All</code>. With tenancy on, the user ids are
+          tenant-qualified and a broadcast goes to the tenant&#39;s own group instead of <code>Clients.All</code>, so every send
+          stays inside the sending tenant. Large audiences are chunked into batches of
           100 user IDs so a single send does not overwhelm the connection manager.</p>
           <p>The hub is not method-less, though. Per ADR-039 the same hub also hosts a live-channel layer on the one
           connection: <code>JoinChannel</code> and <code>LeaveChannel</code> methods that map a connection into SignalR groups for
@@ -576,7 +578,7 @@
           feature as a cohesive vertical slice, and it teaches the patterns better than any amount of base-class
           documentation.</p>
           <hr>
-          <p><strong>What we covered:</strong> why MMCA.Common ships notifications as the one concrete bounded context, how a
+          <p><strong>What we covered:</strong> why MMCA.Common ships notifications as its one complete, ready-to-serve feature, how a
           vertical slice beats a horizontal layer cut for cohesion, the end-to-end send flow (deduplicate, count
           recipients, then persist the audit row and queue the first delivery page in one <code>ITransactional</code>
           transaction, followed by a keyset walk over the recipients in durable internal commands, each page
@@ -598,6 +600,10 @@
           </ul>
           <p><em>Tags: .NET, C Sharp, Software Architecture, SignalR, Vertical Slice</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="problem-details-http-grpc.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">20 · Problem Details across HTTP and gRPC</span></a>
           <a class="article-pager-link article-pager-link--next" href="live-channel-push.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">22 · Live channels over one SignalR hub</span></a>

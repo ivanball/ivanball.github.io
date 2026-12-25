@@ -21,8 +21,8 @@ copy-pasted into every handler with subtle drift, and the order they run in is w
 typed them.
 
 That is the problem the CQRS decorator pipeline solves. A handler holds only its use-case logic. Logging,
-caching, validation, and transactions live in decorators that wrap the handler uniformly, in a known
-order, and the handler never knows they are there.
+validation, and transactions (and caching, on a host that opts in) live in decorators that wrap the
+handler uniformly, in a known order, and the handler never knows they are there.
 
 ## Why it matters
 
@@ -200,13 +200,13 @@ for them, through a set of tiny marker interfaces:
 // Open a DB transaction around this command.
 public sealed record PlaceOrderCommand(...) : ITransactional;
 
-// Evict cached reads under "Catalog:Products" after this command succeeds.
+// Evict cached reads under "Catalog:Products" after this command succeeds (host opt-in: AddQueryCaching).
 public sealed record UpdateProductCommand(...) : ICacheInvalidating
 {
     public string CachePrefix => "Catalog:Products";
 }
 
-// Read-through cache this query under a stable key.
+// Read-through cache this query under a stable key (same host opt-in).
 public sealed record GetProductQuery(...) : IQueryCacheable
 {
     public string CacheKey => $"Catalog:Products:{ProductId}";
@@ -297,7 +297,6 @@ services.AddMmcaApplicationPipeline(pipeline => pipeline
         s, configuration, appSettings, moduleSettings, moduleAssemblies)));
 ```
 
-
 ## The same argument, one layer out: the HTTP pipeline
 
 The decorator chain covers everything that happens once a command or query reaches a handler. But the
@@ -326,8 +325,9 @@ both of its steps are present, so a host that drops a whole capability stays leg
 - **Authentication immediately before tenant resolution.** The claim-first tenant strategy reads the
   request principal, which carries the token's claims only once authentication has run.
 - **Authentication before the rate limiter.** The global partition keys on the authenticated
-  principal and routes anonymous traffic down a no-limiter branch, so an unpopulated user makes every
-  request look anonymous and the per-user cap never engages.
+  principal and by default meters anonymous traffic per client address, so an unpopulated user makes
+  every request look anonymous: signed-in users behind one address share the anonymous allowance and
+  the per-user cap never engages.
 - **Forwarded headers before the HTTPS redirect.** The redirect decision has to see the proxy-reported
   scheme from `X-Forwarded-Proto` rather than the internal transport scheme.
 - **Authentication before the soft-deleted-user check, and before the view-as guard.** Both read the
@@ -440,7 +440,11 @@ pattern, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, CQRS, Design Patterns*
 
-*Notes: 2026-12-11 refresh, re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`; tag at
+*Notes: 2026-12-24: the rate-limiter ordering bullet says anonymous traffic is metered per client address, not left
+unlimited (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.AnonymousRateLimiting.cs:53-83`,
+default 300 at `.../RateLimiting/RateLimitingSettings.cs:130`); the opening and two code comments name caching as a host
+opt-in (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:182`, `:240`).
+2026-12-11 refresh, re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`; tag at
 Common HEAD). Anchors below were opened this run unless marked "carried" (last re-read 2026-11-25 or earlier, not
 reopened this run). `DependencyInjection.cs` is split into six partial files (main, `Crud`, `ModuleScanning`,
 `Extensibility`, `ProcessManagers`, `Webhooks`).

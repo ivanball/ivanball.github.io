@@ -272,7 +272,8 @@ entity copies the nearest one.
 The test half is `EntityConventionTestsBase`, a shared base in `MMCA.Common.Testing.Architecture` with
 eight facts. **Construction:** the Domain layer must expose at least one aggregate root (so a broken
 filter fails instead of checking nothing), every root needs a public static `Create` returning
-`Result<TSelf>` and no public instance constructor, and any concrete Domain or Shared type that
+`Result<TSelf>` (unless it sits on a reviewed exemption list, empty today) and no public instance
+constructor, and any concrete Domain or Shared type that
 exposes a `Create` must return `Result<T>` from it. **Encapsulation:** every concrete module-domain
 entity is sealed, and none of its public instance properties has a public setter (`init` and
 non-public setters pass; navigation properties are included, so a child collection is replaced
@@ -312,7 +313,8 @@ gaps:
   costs a little ceremony.
 - **Strategic DDD is downstream work, not framework work.** The tactical conventions are
   machine-enforced: an `AggregateConventionTests` fitness function, merge-gated, pins that every
-  aggregate root exposes a static `Create` returning `Result<T>` and has no public constructors, so
+  aggregate root exposes a static `Create` returning `Result<T>` (the same reviewed exemption list
+  applies) and has no public constructors, so
   "private constructor plus a `Create` factory" is an executable check, not a convention held by
   review. What no base class can give you is the strategic half of DDD: bounded contexts and a
   ubiquitous language are realized in the apps that build modules on these classes, not in the
@@ -356,7 +358,9 @@ or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, Programming, Domain-Driven Design*
 
-*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`); paths
+*Notes: 2026-12-24: the `Create` rule now names its reviewed exemption list
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/EntityConventionTestsBase.cs:19`,
+`AggregateConventionTestsBase.cs:21`; no repo overrides it outside Common's own test of the hook). re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`); paths
 under `Source/` are relative to `MMCA.Common/`.
 **2026-12-11 run (v1.344.0):** five body passages corrected. (1) `BaseEntity` is no longer described
 as "a single" member: it also implements identity equality (anchors under "Entity rungs"). (2) "every

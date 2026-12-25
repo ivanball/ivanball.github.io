@@ -86,10 +86,13 @@ var channelKey = poll.SessionId is { } sessionId
 // Enqueue returns void, deliberately: the channel is DropOldest, so it evicts to make room
 // rather than refusing the write, and there is nothing here for a caller to branch on. Drops
 // surface through the channel's itemDropped callback: DroppedCount plus a warning per drop.
+// The last two arguments coalesce tallies: one pending broadcast per poll, newest tally wins.
 liveChannelPublishQueue.Enqueue(new LiveChannelPublishWorkItem(
     channelKey,
     LivePollChannel.PollResultsChanged,
-    JsonSerializer.Serialize(results, JsonSerializerOptions.Web)));
+    JsonSerializer.Serialize(results, JsonSerializerOptions.Web),
+    LiveChannelPublishWorkItem.PollTallyKey(poll.Id),
+    results.TalliedAtTicks));
 ```
 
 Three things in that block are load-bearing. First, the broadcast is enqueued **after** the commit, and
@@ -148,13 +151,11 @@ through) and throws a `HubException` on a miss, so a client cannot subscribe its
 with a one-second match timeout), so the framework closes the obvious abuse vector without hardcoding any
 app's channel vocabulary.
 
-Shape is not entitlement, though, and the hub says so in its own comment: a well-formed key is any
-authenticated caller's for the asking unless the host supplies one more thing. That thing is
-`IChannelJoinAuthorizer`, an optional, defaulted constructor dependency the hub consults after the
-pattern check and before the group membership exists, so a caller who is not entitled to a channel never
-receives a single payload published to it. The default of "no authorizer" keeps an existing host working
-unchanged, and a host that publishes anything to a channel that is not public to every signed-in user is
-expected to register one. The connection itself is bounded on the same hub:
+Shape is not entitlement, though, and the hub says so in its own comment: a well-formed key does not
+get anyone into a channel by itself. The hub asks `IChannelJoinAuthorizer` after the pattern check and
+before the group membership exists, so a caller who is not entitled to a channel never receives a single
+payload published to it. Joins fail closed: with no `IChannelJoinAuthorizer` registered the hub refuses
+every join and logs a warning, so a host that uses channels must register one. The connection itself is bounded on the same hub:
 `PushNotificationSettings.MaxConnectionsPerUser` (default 20) caps live connections per user identifier
 per replica, and a refused connection hands its slot straight back, so aborted connections draining out
 cannot lock an account out of its own tab.
@@ -185,13 +186,12 @@ action, which is little enough to argue for awaiting `PublishAsync` inline. They
 argument for that is not latency: an inline await also makes every one of those commands hostage to a
 peer it has no reason to depend on. All four inject the queue and enqueue after the save, so not one
 command handler in the module awaits a gRPC publish, and none of them wraps a publish in a hand-rolled
-`try`/`catch`. The two question handlers do carry a guard, because their pending branch reads a fresh
-count from the database before it enqueues and that read must never fail a question that has already
-committed, but the guard is the framework's `BestEffort.ExecuteAsync` helper rather than a local catch:
-one Warning plus one increment of a `besteffort.dispatch.failed` meter tagged by operation name. What is
-guarded is a database read rather than a publish, which is a much smaller thing to have to swallow, and a
-broadcast path that has quietly stopped working is a number an operator can alert on instead of a log
-line nobody reads.
+`try`/`catch`. The two question handlers do carry a guard, the framework's `BestEffort.ExecuteAsync`
+helper rather than a local catch: one Warning plus one increment of a `besteffort.dispatch.failed` meter
+tagged by operation name. It covers the serialization and the enqueue, which must never fail a question
+that has already committed. Nothing is read first: the payloads carry ids only, and moderators reload
+their queue on the signal. A broadcast path that has quietly stopped working is then a number an operator
+can alert on instead of a log line nobody reads.
 
 On the Notification side, `LiveChannelGrpcService` receives the RPC, checks its shape, and delegates to
 its own `ILiveChannelPublisher`, which in that host is the real `SignalRLiveChannelPublisher`. The edge
@@ -232,12 +232,13 @@ _channel = Channel.CreateBounded<LiveChannelPublishWorkItem>(
     itemDropped: OnItemDropped);
 ```
 
-`DropOldest` is the right answer here precisely because the payload is ephemeral. If the drain falls
-behind, the oldest pending broadcast is the *least* valuable thing in the queue, since a newer poll
-tally supersedes it anyway. A consequence worth knowing: under `DropOldest`, `TryWrite` on an open
-channel always succeeds, because the channel evicts to make room rather than refusing. A caller checking the return
-value learns nothing, so a drop is observable only through the `itemDropped` callback and the
-discarded-broadcast counter it feeds.
+`DropOldest` is the right answer here precisely because the payload is ephemeral: a page that misses a
+broadcast still finds the truth on its next fetch. Tallies barely compete for room at all. They coalesce
+to one pending broadcast per poll or question, where a newer tally replaces the pending one, so a burst
+of votes takes one slot and `DropOldest` only bites when the drain stalls. A consequence worth knowing:
+under `DropOldest`, `TryWrite` on an open channel always succeeds, because the channel evicts to make
+room rather than refusing. A caller checking the return value learns nothing, so a drop is observable
+only through the `itemDropped` callback and the discarded-broadcast counter it feeds.
 
 The contract's other mode is a capacity-one channel with `DropWrite`, for a job whose requests
 coalesce: any number of requests made while one is pending collapse into it, and the drop is the
@@ -378,8 +379,8 @@ The ADR names the sharp edges, and they are all consequences of the ephemeral co
   only reach connections on other replicas through the Redis backplane that `AddPushNotifications` wires
   when a `redis` connection string is present. Single-replica deployments need nothing extra.
 - **Best-effort is not delivery.** A publish can be discarded at five points: the producing handler's own
-  `BestEffort` guard swallows a failed read ahead of the enqueue (the vote and upvote handlers' reload
-  of the poll or question, the question handlers' fresh Pending count), the queue evicts its oldest item under sustained backpressure, the drain's `BestEffort` wrapper swallows a publish failure
+  `BestEffort` guard swallows a failure ahead of the enqueue (above all the vote and upvote handlers'
+  reload of the poll or question), the queue evicts its oldest item when the drain stalls, the drain's `BestEffort` wrapper swallows a publish failure
   (including every transport failure the gRPC adapter propagates to it), a graceful stop aborts the
   in-flight publish and abandons whatever the five-second drain budget cannot reach, and an enqueue that
   lands after shutdown has completed the queue is refused. Most of these are observable (the eviction is
@@ -405,8 +406,9 @@ The idea ports to any real-time stack:
 3. **Serialize once, at the edge, and keep the payload opaque across hops.** A pre-serialized string makes
    a cross-service relay trivial: no hop in the middle needs the payload type.
 4. **Validate client-supplied group names against a pattern.** The moment a client can name the group it
-   joins, an unconstrained join is a subscription to anyone's data. A configurable regex closes it without
-   hardcoding your channel vocabulary.
+   joins, an unconstrained join is a subscription to anyone's data. A configurable regex bounds the names
+   without hardcoding your channel vocabulary, and an authorizer that refuses by default decides who may
+   join one.
 5. **If a queue cannot meaningfully reject, do not give it a return value to ignore.** An evict-on-full
    queue accepts every write by design, so a caller's "if the enqueue failed, log it" branch is dead code
    and every drop is invisible. Deleting the branch is the small fix. The honest one is to take the return
@@ -446,7 +448,15 @@ pattern, or `dotnet add package MMCA.Common.Infrastructure` and try it.*
 
 *Tags: .NET, C Sharp, SignalR, Real Time, Software Architecture*
 
-*Notes: 2026-12-11 refresh (MMCA.Common v1.344.0), audit run wf_8bed0277-173. Body change, read in
+*Notes: 2026-12-24: four corrections. Joins fail closed with no `IChannelJoinAuthorizer`
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Notifications/NotificationHub.cs:235-244`). The question
+handlers read nothing before they enqueue, and their payloads carry ids only (paths under
+`MMCA.ADC/Source/Modules/Engagement/MMCA.ADC.Engagement.Application/`:
+`SessionQuestions/UseCases/Moderate/ModerateQuestionHandler.cs:149-166`,
+`SessionQuestions/UseCases/Submit/SubmitQuestionHandler.cs:216-244`). The work item carries a coalesce key and
+order (`LivePolls/DomainEventHandlers/LivePollVoteChangedHandler.cs:81-86`), and the queue keeps one pending
+tally per key (`Live/LiveChannelPublishQueue.cs:86-117`).
+2026-12-11 refresh (MMCA.Common v1.344.0), audit run wf_8bed0277-173. Body change, read in
 source this run: the channel-key pattern is quoted as `^(event|session):[0-9]+\z`
 (`MMCA.Common/Source/Core/MMCA.Common.Shared/Notifications/NotificationScopeKey.cs:36`, the `\z`-not-`$`
 rationale `:33-34`), still the `ChannelKeyPattern` default (`PushNotificationSettings.cs:37`). Ledger

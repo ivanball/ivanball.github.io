@@ -90,12 +90,12 @@ public IServiceCollection AddCommonApiVersioning()
 }
 ```
 
-Three of those lines carry the design. The reader is a `HeaderApiVersionReader("api-version")`
-(`WebApplicationBuilderExtensions.cs`), so routes and query strings stay version-free: a caller
+Three of those lines carry the design. The reader is a `HeaderApiVersionReader("api-version")`,
+so routes and query strings stay version-free: a caller
 opts into a newer shape by adding one header, not by rewriting the URL. `AssumeDefaultVersionWhenUnspecified`
-(`WebApplicationBuilderExtensions.cs`) means a client that never sends the header keeps getting
+means a client that never sends the header keeps getting
 `1.0`, so introducing versioning was not a breaking change for any existing caller. And
-`ReportApiVersions` (`WebApplicationBuilderExtensions.cs`) means every response carries the
+`ReportApiVersions` means every response carries the
 supported and deprecated version lists in its headers, so a client can see which versions a service
 still honors and which are on the way out without reading a changelog.
 
@@ -103,25 +103,24 @@ still honors and which are on the way out without reading a changelog.
 library writes its report from a `Response.OnStarting` callback, but the output cache snapshots the
 response headers when the body starts, before those callbacks run, so a cache hit would replay a
 response with no version report. `ApiVersionReportingResultFilter`
-(`Caching/ApiVersionReportingResultFilter.cs`), registered as a global MVC filter
-(`WebApplicationBuilderExtensions.cs`), writes `api-supported-versions` and `api-deprecated-versions`
+(`Caching/ApiVersionReportingResultFilter.cs`), registered as a global MVC filter,
+writes `api-supported-versions` and `api-deprecated-versions`
 before the result writes its body, so the cached entry stores them; the library's own callback then
 finds them present and adds nothing. It reports through whatever `IReportApiVersions` the host
-registered (`ApiVersionReportingResultFilter.cs`), so a host with reporting off still
-reports nothing (ADR-046).
+registered, so a host with reporting off still reports nothing (ADR-046).
 
 Two more details in that block carry less design and more hard-won experience, and the first of them is
 a line that is not there. `1.0` is the default because the `Asp.Versioning` library already defaults to
 it, so the registration says nothing at all: setting `DefaultApiVersion` explicitly, in either the
 versioning options or the explorer options that inherit them, trips the library's own analyzers
-(AV0011/AV0024), and the comment standing in its place (`WebApplicationBuilderExtensions.cs`)
+(AV0011/AV0024), and the comment standing in its place
 exists so the next reader does not "fix" the omission. And `AddApiParameterDescriptorBackfill`
-(`WebApplicationBuilderExtensions.cs`) installs `ApiParameterDescriptorBackfillProvider`, added in
+installs `ApiParameterDescriptorBackfillProvider`, added in
 v1.146.0 after a real failure: MVC leaves `ApiParameterDescription.ParameterDescriptor` null for a route
 token with no matching action parameter, and `Asp.Versioning.OpenApi`, the document pipeline in use when
 the guard shipped, dereferenced it without a null check, so a host that routed `api/v{version:apiVersion}/...`
 got a `500` from `GET /openapi/{documentName}.json`. The guard fills a placeholder only where one is
-missing and never replaces a descriptor MVC supplied (`ApiParameterDescriptorBackfillProvider.cs`).
+missing and never replaces a descriptor MVC supplied.
 Because this framework's reader is the header, no host was hit either way, which is exactly why that
 failure could ship unnoticed. MMCA.Common references only `Asp.Versioning.Mvc` and
 `Asp.Versioning.Mvc.ApiExplorer` (`MMCA.Common/Directory.Packages.props`), not
@@ -131,14 +130,14 @@ the API descriptions from the same null (ADR-046).
 **A shipped exemplar proves two versions coexist.** This is the part most "we support versioning"
 stories skip. `ServiceInfoControllerBase` (`ServiceInfoControllerBase.cs`) serves the same
 `/ServiceInfo` route under two versions selected by the header. `GetV1` is mapped to `1.0`
-(`[MapToApiVersion("1.0")]`, `ServiceInfoControllerBase.cs`) and returns the minimal
-`ServiceInfoResponse` shape (`ServiceInfoControllerBase.cs`). `GetV2` is mapped to `2.0`
-(`[MapToApiVersion("2.0")]`, `ServiceInfoControllerBase.cs`) and returns the evolved
-`ServiceInfoV2Response` (`ServiceInfoControllerBase.cs`), a superset that also advertises the
+(`[MapToApiVersion("1.0")]`) and returns the minimal
+`ServiceInfoResponse` shape. `GetV2` is mapped to `2.0`
+(`[MapToApiVersion("2.0")]`) and returns the evolved
+`ServiceInfoV2Response`, a superset that also advertises the
 supported and deprecated version lists in its body. Same route, two shapes, chosen by one header. The
-base is read-only: both actions are `[HttpGet]` (`ServiceInfoControllerBase.cs`) and it
-declares no write verb. Anonymity is not carried by the base: each sealed subclass grants it with
-`[AllowAnonymous]` (ADC's `ServiceInfoController.cs`, Store's).
+base is read-only: both actions are `[HttpGet]` and it
+declares no write verb. Anonymity is not carried by the base: each sealed `ServiceInfoController` subclass,
+in ADC and in Store, grants it with `[AllowAnonymous]`.
 
 **The class-level version attributes live on the per-service subclass.** Class-level routing and
 versioning attributes are not reliably inherited, so each host supplies a sealed subclass that carries
@@ -154,8 +153,8 @@ theoretical.
 **A shared fitness contract keeps the machinery exercised.** `ServiceInfoVersioningContractTestsBase<TFixture>`
 (`ServiceInfoVersioningContractTestsBase.cs`) sends `api-version: 1.0` and then `2.0` over the real
 host. It asserts the v1.0 response returns the minimal shape and carries an `api-deprecated-versions`
-header (`ServiceInfoVersioningContractTestsBase.cs`), and that the v2.0 response returns the evolved
-shape and carries an `api-supported-versions` header (`ServiceInfoVersioningContractTestsBase.cs`).
+header, and that the v2.0 response returns the evolved
+shape and carries an `api-supported-versions` header.
 Because the controller ships in `MMCA.Common.API`, the whole test body is identical across repos: each
 consumer's subclass supplies only its fixture. It is one of the seven runtime contract bases ADR-058
 records in `MMCA.Common.Testing`'s conformance suite, and today it is subclassed on one host
@@ -201,13 +200,13 @@ things are worth naming, and none of them is a bug.
   generated contract does not follow the versioning axis either. Each extracted service host registers
   the plain `v1` document itself with `builder.Services.AddOpenApi()` (for example
   `MMCA.ADC.Conference.Service/Program.cs`; Helpdesk's monolith host serves no OpenAPI document at
-  all). `AddMmcaServiceHost` pins that document to OpenAPI 3.1 (`ServiceHostBuilderExtensions.cs`)
+  all). `AddMmcaServiceHost` pins that document to OpenAPI 3.1
   and calls `AddCommonOpenApi`, which registers no document and only configures the ones
-  present (`WebApplicationBuilderExtensions.cs`). At startup `UseMmcaServiceHostAsync` refuses to
+  present. At startup `UseMmcaServiceHostAsync` refuses to
   run without the host's own document (`ServiceHostApplicationExtensions.cs`), then calls
   `MapCommonOpenApi`. That method maps nothing outside Development unless
   `OpenApi:ExposeOutsideDevelopment` is true, which it is not by default
-  (`Startup/Endpoints/OpenApiEndpointExtensions.cs`, key), so Staging, UAT and Production
+  (`Startup/Endpoints/OpenApiEndpointExtensions.cs`), so Staging, UAT and Production
   answer 404. Where it does map, it throws at startup when no `v1` document was registered
   and otherwise maps that single document with `app.MapOpenApi().AllowAnonymous()` (document
   name `v1`). So the `2.0`
@@ -218,11 +217,11 @@ things are worth naming, and none of them is a bug.
   `MMCA.ADC.Conference.Service/openapi/MMCA.ADC.Conference.Service.json`), and an "OpenAPI documents are
   current" CI step fails a PR whose document changed without being committed (`MMCA.ADC/.github/workflows/deploy.yml`,
   `MMCA.Store/.github/workflows/deploy.yml`). All seven consumer OpenAPI contract tests also opt into
-  a committed-baseline diff: each overrides `BaselineDocumentPath` (`OpenApiContractTestsBase.cs`;
-  ADC Conference's `Contract/OpenApiContractTests.cs`, for example) to point at an
+  a committed-baseline diff: each overrides `BaselineDocumentPath`
+  (ADC Conference's `Contract/OpenApiContractTests.cs`, for example) to point at an
   `openapi-baseline.json` beside the test, and `OpenApiBreakingChangeDetector`
   (`Conformance/OpenApiBreakingChangeDetector.cs`) fails the test on a breaking change, never on an
-  additive or documentation-only one (`OpenApiContractTestsBase.cs`). That makes the contract
+  additive or documentation-only one. That makes the contract
   diffable in review and guarded against breaking drift, but it stays a development and CI artifact:
   not served outside Development unless a host sets that switch, and not a place the `2.0` shape is asserted (the committed Conference
   document and the Conference baseline each carry `/ServiceInfo` and no `ServiceInfoV2Response`).
@@ -278,6 +277,7 @@ gating a command in the pipeline instead of branching the code that runs it.
 *Tags: .NET, C Sharp, Software Architecture, API Design, REST APIs*
 
 *Notes: verified type/behavior names with path:line (re-verified 2026-12-11 against MMCA.Common v1.344.0, `MMCA.Common/FACTS.md:14`):*
+- *2026-12-24: wording only, repeated file citations dropped from the body. The code block and the OpenAPI claims were re-read and hold (`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/WebApplicationBuilderExtensions.cs:39-63`, `.../Startup/Endpoints/OpenApiEndpointExtensions.cs:71-72`). Anchors that moved: `Directory.Packages.props:82`, `:90`; ADC `deploy.yml:440`, Store `deploy.yml:362`.*
 - *2026-12-11 (Common v1.344.0): `MapCommonOpenApi` behavior changed, so the fourth trade-off bullet was rewritten. The document is mapped only in Development or where `OpenApi:ExposeOutsideDevelopment` is true (`ExposeOutsideDevelopmentConfigKey` at `OpenApiEndpointExtensions.cs:36`, guard `:71-72`, default false), so the method is a no-op in Staging, UAT and Production alike, not only in Production; the keyed-document check (`:74-75`) and throw (`:77-81`) sit inside that guard, so it throws only where it maps (the always-on check stays `ServiceHostApplicationExtensions.cs:51`). The closing "never served in production" clause was broadened to "not served outside Development unless a host sets that switch". Matches ADR-046's 2026-12-06 revision (`046-http-api-versioning.md:28`, `:78`, trade-off `:183-185`). Anchors moved, behavior unchanged: `Directory.Packages.props` `:75`/`:83` to `:77`/`:85`; `AddCommonOpenApi` `:108` to `:109`; backfill `??=` `:65` to `:66`; detector `:38` to `:47`; ADC deploy step `:387` to `:437`, Store `:316` to `:360`; host `AddMmcaServiceHost` and `AddOpenApi()` calls and Helpdesk `:36` to `:41` (current values in the entries below).*
 - *Host adoption (re-read 2026-12-11): no ADC or Store host calls `AddCommonApiVersioning`; Grep over `MMCA.Helpdesk/Source` finds only `services.AddCommonApiVersioning()` at `MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:41` and no `AddOpenApi`, `MapCommonOpenApi` or `AddMmcaServiceHost`. The seven extracted hosts call `builder.AddMmcaServiceHost(new() ...)`: ADC Conference (`MMCA.ADC/Source/Services/MMCA.ADC.Conference.Service/Program.cs:88`), Identity (`:76`), Engagement (`:59`), Notification (`:58`); Store Catalog (`MMCA.Store/Source/Services/MMCA.Store.Catalog.Service/Program.cs:33`), Sales (`:52`), Identity (`:38`). `AddMmcaServiceHost` (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:65`) calls `services.AddCommonApiVersioning()` at `:109`. ADR-046 Decision bullet `046-http-api-versioning.md:138-147`, trade-off `:175-179` (its host anchors match source).*
 - *OpenAPI pairing (re-read 2026-12-11): hosts make only the `builder.Services.AddOpenApi()` call themselves (ADC Conference `Program.cs:86`, Engagement `:57`, Identity `:74`, Notification `:56`; Store Catalog `:31`, Identity `:36`, Sales `:50`). `AddMmcaServiceHost` pins the document to OpenAPI 3.1 through named options (`ServiceHostBuilderExtensions.cs:127-129`, carried via ADR-046 `:87`) and calls `AddCommonOpenApi` (`:130`, re-read). `UseMmcaServiceHostAsync` (called at ADC Conference `Program.cs:380`, Store Catalog `:119`) refuses to start without the host document via `ServiceHostOpenApi.EnsureHostRegisteredDocument` (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostApplicationExtensions.cs:51`) and then calls `app.MapCommonOpenApi()` (`:66`).*

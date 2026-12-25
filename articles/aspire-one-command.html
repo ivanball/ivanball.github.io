@@ -224,8 +224,9 @@ dotnet run <span class="hljs-literal">--project</span> Source/Hosting/MMCA.ADC.A
           its health, its logs, its traces, and the endpoint links for the RabbitMQ management UI and the MailDev
           inbox (<a href="http://localhost:1080" target="_blank" rel="noopener">http://localhost:1080</a>).</p>
           <h2 id="step-2-understand-what-addservicedefaults-configured">Step 2: understand what <code>AddServiceDefaults()</code> configured</h2>
-          <p>Each service host calls one method first in its <code>Program.cs</code>, before anything app-specific:</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// In each service&#x27;s Program.cs (representative shape)</span>
+          <p>Each service host gets one baseline before anything app-specific, either by calling <code>AddServiceDefaults()</code>
+          itself, as below, or through <code>AddMmcaServiceHost</code>, which calls it for the ADC and Store services:</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// A service&#x27;s Program.cs (representative shape, calling it directly)</span>
 <span class="hljs-keyword">var</span> builder = WebApplication.CreateBuilder(<span class="hljs-keyword">args</span>);
 builder.AddServiceDefaults();   <span class="hljs-comment">// from MMCA.Common.Aspire</span>
 <span class="hljs-comment">// ... app-specific registration ...</span>
@@ -247,8 +248,8 @@ app.MapDefaultEndpoints();      <span class="hljs-comment">// health + liveness 
           authorization-denied and timeout counters), <code>MMCA.Common.Idempotency</code> (the idempotency filter&#39;s
           replay, conflict, and degraded counters), <code>MMCA.Common.Scheduler</code> (the recurring scheduler&#39;s run
           outcomes, duration, and schedule lag, inert in a host that never turns <code>Scheduler:Enabled</code> on),
-          <code>MMCA.Common.Broker</code> (the broker transport&#39;s consumer faults plus outbox circuit-breaker openings,
-          inert in a host that stays on the in-process bus), <code>MMCA.Common.OutputCache</code> (the output-cache
+          <code>MMCA.Common.Broker</code> (the broker transport&#39;s dead-lettered messages and failed settles plus outbox
+          circuit-breaker openings, inert in a host that stays on the in-process bus), <code>MMCA.Common.OutputCache</code> (the output-cache
           eviction consumer&#39;s failed tag evictions), <code>MMCA.Common.BestEffort</code> (the swallowed failures of
           best-effort side effects), <code>MMCA.Common.InternalCommands</code> (the durable internal-command runner),
           <code>MMCA.Common.Persistence</code> (the optimistic-concurrency conflict counter, tagged by entity type),
@@ -300,7 +301,7 @@ app.MapDefaultEndpoints();      <span class="hljs-comment">// health + liveness 
           <h2 id="step-4-see-how-the-apphost-wires-the-distributed-app">Step 4: see how the AppHost wires the distributed app</h2>
           <p>The AppHost <code>Program.cs</code> does not start anything immediately. It builds a <em>resource model</em>: a graph of
           containers, databases, services, the gateway, and the UI, with their dependency edges. The cross-cutting
-          wiring vocabulary lives in <code>MMCA.Common.Aspire.Hosting</code> as twenty-six fluent helpers (twenty-seven
+          wiring vocabulary lives in <code>MMCA.Common.Aspire.Hosting</code> as twenty-nine fluent helpers (thirty
           methods, because <code>WithBroker</code> has one overload per broker resource). Here is the shape of a service
           declaration (representative, condensed from ADC&#39;s AppHost):</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Representative: the broker is chosen once, then every service host attaches it</span>
@@ -422,14 +423,13 @@ conferenceService.WithJwksDiscovery(identityService, gateway);</code></pre>
           that by environment, not by code. <code>AddServiceDefaults()</code> enables the OTLP exporter when
           <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> is set, which is exactly the variable the Aspire dashboard injects into
           every process, so the dashboard on your laptop lights up with no configuration. OTLP is the one built-in,
-          vendor-neutral exporter (<code>Extensions.Telemetry.cs:206-226</code>). A vendor exporter is an adapter package&#39;s
+          vendor-neutral exporter (<code>Extensions.Telemetry.cs</code>). A vendor exporter is an adapter package&#39;s
           single call made after <code>AddServiceDefaults()</code>: <code>AddAzureMonitorExporter()</code> from the
           <code>MMCA.Common.Azure.Startup</code> adapter (namespace <code>MMCA.Common.Azure</code>, also reachable through
           <code>MMCA.Common.Azure</code>, which references it) enables Azure Monitor (through <code>UseAzureMonitor</code>) when
           <code>APPLICATIONINSIGHTS_CONNECTION_STRING</code> is set, which the cloud deployment supplies, so production ships
-          to workspace-based Application Insights (<code>AzureMonitorExporterExtensions.cs:55</code>, <code>:86</code>), and it refuses
-          to run ahead of the service defaults, whose filter processors must sit before its batch processor
-          (<code>:57-64</code>). Both exporters can run at once, each
+          to workspace-based Application Insights (<code>AzureMonitorExporterExtensions.cs</code>), and it refuses
+          to run ahead of the service defaults, whose filter processors must sit before its batch processor. Both exporters can run at once, each
           shipping its own copy, so the same pipeline feeds the local dashboard and the cloud with no code change
           between them (<a href="cloud-neutral-vendor-adapters.html">how the adapters work</a>).</p>
           <p>A dashboard is only as readable as the trail through it, and one id ties that trail together.
@@ -495,15 +495,16 @@ conferenceService.WithJwksDiscovery(identityService, gateway);</code></pre>
           settings, and the optional AI package&#39;s settings and content policy, including the
           ones behind opt-in features. Two of them, UI rate limiting and the Blazor circuit limit, bind through
           <code>BindConfiguration(...)</code> instead of <code>Bind(GetSection(...))</code>, and the security headers attach the
-          validation chain first and bind their section only when the host passes its configuration. Nine more
+          validation chain first and bind their section only when the host passes its configuration. Ten more
           sections call <code>ValidateOnStart()</code> without <code>ValidateDataAnnotations()</code> and validate another way: the UI&#39;s
           API settings, whose annotations a source-generated <code>ApiSettingsValidator</code> checks so a WebAssembly client
           needs no reflection; the cache-key prefix, whose <code>CacheKeyPrefixOptionsValidator</code> requires a non-empty
           prefix to end in <code>:</code> (it is concatenated verbatim into every key); the machine-client, passkey and
           origin-signing settings, each with its own <code>IValidateOptions&lt;T&gt;</code> validator; the MCP endpoint&#39;s settings,
           with an inline <code>Validate</code> rule; the Google Cloud Storage adapter&#39;s settings, which build the storage client
-          at start so missing credentials fail the boot rather than the first upload; and two Blazor-host sections,
-          the CSP settings and the same-origin API proxy settings (the proxy section also runs a <code>PostConfigure</code> that
+          at start so missing credentials fail the boot rather than the first upload; and three Blazor-host sections,
+          the CSP settings, the browser-host tenant map (<code>BrowserHostTenants</code>) and the same-origin API proxy settings
+          (the proxy section also runs a <code>PostConfigure</code> that
           fills its gateway address from the API settings). Two registrations add a startup check on a section that
           is already validated: webhook delivery fails, naming <code>AddWebhooks(configuration)</code>, when the host
           registered no subscription store, and the notification pipeline fails, naming the registration, when
@@ -606,6 +607,10 @@ conferenceService.WithJwksDiscovery(identityService, gateway);</code></pre>
           </ul>
           <p><em>Tags: .NET, C Sharp, Microservices, DevOps, Observability</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="rate-limiting-brute-force-protection.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">30 · Rate limiting and brute-force protection</span></a>
           <a class="article-pager-link article-pager-link--next" href="extract-module-to-grpc-service.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">32 · Extracting a module to a gRPC service</span></a>

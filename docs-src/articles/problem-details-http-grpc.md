@@ -93,7 +93,9 @@ generic message so schema names do not leak), `ValidationExceptionHandler` (Flue
 with a per-property errors dictionary), and `GlobalExceptionHandler` last. That final handler first
 answers two caller faults with a client status (a cross-tenant write -> 400 titled "Tenant write
 rejected", and a `BadHttpRequestException` keeps the status the server set, typically 413 for an
-oversize body or 400 otherwise) and turns everything else into a 500. Together they guarantee one
+oversize body or 400 otherwise) and turns everything else into a 500. A host using the gRPC package gets
+one more handler just before that catch-all, `UnavailableDependencyExceptionHandler`: a downstream
+service that did not answer (unavailable, deadline exceeded, open circuit breaker) is a 503. Together they guarantee one
 invariant: every error an action returns or throws leaves the API as an RFC 9457
 Problem Details with a sensible status. The invariant covers the MVC pipeline, not the middleware in
 front of it: the rate limiter rejects with a 429 that carries a `Retry-After` header whenever the
@@ -179,7 +181,8 @@ contract. The first two are the honest notes below.
 - **The contract snapshot is guarded at two levels, on purpose.** The framework generates an OpenAPI
   document: the host registers it with ASP.NET Core's built-in `AddOpenApi()`, `AddCommonOpenApi()`
   layers the framework's transformers onto every registered document, and `MapCommonOpenApi()` serves
-  `/openapi/v1.json` outside Production (and fails at startup when no `v1` document is registered).
+  `/openapi/v1.json` in Development, or wherever a host sets `OpenApi:ExposeOutsideDevelopment` (and there
+  it fails at startup when no `v1` document is registered).
   `OpenApiBaselineTests` closes the loop in the framework's own CI: it boots an in-memory host over that
   exact registration path (`AddCommonApiVersioning()` + `AddOpenApi()` + `AddCommonOpenApi()` +
   `MapCommonOpenApi()`), fetches `/openapi/v1.json`, normalizes it (the
@@ -195,21 +198,23 @@ contract. The first two are the honest notes below.
   so the test guards document generation rather than any concrete API. The concrete surface stays
   guarded by the consumer hosts' own contract-snapshot tests, where the endpoints actually live. Two
   levels, one boundary, nothing duplicated.
-- **`[ServiceContract]` has a dedicated rule that bites in the consumers and asserts nothing in the
+- **`[ServiceContract]` has two dedicated rules that bite in the consumers and assert nothing in the
   framework.** The Shared-layer `[ServiceContract]` attribute tags the wire surface of an extracted
   service: the interface its callers depend on. It also accepts classes and structs, but the reference
   consumers mark interfaces only, and no integration event record or DTO carries it.
   `ServiceContractsDoNotDependOnServiceInternals` scans
   every assembly the architecture map registers for types carrying that marker and fails the build,
   naming the offending type, when one reaches into the producing service's Domain, Application, or
-  Infrastructure. It is attribute-driven rather than layer-driven for a specific reason: no repo
-  registers a Contracts layer in its map today, so a layer-iterating rule would pass vacuously forever,
-  while an attribute-driven one starts biting the moment a repo marks its first contract type. The
+  Infrastructure. It is attribute-driven rather than layer-driven, so it finds a marked type in any
+  mapped assembly and starts biting the moment a repo marks its first contract type. A companion rule,
+  `ServedInterfacesCarryServiceContract`, covers what the marker alone leaves open: it reads the gRPC
+  adapters in the Contracts assemblies the map registers (four in ADC, three in Store) and fails when a
+  module's Shared interface they serve is not marked, so a contract cannot escape by omission. The
   honest part is that MMCA.Common marks no type with the attribute, so the framework's own run of the
-  rule asserts nothing and is a ratchet there. The consumers are where it bites: ADC marks ten Shared
+  rules asserts nothing and is a ratchet there. The consumers are where it bites: ADC marks ten Shared
   interfaces (`ISessionBookmarkValidationService` and `IEventLiveValidationService` among them) and
   Store marks four (`IProductVariantService`, `ICustomerService` and two export services), and both
-  repos run the rule on every build.
+  repos run both rules on every build.
 
 So the enforcement story reads cleanly in three parts. The error *mapping* is enforced where it is
 defined (one frozen table per transport, the gRPC one mirroring the HTTP one, plus the
@@ -249,7 +254,8 @@ transport (`ErrorHttpMapping` behind `ApiControllerBase.HandleFailure` over HTTP
 `GrpcResultExceptionInterceptor` over gRPC) ranked by one shared severity order,
 how a guard closes the 200-with-error-body trap, and how §9 keeps that contract honest (a committed
 OpenAPI baseline the framework's own build diffs, consumer hosts snapshotting their concrete surface,
-and a dedicated `[ServiceContract]` purity rule that bites on the interfaces the consumers mark).
+and a dedicated `[ServiceContract]` purity rule that bites on the interfaces the consumers mark, with a companion rule
+that makes the marker mandatory on a served interface).
 
 **Next in the series:** notifications as a vertical slice, the one concrete bounded context the
 framework ships, across push, in-app inbox, and email.
@@ -261,7 +267,16 @@ included), or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, gRPC, API Design*
 
-*Notes (2026-12-11 refresh against MMCA.Common v1.344.0; every anchor in this entry was re-read this run and
+*Notes (2026-12-24: `MapCommonOpenApi()` maps in Development or where `OpenApi:ExposeOutsideDevelopment` is true
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Startup/Endpoints/OpenApiEndpointExtensions.cs:36`, `:71-72`); the 503
+handler sits in front of the catch-all in hosts using the gRPC package
+(`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:64`, `:137`, `:248-273`,
+`.../Middleware/UnavailableDependencyExceptionHandler.cs:22-75`); ADC registers four Contracts assemblies and Store three
+(`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/AdcArchitectureMap.cs:38,47,56,62`,
+`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/StoreArchitectureMap.cs:30,39,48`), read by the companion rule
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Layering/ServiceContractPurityTestsBase.cs:32-33`,
+`.../Rules/Contracts/ArchitectureRules.Contracts.cs:134`).
+2026-12-11 refresh against MMCA.Common v1.344.0; every anchor in this entry was re-read this run and
 supersedes the same anchor in the older entries; anchors in older entries not listed here were not re-read). Changed
 claims: (1) a trailer-less gRPC fault is no longer uniformly `Unexpected`: `Unauthenticated`, `PermissionDenied` and
 `Unimplemented` decode as `Unexpected` (500) and every other status as `Unavailable` (503), per

@@ -79,10 +79,11 @@ inbox (`http://localhost:1080`).
 
 ## Step 2: understand what `AddServiceDefaults()` configured
 
-Each service host calls one method first in its `Program.cs`, before anything app-specific:
+Each service host gets one baseline before anything app-specific, either by calling `AddServiceDefaults()`
+itself, as below, or through `AddMmcaServiceHost`, which calls it for the ADC and Store services:
 
 ```csharp
-// In each service's Program.cs (representative shape)
+// A service's Program.cs (representative shape, calling it directly)
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();   // from MMCA.Common.Aspire
 // ... app-specific registration ...
@@ -106,8 +107,8 @@ three things you would otherwise hand-roll:
    authorization-denied and timeout counters), `MMCA.Common.Idempotency` (the idempotency filter's
    replay, conflict, and degraded counters), `MMCA.Common.Scheduler` (the recurring scheduler's run
    outcomes, duration, and schedule lag, inert in a host that never turns `Scheduler:Enabled` on),
-   `MMCA.Common.Broker` (the broker transport's consumer faults plus outbox circuit-breaker openings,
-   inert in a host that stays on the in-process bus), `MMCA.Common.OutputCache` (the output-cache
+   `MMCA.Common.Broker` (the broker transport's dead-lettered messages and failed settles plus outbox
+   circuit-breaker openings, inert in a host that stays on the in-process bus), `MMCA.Common.OutputCache` (the output-cache
    eviction consumer's failed tag evictions), `MMCA.Common.BestEffort` (the swallowed failures of
    best-effort side effects), `MMCA.Common.InternalCommands` (the durable internal-command runner),
    `MMCA.Common.Persistence` (the optimistic-concurrency conflict counter, tagged by entity type),
@@ -164,7 +165,7 @@ first authenticated request does not pay a cold connection on a CPU-throttled id
 
 The AppHost `Program.cs` does not start anything immediately. It builds a *resource model*: a graph of
 containers, databases, services, the gateway, and the UI, with their dependency edges. The cross-cutting
-wiring vocabulary lives in `MMCA.Common.Aspire.Hosting` as twenty-six fluent helpers (twenty-seven
+wiring vocabulary lives in `MMCA.Common.Aspire.Hosting` as twenty-nine fluent helpers (thirty
 methods, because `WithBroker` has one overload per broker resource). Here is the shape of a service
 declaration (representative, condensed from ADC's AppHost):
 
@@ -386,15 +387,16 @@ cache, the host-edge security headers, the gateway settings, gateway rate limiti
 settings, and the optional AI package's settings and content policy, including the
 ones behind opt-in features. Two of them, UI rate limiting and the Blazor circuit limit, bind through
 `BindConfiguration(...)` instead of `Bind(GetSection(...))`, and the security headers attach the
-validation chain first and bind their section only when the host passes its configuration. Nine more
+validation chain first and bind their section only when the host passes its configuration. Ten more
 sections call `ValidateOnStart()` without `ValidateDataAnnotations()` and validate another way: the UI's
 API settings, whose annotations a source-generated `ApiSettingsValidator` checks so a WebAssembly client
 needs no reflection; the cache-key prefix, whose `CacheKeyPrefixOptionsValidator` requires a non-empty
 prefix to end in `:` (it is concatenated verbatim into every key); the machine-client, passkey and
 origin-signing settings, each with its own `IValidateOptions<T>` validator; the MCP endpoint's settings,
 with an inline `Validate` rule; the Google Cloud Storage adapter's settings, which build the storage client
-at start so missing credentials fail the boot rather than the first upload; and two Blazor-host sections,
-the CSP settings and the same-origin API proxy settings (the proxy section also runs a `PostConfigure` that
+at start so missing credentials fail the boot rather than the first upload; and three Blazor-host sections,
+the CSP settings, the browser-host tenant map (`BrowserHostTenants`) and the same-origin API proxy settings
+(the proxy section also runs a `PostConfigure` that
 fills its gateway address from the API settings). Two registrations add a startup check on a section that
 is already validated: webhook delivery fails, naming `AddWebhooks(configuration)`, when the host
 registered no subscription store, and the notification pipeline fails, naming the registration, when
@@ -505,7 +507,8 @@ the AppHost wiring you just met.
 
 *Tags: .NET, C Sharp, Microservices, DevOps, Observability*
 
-*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`). Paths are under
+*Notes: 2026-12-24: 29 helpers and 30 methods in `MMCA.Common.Aspire.Hosting` (three are in `OriginSigningExtensions.cs:48,72,93`); ten sections validate without data annotations, `BrowserHostTenants` added (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/DependencyInjection.cs:249-256`); ADC and Store services reach `AddServiceDefaults()` through `AddMmcaServiceHost` (`MMCA.Common/Source/Hosting/MMCA.Common.ServiceHost/ServiceHostBuilderExtensions.cs:85`); the broker meter counts dead letters and failed settles (`BrokerMetrics.cs:38-53`).
+re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`). Paths are under
 `MMCA.Common/Source/` unless stated. Every anchor below was re-read this pass unless marked "carried", which
 means it keeps its 2026-11-25 value and was not re-opened this pass.
 Prerequisites: SDK 11.0.101 pinned at `MMCA.ADC/global.json:3` and `MMCA.Common/global.json:3`; libraries

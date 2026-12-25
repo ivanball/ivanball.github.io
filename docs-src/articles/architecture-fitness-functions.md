@@ -93,12 +93,12 @@ IDE-only style rules run in the command-line build too. Five third-party analyze
 Microsoft.VisualStudio.Threading, Roslynator, SonarAnalyzer and StyleCop, ride into every project except
 a Docker Compose `.dcproj`, with their versions pinned through Central Package Management
 (`MMCA.Common/Directory.Packages.props`). The shared `.editorconfig` then sets
-`dotnet_analyzer_diagnostic.severity = error` (`MMCA.Common/.editorconfig:314`): every diagnostic
+`dotnet_analyzer_diagnostic.severity = error` (`MMCA.Common/.editorconfig`): every diagnostic
 starts as an error, and a rule that does not apply here is turned off by name with its reason beside
 it, so the exception list is something a reviewer can read rather than something implied by silence.
 
 **One baseline, shared above a marker.** Everything above the `# REPO-SPECIFIC DELTAS` line
-(`MMCA.Common/.editorconfig:798`, the same line in all four repos) is meant to be identical across
+(at the same line in all four repos) is meant to be identical across
 MMCA.Common, MMCA.Store, MMCA.ADC and MMCA.Helpdesk, as the file's own header says; per-repo
 overrides go below it. Code that moves from a consumer into the framework meets the same rules on
 arrival, and a workspace script compares the four shared slices so a drifted line is an exit code
@@ -108,7 +108,7 @@ a four-repo change.
 **An empty run is a failure.** A green test step proves only that the tests which ran passed, and a
 broken filter or a discovery failure can turn a suite into zero tests and still report success. So the
 solution-wide unit runs carry `--minimum-expected-tests`: 11250 per framework leg in MMCA.Common
-(`MMCA.Common/.github/workflows/ci.yml`), set about 10 percent under one framework's measured suite, 6800 in MMCA.ADC (`MMCA.ADC/.github/workflows/deploy.yml`) and 3800 in MMCA.Store
+(`MMCA.Common/.github/workflows/ci.yml`), set about 10 percent under one framework's suite as measured in November 2026, 6800 in MMCA.ADC (`MMCA.ADC/.github/workflows/deploy.yml`) and 3800 in MMCA.Store
 (`MMCA.Store/.github/workflows/deploy.yml`). That is the same vacuity guard the form-count floor
 below applies to a single gate, applied to the whole run. The line-coverage floor that sits beside it
 belongs to the test pyramid and is covered in Article 35
@@ -129,7 +129,7 @@ The rule *bodies* do not live in the test project. They live once, in a shipped 
 package defines:
 
 - `ArchitectureRules`, the reusable rule library that expresses the actual assertions.
-- A set of 87 abstract `*TestsBase` classes holding 218 test methods (for example
+- A set of 90 abstract `*TestsBase` classes holding 226 test methods (for example
   `LayerDependencyTestsBase`, `DomainPurityTestsBase`, `MicroserviceExtractionTestsBase`,
   `PiiConventionTestsBase`, `FolderWidthTestsBase`, `DataResidencyTestsBase`,
   `RawSqlConventionTestsBase`, `ClockReadTestsBase`).
@@ -320,15 +320,14 @@ app keeps serving traffic while a public commitment about a named jurisdiction i
 exactly one method, `ExtractDeployedRegion`, which parses the region out of its own repo's
 infrastructure source of truth. The inherited `[Fact]`,
 `PrivacyPolicy_DataStorageRegion_MatchesDeployedRegion`, reads `PRIVACY.md` and asserts it states that
-region, comparing whitespace-insensitively and case-insensitively so a policy's "West US 2" matches a
-workflow's `westus2`. A `ForbiddenResidencyClaims` list blocks the other direction: a stale region, or
+region, comparing whitespace-insensitively and case-insensitively so a policy's "East US 2" matches a
+workflow's `eastus2`. A `ForbiddenResidencyClaims` list blocks the other direction: a stale region, or
 one copied from a sibling repo's policy, cannot quietly return.
 
 The two deployed apps parse different files, which is the whole reason only the assertion lives in the
-base. MMCA.ADC reads the SQL region default out of its deploy workflow, because its subscription forces
-the SQL server into a different region from its Container Apps, and it still blocks by name the stale
-"central United States" claim its policy once carried. MMCA.Store reads the single-region sentence in
-its disaster-recovery runbook and forbids ADC's two regions from being copied across. A compliance
+base. MMCA.ADC reads the one SQL region literal in its deploy workflow and blocks two stale claims by
+name, "central United States" and "West US 2". MMCA.Store reads the single-region sentence in its
+disaster-recovery runbook and forbids "West US 2" and "East US 2", regions that are not its own. A compliance
 statement is usually the last thing anybody thinks of as testable, and it is one a build can check
 outright. When the check runs matters as much as what it asserts: both deployed apps run their
 `CI.slnf` tests only on a code diff and treat ordinary Markdown as docs-only, but both classify the
@@ -361,7 +360,7 @@ resolves the repo root, re-reads the real files from the working tree and hands 
 directions**: a line present in the protos but not frozen, and a line frozen but no longer present, are
 each a violation with its own prefix. That is the same both-directions discipline the
 navigation-doc gate uses below, aimed at a wire format instead of a table. The second,
-`ProtoFiles_ShouldList_EveryContractsProto` (`ProtoContractTestsBase.cs`), fails when a
+`ProtoFiles_ShouldList_EveryContractsProto`, fails when a
 `*.Contracts` project compiles a `.proto` the list omits, so a new contract file cannot escape the
 snapshot. The third exists because a snapshot regenerated in the same commit as the change cannot tell
 an addition from a removal: `ProtoContracts_ShouldNotBreak_ThePublishedContract`
@@ -371,7 +370,7 @@ field or enum value. In a pull-request job an unreadable base fails closed; else
 names the reason.
 
 What gets pinned is exactly what a peer can observe: the `package`, every rpc with its name, request and
-response types and **both** streaming flags (`ArchitectureRules.Protos.cs`), every message field
+response types and **both** streaming flags, every message field
 with its name, declared type, label and **number**, and every enum value with its number. Nested messages and enums are qualified under their parent, while a `oneof` contributes no
 name segment because on the wire it does not. Deliberately not pinned: `syntax`, `import` and every `option`,
 `csharp_namespace` included. The line is drawn at "would a deployed peer notice." Pin the
@@ -380,7 +379,7 @@ team to regenerate the snapshot without reading it.
 
 Adoption is the shape this tier always uses. MMCA.ADC's subclass pins the eleven protos its four
 `*.Contracts` projects compile, against 144 frozen lines
-(`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/ProtoContractTests.cs`, list);
+(`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Contracts/ProtoContractTests.cs`);
 MMCA.Store's pins four
 (`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/ProtoContractTests.cs`). MMCA.Common
 ships no `.proto` of its own, because it supplies the gRPC plumbing and not the contracts, so it
@@ -395,13 +394,9 @@ Two honest costs. The frozen list is another committed baseline, the same obliga
 baseline further down: an intended contract change means regenerating the snapshot by printing
 `ArchitectureRules.BuildProtoContract(...)` for the same files, coordinating the peer rollout, and
 committing the new list in that same change, never editing one line to turn a red test green. MMCA.Store's
-file says precisely that in a comment above its list
-(`MMCA.Store/Tests/Architecture/MMCA.Store.Architecture.Tests/Contracts/ProtoContractTests.cs`). A
-deliberate removal, renumbering or retyping also needs an `AcceptedBreakingChanges` entry naming the
+file says precisely that in a comment above its list. A deliberate removal, renumbering or retyping also needs an `AcceptedBreakingChanges` entry naming the
 published line with its written reason, and the entry stays after the removal ships as the record of
-the decision
-(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Contracts/ProtoContractTestsBase.cs`). And the
-unpinned options are not entirely harmless: changing `csharp_namespace` breaks the generated client code
+the decision. And the unpinned options are not entirely harmless: changing `csharp_namespace` breaks the generated client code
 in every consumer while the wire stays byte-identical, and this gate passes it. The rule protects the
 protocol, not the compile, and that distinction is easy to misread as "protos are gated."
 
@@ -491,10 +486,10 @@ two consumers inherit the default, so the workbook fact runs for both. MMCA.Help
 inapplicable gate rather than an unadopted one. The honest limits are two. This is a text gate over
 infrastructure-as-code: it proves the two files agree, not that the deployment ran or that the query
 behind an alert measures what it claims. And it pairs only the SLO alerts declared between the parse
-anchors. MMCA.ADC declares eighteen further operational alerts and MMCA.Store fourteen (dead-lettered
+anchors. MMCA.ADC declares nineteen further operational alerts and MMCA.Store fourteen (dead-lettered
 outbox messages, a failed revision activation, the gateway availability probe among them) outside that
-loop, and the gate neither requires nor forbids a runbook section for any of those thirty-two; each
-has written triage today, kept by review rather than by the build (ADR-062). Nine of the thirty-two,
+loop, and the gate neither requires nor forbids a runbook section for any of those thirty-three; each
+has written triage today, kept by review rather than by the build (ADR-062). Nine of the thirty-three,
 three on ADC and six on Store, are security-signal rules that provision only when a repository variable
 switches them on (the template default is off). The alerting mechanism itself sits with the
 telemetry it watches, in Article 48.
@@ -503,7 +498,7 @@ telemetry it watches, in Article 48.
 
 Structural rules assert shape. Documentation rules assert honesty. There is a third thing worth failing
 a build over, and it is the one most teams leave to a dashboard: cost. MMCA.Common has a BenchmarkDotNet
-harness for its database-free hot paths, and a harness a maintainer runs by hand proves nothing about
+harness for its hot paths, and a harness a maintainer runs by hand proves nothing about
 the pull request in front of them, so the harness got a gate (ADR-060).
 
 The mechanics are ordinary. A dedicated CI job, `Performance gate (BenchmarkDotNet Short + baseline
@@ -518,8 +513,8 @@ previous run would ratchet silently, every PR only slightly worse than the last,
 
 The interesting decision is what gets an absolute number and what does not.
 
-**Allocations are gated absolutely.** Eight per-benchmark ceilings, in managed bytes per operation,
-compared strictly: measured above the ceiling is a violation. The suite runs ten benchmarks, and the
+**Allocations are gated absolutely.** Ten per-benchmark ceilings, in managed bytes per operation,
+compared strictly: measured above the ceiling is a violation. The suite runs twelve benchmarks, and the
 checker reads only the ones the baseline names, so the two JWT freshness benchmarks run without a
 ceiling.
 Bytes per operation do not depend on how busy the runner is, which is exactly why an absolute number is
@@ -573,7 +568,7 @@ Fitness functions are not free, and the scorecard does not pretend otherwise.
 - **A cost gate is only as sharp as its measurement.** The performance job runs the Short configuration
   (three warmup plus three iterations) to fit a 15-minute budget, which is plenty for a 1000x ratio floor
   and for counting bytes and useless for spotting a five-percent slowdown. Add roughly 25% headroom in
-  the ceilings, exactly one ratio floor across the ten benchmarks and two benchmarks with no ceiling at
+  the ceilings, exactly one ratio floor across the twelve benchmarks and two benchmarks with no ceiling at
 all, and the honest claim is that it
   catches collapses and new allocations, not creep. Nothing but review stops someone raising a ceiling to
   turn a red gate green.
@@ -637,7 +632,12 @@ something.*
 
 *Tags: Software Architecture, .NET, C Sharp, Testing, Clean Architecture*
 
-*Notes: 2026-12-11 pass against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`), run wf_8bed0277-173; every
+*Notes: 2026-12-24: bases and methods 87 / 218 to 90 / 226 (`MMCA.Common/FACTS.md:98`); 11250 floor basis dated
+(`MMCA.Common/.github/workflows/ci.yml:178`); residency claims (`MMCA.ADC/.github/workflows/deploy.yml:1922`,
+`MMCA.ADC/Tests/Architecture/MMCA.ADC.Architecture.Tests/Governance/DataResidencyTests.cs:17`, Store's :16);
+ADC operational alerts eighteen to nineteen (`MMCA.ADC/infra/main.bicep:705`, ten looped, plus nine resources at
+:828-1299); ten ceilings (`MMCA.Common/Tests/Performance/perf-baseline.json:4-13`) over twelve benchmarks, one of
+them a save on in-memory SQLite (`CommandPipelineBenchmarks.cs:95,99`). Prior entry: 2026-12-11 pass against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`), run wf_8bed0277-173; every
 anchor in this entry was re-read at the line given and supersedes the older entries below wherever they disagree.
 Counts: 218 test methods across 87 abstract `*TestsBase` classes (`FACTS.md:98`), Common's own build executes 1020
 (`:101`); `MMCA.Common.Testing.Architecture` still package 25 (`:47`) of 30 (`:20`). CPM analyzer pins:

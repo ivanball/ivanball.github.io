@@ -57,15 +57,15 @@ still resolves the policy through an extension point instead of freezing all of 
 
 MMCA.Common ships a single `SecurityHeadersMiddleware`
 (`MMCA.Common.Aspire/Security/SecurityHeaders.cs`) in the `MMCA.Common.Aspire.Security` layer, registered
-with `AddCommonSecurityHeaders(configuration?, configure?)` (`SecurityHeaders.cs`) and mounted early with
-`UseCommonSecurityHeaders()` (`SecurityHeaders.cs`). Every response gets the same hardened set, and the
+with `AddCommonSecurityHeaders(configuration?, configure?)` and mounted early with
+`UseCommonSecurityHeaders()`. Every response gets the same hardened set, and the
 CSP is resolved through an extension point rather than baked in as a constant.
 
-The static part is the easy part. `InvokeAsync` (`SecurityHeaders.cs`) stamps
+The static part is the easy part. `InvokeAsync` stamps
 `X-Content-Type-Options: nosniff`, `X-Frame-Options` (default `DENY`), `Referrer-Policy`
 (default `strict-origin-when-cross-origin`), `Permissions-Policy` (default
 `geolocation=(), microphone=(), camera=(), payment=()`), and HSTS (`max-age=31536000;
-includeSubDomains`). Every value lives on `SecurityHeadersSettings` (`SecurityHeaders.cs`) with those
+includeSubDomains`). Every value lives on `SecurityHeadersSettings` with those
 hardened defaults, overridable via the `"SecurityHeaders"` configuration section or the `configure`
 delegate. HSTS is emitted only when `EnableHsts` is set and the environment is not Development: the middleware
 computes `_enableHsts = options.Value.EnableHsts && !environment.IsDevelopment()` once in its constructor, so localhost never gets pinned to HTTPS for a year.
@@ -78,13 +78,12 @@ is skipped): the property carries
 `ValidateDataAnnotations().ValidateOnStart()`, so a malformed prefix fails the boot once instead
 of every request. On a hit the response answers `Referrer-Policy: no-referrer` instead of the site-wide value and carries `Cache-Control: no-store, no-cache, must-revalidate, max-age=0` (the constant
 `CredentialCacheControl`) with `Pragma: no-cache`, written by `ApplyCredentialCacheHeaders`. The middleware applies that pair as soon as the path matches and applies it again in a
-`Response.OnStarting` callback (callback), because the Razor Components endpoint writes
+`Response.OnStarting` callback, because the Razor Components endpoint writes
 its own weaker `Cache-Control` while it renders and the callback is what settles the value last. A reset token
 or an OAuth authorization code sitting in the URL therefore never travels onward in a `Referer` header, and the
-rendered page never lingers in a browser or proxy cache (ADR-023:153-164, :281-292).
+rendered page never lingers in a browser or proxy cache (ADR-023).
 
-The interesting part is the CSP. Instead of stamping a string, the middleware asks an `ICspPolicyProvider`
-(`SecurityHeaders.cs`) for a `CspPolicy(string Value, bool Enforce)`. When `Enforce` is true it
+The interesting part is the CSP. Instead of stamping a string, the middleware asks an `ICspPolicyProvider` for a `CspPolicy(string Value, bool Enforce)`. When `Enforce` is true it
 writes `Content-Security-Policy`; when false it writes `Content-Security-Policy-Report-Only`; a `null` return emits no CSP at all. The enforce-versus-report split is what lets a
 host trial a tightened policy against real traffic and collect violations before anything blocks.
 
@@ -92,12 +91,12 @@ One substitution sits between the provider and the header write. A resolved poli
 `{nonce}` (`NoncePlaceholder`) gets a fresh 128-bit value per request (`NonceByteCount = 16`),
 stashed raw in `HttpContext.Items` under `CspNonce.ItemKey` before the rest of the pipeline runs, and
 spliced into the header as `'nonce-<value>'`. A page reads it back with
-`CspNonce.Get(HttpContext)` (`Get`) and stamps it onto its own script and style tags,
-which is the supported route off `'unsafe-inline'` (documented on the setting; ADR-023:62-64). A
+`CspNonce.Get(HttpContext)` and stamps it onto its own script and style tags,
+which is the supported route off `'unsafe-inline'` (documented on the setting; ADR-023). A
 policy without the token generates nothing and stores nothing.
 
 ```csharp
-// SecurityHeadersMiddleware.InvokeAsync, condensed from SecurityHeaders.cs:185-244
+// SecurityHeadersMiddleware.InvokeAsync, condensed from SecurityHeaders.cs
 var headers = context.Response.Headers;
 headers.XContentTypeOptions = "nosniff";
 headers.XFrameOptions = _settings.FrameOptions;                      // "DENY"
@@ -143,7 +142,7 @@ if (csp is not null)
 return _next(context);
 ```
 
-The default provider is `StaticCspPolicyProvider` (`SecurityHeaders.cs`), registered with
+The default provider is `StaticCspPolicyProvider`, registered with
 `TryAddSingleton` so a host can override it. It computes its policy once in the constructor and returns the cached value for every request. The baseline itself lives on
 `SecurityHeadersSettings.ContentSecurityPolicy`: `default-src 'self'; script-src 'self'
 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self';
@@ -152,7 +151,7 @@ are wrong: the XML doc on the setting calls it a complete hardened baseline that
 `style-src` at exactly the strength Blazor (`'wasm-unsafe-eval'`) and MudBlazor (`'unsafe-inline'` styles)
 require. An HTML host that never registers its own provider gets a functional policy instead of
 one silently missing both directives, and the JSON, WebSocket, and static-page responses an API or gateway
-serves are unaffected either way (ADR-023:65-72).
+serves are unaffected either way (ADR-023).
 
 ## The Blazor policy, built at runtime
 
@@ -169,62 +168,60 @@ registers `AddSingleton<ICspPolicyProvider, BlazorCspPolicyProvider>`. Only the 
 single-service resolve returns the last registration, a plain `AddSingleton` provider registered afterwards
 still wins. Calling `AddCommonBlazorCsp()` before `AddCommonSecurityHeaders(...)` is the documented
 convention (`SecurityHeaders.cs` and the interface summary, `DependencyInjection.cs`;
-ADR-023:120-131), and the composed call fixes that order for every head that uses it, but the order is not
+ADR-023), and the composed call fixes that order for every head that uses it, but the order is not
 the thing that makes the Blazor provider win.
 
-The provider builds the full policy once, at construction (`BlazorCspPolicyProvider.cs`), and returns
+The provider builds the full policy once, at construction, and returns
 the cached result for every request. `BuildPolicy` assembles what a Blazor + MudBlazor
 page actually needs: `default-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'` (the WASM runtime),
 `style-src 'self' 'unsafe-inline'` (MudBlazor), `img-src 'self' data: https:` (profile pictures and CDN
 images are low XSS-risk, so images stay open while the directives that matter for exfiltration stay locked), `font-src 'self'`, plus `base-uri`, `form-action`, and `frame-ancestors 'none'`. The list carries
 no `object-src`, so objects fall back to `default-src 'self'` rather than the static baseline's explicit
-`object-src 'none'` (ADR-023:212-216): on that one directive the Blazor policy is looser than the default it
+`object-src 'none'` (ADR-023): on that one directive the Blazor policy is looser than the default it
 replaces.
 
 One directive in that list is opt-in. `BuildFrameSrc` emits `frame-src 'self' <origins>` only when
-`BlazorCspSettings.FrameSources` lists at least one origin, canonicalized and de-duplicated before the splice
-(joined and spliced into the policy); with the default empty list it returns
-`null`, there is no `frame-src` at all, and frames fall back to `default-src 'self'` (class doc). Entries are validated at boot rather than trusted, so a wildcard or a stray semicolon fails startup
-with a message naming it instead of landing verbatim in a security response header (ADR-023:224-236). ADC's
+`BlazorCspSettings.FrameSources` lists at least one origin, canonicalized and de-duplicated before the splice; with the default empty list it returns
+`null`, there is no `frame-src` at all, and frames fall back to `default-src 'self'`. Entries are validated at boot rather than trusted, so a wildcard or a stray semicolon fails startup
+with a message naming it instead of landing verbatim in a security response header (ADR-023). ADC's
 Blazor host configures it for the embedded Google Maps venue maps on its public event page
-(`MMCA.ADC.UI.Web/appsettings.json`, comment). `frame-ancestors 'none'` is never relaxed by
+(`MMCA.ADC.UI.Web/appsettings.json`). `frame-ancestors 'none'` is never relaxed by
 that path.
 
 The hard directive is `connect-src`, because it is per-deployment. `BuildCsp` reads the API origin
 from `ApiSettings` (`WasmApiEndpoint ?? ApiEndpoint`), and if the shared
-`ApiEndpointUrl.TryParseAbsoluteHttp` test accepts it as an absolute http(s) URL (`:55`;
-`MMCA.Common.UI.Web/Security/ApiEndpointUrl.cs`) it pins `connect-src` to `'self'` plus that origin and
+`ApiEndpointUrl.TryParseAbsoluteHttp` test accepts it as an absolute http(s) URL (`MMCA.Common.UI.Web/Security/ApiEndpointUrl.cs`) it pins `connect-src` to `'self'` plus that origin and
 its WebSocket form (`wss://...` for an https API, `ws://...` otherwise, for the SignalR notification hub), enforced. Development
 loosens two directives, not one: `connect-src` gains `http://localhost:*` and `ws://localhost:*`,
 and `script-src` gains `'unsafe-inline'`, because Visual Studio's Browser Link and Hot Reload inject
 an inline bootstrap script as well as opening a WebSocket on a port that changes every run. Only
 the first of those is localhost-scoped, and neither reaches a non-Development host, because the flag is
-`IWebHostEnvironment.IsDevelopment()` read once at construction (`:41`; ADR-023:217-223).
+`IWebHostEnvironment.IsDevelopment()` read once at construction (ADR-023).
 
 The detail worth stealing is the failure path. If the origin cannot be parsed, or on Linux parses as a
-`file://` URI instead of http(s) (`ApiEndpointUrl.cs`), the provider does not guess and it does not stop
+`file://` URI instead of http(s), the provider does not guess and it does not stop
 enforcing. It narrows `connect-src` to `'self'`, the strictest value it can be sure of, leaves the rest of the
-policy exactly as it was, and returns it with `Enforce: true` (`BlazorCspPolicyProvider.cs`). The policy
+policy exactly as it was, and returns it with `Enforce: true`. The policy
 fails closed. The composed host catches the grossest form of the mistake before the provider ever runs:
 `AddMmcaBlazorWebHost` refuses to boot when `Api:ApiEndpoint` is blank or is neither an absolute http(s) URL
-nor an Aspire service-discovery name (`BlazorWebHostExtensions.cs`). What reaches the fail-closed
+nor an Aspire service-discovery name. What reaches the fail-closed
 path is the misconfiguration that check cannot see: a `WasmApiEndpoint` that is not absolute http(s), or no
 `WasmApiEndpoint` over a service-discovery `ApiEndpoint` such as `https+http://gateway`, whose compound scheme
-the http(s) test rejects (`ApiEndpointUrl.cs`). That deployment still serves its pages, and every API
+the http(s) test rejects. That deployment still serves its pages, and every API
 call and SignalR hub connection the browser makes to the gateway directly is blocked loudly in the browser
 console, because the alternative is a permissive Report-Only header that protects nothing and that nobody
-notices (`BlazorCspPolicyProvider.cs`; ADR-023:108-111). A security response header that
+notices (`BlazorCspPolicyProvider.cs`; ADR-023). A security response header that
 quietly stops being enforced is the worse failure mode.
 
 Both apps also run the same-origin API proxy (ADR-131), and neither has to ask for it: `AddMmcaBlazorWebHost`
-registers it with `AddCommonSameOriginApiProxy` (`BlazorWebHostExtensions.cs`) and
+registers it with `AddCommonSameOriginApiProxy` and
 `UseMmcaBlazorWebPipeline` maps it with `MapCommonSameOriginApiProxy`, with no switch between them.
 With it, `/client-config` adds `sameOriginApiEndpoint`, which switches the WebAssembly client's API client
 and notification hub to the proxy on the UI host's own origin
 (`MMCA.Common.UI.Web/SameOriginProxy/SameOriginApiProxyServiceExtensions.cs`, served whenever the
 proxy is registered, `MMCA.Common.UI.Web/ClientConfig/ClientConfigEndpointExtensions.cs`), so the
 browser's API and hub traffic is same-origin and admitted by the `'self'` entry that leads every
-`connect-src` the provider builds (`BlazorCspPolicyProvider.cs`). The provider does not read the
+`connect-src` the provider builds. The provider does not read the
 proxy settings: it pins the configured gateway origin either way. In a proxied host the
 fail-closed narrowing therefore leaves the proxied API and hub calls working, because `'self'` still covers
 them.
@@ -256,33 +253,30 @@ This is not a library that exists and waits to be used. Store and ADC each wire 
 edges. The Gateway hosts call `AddCommonSecurityHeaders(builder.Configuration)` and `UseCommonSecurityHeaders()`
 with the strict static baseline, exactly right for a YARP proxy: ADC's Gateway serves JSON, the SignalR hub's
 WebSockets, and three anonymous static pages, the privacy policy, the terms of use, and the account-deletion
-page its Google Play listing requires (`Program.cs`, static files, `/privacy`, `/terms`, `/delete-account`), and Store's serves only JSON and forwarded responses, with no static-file
-or privacy page by design (`Program.cs`).
+page its Google Play listing requires (`/privacy`, `/terms` and `/delete-account`), and Store's
+serves only JSON and forwarded responses, with no static-file or privacy page by design (each gateway's
+`Program.cs`).
 
 The Blazor UI hosts wire none of it by hand. Each `Program.cs` makes two framework calls,
-`AddMmcaBlazorWebHost` (ADC UI `Program.cs`; Store UI `Program.cs`) and `UseMmcaBlazorWebPipeline`
-(ADC UI `:120` on the net11.0 line and `:122` on the net10.0 line; Store UI), and the composed host
-does the rest: `AddCommonBlazorCsp()`, then the same plain `AddCommonSecurityHeaders(configuration)` with no
+`AddMmcaBlazorWebHost` and `UseMmcaBlazorWebPipeline`, and the composed host does the rest: `AddCommonBlazorCsp()`, then the same plain `AddCommonSecurityHeaders(configuration)` with no
 configure delegate (`MMCA.Common.UI.Web/Hosting/BlazorWebHostExtensions.cs`), and
 `UseCommonSecurityHeaders()` directly after the forwarded headers, ahead of the rest of the pipeline. Each UI origin emits its own HSTS on purpose, because an HSTS pin is per-origin and the
-Gateway's header says nothing about the sibling hostname a user actually types (ADC UI `Program.cs`):
+Gateway's header says nothing about the sibling hostname a user actually types:
 `EnableHsts` defaults to true (`SecurityHeaders.cs`) and neither UI host's `appsettings` sets a
-`SecurityHeaders` section. The built-in `app.UseHsts()` is not part of the composed pipeline
-(`BlazorWebHostExtensions.cs`), since it would run later and overwrite the shared one-year value with
-its own weaker default (ADC UI `Program.cs`).
+`SecurityHeaders` section. The built-in `app.UseHsts()` is not part of the composed pipeline, since it would run later and overwrite the shared one-year value with
+its own weaker default.
 
 One more line in each UI host keeps every response to exactly one policy. The interactive server render mode
 adds its own `frame-ancestors 'self'` Content-Security-Policy header to component responses by default; both
 hosts set `ContentSecurityFrameAncestorsPolicy = null`, so the provider's policy, which already sends
-`frame-ancestors 'none'`, is the only CSP that ships (ADC UI `Program.cs`; Store UI
-`Program.cs`).
+`frame-ancestors 'none'`, is the only CSP that ships.
 
 The cross-origin posture at that same edge is a separate decision with its own record: two policies, an
 allow-listed one for service hosts and a deliberately broader one for gateways (ADR-082,
 `Website/docs-src/adr/082-two-tier-cors-posture.md`), which names ADR-023 as its edge sibling.
 The middleware carries a unit test, `SecurityHeadersMiddlewareTests` in `MMCA.Common.Aspire.Tests`, and all
 four edges carry their own `SecurityHeadersTests`: each app's Gateway, and each app's UI host, where a
-Production-pinned host factory is what lets the test see the per-origin HSTS described above (ADR-023:178-195).
+Production-pinned host factory is what lets the test see the per-origin HSTS described above (ADR-023).
 
 ## Trade-offs, honestly
 
@@ -290,11 +284,10 @@ Production-pinned host factory is what lets the test see the per-origin HSTS des
   that carries `style-src 'unsafe-inline'` (`SecurityHeaders.cs`), so inline styles are not blocked out
   of the box, and an API or gateway host that serves no HTML inherits a script and style allowance it does not
   need. Tightening past that is an explicit act: configure the `"SecurityHeaders"` section, register your own
-  provider, or move to the `{nonce}` placeholder (ADR-023:114-119).
-- **Registration order matters only for `TryAdd`.** The static default uses `TryAddSingleton`
-  (`SecurityHeaders.cs`) and `AddCommonBlazorCsp` uses plain `AddSingleton` (`DependencyInjection.cs`),
+  provider, or move to the `{nonce}` placeholder (ADR-023).
+- **Registration order matters only for `TryAdd`.** The static default uses `TryAddSingleton` and `AddCommonBlazorCsp` uses plain `AddSingleton` (`DependencyInjection.cs`),
   so the Blazor provider wins in either order. The trap is narrower: a custom provider added after
-  `AddCommonSecurityHeaders` with `TryAdd` silently keeps the static default (ADR-023:120-131). Both UI heads
+  `AddCommonSecurityHeaders` with `TryAdd` silently keeps the static default (ADR-023). Both UI heads
   get the documented order from the composed call (`BlazorWebHostExtensions.cs`); a host that wires
   the headers itself, such as either Gateway or a custom host, keeps it by hand.
 - **Failing closed moves the pain onto a running app.** A Blazor host whose browser-facing API endpoint
@@ -302,15 +295,14 @@ Production-pinned host factory is what lets the test see the per-origin HSTS des
   `connect-src 'self'` blocks every cross-origin API call and SignalR connection a client makes to the gateway
   directly (`BlazorCspPolicyProvider.cs`). That loud signal is the point, and the cost is that the
   configuration mistake lands on the users of that deployment rather than in a passive report
-  (ADR-023:144-148).
+  (ADR-023).
 - **One shared Blazor provider constrains divergence.** `BlazorCspPolicyProvider` lives once in
   `MMCA.Common.UI.Web` over the shared `ApiSettings`, so a host that needs genuinely different CSP logic
   cannot tweak an app-local copy. It has to supply its own `ICspPolicyProvider` instead, and on the composed
   host that means a plain `AddSingleton` after `AddMmcaBlazorWebHost` returns: the composed call runs
-  `AddCommonBlazorCsp`'s own plain `AddSingleton` (`BlazorWebHostExtensions.cs`,
-  `DependencyInjection.cs`), so a provider registered earlier, for example in the `AfterServiceDefaults`
-  callback (`BlazorWebHostExtensions.cs`), is not the last registration and loses to the Blazor one
-  (ADR-023:132-143).
+  `AddCommonBlazorCsp`'s own plain `AddSingleton`, so a provider registered earlier, for example in the `AfterServiceDefaults`
+  callback, is not the last registration and loses to the Blazor one
+  (ADR-023).
 
 None of these argue against centralizing the headers. They argue for keeping the extension point visible and
 for treating the CSP as the one header you test in every host that renders HTML.
@@ -360,7 +352,8 @@ pattern, or `dotnet add package MMCA.Common.Aspire` and try the middleware.*
 
 *Tags: .NET, C Sharp, Blazor, Web Security, Content Security Policy*
 
-*Notes: verified type/behavior names with path:line (re-verified 2026-12-11 against MMCA.Common v1.344.0; the `SecurityHeaders.cs`, `BlazorCspPolicyProvider.cs`, `ApiEndpointUrl.cs`, Gateway and ADR-082 anchors below were confirmed unchanged by the 2026-12-11 audit, run wf_8bed0277-173):*
+*Notes: 2026-12-24: line numbers, ADR line ranges and repeated citations removed from the body; no factual change. `SecurityHeadersMiddleware.InvokeAsync` re-read at `MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:185-244`.
+verified type/behavior names with path:line (re-verified 2026-12-11 against MMCA.Common v1.344.0; the `SecurityHeaders.cs`, `BlazorCspPolicyProvider.cs`, `ApiEndpointUrl.cs`, Gateway and ADR-082 anchors below were confirmed unchanged by the 2026-12-11 audit, run wf_8bed0277-173):*
 - *`SecurityHeadersMiddleware` (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Security/SecurityHeaders.cs:147`); `InvokeAsync` (`:185`, spanning `:185-244`): `X-Content-Type-Options: nosniff` (`:190`), `X-Frame-Options` (`:191`), `Referrer-Policy` ternary on `IsCredentialPath` (`:192-194`), `Permissions-Policy` (`:195`), credential-path branch (`:197-212`) calling `ApplyCredentialCacheHeaders` (`:199`, defined `:246-250`, constant `CredentialCacheControl` at `:156`) and re-applying it in a `Response.OnStarting` callback (`:205-211`), HSTS (`:214-217`), CSP null guard (`:219-220`), `{nonce}` substitution (`:226-231`), `ContentSecurityPolicy` (`:235`) or `ContentSecurityPolicyReportOnly` (`:239`); `_enableHsts` in ctor (`:175`); `IsCredentialPath` (`:179-182`); `NoncePlaceholder` (`:150`), `NonceByteCount = 16` (`:153`). `CspNonce` (`:124-139`, `ItemKey` `:127`, `Get` `:134`). `SecurityHeadersSettings` (`:19`), `EnableHsts = true` (`:34`), baseline `:67-69` (doc `:53-66`). `CspPolicy` (`:78`), `ICspPolicyProvider` (`:86`, register-first summary `:83-84`), `StaticCspPolicyProvider` (`:93`). `AddCommonSecurityHeaders` (`:268`, register-first doc `:265-266`, `ValidateOnStart` `:277`), `TryAddSingleton<ICspPolicyProvider, StaticCspPolicyProvider>` (`:288`), `UseCommonSecurityHeaders` (`:296`). Every line listed was re-confirmed this run by a single Grep of the file; the lines not in that Grep (`:22`, `:47-48`, `:51`, `:64-65`, `:97-106`, `:276`, `:299`) are carried from the prior pass, consistent with every grepped anchor sitting where it was.*
 - *`BlazorCspPolicyProvider` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/BlazorCspPolicyProvider.cs`, read in full this run): class `:28`, class doc fail-closed `:16-20`, frame-src fallback `:21-23`, frame-ancestors never relaxed `:23-24`; ctor `:33-42` (`IsDevelopment()` `:41`); cached `GetPolicy` `:45`; `BuildCsp` `:49`, `WasmApiEndpoint ?? ApiEndpoint` `:51`, `ApiEndpointUrl.TryParseAbsoluteHttp` test `:55`, fail-closed rationale `:57-58` and return `connect-src 'self'` with `Enforce: true` `:59`; origin `:63`, ws scheme `:64`, `connect-src 'self' {origin} {ws}://{authority}` `:65`; Browser Link/Hot Reload comment `:67-70`, Development localhost block `:71-74` (append `:73`); enforced return `:76`; `BuildFrameSrc` `:82-94` (empty-list `null` `:84-87`, `Select(ToOrigin).Distinct` `:89-91`, join `:93`); img-src rationale `:96-99`; `BuildPolicy` `:100-110` (`script-src` with Development `'unsafe-inline'` `:102`, `font-src 'self'` `:105`, `connect-src` `:106`, optional `frame-src` `:107`, `base-uri`/`form-action`/`frame-ancestors 'none'` `:108-110`).*
 - *`ApiEndpointUrl` (`MMCA.Common/Source/Presentation/MMCA.Common.UI.Web/Security/ApiEndpointUrl.cs`, Grep this run): `file://` remark `:17`, `TryParseAbsoluteHttp` `:22-26` (absolute URI and http(s) scheme), `IsAbsoluteHttpOrServiceDiscovery` `:50` (compound `+` scheme `:58-60`), `IsHttpScheme` `:63-65`, so a `https+http://gateway` value passes the boot check but not the CSP's http(s) test.*

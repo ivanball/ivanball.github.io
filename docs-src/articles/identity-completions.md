@@ -62,7 +62,7 @@ confirmation, permission grants an operator can change without a deploy, a user 
 administration API, and a record of which version of the Terms of Service each user accepted. Each
 of them is easy to write and dangerous to insert. **ADR-116** is the record of inserting them anyway,
 without changing the behavior of anything already deployed. The same ADR records a sixth completion
-of the same shape, emailed sign-in links (item 14, `ADR-116`), which this article leaves to the
+of the same shape, emailed sign-in links (item 14), which this article leaves to the
 ADR; passkeys (**ADR-139**) are a further opt-in of the shape and get their own section below.
 
 The series has already covered the pieces these plug into: Article 16 for cross-service token
@@ -102,7 +102,7 @@ passes fewer arguments. A host that adopts two-factor does not have to pass the 
 constructor taking an `ITwoFactorAuthenticator`, which the container picks only when one is
 registered (`AuthenticationValidators.cs`), and exposes it as `TwoFactor`, null otherwise. The documentation on the base parameter says what that leaves: "While it is null the
 challenge comes from `AuthenticationValidators.TwoFactor` ... with neither, the sign-in flow has no
-second-factor step at all. An explicit argument wins" (`AuthenticationServiceBase.cs`).
+second-factor step at all. An explicit argument wins".
 
 That is not the same as a configuration flag, and the difference is the whole point.
 `ChallengeSecondFactorAsync` is a single expression: it takes the constructor argument, else the
@@ -115,33 +115,32 @@ system you cannot test.
 
 The email gate is built the same way. `CheckEmailConfirmed` returns success immediately unless the
 host supplied settings with `RequireConfirmedEmail` set, and even then refuses only a user whose type
-implements `IEmailConfirmableUser` and reports `IsEmailConfirmed: false`
-(`AuthenticationServiceBase.SignInGates.cs`). Two independent conditions, both off by default,
+implements `IEmailConfirmableUser` and reports `IsEmailConfirmed: false`. Two independent conditions, both off by default,
 one of them a type test the app controls. The same virtual gate decides registration: when it would
 refuse the new account, `RegisterAsync` answers `RegistrationOutcome.ConfirmationPending` and opens no
 session (`AuthenticationServiceBase.Registration.cs`), so an override moves both together.
 
 **Where the two gates sit in the login sequence is a decision, not an accident.** Both run after the
-password has been proved: `CheckEmailConfirmed` at `AuthenticationServiceBase.Login.cs`, the
-second-factor challenge, under a comment that gives the reason. They return
+password has been proved: `CheckEmailConfirmed` first, then the second-factor challenge, under a
+comment that gives the reason (`AuthenticationServiceBase.Login.cs`). They return
 distinct, actionable errors ("confirm your address", "send a code"), and an actionable error is an
 information leak if an anonymous caller can trigger it. Reaching either gate proves the caller owns
 the account, so neither is readable by somebody sweeping addresses.
 
-Login reaches the challenge through a private wrapper, `ChallengeSecondFactorCountingFailuresAsync`
-(`AuthenticationServiceBase.SignInGates.cs`), which counts a wrong code exactly like a wrong
-password, so the same lockout that throttles password guessing throttles code guessing. The wrapper
+Login reaches the challenge through a private wrapper, `ChallengeSecondFactorCountingFailuresAsync`,
+which counts a wrong code exactly like a wrong password, so the same lockout that throttles password guessing throttles code guessing. The wrapper
 passes the client's address along with the account, and the counter it feeds is scoped
 to the account on that network, with a per-account ceiling behind it: whichever reaches its limit
 locks (`ILoginProtectionService.cs`). A missing code is the ordinary first leg of the challenge
-and is not counted (`AuthenticationServiceBase.SignInGates.cs`). For an app with no
+and is not counted. For an app with no
 authenticator the wrapper costs nothing either: the inner call answers `NotEnrolled`, which is not a
 failure, and no counter is touched.
 
-The sign-ins that prove no factor of their own honor an enrolled one. A sign-in link and an app's
-external login both run the same challenge with no code, and an account with a factor enrolled is
-refused rather than let through (`AuthenticationServiceBase.AlternateSignIn.cs`,
-`AuthenticationServiceBase.Sessions.cs`).
+The sign-ins that prove no factor of their own honor an enrolled one. A sign-in link runs the same
+challenge with no code, so an account with a factor enrolled is refused rather than let through
+(`AuthenticationServiceBase.AlternateSignIn.cs`). An external login asks for the code: `IssueTokensAsync`
+refuses the enrolled account until one is presented, then checks it under the same lockout and failure
+count as a password sign-in (`AuthenticationServiceBase.Sessions.cs`).
 
 ## The step-up assertion is a claim, and presence is the whole test
 
@@ -160,26 +159,25 @@ the session id and the sign-in instant and hands that to the app's `CreateAccess
 which appends `mfa` (and `auth_time`) to whatever claims the app adds (`AccessTokenContext.cs`). No app code mentions `mfa` in order to emit it.
 
 **A rotation does not silently drop it.** `RefreshTokenAsync` reads the method back off the presented
-token (`AuthenticationServiceBase.Sessions.cs`) and carries it into the new one through the same
-context. Without that, a step-up would quietly expire at the next refresh, a user who did
+token and carries it into the new one through the same context. Without that, a step-up would quietly expire at the next refresh, a user who did
 present a second factor would look like one who never had, and every role that requires a second
 factor would become unreachable without a fresh sign-in.
 
 **Presence is the assertion, and absence denies.** A token for an account with no second factor
 carries no `mfa` claim at all, so a role that requires a second factor denies that caller rather than
-degrading to a plain role check (`AuthClaimTypes.cs`). The requirement is enforced where the
+degrading to a plain role check. The requirement is enforced where the
 request enters: the API's multi-factor role handler and its role withholding
 (`MultiFactorRoleAuthorizationHandler.cs`, `MultiFactorRoleWithholding.cs`) act on the roles
 listed under `Authorization:MultiFactor:RequiredForRoles`, and each role withheld from a session with
 no `mfa` claim is recorded on the principal, so a reader can tell "role withheld until a second
-factor" apart from "no such role" (`AuthClaimTypes.cs`). There is no "this account has no second
+factor" apart from "no such role". There is no "this account has no second
 factor, so let it through" branch anywhere, which is the branch that turns a step-up requirement into
 a suggestion.
 
 One more small thing worth stealing. The map from outcome to claim value has a default case that
 returns null with a comment explaining it: an outcome the map has not been taught about means the
 enum grew and this method did not, and it must not silently mint an `mfa` claim
-(`AuthenticationServiceBase.SignInGates.cs`, the unknown arm). A switch over an enum whose
+(`AuthenticationServiceBase.SignInGates.cs`). A switch over an enum whose
 unknown arm asserts an identity fact is a vulnerability waiting for its next contributor.
 
 ```csharp
@@ -200,7 +198,7 @@ public abstract partial class AuthenticationServiceBase<TUser>(
             Result.Failure<AuthenticationResponse>(confirmationResult.Errors));
 
     var secondFactor = await ChallengeSecondFactorCountingFailuresAsync(
-        untracked.Id, request, ipAddress, cancellationToken);
+        untracked.Id, request.Email, request.TwoFactorCode, ipAddress, cancellationToken);
     if (secondFactor.IsFailure)
         return SignInFailed(
             AuthSignInMetrics.ForSecondFactorFailure(secondFactor.Errors),
@@ -218,11 +216,11 @@ public abstract partial class AuthenticationServiceBase<TUser>(
     // A wrong code counts toward lockout like a wrong password, on the client's network and
     // against the account's ceiling; a missing code does not.
     private async Task<Result<TwoFactorOutcome>> ChallengeSecondFactorCountingFailuresAsync(
-        UserIdentifierType userId, LoginRequest request, string? ipAddress, CancellationToken cancellationToken)
+        UserIdentifierType userId, string email, string? code, string? ipAddress, CancellationToken cancellationToken)
     {
-        var secondFactor = await ChallengeSecondFactorAsync(userId, request.TwoFactorCode, cancellationToken);
+        var secondFactor = await ChallengeSecondFactorAsync(userId, code, cancellationToken);
         if (secondFactor.IsFailure && secondFactor.Errors.Any(e => e.Code == TwoFactorErrors.TwoFactorInvalidCode))
-            await loginProtection.IncrementFailedAttemptsAsync(request.Email, ipAddress, cancellationToken);
+            await loginProtection.IncrementFailedAttemptsAsync(email, ipAddress, cancellationToken);
 
         return secondFactor;
     }
@@ -296,22 +294,22 @@ Two more decisions hold this up.
 
 **The opt-in is a registration, and it is what maps the table.** `AddStoredPermissionGrants`
 registers an internal `PermissionGrantModelContributor` as an `IModelContributor`
-(`DependencyInjection.Auth.cs`, **ADR-148**), and that registration is the whole opt-in: there
+(**ADR-148**), and that registration is the whole opt-in: there
 is no second configuration flag saying the same thing (`PermissionGrantModelBuilderExtensions.cs`).
 Each relational context collects the contributors that apply to its own physical source
 (`ApplicationDbContext.Model.cs`). This one applies only where the source's name matches the
-configured `DataSourceName` (`PermissionGrantModelBuilderExtensions.cs`, default `"Default"` at
-`PermissionGrantSettings.cs`), and there it applies `ApplyPermissionGrantConfiguration` (run from `ApplicationDbContext.Model.cs`). A host that never calls `AddStoredPermissionGrants`
+configured `DataSourceName` (default `"Default"`, `PermissionGrantSettings.cs`), and there it applies
+`ApplyPermissionGrantConfiguration`. A host that never calls `AddStoredPermissionGrants`
 registers no contributor and keeps a byte-identical model, and an opted-in host gets the table in
-exactly one of its databases (`DependencyInjection.Auth.cs`).
+exactly one of its databases.
 
 **The authorization read stays synchronous, so the cache is part of the contract.**
 `IPermissionRegistry.HasPermission` sits on the hot path of every gated request. Loading grants per
 role on demand inside it means blocking I/O on every such request, so the grants are held as a
 per-role in-memory snapshot, rebuilt on a timer and immediately after an edit by an invalidator that
 is the same instance as the cache, "so an edit and the reads that follow it cannot end up looking at
-two different snapshots" (`Infrastructure/DependencyInjection.Auth.cs`). `CacheSeconds`
-defaults to 30 (`PermissionGrantSettings.cs`, bounded 5 to 3600), documented as exactly
+two different snapshots". `CacheSeconds`
+defaults to 30 (bounded 5 to 3600), documented as exactly
 what it is: the bound on how stale another replica may be after an edit, because invalidation is per
 process. The default is short because the token-minting service reads these grants, and
 the permission claims it mints are trusted for the token's whole lifetime, so any lag here is added
@@ -354,7 +352,7 @@ question the same way (`ADR-116`).
 
 Everything else about the write is deliberately boring, which is the compliment: a set is a diff
 rather than a truncate-and-insert, so only changed permissions are written, an unchanged submission
-writes nothing, and the `GrantedAt` stamps of untouched rows survive (writes).
+writes nothing, and the `GrantedAt` stamps of untouched rows survive.
 Every read, write, lock and invalidation uses the role's one canonical spelling, so a route value cased
 differently from the stored rows cannot write a second casing beside them or take a second lock
 beside the first. Because the diff is computed from a read, a set runs through
@@ -364,8 +362,7 @@ refusal or a failure part-way through leaves no row written. A set that cannot t
 the lock within its five-second wait answers `PermissionGrant.RoleBusy`, a 409
 (`PermissionRoleEditUnit.cs`). The snapshot is invalidated once, in a `finally`
 that runs after the unit has committed or rolled back, and only when the set reached its writes: a
-refused or busy set wrote nothing and invalidates nothing
-(`StoredPermissionRoleAdministrationService.cs`).
+refused or busy set wrote nothing and invalidates nothing.
 
 ```csharp
 // Illustrative of the documented shape: one set, under the role's lock and in one transaction.
@@ -447,8 +444,8 @@ two-factor (`UserAdministration.SecondFactorNotEnrolled`). An app that implement
 interface by hand must call the rules itself.
 
 Both are gated on capabilities, never on role names:
-`[HasPermission(AdministrationPermissions.ManageRoles)]` at `RolesAdminControllerBase.cs` and
-`[HasPermission(AdministrationPermissions.ManageUsers)]` at `UsersAdminControllerBase.cs`. That
+`[HasPermission(AdministrationPermissions.ManageRoles)]` on `RolesAdminControllerBase` and
+`[HasPermission(AdministrationPermissions.ManageUsers)]` on `UsersAdminControllerBase`. That
 matters more here than anywhere else in an app: an administration surface gated on the string
 `"Admin"` is the one place where a role rename becomes a privilege escalation.
 
@@ -471,23 +468,21 @@ registers no `ILegalAcceptanceService`, because the accepted version and instant
 own `User` aggregate, and it skips `ValidateOnStart` because its one setting has no
 invalid value. Unset is the off switch: with no `CurrentTermsVersion` the registration
 flow asks for nothing, the read endpoint reports every user as current, and the accept endpoint has
-nothing to accept (`LegalAcceptanceOptions.cs`, section `"Legal"`, the setting).
+nothing to accept (`LegalAcceptanceOptions.cs`).
 
 **It reaches sign-up without an eighth constructor parameter.** The options travel through
 `AuthenticationValidators`, the registration parameter object, as an optional constructor argument
 (`AuthenticationValidators.cs`), and `AuthenticationServiceBase` reads the version from there
-(`AuthenticationServiceBase.cs`), so the app's `AuthenticationService` needs no change
-(`DependencyInjection.Auth.cs`). With a version configured, `RegisterAsync` refuses a request
+(`AuthenticationServiceBase.cs`), so the app's `AuthenticationService` needs no change. With a version configured, `RegisterAsync` refuses a request
 whose `AcceptedTerms` flag is false with `LegalAcceptanceErrors.TermsNotAccepted`
 (`AuthenticationServiceBase.Registration.cs`). The flag is all the client sends, because the
 anonymous register page cannot read the version; the app's `CreateUser` override stamps the server's
-own `CurrentTermsVersion` on a user that implements `ILegalAcceptingUser`
-(`AuthenticationServiceBase.cs`).
+own `CurrentTermsVersion` on a user that implements `ILegalAcceptingUser`.
 
 **The rules live in one static class, so a consumer cannot forget one.** `ILegalAcceptingUser`
 (`Domain/Auth/ILegalAcceptingUser.cs`) is three members: the accepted version, the instant, and `AcceptTerms`, which returns a `Result` so the aggregate keeps the last word, and which
 treats accepting the version already on record as an ordinary repeat. The rest is
-`LegalAcceptancePolicy` (`Application/Auth/Legal/LegalAcceptancePolicy.cs`, remark).
+`LegalAcceptancePolicy` (`Application/Auth/Legal/LegalAcceptancePolicy.cs`).
 `EnsureAcceptsCurrentVersion` fails when no version is configured and when the supplied version
 differs ordinally, so a client that showed stale terms cannot record consent to the new ones
 (failing with `LegalAcceptanceErrors.VersionNotCurrent`). `Normalize` rebuilds the standing
@@ -509,7 +504,7 @@ otherwise closes every open dialog on a location change. The gate reads the stan
 `OnAfterRenderAsync`, never during prerender, because the bearer token is only readable once the
 renderer is interactive.
 
-The capability shipped in MMCA.Common 1.223.0 (`MMCA.Common/CHANGELOG.md`, entry). One consumer runs it,
+The capability shipped in MMCA.Common 1.223.0 (`MMCA.Common/CHANGELOG.md`). One consumer runs it,
 covered in the trade-offs below.
 
 ## Password reset: the single-use token the confirmation copies
@@ -518,8 +513,7 @@ The email-confirmation token earlier is a copy, and **ADR-091** records the orig
 forgot-password credential is a cache record rather than a schema change: `PasswordResetTokenService`
 (`Infrastructure/Auth/PasswordResetTokenService.cs`) writes one `pwdreset:token:{email}` record
 through `ICacheService` and counts requests under one `pwdreset:req:{email}` key in an
-`ICounterStore`, both keyed by the normalized address (the count, the
-record). Expiry is the cache TTL, so there is no sweeper and no row to reap.
+`ICounterStore`, both keyed by the normalized address. Expiry is the cache TTL, so there is no sweeper and no row to reap.
 
 The token is 32 random bytes, Base64Url-encoded, and only its SHA-256 is stored, with
 the token's lifetime as the record's TTL. Issuing overwrites, so an address holds at most
@@ -538,7 +532,7 @@ That lock is the one structural difference from the confirmation token.
 `EmailConfirmationTokenService` (`EmailConfirmationTokenService.cs`) takes no lock and
 relies on the shared-store read alone; its record lives a day rather than half an hour
 (`EmailConfirmationSettings.cs`), under its own `emailconfirm:` prefix so neither link can
-invalidate the other (`EmailConfirmationTokenService.cs`).
+invalidate the other.
 
 The callers keep the contract. `ResetPasswordHandlerBase<TUser, TCommand>`
 (`Users/UseCases/ResetPassword/ResetPasswordHandlerBase.cs`) consumes the token before the save on
@@ -563,7 +557,7 @@ the ceremonies.
 
 Calling it turns nothing on. `PasskeySettings.Enabled` defaults to false (`PasskeySettings.cs`),
 and while it is false every passkey endpoint answers 404 and no context maps the `PasskeyCredentials`
-table (`PasskeysServiceCollectionExtensions.cs`); the controller base returns `NotFound()`
+table; the controller base returns `NotFound()`
 unless the registered service reports itself enabled (`PasskeysControllerBase.cs`).
 A host that never references the package carries no WebAuthn library at all.
 
@@ -579,8 +573,8 @@ other sign-in produces.
 
 **Adding or removing a way into the account needs a recent sign-in, judged by `auth_time`.** Planting
 its own passkey is the most valuable thing a stolen session could do, so both registration actions
-and passkey deletion ask `PasskeyStepUp.IsSatisfiedBy` first (`PasskeysControllerBase.cs`; `ADR-139`), and the same rule gates starting and confirming two-factor enrollment
-(`PasskeyStepUp.cs`). It admits a caller whose `auth_time` claim (`AuthClaimTypes.cs`, the
+and passkey deletion ask `PasskeyStepUp.IsSatisfiedBy` first (`ADR-139`), and the same rule gates
+starting and confirming two-factor enrollment. It admits a caller whose `auth_time` claim (the
 sign-in instant) is at most `MaxSignInAge` old, ten minutes (`PasskeyStepUp.cs`); a
 token with no `auth_time` never qualifies. The claim is the right test because a refresh carries it
 over unchanged (`AuthenticationServiceBase.Sessions.cs`): a token's age and the presence of
@@ -590,30 +584,29 @@ assertion reads as a cloned key (`ADR-139`).
 
 **It ships off in ADC production.** MMCA.ADC is the one consumer that carries the code path: its
 Identity service calls `AddPasskeys` (`MMCA.ADC/.../MMCA.ADC.Identity.Service/Program.cs`), and
-its base `appsettings.json` sets `Passkeys:Enabled` to false (`appsettings.json`). Only the
+its base `appsettings.json` sets `Passkeys:Enabled` to false. Only the
 Development settings and the AppHost turn it on, and nothing under ADC's infrastructure sets it, so
-in production every passkey route answers 404 (`ADR-139`). Turning it on waits on a decision
+in production every passkey route answers 404. Turning it on waits on a decision
 about ADC's production domain, because a passkey is bound to its relying-party id
 (`ADR-139`). MMCA.Store and MMCA.Helpdesk leave it off.
 
 ## Trade-offs, honestly
 
 - **Two-factor has one adopter, and it is opt-in per account there.** MMCA.Store's Identity service
-  calls `AddTwoFactorAuthentication` (`Store Program.cs`), its Identity module registers
-  `AuthenticationValidators` by type and its own `UserTwoFactorStore` (`DependencyInjection.cs`; the store at `UserTwoFactorStore.cs`), its `User` implements `ITwoFactorUserState`
-  (`Store User.cs`), and its web head calls `AddTwoFactorUI` (`MMCA.Store.UI.Web/Program.cs`).
-  An account that never enrolls signs in exactly as before, and no role requires the factor, because
-  `Authorization:MultiFactor:RequiredForRoles` stays empty (`Store Program.cs`). A search of
-  MMCA.ADC's `Source/` tree this run finds no `AddTwoFactorAuthentication` call and no
+  calls `AddTwoFactorAuthentication`, its Identity module registers its own `UserTwoFactorStore`,
+  its `User` implements `ITwoFactorUserState`, and its web head calls `AddTwoFactorUI`.
+  An account that never enrolls signs in exactly as before, and no role requires the factor unless a
+  deployment names one, because `Authorization:MultiFactor:RequiredForRoles` is empty by default. A
+  search of MMCA.ADC's `Source/` tree finds no `AddTwoFactorAuthentication` call and no
   `ITwoFactorStore` implementation. Email confirmation and stored grants are live in both: ADC's
-  Identity service calls `AddEmailConfirmation` (`Program.cs`) and `AddStoredPermissionGrants`, Store's calls the same two (`Program.cs`), both apps' `User` implements
-  `IEmailConfirmableUser` (`ADC User.cs`, `Store User.cs`), and both route the two controller
-  bases (`ADC AdminRolesController.cs`, `UsersAdminController.cs`;
-  `Store AdminRolesController.cs`, `AdminUsersController.cs`).
+  Identity service calls `AddEmailConfirmation` and `AddStoredPermissionGrants`, Store's calls the
+  same two, both apps' `User` implements `IEmailConfirmableUser`, and both route the two controller
+  bases (`AdminRolesController` and `UsersAdminController` in ADC, `AdminRolesController` and
+  `AdminUsersController` in Store).
 - **Terms acceptance has one adopter, and its gate fails open.** ADC's Identity service calls
-  `AddLegalAcceptance` (`Program.cs`), its `User` implements `ILegalAcceptingUser`
-  (`ADC User.cs`), it routes a `LegalAcceptanceController` (`LegalAcceptanceController.cs`), and
-  its Identity UI module contributes the gate (`IdentityUIModule.cs`); the same search finds none
+  `AddLegalAcceptance`, its `User` implements `ILegalAcceptingUser`, it routes a
+  `LegalAcceptanceController`, and its Identity UI module contributes the gate
+  (`IdentityUIModule.cs`); the same search finds none
   of the four in MMCA.Store or MMCA.Helpdesk. Every non-success outcome of the gate's read renders
   nothing, because the gate exists to ask for consent and never to take the app down with the API
   (`TermsAcceptanceGate.razor.cs`), so while the read endpoint is failing nobody is asked. A
@@ -624,9 +617,9 @@ about ADC's production domain, because a passkey is bound to its relying-party i
   moved to another (`ADR-139`). The feature is real, tested framework code, and in production
   it answers 404.
 - **Registering a service is not the same as changing behavior, and that is a documentation burden.**
-  Adopting two-factor takes the DI call and the app's `ITwoFactorStore`, and it arms the challenge
-  only if the app registers `AuthenticationValidators` by type, because the framework does not
-  register that bundle itself; the app's `AuthenticationService` constructor does not change
+  Adopting two-factor takes the DI call and the app's `ITwoFactorStore`, and that arms the challenge
+  with no further registration, because `AddApplication()` registers `AuthenticationValidators` by
+  type; the app's `AuthenticationService` constructor does not change
   (`Infrastructure/DependencyInjection.Auth.cs`). Adopting confirmation takes three: the DI
   call, `RequireConfirmedEmail`, and the `User` implementing the contract. Adopting Terms acceptance
   takes four: the DI call, a configured `Legal:CurrentTermsVersion`, the `User` contract with a
@@ -741,7 +734,14 @@ Next: Article 53, "One framework, three clouds: a cloud-neutral core with vendor
 
 *Tags: .NET, C Sharp, Authentication, Security, Software Architecture*
 
-*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`, 30 published
+*Notes: 2026-12-24: external login asks for the second factor under the password lockout
+(`AuthenticationServiceBase.Sessions.cs:187-209`, `AuthenticationServiceBase.SignInGates.cs:114-138`),
+while a sign-in link still refuses (`AuthenticationServiceBase.AlternateSignIn.cs:68-72`);
+`AddApplication()` registers `AuthenticationValidators`
+(`MMCA.Common.Application/DependencyInjection.cs:83`); the wrapper takes the address and the code
+(`AuthenticationServiceBase.SignInGates.cs:70-75`, call at `AuthenticationServiceBase.Login.cs:117`);
+Store's `RequiredForRoles` is empty by template default (`MMCA.Store/infra/main.bicep:62`).
+Re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`, 30 published
 packages at `:20`); every changed claim below re-read with path:line this run. Changes this run
 (2026-12-11, Needs-structural-change): `AuthenticationServiceBase` is a partial class across six files
 (`.cs`, `.Login.cs`, `.Registration.cs`, `.Sessions.cs`, `.SignInGates.cs`, `.AlternateSignIn.cs`), so

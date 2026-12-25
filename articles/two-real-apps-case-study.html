@@ -194,8 +194,8 @@
           <li><strong>Notification</strong> (a thin SignalR module hosting the real-time notification hub).</li>
           </ul>
           <p>It is deployed to Azure Container Apps, one container image per deployable (the four services, the
-          Gateway, and the web UI), and a merge to <code>main</code> is the deploy: ten required checks (the build and test
-          suites on both framework lines, integration, coverage, supply chain, the security scans, and the
+          Gateway, and the web UI), and a merge to <code>main</code> is the deploy: eleven required checks (the build and test
+          suites on both framework lines, integration, coverage, the coverage risk ratchet, supply chain, the security scans, and the
           cross-service broker round-trip among them) gate the pull request against the exact tree that merges, and the merge push runs the
           chromium end-to-end tier when the diff touches the UI, refuses to deploy when a scheduled tier such as
           the load run or the nightly cross-service run has no recent success, then builds the images and rolls the release out. That is a harder claim than &quot;it builds&quot;: the framework is carrying a six-image
@@ -345,7 +345,7 @@
           <p>That is not a weakness to hide; it is the reason the two apps exist. The framework supplies the base
           classes, the enforced layering, and the extraction points. The apps supply the proof that those things
           hold up against two different real domains and two different production deployments. The
-          framework&#39;s two-axis evaluation scores it at roughly 97% maturity and 85% implementation (97.3% and 85.1%
+          framework&#39;s two-axis evaluation scores it at roughly 97% maturity and 85% implementation (97.3% and 85.2%
           exactly), with implementation
           the weaker axis precisely because some of the most important &quot;does this actually model a domain well&quot;
           evidence lives downstream, in the consumers, where it should.</p>
@@ -372,6 +372,10 @@
           </ul>
           <p><em>Tags: .NET, Software Architecture, Microservices, DDD, Open Source</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="write-your-first-fitness-test.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">40 · Write your first fitness test</span></a>
           <a class="article-pager-link article-pager-link--next" href="device-capability-abstraction.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">42 · One Blazor UI, two hosts</span></a>

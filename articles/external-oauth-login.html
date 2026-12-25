@@ -251,65 +251,70 @@
           server never interprets that value. Each challenge also accepts an optional RFC 7636 <code>code_challenge</code>
           (method <code>S256</code> only), which rides the same authentication properties; when one is present, the token
           pair is later stashed under a key that only the matching <code>code_verifier</code> reproduces.
-          <code>CompleteAsync</code> authenticates the <code>ExternalLogin</code> cookie, pulls
-          <code>(provider, providerKey, email, firstName, lastName, emailVerified)</code> off the external principal (the
+          <code>CompleteAsync</code> authenticates the <code>ExternalLogin</code> cookie, reads an <code>ExternalIdentity</code>
+          <code>(Provider, ProviderKey, Email, FirstName, LastName, EmailVerified)</code> off the external principal (the
           key and email from the standard name-identifier and email claims; the name from the given-name and
           surname claims, falling back to GitHub&#39;s display-name claim, then the standard name claim, and finally
           a <code>User</code> placeholder, which a single-token name also gets; Apple&#39;s name is added from its callback form
-          when the ticket is created; <code>emailVerified</code> from the one <code>email_verified</code> claim, read fail-closed so an
+          when the ticket is created; <code>EmailVerified</code> from the one <code>email_verified</code> claim, read fail-closed so an
           absent or unparseable value counts as unverified), and calls
           <code>IAuthenticationService.ExternalLoginAsync</code>. On success it signs the external cookie straight out,
           mints a 32-byte opaque code, stashes the token pair server-side in the cache under a two-minute TTL,
           and redirects to the UI carrying that code and the client&#39;s state (the web redirect also carries the
           non-secret <code>returnUrl</code>), never a token. The UI then POSTs the code back to <code>ExchangeAsync</code> out of band
-          to collect the tokens.</p>
-          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// OAuthControllerBase.CompleteAsync (trimmed): swap the external identity for a local JWT pair,</span>
-<span class="hljs-comment">// then hand the UI only a single-use code, never the tokens.</span>
+          to collect the tokens. An account with a second factor enrolled takes the same redirect: what waits on
+          the server under the code is the external identity instead of a token pair, and the exchange asks for the
+          factor.</p>
+          <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// Condensed from OAuthControllerBase: ConfigureAwait and some guards are left out.</span>
+<span class="hljs-comment">// CompleteAsync: swap the external identity for a local JWT pair, then hand the UI only a</span>
+<span class="hljs-comment">// single-use code, never the tokens.</span>
 <span class="hljs-keyword">var</span> (returnUrl, clientState) = ReadChallengeState(authenticateResult.Properties);  <span class="hljs-comment">// stashed at challenge time</span>
 <span class="hljs-keyword">var</span> mobileReturnUrl = OAuthReturnUrls.GetAllowedMobileReturnUrl(configuration, returnUrl);  <span class="hljs-comment">// native scheme, or null for web</span>
-<span class="hljs-keyword">var</span> codeChallenge = authenticateResult.Properties?.GetString(CodeChallengeItemKey);        <span class="hljs-comment">// S256 challenge, if one was sent</span>
-<span class="hljs-keyword">if</span> (OAuthReturnUrls.ChallengeRefusal(mobileReturnUrl, codeChallenge, InvalidCodeChallengeMarker, InvalidCodeChallengeErrorCode) <span class="hljs-keyword">is</span> { } refusal)
+<span class="hljs-keyword">var</span> codeChallenge = authenticateResult.Properties?.GetString(OAuthProofKey.ChallengeItemKey);  <span class="hljs-comment">// S256 challenge, if one was sent</span>
+<span class="hljs-keyword">if</span> (OAuthReturnUrls.ChallengeRefusal(mobileReturnUrl, codeChallenge, OAuthProofKey.InvalidChallengeMarker, OAuthProofKey.InvalidChallengeErrorCode) <span class="hljs-keyword">is</span> { } refusal)
 {
     <span class="hljs-keyword">return</span> Redirect(OAuthReturnUrls.ErrorRedirectUrl(uiBaseUrl, mobileReturnUrl, refusal));  <span class="hljs-comment">// no token pair is minted</span>
 }
-<span class="hljs-keyword">var</span> (providerName, providerKey, email, firstName, lastName, emailVerified) = ExtractClaims(authenticateResult.Principal);
-<span class="hljs-keyword">var</span> result = <span class="hljs-keyword">await</span> authenticationService.ExternalLoginAsync(
-    providerName, providerKey, email, firstName, lastName, emailVerified);   <span class="hljs-comment">// by provider, guarded link, or create</span>
-<span class="hljs-keyword">if</span> (result.IsFailure)
+<span class="hljs-keyword">if</span> (ExternalIdentity.FromClaims(authenticateResult.Principal) <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> { } identity)
+{
+    <span class="hljs-keyword">return</span> Redirect(OAuthReturnUrls.ErrorRedirectUrl(uiBaseUrl, mobileReturnUrl, <span class="hljs-string">&quot;missing_claims&quot;</span>));
+}
+<span class="hljs-comment">// SignInAsync calls ExternalLoginAsync with the identity, the code, and the caller&#x27;s IP and user agent.</span>
+<span class="hljs-keyword">var</span> result = <span class="hljs-keyword">await</span> SignInAsync(identity, twoFactorCode: <span class="hljs-literal">null</span>, CancellationToken.None);   <span class="hljs-comment">// by provider, guarded link, or create</span>
+<span class="hljs-keyword">if</span> (result.IsFailure &amp;&amp; !WaitingExternalSignIns.IsCodeRequired(result.Errors))
 {
     <span class="hljs-keyword">return</span> Redirect(OAuthReturnUrls.ErrorRedirectUrl(uiBaseUrl, mobileReturnUrl, GetErrorCode(result.Errors)));
 }
-<span class="hljs-keyword">var</span> response = result.Value;
 
 <span class="hljs-keyword">await</span> HttpContext.SignOutAsync(ExternalLoginScheme);          <span class="hljs-comment">// the external principal dies with the exchange</span>
 
-<span class="hljs-comment">// Stash the minted token pair server-side under a short TTL; the redirect carries only the opaque</span>
-<span class="hljs-comment">// code plus the client&#x27;s own state, so the client can prove the code belongs to the flow it started.</span>
-<span class="hljs-keyword">var</span> exchangeCode = Convert.ToHexString(RandomNumberGenerator.GetBytes(<span class="hljs-number">32</span>));
-<span class="hljs-keyword">await</span> cacheService.SetAsync(   <span class="hljs-comment">// &quot;oauth-exchange:&quot; + code, or &quot;oauth-exchange-pkce:&quot; + challenge + &quot;:&quot; + code; 2 minutes</span>
-    ExchangeCacheKey(exchangeCode, codeChallenge), response, OAuthExchangeCodeLifetime, HttpContext.RequestAborted);
+<span class="hljs-comment">// Mints a 32-byte code and stashes the token pair under it for 2 minutes, or, when the account needs</span>
+<span class="hljs-comment">// its second factor, the identity for 5 minutes. The redirect carries only the opaque code plus the</span>
+<span class="hljs-comment">// client&#x27;s own state, so the client can prove the code belongs to the flow it started.</span>
+<span class="hljs-keyword">var</span> exchangeCode = <span class="hljs-keyword">await</span> StashUnderSingleUseCodeAsync(result, identity, codeChallenge);
 <span class="hljs-comment">// Web target normally; the allow-listed native scheme when mobileReturnUrl is non-null (ADR-043).</span>
 <span class="hljs-keyword">return</span> Redirect(BuildSuccessRedirectUrl(uiBaseUrl, mobileReturnUrl, exchangeCode, returnUrl, clientState));
 
-<span class="hljs-comment">// OAuthControllerBase.ExchangeAsync (POST, [NonIdempotent], auth-ip rate limit, out of band): burn the code on first use.</span>
+<span class="hljs-comment">// ExchangeAsync (POST, [NonIdempotent], auth-ip rate limit, out of band).</span>
 <span class="hljs-keyword">if</span> (<span class="hljs-built_in">string</span>.IsNullOrWhiteSpace(request.Code)) { <span class="hljs-keyword">return</span> InvalidCode(); }
-<span class="hljs-built_in">string</span>? codeChallenge = <span class="hljs-literal">null</span>;
-<span class="hljs-keyword">if</span> (!<span class="hljs-built_in">string</span>.IsNullOrEmpty(request.CodeVerifier))
-{
-    <span class="hljs-keyword">if</span> (!IsWellFormedCodeVerifier(request.CodeVerifier)) { <span class="hljs-keyword">return</span> InvalidCode(); }  <span class="hljs-comment">// 43 to 128 unreserved chars</span>
-    codeChallenge = ComputeCodeChallenge(request.CodeVerifier);                      <span class="hljs-comment">// base64url SHA-256, no padding</span>
-}
+<span class="hljs-comment">// No verifier: true with a null challenge. A malformed one (not 43 to 128 unreserved chars): false.</span>
+<span class="hljs-keyword">if</span> (!OAuthProofKey.TryComputeChallenge(request.CodeVerifier, <span class="hljs-keyword">out</span> <span class="hljs-keyword">var</span> codeChallenge)) { <span class="hljs-keyword">return</span> InvalidCode(); }
+<span class="hljs-comment">// &quot;oauth-exchange:&quot; + code, or &quot;oauth-exchange-pkce:&quot; + challenge + &quot;:&quot; + code</span>
 <span class="hljs-keyword">var</span> cacheKey = ExchangeCacheKey(request.Code, codeChallenge);  <span class="hljs-comment">// a missing or wrong verifier spells a different key</span>
-<span class="hljs-comment">// The read and the burn are one critical section under a distributed lock, on every host.</span>
+<span class="hljs-comment">// The read, the second-factor try and the burn are one critical section under a distributed lock.</span>
 <span class="hljs-keyword">var</span> handle = <span class="hljs-keyword">await</span> distributedLock.TryAcquireAsync(
-    <span class="hljs-string">$&quot;lock:<span class="hljs-subst">{cacheKey}</span>&quot;</span>, RedeemLockTimeToLive, RedeemLockWait, cancellationToken);  <span class="hljs-comment">// 10 s lease, 5 s wait</span>
+    <span class="hljs-string">$&quot;lock:<span class="hljs-subst">{cacheKey}</span>&quot;</span>, RedeemLockTimeToLive, RedeemLockWait, cancellationToken);  <span class="hljs-comment">// 30 s lease, 5 s wait</span>
 <span class="hljs-keyword">if</span> (handle <span class="hljs-keyword">is</span> <span class="hljs-literal">null</span>) { <span class="hljs-keyword">return</span> InvalidCode(); }                 <span class="hljs-comment">// contended redeem =&gt; 400, never a second success</span>
-<span class="hljs-keyword">await</span> <span class="hljs-keyword">using</span> (handle) { <span class="hljs-keyword">return</span> <span class="hljs-keyword">await</span> RedeemExchangeCodeAsync(cacheKey, cancellationToken); }
+<span class="hljs-keyword">await</span> <span class="hljs-keyword">using</span> (handle) { <span class="hljs-keyword">return</span> <span class="hljs-keyword">await</span> RedeemExchangeCodeAsync(cacheKey, request.TwoFactorCode, cancellationToken); }
 
-<span class="hljs-comment">// OAuthControllerBase.RedeemExchangeCodeAsync: the shared store, not a local copy, so a code</span>
-<span class="hljs-comment">// burned on another replica is a miss here.</span>
+<span class="hljs-comment">// RedeemExchangeCodeAsync: the shared store, not a local copy, so a code burned on another replica</span>
+<span class="hljs-comment">// is a miss here.</span>
 <span class="hljs-keyword">var</span> response = <span class="hljs-keyword">await</span> cacheService.GetFromSharedStoreAsync&lt;AuthenticationResponse&gt;(cacheKey, cancellationToken);
-<span class="hljs-keyword">if</span> (<span class="hljs-built_in">string</span>.IsNullOrEmpty(response.AccessToken)) { <span class="hljs-keyword">return</span> InvalidCode(); }  <span class="hljs-comment">// missing/replayed/expired =&gt; 400</span>
+<span class="hljs-keyword">if</span> (<span class="hljs-built_in">string</span>.IsNullOrEmpty(response.AccessToken))
+{
+    <span class="hljs-comment">// A sign-in waiting for its second factor, or nothing at all (missing/replayed/expired =&gt; 400).</span>
+    <span class="hljs-keyword">return</span> <span class="hljs-keyword">await</span> RedeemWaitingSignInAsync(cacheKey, twoFactorCode, cancellationToken);
+}
 <span class="hljs-keyword">await</span> cacheService.RemoveAsync(cacheKey, cancellationToken);              <span class="hljs-comment">// single-use</span>
 <span class="hljs-keyword">return</span> Ok(response);</code></pre>
           <p>Read the redirect line again: it carries <code>code=...</code>, not <code>access_token=...</code>. The access and refresh
@@ -320,9 +325,13 @@
           before either removes would both hand out the token pair. So the base&#39;s only constructor, a
           four-parameter primary constructor, takes a non-nullable <code>IDistributedLock</code> (<code>AddCaching</code> always
           registers one, Redis-backed when a multiplexer is present), every redeem runs the read and the burn
-          inside one lock on <code>lock:{cacheKey}</code> (a ten-second lease, a five-second wait), and a redeem that cannot
-          take the lock is answered as an invalid code. The code is burned on first read, so a leaked or replayed
-          code buys nothing. A blank, missing, replayed, expired, or contended code returns HTTP 400, and so do a
+          inside one lock on <code>lock:{cacheKey}</code> (a thirty-second lease, a five-second wait), and a redeem that cannot
+          take the lock is answered as an invalid code. A completed sign-in&#39;s code is burned on first read, so a
+          replayed code buys nothing. When the account has a second factor, the exchange answers
+          <code>Authentication.TwoFactorRequired</code> and the code waits up to five minutes and five wrong codes for the
+          factor, checked under the same lockout and failure count as a password sign-in; the right factor burns
+          it, and the leaked code alone yields no tokens. A blank, missing, replayed, expired, or contended code
+          returns HTTP 400, and so do a
           malformed code verifier and a missing or wrong verifier for a flow whose challenge carried a
           <code>code_challenge</code> (a verifier sent for a flow that had none is refused the same way); a refused
           verifier leaves the code redeemable by its owner until it expires. The exchange is rate limited per
@@ -385,9 +394,9 @@
           no resource of its own for this code, so a browser shows the generic refusal: try again or use
           another sign-in method). The assertion proves only the provider&#39;s side of the
           address, so only an account nobody can already sign into with a password is claimable by an email
-          match; everyone else proves possession first. Once all three pass, <code>User.LinkExternalProvider</code>
-          attaches the provider to the existing account and marks its email confirmed, since the link only ever
-          follows a verified assertion.</p>
+          match; everyone else proves possession first. All three guards live in <code>User.LinkExternalProvider</code>; once they
+          pass, it attaches the provider to the existing account and marks its email confirmed, since the link
+          only ever follows a verified assertion.</p>
           <p>When no account owns the email at all, the flow <em>creates</em> one through <code>User.CreateExternal</code>, an
           <code>Attendee</code> with empty password hash and salt. The assertion does not gate the create (GitHub&#39;s OAuth
           flow asserts nothing, and refusing would close GitHub sign-up): it rides into <code>User.CreateExternal</code> as
@@ -411,9 +420,10 @@
           Organizer, ContentEditor or speaker-linked account is refused with <code>Authentication.EmailNotConfirmed</code>,
           and an attendee signs in unconfirmed. A brand-new account cannot be locked and is an attendee, so it
           skips both. Whichever of the three paths runs, the exchange finishes through the
-          shared <code>IssueTokensAsync</code> workflow, which opens a refresh <em>session</em> for the device (hashed at rest, a
-          per-user cap, a rotation chain) rather than stamping a plaintext refresh token on the aggregate, and
-          hands back the same <code>AuthenticationResponse</code> shape a password login returns. A brand-new external user
+          shared <code>IssueTokensAsync</code> workflow, which settles an enrolled second factor first, then opens a refresh
+          <em>session</em> for the device (hashed at rest, a per-user cap, a rotation chain) rather than stamping a
+          plaintext refresh token on the aggregate, and hands back the same <code>AuthenticationResponse</code> shape a
+          password login returns. A brand-new external user
           also publishes a post-commit <code>UserRegistered</code> integration event, and the one field that differs from
           the local registration path decides what happens next: the external event carries the provider&#39;s
           <code>emailVerified</code> assertion, while local registration hard-codes it to <code>false</code>, so the downstream
@@ -422,7 +432,7 @@
           <code>EmailVerified: true</code>, because delivery to the mailbox proved the address.</p>
           <p>The split of responsibility is the point. The handshake, the cookie, and the code exchange are generic
           and live in the framework&#39;s <code>OAuthControllerBase</code>. The <code>User</code> factory, the default role, the claim
-          set, and the link guards are app-specific and live in the subclass. The interface member
+          set, and the link guards are app-specific and live in the app&#39;s service subclass and its <code>User</code>. The interface member
           <code>ExternalLoginAsync</code> has no default body, and <code>AuthenticationServiceBase</code> declares it abstract, so
           every app answers it explicitly (an app with no external sign-in implements it as a refusal) and a
           signature change is a compile error in every app, never a silent bypass.</p>
@@ -435,8 +445,8 @@
           controller, or configure a <code>ClientId</code> without the matching UI flags, and you get a broken or
           invisible button. Auditing the whole inventory is on the adopter.</li>
           <li><strong>The link guards are ADC-level, not framework-provided.</strong> Linking on a bare email match would let
-          an unverified address attach to an existing account, so ADC runs all three refusals in its own
-          override: already linked elsewhere, not provider-verified, and still holding a local password.
+          an unverified address attach to an existing account, so ADC runs all three refusals on its own <code>User</code>
+          aggregate: already linked elsewhere, not provider-verified, and still holding a local password.
           The framework maps Google&#39;s <code>email_verified</code> (or legacy <code>verified_email</code>) and Apple&#39;s
           <code>email_verified</code> onto one claim that counts as a verified assertion, and a generic OIDC provider&#39;s
           counts only when the operator marks it <code>TrustEmail</code> and the token asserts it; GitHub&#39;s OAuth flow
@@ -445,7 +455,7 @@
           assertion is still not enough on its own: an account that signs in with a password is refused too,
           and the refusal sends that person back to the password they already hold (the API message says so
           outright; the login page shows its generic &quot;use another sign-in method&quot; text). Those guards live in
-          ADC&#39;s override, not the framework: the framework hands every app the same <code>emailVerified</code> assertion
+          ADC&#39;s code, not the framework: the framework hands every app the same <code>emailVerified</code> assertion
           but applies no rule to it, and a non-adopting app supplies its own refusal for the abstract member,
           so the check is ADC&#39;s own edge, not a framework guarantee.</li>
           <li><strong>Not exactly-once account creation across the redirect.</strong> The exchange commits the <code>User</code> before
@@ -523,6 +533,10 @@
           </ul>
           <p><em>Tags: .NET, C Sharp, OAuth, Security, Software Architecture</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="session-cookie-auth-blazor-ssr.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">25 · Browser session-cookie auth for Blazor SSR</span></a>
           <a class="article-pager-link article-pager-link--next" href="jwt-refresh-token-rotation.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">27 · Refresh tokens that rotate per device</span></a>

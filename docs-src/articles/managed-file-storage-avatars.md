@@ -76,8 +76,7 @@ A host that never wires storage does not crash mysteriously; its upload endpoint
 message. A host that wants real storage calls a vendor adapter: `AddAzureBlobFileStorage(configuration)`
 from MMCA.Common.Azure (`AzureServiceCollectionExtensions.cs`) swaps in `AzureBlobFileStorageService`
 (`AzureBlobFileStorageService.cs`) when the `FileStorage` section is complete, and MMCA.Common.Aws and
-MMCA.Common.Gcp offer S3 and Google Cloud Storage adapters over the same port
-(`NullFileStorageService.cs`). The core references no cloud SDK; storage is one adapter call, the
+MMCA.Common.Gcp offer S3 and Google Cloud Storage adapters over the same port. The core references no cloud storage SDK; storage is one adapter call, the
 same shape every vendor capability takes under ADR-134 ([cloud-neutral vendor
 adapters](cloud-neutral-vendor-adapters.md)). Storage deliberately has no startup tripwire: a
 `FileStorage` section is routinely shared configuration that a host storing no files sees too, so a host
@@ -85,11 +84,9 @@ that lost its adapter call is caught by the Null default instead, which fails ev
 `FileStorage.NotConfigured` (`CloudAdapterTripwire.cs`).
 
 That registration is defensive on purpose. An incomplete section is a no-op that leaves the Null default
-in place (`AzureServiceCollectionExtensions.cs`), so hosts register it
-unconditionally. Production sets `ServiceUri` and authenticates with `DefaultAzureCredential`;
+in place, so hosts register it unconditionally. Production sets `ServiceUri` and authenticates with `DefaultAzureCredential`;
 local development can use a `ConnectionString` against Azurite instead (`AzureBlobFileStorageSettings.cs`). One detail earns its comment in the source: an empty-string
-`ServiceUri` binds to a *relative* `Uri`, so the guard only accepts an absolute one
-(`AzureServiceCollectionExtensions.cs`).
+`ServiceUri` binds to a *relative* `Uri`, so the guard only accepts an absolute one.
 
 But storage is the boring half. The security boundary is the image processor, and the framework
 deliberately does not ship one: its own registration comment says image normalization is the
@@ -132,7 +129,7 @@ if (TooLargeToDecode(width, height))
     return TooLarge(...);
 }
 
-using var decoded = Decode(codec, width, height);   // frame 0 only, into exactly width x height
+using var decoded = Decode(codec, ChooseDecodeSize(codec, width, height, size), width, height);   // frame 0 only, never above width x height
 if (decoded is null)
 {
     return Undecodable();
@@ -148,8 +145,7 @@ return jpeg is null ? Undecodable() : Result.Success(jpeg.ToArray());
 ```
 
 The point is what does *not* survive. A full decode-then-re-encode means the original bytes never reach
-the output. The square the encoder reads is a new bitmap allocated with no color space
-(`SkiaSharpImageProcessor.cs`), drawn from the decoded pixels and encoded at quality 85, so EXIF (GPS included), XMP, IPTC and the ICC profile are all left behind. A polyglot payload is gone because the bytes that carried it were never re-emitted: the
+the output. The square the encoder reads is a new bitmap allocated with no color space, drawn from the decoded pixels and encoded at quality 85, so EXIF (GPS included), XMP, IPTC and the ICC profile are all left behind. A polyglot payload is gone because the bytes that carried it were never re-emitted: the
 output is a new JPEG the encoder wrote from a bitmap. One operation kills both classes of problem, and it
 does so by construction rather than by a blocklist you have to keep updating.
 
@@ -161,9 +157,9 @@ PNG can declare 40000x40000 and cost roughly 6 GB of frame buffer the moment it 
 So the processor bounds the decoded frame instead, with `MaxDecodedPixels` at 50,000,000 and
 `MaxDecodedDimension` at 20,000; the edge ceiling sits beside the area one because a 1 x 200000
 strip is inside the area limit and still pathological for the resampler. `TooLargeToDecode` applies both, and refuses a non-positive dimension, to the header `SKCodec.Create` parsed
-without allocating a frame. The decode then writes into a buffer of exactly those checked
-dimensions, so no format can understate its header and decode into more memory than was
-checked. Past either ceiling the upload is `Error.Validation("Image.TooLarge", ...)`: a clean 400 rather than the OutOfMemoryException the upload was built to provoke.
+without allocating a frame. The decode then writes into a buffer no larger than the checked
+dimensions (the smallest size the codec can decode to that still covers the output square), so no
+format can understate its header and decode into more memory than was checked. Past either ceiling the upload is `Error.Validation("Image.TooLarge", ...)`: a clean 400 rather than the OutOfMemoryException the upload was built to provoke.
 
 The frame count is bounded as well as the frame size. `Decode` asks the codec for frame 0 only
 (`new SKCodecOptions(0)`): the output is a single JPEG, and decoding every frame of an animated
@@ -185,7 +181,7 @@ The Identity module registers the processor unconditionally, as a stateless sing
 `AddModuleIdentityInfrastructure` (`MMCA.ADC.Identity.Infrastructure/DependencyInjection.cs`).
 Unlike storage there is no Null image processor, because there is no safe way to skip the re-encode.
 
-Ahead of the processor sits the framework's `ImageContentSniffer` (`ImageContentSniffer.cs`), a
+Ahead of the processor sits the framework's `ImageContentSniffer`, a
 static, dependency-free magic-byte check. `IsAllowedImage` accepts a payload only when its
 leading bytes match a JPEG, PNG, or WebP signature: the JPEG SOI prefix `FF D8 FF`, the 8-byte
 PNG signature, or a RIFF container declaring the `WEBP` form type. The accepted
@@ -193,7 +189,7 @@ formats are decided by the actual bytes, never the client-declared content type 
 ADC's avatar validator and handler both gate on it (`SetUserAvatarCommandValidator.cs`,
 `SetUserAvatarHandler.cs`). MMCA.Store's product image validator builds on the same sniffer's
 per-format checks (`UploadProductImageCommandValidator.cs`, `ProductImageContent.cs`) and
-admits GIF as well, by its own signature check (`ProductImageContent.cs`), so Store's
+admits GIF as well, by its own signature check, so Store's
 allowlist is one format wider than `IsAllowedImage`; neither validator decodes anything. The sniffer narrows the
 input; the re-encode neutralizes what gets through. Defense in depth, cheaply.
 
@@ -232,8 +228,7 @@ and a `[Content_Types].xml` entry at the package root, reads entry names only, n
 entry stream, because opening one is what a zip bomb waits for, refuses an archive
 declaring more than 4096 entries without inspecting them, and answers `false`
 rather than throwing on a malformed or truncated archive. The MIME type it returns is the
-one stored, so the type a browser is later served comes from the bytes
-(`123-speaker-session-assets.md`).
+one stored, so the type a browser is later served comes from the bytes.
 
 **`BlobNames.SanitizeFileName`** (`BlobNames.cs`) handles the other user-controlled input. A blob
 name is part of a URL and of a storage path, so the caller composes the name itself (a prefix, an
@@ -251,17 +246,16 @@ blob's HTTP headers beside the content type (`AzureBlobFileStorageService.cs`), 
 that downloads straight from a public container still gets the disposition and the file name the
 server chose. In MMCA.ADC the consumer is the Conference module's speaker session materials, on the
 same `AddAzureBlobFileStorage` call (`MMCA.ADC.Conference.Service/Program.cs`). The limit is the
-one ADR-123 names: the bytes are stored as uploaded, so the sniffer bounds the format, not the content
-(`123-speaker-session-assets.md`).
+one ADR-123 names: the bytes are stored as uploaded, so the sniffer bounds the format, not the content.
 
 ### One capability, two client affordances
 
 On the client, the pick-a-photo gesture differs by host, and ADR-045 reuses the capability pattern from
-ADR-042. `IMediaPickerService` (`IMediaPickerService.cs`) exposes native photo pick and camera capture
+ADR-042. `IMediaPickerService` exposes native photo pick and camera capture
 with the permission flow encapsulated; a cancelled or denied picker returns `null` rather than throwing.
 Web heads keep the Null default (`NullMediaPickerService.cs`, `IsSupported => false`) and render a plain
 `InputFile` instead. The comment in the port says it plainly: this is an affordance switch, not a degraded
-path (`IMediaPickerService.cs`). The same upload endpoint serves a phone's native picker and a
+path. The same upload endpoint serves a phone's native picker and a
 browser's file input; only the gesture in front of it changes.
 
 ## Trade-offs, honestly
@@ -306,15 +300,15 @@ Be precise about status: the framework legs are implemented and shipped in MMCA.
 services wire them end to end. The Identity service calls `AddAzureBlobFileStorage(configuration)`
 at startup for avatars (`MMCA.ADC.Identity.Service/Program.cs`) and the Conference service calls it for
 speaker session assets (`MMCA.ADC.Conference.Service/Program.cs`). On the Identity side,
-`SetUserAvatarHandler` normalizes through the module's own processor (`SetUserAvatarHandler.cs`) and is the only request-path handler that calls `IFileStorageService`, for the upload
-itself (`SetUserAvatarHandler.cs`). Every avatar blob delete is a durable
+`SetUserAvatarHandler` normalizes through the module's own processor and is the only
+request-path handler in that module that calls `IFileStorageService`, for the upload itself. Every avatar blob delete is a durable
 `DeleteAvatarBlobInternalCommand` scheduled through `IInternalCommandScheduler`: the replaced blob once
-the new URL is saved (`SetUserAvatarHandler.cs`), the freshly uploaded blob when the save fails
+the new URL is saved, the freshly uploaded blob when the save fails
 and leaves no row pointing at it, a removed avatar
 (`RemoveUserAvatarHandler.cs`) and an erased user (`DeleteUserHandler.cs`). The deletion
-runs in `DeleteAvatarBlobInternalCommandHandler` (`DeleteAvatarBlobInternalCommandHandler.cs`),
+runs in `DeleteAvatarBlobInternalCommandHandler`,
 which only names the blob kind for its log lines and inherits the work from Common's
-`DeleteBlobInternalCommandHandlerBase` (`DeleteBlobInternalCommandHandlerBase.cs`): the port call, with a `NotFound` answer completing the row as success so at-least-once execution
+`DeleteBlobInternalCommandHandlerBase`: the port call, with a `NotFound` answer completing the row as success so at-least-once execution
 stays idempotent. The `Profile` page uploads through `IMediaPickerService` (`Profile.razor.cs`). Each
 consumer still provisions its own storage account and wires its own upload endpoints against these ports,
 so this is a capability the framework provides rather than one that is live in every downstream app by
@@ -335,7 +329,7 @@ The pattern ports to any stack and any blob store. The rules are short:
    orientation tag is gone.
 4. **Bound the decoded frame, not just the uploaded bytes.** Cap the bytes you buffer, read the header,
    refuse the declared dimensions that would not fit in memory, decode only the one frame you keep, and
-   decode into a buffer of exactly the size you checked.
+   decode into a buffer no larger than the size you checked.
 5. **Put storage behind a port with an inert default.** An unconfigured implementation that fails uploads
    with a clear message beats a host that half-works or crashes at first use.
 6. **Keep a native image library where it is used.** Reference its natives from the host that decodes and
@@ -371,6 +365,12 @@ grant, and an app-owned processor whose native image library stays out of every 
 - 📄 The decision record is `Website/docs-src/adr/045-managed-file-storage-and-avatars.md` in the docs site.
 
 *Tags: .NET, C Sharp, Software Architecture, Security, Cloud*
+
+*Notes (2026-12-24: the decode runs at the smallest codec size that covers the square, never above the checked*
+*dimensions (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Infrastructure/Services/Users/SkiaSharpImageProcessor.cs:94`,*
+*`SkiaSharpImageProcessor.Decoding.cs:32-58`, `:75-87`); the excerpt, the paragraph and rule 4 say so. The*
+*"only request-path handler" claim is scoped to Identity: Conference uploads too*
+*(`.../MMCA.ADC.Conference.Application/SessionAssets/UseCases/UploadFile/UploadSessionAssetHandler.cs:41`).)*
 
 *Notes (re-verified 2026-12-11 against MMCA.Common v1.344.0, `MMCA.Common/FACTS.md:14`, and MMCA.ADC and*
 *MMCA.Store main; every anchor below re-read this run): one new section and two behavior corrections. New*

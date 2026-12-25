@@ -168,7 +168,7 @@ The other half of any list endpoint is user-driven shaping: the `?filter=...&sor
 querystring. This is *untrusted* and is handled completely separately. Each CLR type gets an
 `IFilterStrategy` (`StringFilterStrategy`, a generic `NumericFilterStrategy<TNumber>` shared by `int`,
 `long` and `decimal`, `DateTimeFilterStrategy`, and so on,
-plus one built on first use for a strongly typed identifier column) that knows which operators it
+plus ones built on first use for strongly typed identifier and enum columns) that knows which operators it
 supports, and a `QueryFilterService` registry dispatches by type. It runs in two phases:
 `ValidateFilters` checks every key and operator *before* the query (so a bad filter is a 400, not a SQL
 exception), and `ApplyFilters` builds the `.Where()` chain. Validation checks the response DTO's field
@@ -322,8 +322,8 @@ that keeps the Application layer free of EF Core, the ISP-split read contract (`
 `IEntityQuerier` under `IReadRepository`) with a build gate that bans raw queryables from Application
 code.
 
-**Next in the series:** the CQRS decorator pipeline, where logging, caching, validation, and
-transactions wrap every command and query without touching a handler.
+**Next in the series:** the CQRS decorator pipeline, where logging, validation, transactions, and (on a
+host opt-in) caching wrap commands and queries without touching a handler.
 
 *MMCA.Common is Apache-2.0 licensed and open source. Star the repo, read the querying chapter, or
 `dotnet add package MMCA.Common.API` and try it.*
@@ -332,7 +332,11 @@ transactions wrap every command and query without touching a handler.
 
 *Tags: .NET, C Sharp, Software Architecture, Programming, Entity Framework*
 
-*Notes (re-verified 2026-12-11 against MMCA.Common v1.344.0; ADC, Store and Helpdesk read at current
+*Notes (2026-12-24: enum columns get a filter strategy built on first use too
+(`MMCA.Common/Source/Core/MMCA.Common.Application/Services/Filtering/QueryFilterService.cs:447-448`,
+`EnumFilterStrategy.cs:31-118`); the next-in-series line names caching as a host opt-in
+(`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.cs:240`).
+Re-verified 2026-12-11 against MMCA.Common v1.344.0; ADC, Store and Helpdesk read at current
 `main`. Anchors marked "read this run" were opened in this pass; anchors marked "audit" come from the
 2026-12-11 audit (run wf_8bed0277-173) and were not reopened here; anchors marked "carried" were not
 flagged by that audit and were not re-read):

@@ -17,8 +17,8 @@
 > and the §7/§10/§32 rows of `Website/docs-src/governance/ArchitectureEvaluationCriteria.md`. No em dashes.
 
 **Subtitle:** A framework that ships its first cloud's SDKs inside the core makes every consumer pay for
-that cloud, whether it runs there or not. Here is the alternative: a core that references no cloud SDK
-and ships inert defaults, adapter packages per cloud with one call per capability, a startup check
+that cloud, whether it runs there or not. Here is the alternative: a core that references no cloud SDK (the
+Cosmos DB database engine is the named exception) and ships inert defaults, adapter packages per cloud with one call per capability, a startup check
 that names the call a host forgot, and two gates that keep the core honest.
 
 ---
@@ -59,13 +59,15 @@ somebody has to audit for nothing.
 
 MMCA.Common scores §7 at Maturity 4 / Implementation 9, §10 at Maturity 4 / Implementation 8 and §32 at
 Maturity 4 / Implementation 9 (`common-ArchitectureScorecard.md`; evidence as of
-2026-12-08 at v1.341.0). The cloud boundary is one of the reasons those rows hold.
+2026-12-18 at v1.346.0). The cloud boundary is one of the reasons those rows hold.
 
 ## The MMCA answer: the core references no cloud SDK
 
 The decision is one sentence: **the core packages reference no cloud SDK; each vendor integration ships
 in an adapter package that references the core, and a host opts in with one registration call per
-capability** (`ADR-134`).
+capability** (`ADR-134`). One named exception reaches a running service: the Infrastructure package references
+`Microsoft.EntityFrameworkCore.Cosmos`, because Cosmos DB is one of the framework's database engines, and the
+gates described below exempt it explicitly.
 
 The core ships the abstractions and an inert or neutral default for each. Native push and file storage
 default to `Null*` implementations that an adapter call replaces: the null storage service fails each
@@ -74,10 +76,9 @@ The message bus defaults to in-process dispatch (`MessageBusSettings.cs`). Telem
 switched on by `AddServiceDefaults()` only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set
 (`Extensions.Telemetry.cs`), which is the one exporter no cloud owns.
 
-Then four cloud adapter packages and one test adapter (`ADR-134`). Azure ships as two:
+Then four cloud adapter packages and one test adapter. Azure ships as two:
 `MMCA.Common.Azure.Startup` holds the start-up calls (the Key Vault source, the key ring and the Azure
-Monitor exporter), so a gateway that needs only start-up wiring takes them without EF Core
-(`ADR-134`), and `MMCA.Common.Azure` holds the service-level calls and references the Startup
+Monitor exporter), so a gateway that needs only start-up wiring takes them without EF Core, and `MMCA.Common.Azure` holds the service-level calls and references the Startup
 package (`MMCA.Common.Azure.csproj`), so a host that references it gets both. AWS and Google Cloud
 ship one package each.
 
@@ -101,16 +102,16 @@ regardless of configuration, then returns without registering anything, its rece
 | Passwordless Redis | `AddAzureRedisEntraAuthentication(configuration)` | none | none |
 | Telemetry exporter | `AddAzureMonitorExporter()` | `AddAwsTelemetryExporter()` | `AddGoogleCloudTelemetryExporter()` |
 
-Every call in the table is a real method (anchors in the Notes). Two shapes repeat: the host-level
+Every call in the table is a real method. Two shapes repeat: the host-level
 calls (configuration source, key ring, telemetry exporter) extend the host builder (`TBuilder`, for
 example `AzureKeyVaultConfigurationExtensions.cs`, `AzureDataProtectionExtensions.cs`,
 `AwsDataProtectionExtensions.cs` and `GoogleCloudDataProtectionExtensions.cs`), and the
 service-level calls extend `IServiceCollection` (for example `AzureServiceCollectionExtensions.cs`).
-Each adapter binds the framework's standard configuration sections and keys (`ADR-134`), so a
+Each adapter binds the framework's standard configuration sections and keys, so a
 deployment's environment variables and vault names are the same whichever adapter call reads them.
 
 `MMCA.Common.Testing.Azure` is the test adapter: the Service Bus emulator fixture lives there, so a test
-project that never touches Service Bus never restores its emulator stack (`ADR-134`).
+project that never touches Service Bus never restores its emulator stack.
 
 ## The broker is a string, and the core owns the cloud-neutral one
 
@@ -133,28 +134,27 @@ delivery limit, for a row claimed too often without a decision. An adapter regis
 idempotent per transport type. The whole Azure adapter call is that registration:
 
 ```csharp
-// MMCA.Common.Azure/AzureServiceCollectionExtensions.cs:156-157 (verbatim)
+// MMCA.Common.Azure/AzureServiceCollectionExtensions.cs (verbatim)
 public IServiceCollection AddAzureServiceBusTransport() =>
     services.AddBrokerTransport(new AzureServiceBusTransport());
 
-// MMCA.Common.Aws/AwsServiceCollectionExtensions.cs:86-87 (verbatim)
+// MMCA.Common.Aws/AwsServiceCollectionExtensions.cs (verbatim)
 public IServiceCollection AddAmazonSqsTransport() =>
     services.AddBrokerTransport(new AmazonSqsTransport());
 ```
 
-`AddBrokerMessaging` (`DependencyInjection.Messaging.cs`) returns early for `InProcess`,
+`AddBrokerMessaging` returns early for `InProcess`,
 otherwise resolves the transport by name before it registers anything, so an unknown name leaves no
 half-registered broker behind, builds the receive pipeline with the transport's delay cap, and calls `transport.Register` last, so a missing namespace or connection string throws at
-startup rather than at the first publish (`IBrokerTransport.cs`). Resolution checks the
+startup rather than at the first publish. Resolution checks the
 two built-ins first and then the adapter registrations, the last one registered under the name winning
 (`ResolveBrokerTransport`, `DependencyInjection.Messaging.cs`). A name that matches nothing
 throws, and the message is actionable: for `AzureServiceBus` and `AmazonSqs` it names the package to
-reference and the call to make before `AddBrokerMessaging` (`MessageBusProviders.cs`,
-`DependencyInjection.Messaging.cs`); for any other name it says to register an `IBrokerTransport`
+reference and the call to make before `AddBrokerMessaging`; for any other name it says to register an `IBrokerTransport`
 under it or correct the spelling.
 
 Why is `PostgreSql` in the core rather than in the Google adapter? Because it needs a database, not a
-cloud. `PostgreSqlBrokerTransport` (`Transports/PostgreSql/PostgreSqlBrokerTransport.cs`, `Name`) is written on Npgsql against the same `IBrokerTransport` contract an adapter implements, and keeps
+cloud. `PostgreSqlBrokerTransport` (`Transports/PostgreSql/PostgreSqlBrokerTransport.cs`) is written on Npgsql against the same `IBrokerTransport` contract an adapter implements, and keeps
 topic-to-queue subscriptions, queued messages (a delayed redelivery is a row hidden until its
 `visible_after`) and dead letters in three tables of one PostgreSQL database, so Cloud SQL, Amazon RDS,
 Azure Database for PostgreSQL or a container is the broker. A publish inserts one row per
@@ -162,17 +162,16 @@ subscribed queue and wakes the receivers with `pg_notify`; a receiver claims row
 `FOR UPDATE SKIP LOCKED` under a renewed lease and falls back to polling. Putting it in
 `MMCA.Common.Gcp` would make an AWS or self-hosted consumer reference the Google adapter to use a broker
 that has nothing to do with Google (`ADR-134`). It is also the broker a Google Cloud host
-selects, since the Google adapter ships no transport (`ADR-134`).
+selects, since the Google adapter ships no transport.
 
 Whichever transport runs, retry, redelivery and dead-letter decisions come from the same receive
 pipeline, with the one exception the contract names: the PostgreSQL receiver's own delivery limit, for
-a row claimed too often without a decision (`IBrokerTransport.cs`). A transport changes the inputs in one place, its delay cap: the
+a row claimed too often without a decision. A transport changes the inputs in one place, its delay cap: the
 pipeline shortens every redelivery interval, default or configured, to `MaxRedeliveryDelay`
 (`BrokerTransportPolicies.cs`, `MessageBusSettings.cs`). SQS declares 900 seconds
-(`AmazonSqsTransport.cs`); PostgreSQL pushes a row's visibility out and declares no cap
-(`PostgreSqlBrokerTransport.cs`). Each transport schedules the delay its own way: RabbitMQ
+(`AmazonSqsTransport.cs`); PostgreSQL pushes a row's visibility out and declares no cap. Each transport schedules the delay its own way: RabbitMQ
 through per-interval delay queues with no plugin, PostgreSQL through the row's visibility time, Azure
-Service Bus and Amazon SQS through their native scheduling (`MessageBusSettings.cs`).
+Service Bus and Amazon SQS through their native scheduling.
 
 ## Passwordless connections through core hooks
 
@@ -180,8 +179,7 @@ The adapters that put a database or cache on token login go through core extensi
 each inventing a connection path. For PostgreSQL that point is `INpgsqlDataSourceConfigurator`, with one
 method, `Configure(NpgsqlDataSourceBuilder)` (`INpgsqlDataSourceConfigurator.cs`), registered
 through `AddNpgsqlDataSourceConfigurator` as an enumerable (`DependencyInjection.Persistence.cs`), which builds one shared `NpgsqlDataSource` per connection string. With none
-registered the contexts get the raw connection string and no data source is built
-(`INpgsqlDataSourceConfigurator.cs`).
+registered the contexts get the raw connection string and no data source is built.
 
 Three configurators implement it, one per cloud. `AzurePostgreSqlEntraAuthenticationConfigurator`
 refreshes its Entra token every four minutes (`AzurePostgreSqlEntraAuthenticationConfigurator.cs`), `RdsIamAuthenticationConfigurator` every 10 minutes (`RdsIamAuthenticationConfigurator.cs`) and `CloudSqlIamAuthenticationConfigurator` every minute
@@ -194,7 +192,7 @@ migration included (`PostgreSqlBrokerTransport.cs`).
 Redis gets the same treatment on Azure: `AddAzureRedisEntraAuthentication` puts every framework Redis
 connection (the client and distributed cache, the output-cache store, the SignalR backplane and the
 health check) on Entra token login through the core `IRedisConfigurationOptionsConfigurator` extension
-point (`AzureServiceCollectionExtensions.cs`). SQL Server takes Entra through the SqlClient
+point. SQL Server takes Entra through the SqlClient
 extension package `MMCA.Common.Azure` references, with no call at all (`MMCA.Common.Azure.csproj`).
 
 ## Silent degradation is the failure the tripwires remove
@@ -204,7 +202,7 @@ adapter call would start cleanly with every vault secret missing, or with no tel
 export, and look healthy while doing it (`HostIntegrationTripwire.cs`). The framework turns that
 into a startup failure.
 
-`HostIntegrationTripwire` (`HostIntegrationTripwire.cs`) is an `IValidateOptions` registered by
+`HostIntegrationTripwire` is an `IValidateOptions` registered by
 `AddServiceDefaults()` under `ValidateOnStart` (`Extensions.cs`), so it runs before any hosted
 service starts. It holds one presence gate per host-level adapter call:
 
@@ -223,7 +221,7 @@ whoever wrote "yes" meant on.
 
 Each adapter call leaves a receipt behind, a `HostIntegrationMarker` singleton
 (`HostIntegrationMarker.cs`; for example `AzureMonitorExporterExtensions.cs`), and the tripwire
-fails any presence gate that is set with no matching receipt (`HostIntegrationTripwire.cs`). A key
+fails any presence gate that is set with no matching receipt. A key
 holding only whitespace counts as unset. The message names the package and the call. A host
 with a vault URI and no vault call fails with:
 
@@ -233,22 +231,22 @@ is missing from configuration. Reference MMCA.Common.Azure.Startup (or MMCA.Comm
 includes it) and call builder.AddAzureKeyVaultConfiguration() early in Program.cs.
 ```
 
-(The format is `"{key} is set, but {consequence}."`, with the consequence.) The same
+(The format is `"{key} is set, but {consequence}."`.) The same
 validator refuses a host that sets more than one of the three key-ring gates, because two configured
 rings are a split ring, not a stronger one: whichever registration runs last owns the repository, and
 replicas that disagree mint cookies the others cannot decrypt.
 
 The service-level twin is `CloudAdapterTripwire` (`CloudAdapterTripwire.cs`), registered by
 `AddInfrastructure` (`DependencyInjection.cs`). It fails `NativePush:Enabled=true` when
-`INativePushSender` is still the null default (`CloudAdapterTripwire.cs`), naming the call
+`INativePushSender` is still the null default, naming the call
 of each of the three push adapters, and applies the same rule to three opt-in framework features,
-`Passkeys:Enabled`, `MachineClients:Enabled` and `AuditTrail:Enabled` (keys; checks). File storage deliberately has no check: a tripwire must fire on a key that declares intent,
+`Passkeys:Enabled`, `MachineClients:Enabled` and `AuditTrail:Enabled`. File storage deliberately has no check: a tripwire must fire on a key that declares intent,
 and a `FileStorage` section is routinely shared across every service of a solution, including the ones
 that never store files.
 
 Order matters in two places, and both fail loudly. `AddAzureMonitorExporter()` throws when it runs
 before `AddServiceDefaults()`, because the outbox-poll and probe filter processors must be registered
-ahead of the exporter's batch processor (`AzureMonitorExporterExtensions.cs`), and
+ahead of the exporter's batch processor, and
 `AddGoogleCloudTelemetryExporter()` and `AddAwsTelemetryExporter()` carry the same guard
 (`GoogleCloudTelemetryExporterExtensions.cs`, `AwsTelemetryExporterExtensions.cs`). An
 adapter transport must be registered before `AddBrokerMessaging` resolves it
@@ -285,8 +283,7 @@ no test, because it reads as coverage.
 The build gate exempts exactly two references, and both are database engines rather than cloud
 services: `Microsoft.EntityFrameworkCore.Cosmos` in Infrastructure, because Cosmos DB is one of the four
 EF engines and brings `Microsoft.Azure.Cosmos` with it, and `Aspire.Hosting.Azure.CosmosDB` in
-Aspire.Hosting, the AppHost-side emulator resource that never reaches a service process
-(`MMCA.Common.LayerEnforcement.targets`, exemptions). The test gate in
+Aspire.Hosting, the AppHost-side emulator resource that never reaches a service process. The test gate in
 MMCA.Common's own architecture tests carries one allowance, `Microsoft.Azure.Cosmos` in Infrastructure
 (`Tests/Architecture/MMCA.Common.Architecture.Tests/Layering/CloudVendorIsolationTests.cs`), and
 Aspire.Hosting is not among the assemblies it holds, so the AppHost-side exemption belongs to
@@ -306,30 +303,30 @@ shows every host-level call and its four service-level ones (condensed, comments
 // MMCA.ADC/Source/Services/MMCA.ADC.Identity.Service/Program.cs (condensed)
 var host = builder.AddMmcaServiceHost(new()
 {
-    // :88, runs first, so every eager bind can read vault values
+    // Runs first, so every eager bind can read vault values
     ConfigureConfigurationSources = b => b.AddAzureKeyVaultConfiguration(),
 
     AfterServiceDefaults = b =>
     {
-        b.AddAzureMonitorExporter();   // :95, no-op without the connection string
-        b.AddAzureDataProtection();    // :103, shared key ring; no-op without DataProtection:BlobStorageUri
+        b.AddAzureMonitorExporter();   // no-op without the connection string
+        b.AddAzureDataProtection();    // shared key ring; no-op without DataProtection:BlobStorageUri
     },
 
     ConfigureServices = b =>
     {
         var services = b.Services;
         var configuration = b.Configuration;
-        services.AddAzureRedisEntraAuthentication(configuration);   // :125, inert until its gate is set
-        services.AddAzureBlobFileStorage(configuration);            // :208, no-op unless FileStorage is complete
-        services.AddAzureNotificationHubsPush(configuration);       // :214, account erasure reaches the hub
+        services.AddAzureRedisEntraAuthentication(configuration);   // inert until its gate is set
+        services.AddAzureBlobFileStorage(configuration);            // no-op unless FileStorage is complete
+        services.AddAzureNotificationHubsPush(configuration);       // account erasure reaches the hub
     },
 
     // Registration only: production sets MessageBus:Provider=AzureServiceBus.
-    RegisterBrokerTransports = services => services.AddAzureServiceBusTransport(),   // :243
+    RegisterBrokerTransports = services => services.AddAzureServiceBusTransport(),
 
     ConfigurePipeline = (pipeline, moduleHost) => pipeline
         .Register(moduleHost.RegisterModules)
-        .Register(s => s.AddBrokerMessaging(builder.Configuration, IdentityBrokerConsumers.Register)),   // :286-292
+        .Register(s => s.AddBrokerMessaging(builder.Configuration, IdentityBrokerConsumers.Register)),   // peer gRPC clients omitted
 });
 ```
 
@@ -350,7 +347,8 @@ call so account erasure reaches the hub the devices are registered in
 
 Store's shape is the same with fewer capabilities. Its three broker services build through
 `AddMmcaServiceHost` with the vault source, the exporter, Redis Entra sign-in and the Service Bus
-transport ahead of `AddBrokerMessaging` (Sales `MMCA.Store.Sales.Service/Program.cs`; Identity; Catalog), and Sales and Identity add the key ring (Sales, Identity). The Gateway calls
+transport ahead of `AddBrokerMessaging` (for example `MMCA.Store.Sales.Service/Program.cs`), and Sales and
+Identity add the key ring. The Gateway calls
 `AddAzureKeyVaultConfiguration()`, `AddServiceDefaults()` and `AddAzureMonitorExporter()` in that order
 (`MMCA.Store.Gateway/Program.cs`), and the web UI host adds the key ring through its
 callbacks (`MMCA.Store.UI.Web/Program.cs`).
@@ -383,8 +381,7 @@ Neither consumer calls an AWS or Google method, and neither restores those packa
   emulator); only the RabbitMQ tier is a required check, and the PostgreSQL, LocalStack and Service Bus
   emulator tiers run outside the required contexts (`common-ArchitectureScorecard.md`,
   `MMCA.Common/AGENTS.md`). The cloud brokers are emulated, not live, and the AWS telemetry
-  exporter has not been exercised against live X-Ray or CloudWatch Logs endpoints
-  (`AwsTelemetryExporterExtensions.cs`).
+  exporter has not been exercised against live X-Ray or CloudWatch Logs endpoints.
 
 ## Apply this even without MMCA
 
@@ -439,7 +436,8 @@ Credentials"](borrowed-and-machine-identities.md).*
 
 *Tags: .NET, C Sharp, Cloud Computing, Microservices, Software Architecture*
 
-*Notes: verified type/behavior names with path:line (all read this run). Re-verified 2026-12-11 against
+*Notes: 2026-12-24: line numbers and repeated citations removed from the body; the Cosmos exception is stated beside the "no cloud SDK" rule (`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/MMCA.Common.Infrastructure.csproj:62`, `MMCA.Common/Source/Build/MMCA.Common.LayerEnforcement.targets:144-160`); scorecard evidence is 2026-12-18 at v1.346.0 (`Website/docs-src/governance/common-ArchitectureScorecard.md:5`), scores unchanged.
+verified type/behavior names with path:line (all read this run). Re-verified 2026-12-11 against
 MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`; ADC and Store pin 1.344.0), 30 published packages
 (`FACTS.md:20`), 218 fitness test methods across 87 abstract `*TestsBase` classes (`FACTS.md:98`).
 First written 2026-10-29 to give ADR-134 and functional group G29 an article cell. Change history

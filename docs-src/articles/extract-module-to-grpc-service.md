@@ -216,10 +216,12 @@ peer gRPC edge is not one of them, as the snippet below shows: peers are wired w
 // AppHost Program.cs
 var broker = builder.AddRabbitMQ("broker");
 
-var engagementService = builder.AddProject<Projects.MMCA_App_Engagement_Service>("engagement")
+var engagementService = builder.AddDotnetProject(
+        "engagement", "../MMCA.App.Engagement.Service/MMCA.App.Engagement.Service.csproj")
     .WithBroker(broker);      // .WithReference(broker).WaitFor(broker) + MessageBus__Provider=RabbitMq
 
-var conferenceService = builder.AddProject<Projects.MMCA_App_Conference_Service>("conference")
+var conferenceService = builder.AddDotnetProject(
+        "conference", "../MMCA.App.Conference.Service/MMCA.App.Conference.Service.csproj")
     .WithBroker(broker);
 
 // gRPC edge: Conference calls Engagement. WithReference injects services__engagement__http__0
@@ -247,7 +249,7 @@ gateway's table and reference it for discovery, and in the local AppHost you wir
 the new service resolves keys through that same gateway:
 
 ```csharp
-var gateway = builder.AddProject<Projects.MMCA_App_Gateway>("gateway")
+var gateway = builder.AddDotnetProject("gateway", "../MMCA.App.Gateway/MMCA.App.Gateway.csproj")
     .WithMmcaGateway(6001, engagementService, conferenceService);
 // a reference to and a wait on each service, external endpoints, an /alive startup probe,
 // and the https endpoint pinned to port 6001
@@ -306,10 +308,12 @@ app.MapReverseProxy();
   with no application container.
 - **An edge limiter that counts anonymous callers.** `AddGatewayRateLimiting` installs a per-client-IP
   fixed window (120 requests per 60 seconds by default) chained with a process-wide concurrency cap
-  (200 in flight), both rejecting with 429. The anonymous posture is the deliberate inverse of the
-  service-tier limiter's: ADR-019 exempts anonymous traffic partly because public reads are served
-  from the output cache, and that cache lives *behind* the proxy, so a flood is paid for in full at the
-  edge before anything can be served cheaply. The two limiters answer different failures: the window
+  (200 in flight), both rejecting with 429. The service tier also meters
+  anonymous callers (300 a minute per client address by default), and a service behind a gateway sets
+  `RateLimiting:AnonymousPermitLimit` to 0, as ADC's and Store's do, because the edge has already counted
+  the same traffic and a client address that does not survive the internal hop would make every visitor look
+  like one client. The edge is the place to count: the output cache that makes public reads cheap lives
+  *behind* the proxy, so a flood is paid for in full at the edge before anything can be served cheaply. The two limiters answer different failures: the window
   answers one noisy source, the concurrency cap answers total in-flight work no matter how many sources
   produced it. Three kinds of request take the no-limiter partition on both limiters. `/health`,
   `/alive` and `/.well-known` are always bypassed, because throttling them takes out the probes and
@@ -488,7 +492,8 @@ behind this walkthrough, or `dotnet add package MMCA.Common.Grpc` and try it.*
 
 *Tags: .NET, C Sharp, Microservices, gRPC, Software Architecture*
 
-*Notes: 2026-12-11 pass, re-verified 2026-12-11 against MMCA.Common v1.344.0
+*Notes: 2026-12-24: AppHost samples use `AddDotnetProject`, which is what `WithMmcaGateway` extends (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire.Hosting/GatewayUiExtensions.cs:20,40-42`; working form `MMCA.ADC/Source/Hosting/MMCA.ADC.AppHost/Program.cs:366`); the service-tier limiter meters anonymous callers at 300 a minute and is set to 0 behind the gateways (`RateLimitingSettings.cs:110-130`, `MMCA.ADC/infra/main.bicep:2800,3083,3242,3420`, `MMCA.Store/infra/main.bicep:2196`).
+2026-12-11 pass, re-verified 2026-12-11 against MMCA.Common v1.344.0
 (`MMCA.Common/FACTS.md:14`; ADC, Store and Helpdesk pin 1.344.0). Audit input: run wf_8bed0277-173,
 findings file for Article 32 (7 drifted claims plus anchor drift). Body corrections this pass, each
 re-read at source: (1) Step 8: the downstream checks are tagged `HealthCheckTags.Optional` with

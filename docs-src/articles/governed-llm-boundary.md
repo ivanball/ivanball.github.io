@@ -46,7 +46,7 @@ own. The governance half is a pipeline you compose once and every future feature
 Rubric §16, AI-Native Application Architecture, asks exactly one question of a product feature that calls
 a model: is that dependency governed like any other external system, meaning isolated, versioned,
 evaluated, observed and bounded in what it may do
-(`ArchitectureEvaluationCriteria.md`, intent). Its seven criteria are model calls behind a
+(`ArchitectureEvaluationCriteria.md`). Its seven criteria are model calls behind a
 port, prompt and model versioning, an evaluation suite gating CI, guardrails at the boundary,
 least-privilege tool calling, retrieval as data architecture, and LLM observability with cost
 attribution. Its red flags are just as concrete: provider SDK types or prompt strings inside
@@ -67,18 +67,17 @@ trade-offs.
 ## The MMCA answer: four optional packages, and the call is a pipeline
 
 The AI boundary is four of the 30 published framework packages (`MMCA.Common/FACTS.md`), all
-at framework v1.344.0: `MMCA.Common.AI`, the governed pipeline;
+at framework v1.354.0: `MMCA.Common.AI`, the governed pipeline;
 `MMCA.Common.AI.Anthropic` and `MMCA.Common.AI.OpenAI`, provider adapters that each register one
 `IAiProviderFactory`; and `MMCA.Common.AI.Testing`, the replay and golden-evaluation
 harness. All four are optional: nothing in the metapackage drags them in, and a host that
 never calls a model never installs them. In the onboarding taxonomy the types sit in group **G28, Common
-AI Integration**, fifty-six types across levels L0 to L10
-(`Website/docs-src/onboarding/00-group-taxonomy.md`). That is a small surface for what it governs, and
-the smallness is the design.
+AI Integration** (`Website/docs-src/onboarding/00-group-taxonomy.md`). The surface is small for what it
+governs, and the smallness is the design.
 
 The composition entry point is `AddMmcaChatClient` (`DependencyInjection.cs`), and what it registers is
-one `IChatClient` built as a pipeline, outermost first (built, the same order documented as
-a diagram in the type remarks):
+one `IChatClient` built as a pipeline, outermost first (the type remarks document the same order as
+a diagram):
 
 ```csharp
 // The shape AddMmcaChatClient composes, outermost first.
@@ -96,24 +95,24 @@ The ordering is not decoration. Bounds are outermost, so a call the configuratio
 before anything downstream logs it, caches it or counts it. Guardrails sit inside the bounds and outside
 usage recording, so a blocked request never reaches the provider and therefore has no cost to record.
 Prompt tagging sits just inside the OpenTelemetry layer, so the activity it decorates is that layer's own
-`gen_ai` span. The comment in the source says all of that in place (`DependencyInjection.cs`).
+`gen_ai` span. The comment in the source says all of that in place.
 The cache layer, when present, wraps the registered store so every key carries the application's
 namespace and every entry gets the `Ai:CacheTtl` lifetime, because the caching client writes with no
 expiry of its own.
 
 Two smaller decisions in the same file are worth naming. **The provider is a registered factory, never a
 type this package names.** The configuration overload resolves every registered `IAiProviderFactory`
-(`IAiProviderFactory.cs`, `Name`, `Create`) and selects the one whose name matches
-`Ai:Provider` (`CreateProviderChatClient`, `DependencyInjection.cs`). The factories live in the
+(`IAiProviderFactory.cs`) and selects the one whose name matches
+`Ai:Provider` (`CreateProviderChatClient`). The factories live in the
 adapter packages, and each is the vendor's own adapter: `AddAnthropicAiProvider`
 (`MMCA.Common.AI.Anthropic/DependencyInjection.cs`) registers one whose `Create` is
 `new AnthropicClient(options).AsIChatClient(...)` (`AnthropicAiProviderFactory.cs`), and
 `AddOpenAiProvider` (`MMCA.Common.AI.OpenAI/DependencyInjection.cs`) does the same over the OpenAI SDK
 (`OpenAiProviderFactory.cs`). Nothing here hand-rolls a request over `HttpClient`. A provider name the
 host never registered fails at boot rather than on a user's first request: `AddMmcaChatClient` registers
-`AiProviderValidator` into the options pipeline (`DependencyInjection.cs`), which fails with the
+`AiProviderValidator` into the options pipeline, which fails with the
 registered names in the message (`AiProviderValidator.cs`), and `CreateProviderChatClient` keeps a belt
-throw for a host that bypassed that pipeline (`DependencyInjection.cs`). A host with its own
+throw for a host that bypassed that pipeline. A host with its own
 credential story, or a test with no network, supplies the innermost client through the factory overload. And **prompt and completion text reach traces and logs only on a host positively identified as
 Development** (`enableSensitiveData`, which also gates the logging layer,
 `IsDevelopmentHost`), a check that fails closed: an environment the package cannot see
@@ -125,18 +124,17 @@ reads as not-Development.
 surface: `Enabled`, `Provider` (the name of a registered provider), `Model`,
 `ApiKey`, `Endpoint`, `MaxOutputTokens` (defaulting to 1024), `Timeout`
 (defaulting to 30 seconds and capped at one hour), `AllowTools`,
-`RequireGuardrail` (defaulting to true), `EnableCache`, `CacheTtl` (one hour
+`RequireGuardrail` and `RequirePiiRedaction` (both defaulting to true), `EnableCache`, `CacheTtl` (one hour
 by default) and `PerCallInputTokenBudget`. `Provider`, `Model` and `ApiKey` are
 required only once `Enabled` is true, alongside a `Timeout` inside its range, a `CacheTtl` above zero,
 and an `Endpoint`, when one is set, that is absolute and, outside Development, https, because every
-call carries the key in its headers (`Validate`; `ValidateEndpoint`, the https
-rule). That conditional shape is what lets the
+call carries the key in its headers (`Validate`, `ValidateEndpoint`). That conditional shape is what lets the
 section ship in every appsettings file rather than only in the ones that use it.
 
 The load-bearing check is five lines long. When `Ai:Enabled` is false, **no `IChatClient` is
 registered** (`DependencyInjection.cs`): the settings still bind and validate, the
 configuration overload still registers the provider validator, and the client is the one thing
-that never enters the container (remark).
+that never enters the container.
 
 That pushes a null onto the consumer on purpose. A feature resolves the client with
 `GetService<IChatClient>()` and holds a nullable dependency, so the disabled path is a branch the feature
@@ -155,7 +153,7 @@ each applied to the buffered and the streaming path (the list is documented on t
    call, so this is a cost bound.
 2. **Wall clock.** Every call runs under a token linked to the caller's own and cancelled after
    `Ai:Timeout`. On the streaming path the timeout covers the whole stream rather than its
-   first update (with the reasoning): a provider that opens a response and then
+   first update: a provider that opens a response and then
    stalls is exactly the failure a per-call budget exists to bound.
 3. **Tool use.** While `Ai:AllowTools` is false, tools and the tool mode are stripped from the request. That is the difference between telling a model not to act and being unable to hand it
    the means. While it is true, `FilterTools` offers a tool only when every registered
@@ -163,7 +161,7 @@ each applied to the buffered and the streaming path (the list is documented on t
    confirms it by name. The confirmation is checked on top of the policies, never instead of
    them, and with no policy at all every tool is stripped. When the surviving
    tools cannot honor the requested tool mode (none survive, or a `RequireSpecific` mode names a tool the
-   filter stripped), the mode falls back to auto so the model answers plainly (`CanHonorToolMode`, applied). The bound holds on the way back too: a response that calls a tool
+   filter stripped), the mode falls back to auto so the model answers plainly (`CanHonorToolMode`). The bound holds on the way back too: a response that calls a tool
    the request did not offer is refused with a `ChatGuardrailException` (`RefuseUnofferedToolCalls`), on the buffered response and at the streamed update that carries the call, so a function-invocation layer around this client never runs a tool the governance withheld.
 4. **Input size.** When `Ai:PerCallInputTokenBudget` is set, an estimated input above the budget fails
    the call locally instead of paying for it remotely.
@@ -181,7 +179,7 @@ about what that still cannot see: images, tool schemas, provider-side additions 
 are all under-counted. It is a runaway guardrail with headroom, never a billing figure.
 
 One detail that costs nothing and prevents a real bug: the options a caller passes are never mutated.
-Each call works on a clone (`BoundedChatClient.cs`), so a caller reusing one `ChatOptions` instance
+Each call works on a clone, so a caller reusing one `ChatOptions` instance
 across requests does not silently inherit this client's clamping.
 
 ```csharp
@@ -256,8 +254,7 @@ private void EnforceInputBudget(IReadOnlyList<ChatMessage> messages, ChatOptions
 }
 ```
 
-On the streaming path, the bound and the budget check run eagerly, outside the iterator
-(`BoundedChatClient.cs`): a request the configuration forbids is refused when it is made, not when
+On the streaming path, the bound and the budget check run eagerly, outside the iterator: a request the configuration forbids is refused when it is made, not when
 somebody gets around to reading the stream.
 
 ## Guardrails: an extension point, two narrow policies, no domain policy
@@ -267,13 +264,12 @@ somebody gets around to reading the stream.
 window a guardrail asks for, `0` by default. Beside it sits `IChatRequestRedactor`
 (`Guardrails/IChatRequestRedactor.cs`). An application registers one implementation per concern, and
 `GuardrailChatClient` (`GuardrailChatClient.cs`) applies every redactor first, so what the guardrails
-inspect and what the provider is sent is the redacted request (remark).
+inspect and what the provider is sent is the redacted request.
 Then it runs every guardrail in registration order, and the first block throws `ChatGuardrailException`
-(`ChatGuardrailException.cs`, thrown at `GuardrailChatClient.cs`; the same type
-is what `BoundedChatClient` throws for an unoffered tool call, `BoundedChatClient.cs`).
+(the same type `BoundedChatClient` throws for an unoffered tool call).
 
 The framework ships the extension point, two opt-in domain-neutral guardrails and no domain policy, and
-the interface documentation says why (`IChatGuardrail.cs`). `AddPiiRedactionGuardrail`
+the interface documentation says why. `AddPiiRedactionGuardrail`
 (`Guardrails/GuardrailServiceCollectionExtensions.cs`) registers contact-detail redaction
 (`PiiRedactionGuardrail.cs`). `AddContentPolicyGuardrail` registers `ContentPolicyGuardrail`
 (`ContentPolicyGuardrail.cs`), which matches eight built-in prompt-injection markers in
@@ -282,9 +278,9 @@ ignores them per `InjectionMode` (`Redact` by default,
 `ContentPolicySettings.cs`), plus any request pattern the host adds and a response-side refusal on
 configured blocked patterns; one singleton serves as both a guardrail and a redactor (`ADR-120`).
 It is also the shipped implementation carrying the `IPromptInjectionGuardrail` marker
-(`Guardrails/IPromptInjectionGuardrail.cs`, implemented at `ContentPolicyGuardrail.cs`), which is
-what the startup refusal below looks for.
-Those two ship because neither judgement varies by application (`ADR-120`). What counts as an
+(`Guardrails/IPromptInjectionGuardrail.cs`), as the redaction guardrail carries `IPiiRedactor`
+(`Guardrails/IPiiRedactor.cs`). Those two markers are what the startup refusals below look for.
+Both guardrails ship because neither judgement varies by application. What counts as an
 off-topic answer or a disallowed topic depends on the data the application holds and the jurisdiction it
 operates in, so a rule like that baked into a shared package would be wrong somewhere by construction.
 That policy stays with the feature that knows what its input is.
@@ -297,25 +293,26 @@ Three details in that layer repay attention:
   stops the call rather than silently admitting it.
 - **The layer is absent when unused, and an undefended host is a startup failure.** `AddMmcaChatClient`
   checks the service *descriptors*, not a resolved service, and adds `GuardrailChatClient` only when an
-  `IChatGuardrail` or an `IChatRequestRedactor` is registered (`DependencyInjection.cs`, comment), so an empty-loop client never changes the type the container hands
+  `IChatGuardrail` or an `IChatRequestRedactor` is registered (`DependencyInjection.cs`), so an empty-loop client never changes the type the container hands
   back. But `Ai:RequireGuardrail` defaults to true (`AiSettings.cs`), and what it asks for is a
   prompt-injection defense specifically: a guardrail or redactor whose implementation type is marked
-  `IPromptInjectionGuardrail`, read from the descriptor too (`DependencyInjection.cs`).
+  `IPromptInjectionGuardrail`, read from the descriptor too.
   An enabled host without one throws at registration with `AddContentPolicyGuardrail(configuration)`
   named as the fix, and the message says outright that `AddPiiRedactionGuardrail()` alone does not
-  satisfy it, because it strips contact details, not injected instructions. A host that
-  deliberately wants none sets the flag false, which is a reviewable line rather than an absence nobody
-  can see.
-- **The streaming path inspects the request and each update before it is yielded**
-  (`GuardrailChatClient.cs`, the before-the-yield comment). It does not inspect the
+  satisfy it, because it strips contact details, not injected instructions. A second
+  switch, `Ai:RequirePiiRedaction`, is also true by default and asks for a guardrail or redactor marked
+  `IPiiRedactor`. `AddPiiRedactionGuardrail()` satisfies it, and the content policy alone does not, so a host
+  that keeps both defaults registers both. A host that deliberately wants neither sets the flags false, which
+  is a reviewable line rather than an absence nobody can see.
+- **The streaming path inspects the request and each update before it is yielded.** It does not inspect the
   assembled answer: a block stops the stream at that update, and the caller has already seen everything
   released before it. A guardrail that needs context across updates reports a bounded hold-back window
-  instead (`IChatGuardrail.cs`): the client keeps the last N characters unreleased, hands that
+  instead: the client keeps the last N characters unreleased, hands that
   guardrail each update joined to the held tail, and releases an update only once its text has left the
-  largest window (`GuardrailChatClient.cs`, remark), so the latency cost is N
+  largest window, so the latency cost is N
   characters rather than the whole answer. The content policy asks for 128 characters by default and
-  accepts at most 4096 (`ContentPolicySettings.cs`). A match longer than the window
-  can still straddle text already released (`IChatGuardrail.cs`).
+  accepts at most 4096. A match longer than the window
+  can still straddle text already released.
 
 A refusal is an exception rather than an empty response, and the reason is recorded on the exception type
 (`ChatGuardrailException.cs`): an empty response is indistinguishable from the model having nothing
@@ -346,7 +343,7 @@ every contract's hash in a JSON file, and its two facts fail on a contract with 
 and on a recorded hash that no longer matches its contract. `GoldenReplayTestsBase`
 (`GoldenReplayTestsBase.cs`) replays every case of a corpus through the real code against the answer
 recorded for it, with no model, no credential and no network, so it runs on every CI leg. It
-collects every failing case rather than stopping at the first (the replay fact), and
+collects every failing case rather than stopping at the first, and
 an empty corpus is a failure too, because an evaluation that evaluates nothing passes
 forever. Its second fact closes the other way a corpus goes quiet: each case carries the hash of the
 contract it was recorded against, and `EveryGoldenCase_WasRecordedAgainstTheCurrentContract`
@@ -354,9 +351,9 @@ fails, naming the cases, when that hash is not the hash of the `CurrentContract`
 gate demands a re-recording instead. The third base, `ScoredCorpusTestsBase`
 (`ScoredCorpusTestsBase.cs`), scores every committed recording with the deterministic
 `IResponseScorer`s its case declares and fails the corpus when the pass rate falls below
-`MinimumPassRate` (the fact). Where the replay proves the code handles each recorded
+`MinimumPassRate`. Where the replay proves the code handles each recorded
 answer, this proves the recorded answers are still good answers. The package ships four such
-scorers, and the framework's own scored corpus runs at a pass rate of 1.0 (`ADR-120`).
+scorers, and the framework's own scored corpus runs at a pass rate of 1.0.
 
 ## Metering: two counters, one histogram, one name
 
@@ -391,8 +388,7 @@ the stream (`RecordUsageIn`). A streamed call counts as `canceled` until the str
 end, so a consumer that stops reading early (a guardrail blocking an update, a caller breaking out of its
 loop) is never recorded as a success.
 
-Two absences are deliberate. A usage the provider did not report records nothing (`AiUsageMeter.cs`,
-enforced in `Record`): an absent number must not read as a zero on a spend dashboard. And
+Two absences are deliberate. A usage the provider did not report records nothing (enforced in `Record`): an absent number must not read as a zero on a spend dashboard. And
 the `Meter` itself is created through `IMeterFactory` and neither retained nor disposed,
 because disposing a factory-owned meter
 kills the instrument for every other holder of the same name.
@@ -415,15 +411,17 @@ The second rule is the interesting one, and the class documentation explains the
 evaluated, capped or swapped.
 
 It ships the way every shared rule in this framework ships: as an abstract base subclassed in each repo's
-architecture tests with that repo's architecture map, one of 218 fitness test methods across 87
-abstract `*TestsBase` classes, of which MMCA.Common's own build executes 1020 (`MMCA.Common/FACTS.md`). A prompt or a bound must not become a type your domain depends on, and that sentence is a failing
+architecture tests with that repo's architecture map, one of 226 fitness test methods across 90
+abstract `*TestsBase` classes, while MMCA.Common's own build executes 1,140 methods in all, its own direct
+tests included (`MMCA.Common/FACTS.md`). A prompt or a bound must not become a type your domain depends on, and that sentence is a failing
 test rather than a code review comment.
 
 ## Trade-offs, honestly
 
 - **Guardrails are one of two partial §16 criteria, and together with evaluation they hold the row at
-  Implementation 8.** `Ai:RequireGuardrail` asks for a prompt-injection defense, so a host whose only
-  guardrail is the PII redactor is refused at startup (`DependencyInjection.cs`). Two residuals
+  Implementation 8.** `Ai:RequireGuardrail` asks for a prompt-injection defense and
+  `Ai:RequirePiiRedaction` for a redactor of personal data, so a host that registers only one of the two is
+  refused at startup (`DependencyInjection.cs`). Two residuals
   remain: the response half of the content policy is inert until a host configures patterns, and the
   streamed path holds back only a bounded window (128 characters by default for the content policy), so
   a match longer than the window can straddle text already released
@@ -432,56 +430,51 @@ test rather than a code review comment.
   policy with no patterns checks nothing.
 - **Retrieval is unexercised, on purpose.** Nothing in the package addresses vector or hybrid search,
   embedding freshness or retrieved-content injection, and ADR-120 leaves the rubric's retrieval
-  criterion to the feature that builds one, if one ever is (`ADR-120`). The scorecard reads it as
-  unexercised rather than unmet because the criterion is worded conditionally on such a store existing
-  (`common-ArchitectureScorecard.md`).
+  criterion to the feature that builds one, if one ever is. The scorecard reads it as
+  unexercised rather than unmet because the criterion is worded conditionally on such a store existing.
 - **The framework ships the evaluation harness, not the evaluation, and the scorecard counts evaluation
   as partial.** The replay client, the golden base, the pin base, the scored-corpus base, four
   deterministic scorers and the protocol are framework code; the corpus, which scorers each case
   declares, the pass-rate threshold and any live-judge tier remain the feature's, because only the
   feature knows what a good answer is. The framework's own reference contract proves the bases work, not
-  that any product prompt is good (`ADR-120`): the scored corpora are reference ones rather than
-  a shipped product's (`common-ArchitectureScorecard.md`). The package governs the call. It does not make your feature
+  that any product prompt is good: the scored corpora are reference ones rather than
+  a shipped product's. The package governs the call. It does not make your feature
   evaluable for you.
 - **The package governs the call and only the narrowest part of the content.** Contact-detail redaction
   and a small injection-marker list ship; delimiting untrusted input, escaping it, constraining the
-  response schema and any domain-specific check stay in the feature that knows what its input is
-  (`ADR-120`). The marker list is eight phrases on purpose, so ordinary prose about instructions
+  response schema and any domain-specific check stay in the feature that knows what its input is. The marker list is eight phrases on purpose, so ordinary prose about instructions
   survives it, which also means it catches the common phrasings rather than every phrasing.
 - **Least-privilege tool calling is framework mechanism, not framework policy.** With `Ai:AllowTools`
   true, a tool reaches the model only when every `IChatToolPolicy` allows it and, if consequential, the
   request confirms it (`BoundedChatClient.cs`), a response calling a tool that was not offered
-  is refused, and tools-on with no policy refuses to start
-  (`DependencyInjection.cs`). What a policy allows is still the application's to write, and the
+  is refused, and tools-on with no policy refuses to start. What a policy allows is still the application's to write, and the
   rubric's "authorized per caller" (`ArchitectureEvaluationCriteria.md`) is only as good as that
   policy.
 - **An enabled host can be refused at startup on several counts.** Options validation fails a blank
   `Ai:Provider`, `Ai:Model` or `Ai:ApiKey`, a `Timeout` out of range, an `Ai:CacheTtl` at or below
   zero, and an `Ai:Endpoint` that is relative or, outside Development, not https
   (`AiSettings.cs`), and a provider name no factory matches (`AiProviderValidator.cs`).
-  `Ai:RequireGuardrail` with no injection defense and `Ai:AllowTools` with no policy are
-  registration-time failures (`DependencyInjection.cs`), a content-policy pattern that does not
+  `Ai:RequireGuardrail` with no injection defense, `Ai:RequirePiiRedaction` with no marked redactor and
+  `Ai:AllowTools` with no policy are
+  registration-time failures, a content-policy pattern that does not
   compile fails the host too, and the model pin turns a `PromptContract` that disagrees with `Ai:Model`
-  into a refused call (`ADR-120`). That is the
+  into a refused call. That is the
   intended direction, and it means adopting the package is more than one line of registration.
 - **Off by absence puts a null on the consumer.** No `IChatClient` is registered when `Ai:Enabled` is
-  false, only the bound settings (`DependencyInjection.cs`), so a feature resolves with
+  false, only the bound settings, so a feature resolves with
   `GetService` and holds a nullable dependency. That is a branch in your code, written once per feature,
-  that the framework will not write for you (`ADR-120`).
-- **A cache hit still records usage.** `UsageRecordingChatClient` sits inside the optional response cache
-  (`DependencyInjection.cs`), so a hit counts what the call would have cost rather than what was
+  that the framework will not write for you.
+- **A cache hit still records usage.** `UsageRecordingChatClient` sits inside the optional response cache, so a hit counts what the call would have cost rather than what was
   billed. The provider span is absent on a hit, so the two are distinguishable, but a spend graph read
-  without that context over-reports (`ADR-120`).
+  without that context over-reports.
 - **The input budget is an estimate and says so.** Instructions, message and reasoning text, tool
   results and tool-call arguments, four characters to the token; images, tool schemas, provider-side
-  additions and non-Latin scripts are under-counted (`BoundedChatClient.cs`). Treat it as a runaway
+  additions and non-Latin scripts are under-counted. Treat it as a runaway
   guardrail with headroom. The authoritative numbers arrive after the call.
 - **A provider is two references and a name.** A host adds an adapter package beside the governed one,
   calls its registration method and names it in `Ai:Provider`; the governed package cannot fall back to a
-  provider it was never handed (`ADR-120`). Two adapters ship (`MMCA.Common/FACTS.md`),
-  anything else implements `IAiProviderFactory` or goes through the factory overload
-  (`DependencyInjection.cs`), and a misnamed provider is a boot failure naming the registered ones
-  (`AiProviderValidator.cs`).
+  provider it was never handed. Two adapters ship (`MMCA.Common/FACTS.md`),
+  anything else implements `IAiProviderFactory` or goes through the factory overload, and a misnamed provider is a boot failure naming the registered ones.
 - **An optional package nobody installs governs nothing, and adoption here is one feature.** MMCA.ADC's
   Conference module takes the package in Infrastructure (`MMCA.ADC.Conference.Infrastructure.csproj`)
   and its service host takes it with the Anthropic adapter (`MMCA.ADC.Conference.Service.csproj`). The host calls `AddAnthropicAiProvider` (`MMCA.ADC.Conference.Service/Program.cs`),
@@ -491,8 +484,7 @@ test rather than a code review comment.
   (`MMCA.Common/Source/Hosting/MMCA.Common.Aspire/Extensions.Telemetry.cs`; `ADR-120`). Its
   organizer-facing session scoring (`SessionScoringService.cs`) is the one product feature in these
   repos that calls a model. MMCA.Store adopts none of it: §16 is N/A there because no product feature
-  calls a model (`store-ArchitectureScorecard.md`). The rules are proven by exactly one consumer
-  (`ADR-120`).
+  calls a model (`store-ArchitectureScorecard.md`). The rules are proven by exactly one consumer.
 
 ## Apply this even without MMCA
 
@@ -547,7 +539,7 @@ that makes it, how `MMCA.Common.AI` composes `BoundedChatClient`, an optional `G
 selected by name, why registering no client when the dependency is disabled beats a flag, the five bounds
 and the honest limits of the estimated input budget, `IChatGuardrail` and `IChatRequestRedactor` as an
 extension point with two narrow shipped policies, a fail-closed verdict and a registration-time refusal
-of a host with no prompt-injection defense, `PromptContract`'s SHA-256 identity over name, version, model
+of a host with no prompt-injection defense or no redactor of personal data, `PromptContract`'s SHA-256 identity over name, version, model
 and text, the pin and golden-replay gates built on it and the scored-corpus gate beside them, the `AiUsageMeter` counters and latency
 histogram that make spend attributable to a prompt version, and the `AiDependencyIsolationTestsBase`
 fitness function that keeps both the vendor SDK and the governed package behind Infrastructure.
@@ -568,7 +560,8 @@ Article 51, "Four ways to do work later: channels, cron, the outbox and durable 
 
 *Tags: .NET, C Sharp, AI, LLM, Software Architecture*
 
-*Notes: 2026-12-11 refresh, re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`,
+*Notes: 2026-12-24: `Ai:RequirePiiRedaction` is a second default-on startup check (`MMCA.Common/Source/Core/MMCA.Common.AI/AiSettings.cs:127-138`, `DependencyInjection.cs:245-257`, `Guardrails/IPiiRedactor.cs:21`, `Guardrails/PiiRedactionGuardrail.cs:43`); framework v1.354.0 and 226 / 90 / 1140 fitness figures (`MMCA.Common/FACTS.md:14,98,101`); type count, remark pointers and repeated citations dropped.
+2026-12-11 refresh, re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`,
 as of 2026-12-11 at `:4`), audit verdict Needs-edit (run wf_8bed0277-173, 30 drifted claims). Changed this
 run (every anchor read this run unless marked carried): framework v1.319.0 to v1.344.0; fitness 186/74/767
 to 218/87/1020 (`FACTS.md:98`, `:101`); G28 46 types L0-L6 to 56 types L0-L10

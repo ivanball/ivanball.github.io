@@ -41,7 +41,7 @@ and without a stable delivery id it cannot tell your retry from a second event.
 
 **ADR-142** is the record of answering all four: stored subscriptions, HMAC-signed delivery scheduled as
 internal commands the framework already had, an outbound address policy enforced at validation time and
-again at connect time, and a dedicated delivery lane (`ADR-142`). It is the outbound twin of
+again at connect time, and a dedicated delivery lane. It is the outbound twin of
 the inbound webhook edge in Article 49 (`Website/docs-src/articles/saga-compensation-reconciliation.md`),
 and it builds directly on the durable internal commands of Article 51
 (`Website/docs-src/articles/durable-internal-commands.md`), which this article assumes rather than
@@ -62,7 +62,7 @@ Its own remarks spell out what else turning it on needs: `pipeline.AddWebhookDel
 the `Webhooks:DataSourceName` database, and a controller deriving from `WebhookSubscriptionsControllerBase`
 granted `webhooks:manage`. With `Webhooks:Enabled` false, which is the default
 (`WebhookSettings.cs`), the fan-out stays inert, every administration endpoint answers 404 and no
-context maps the subscription table (`WebhookServiceCollectionExtensions.cs`).
+context maps the subscription table.
 
 MMCA.Helpdesk is the one adopter, and its wiring is the shape:
 
@@ -95,11 +95,13 @@ registered in the catalog. It lists the enabled subscriptions of the event's ten
 the ones that subscribe to this event type. It serializes the event once and skips the whole
 event with one warning when the payload is over `MaxPayloadBytes`, default 65536, range 1024
 to 1048576 (`WebhookSettings.cs`). And it schedules one `DeliverWebhookInternalCommand` per
-matching subscription, all inside **one** transaction (`WebhookFanOutHandler.cs`).
+matching subscription, all inside **one** transaction.
 
 The failure branch is the part worth copying. If any schedule fails, the handler **throws**, and the exception message says why: "The event will be redelivered." A thrown handler is
 the outbox's (or the broker's) cue to redeliver the event, so a fan-out that could not record its rows
-gets another chance instead of silently delivering to half the subscribers.
+gets another chance instead of silently delivering to half the subscribers. That second chance needs one of
+the two: a host that dispatches in process has the outbox off unless it sets `MessageBus:EnableOutbox`, and
+there the failure is logged and the event is not retried.
 
 Each row carries a `webhook-id` computed by `WebhookDeliveryId.For(eventId, subscriptionId)`: the first
 16 bytes of SHA-256 over the event's `MessageId` followed by the subscription id, returned as a `Guid`
@@ -110,8 +112,7 @@ one delivery. It is the receiver-side equivalent of the consumer inbox (ADR-021)
 
 From here a delivery is an ordinary internal command, so it inherits everything Article 51 describes:
 the durable row, the claim lease, the jittered backoff, the attempt ceiling, the dead letter and the
-operator console. Retries come from the `InternalCommands:*` settings, not from a webhook-specific policy
-(`WebhookSettings.cs`).
+operator console. Retries come from the `InternalCommands:*` settings, not from a webhook-specific policy.
 
 ## Signing: Standard Webhooks, with a rotation window
 
@@ -154,10 +155,10 @@ if (!ok) return Results.Unauthorized();
 ```
 
 The secrets are stored protected by the host's data-protection key ring (`DataProtectionWebhookSecretProtector`
-registered at `WebhookServiceCollectionExtensions.cs`, data protection), which is why the
+registered in `WebhookServiceCollectionExtensions.cs`), which is why the
 registration remarks say a multi-replica host needs the shared key ring of ADR-069 to read a secret
 another replica wrote. A replica that cannot read the secret does not throw: the outcome is
-`SecretUnreadable`, the row fails and retries (`DeliverWebhookInternalCommandHandler.cs`).
+`SecretUnreadable`, the row fails and retries.
 
 ## SSRF: the check that counts is the one where the socket opens
 
@@ -177,7 +178,7 @@ a validation-time check is defeated by DNS rebinding: the name resolves to a pub
 check it and to `10.0.0.5` when you connect.
 
 So the authoritative check lives in the HTTP client's `ConnectCallback`, wired into the primary
-`SocketsHttpHandler` (`WebhookServiceCollectionExtensions.cs`). `WebhookConnectCallback` resolves
+`SocketsHttpHandler`. `WebhookConnectCallback` resolves
 the host **itself** (`WebhookConnectCallback.cs`), refuses with `WebhookTargetRefusedException`
 **before opening a socket** when any resolved address is not public, and then dials only the
 addresses it just checked, in order, returning the first that connects. It never dials an
@@ -195,7 +196,7 @@ https is refused by the sender before anything is sent, under its own fixed reas
 
 `AllowInsecureTargetsInDevelopment` lifts the scheme, localhost and private-address rules for local
 work, honoured only when the environment is Development and otherwise ignored with one startup warning
-(`WebhookSettings.cs`; the notice service at `WebhookServiceCollectionExtensions.cs`).
+(`WebhookSettings.cs`).
 Helpdesk sets it in its Development file only (`appsettings.Development.json`).
 
 ## A client that does exactly one thing
@@ -215,7 +216,7 @@ then clears every additional handler a host default adds and removes the client'
 
 The request timeout is `TimeoutSeconds`, default 10, range 1 to 30 (`WebhookSettings.cs`).
 
-The outcome mapping is short and every branch is a decision (`DeliverWebhookInternalCommandHandler.cs`).
+The outcome mapping is short and every branch is a decision.
 A 2xx completes the row. A 410 Gone records the failure, **disables the subscription** and
 completes the row. A refused target completes the row. Anything else (any other
 status, redirects included, a transport failure, timeouts included, or an unreadable secret) fails the
@@ -283,7 +284,7 @@ dead-letter, unless the 1-second floor applied.
   each spend a real attempt per window on a failing receiver.
 - **Recovery after an outage costs a window.** Because cooling rows are charged, a row whose receiver
   comes back too close to the row's last attempt can dead-letter without another real try. That is the
-  stated price of the charged fail-fast (`ADR-142`), and the dead letter is requeue-able from the
+  stated price of the charged fail-fast, and the dead letter is requeue-able from the
   internal-command console.
 - **Only 410 disables a subscription** (`DeliverWebhookInternalCommandHandler.cs`). A receiver
   that fails forever with a 500 keeps being retried and dead-lettered event by event, bounded by the
@@ -296,8 +297,7 @@ dead-letter, unless the 1-second floor applied.
   to `MaxSubscriptionsPerTenant` subscriptions (default 25, a soft limit, `WebhookSettings.cs`). One
   tenant can delay other tenants' deliveries. It cannot delay the shared queue.
 - **Every replica needs the same `Webhooks:Enabled`.** A replica that drains the queue with webhooks off
-  registers no lane (`WebhookDeliveryLane.cs`), and its handler fails delivery rows without sending
-  (`DeliverWebhookInternalCommandHandler.cs`), spending attempts toward the dead letter.
+  registers no lane (`WebhookDeliveryLane.cs`), and its handler fails delivery rows without sending, spending attempts toward the dead letter.
 - **The client trace still records the URL path.** Loggers and trace headers are removed, but the HTTP
   client span is not, so a host exporting traces to a shared backend filters the `MMCA.Webhooks` spans
   itself (`WebhookServiceCollectionExtensions.cs`).
@@ -337,7 +337,7 @@ you before it has one.**
 and unprovable posts), how `AddWebhooks` registers an inert feature that two further calls
 (`AddWebhookDelivery` and one `AddWebhookEvent` per event), a migration, an admin controller and a flag
 turn on, how the fan-out schedules one durable internal command per subscriber in one transaction and
-throws to get the event redelivered, why the deterministic `webhook-id` makes at-least-once dedupable,
+throws so that an enabled outbox or the broker redelivers the event, why the deterministic `webhook-id` makes at-least-once dedupable,
 how Standard Webhooks signatures and a space-separated header give secret rotation a grace window, why
 the authoritative SSRF check is a connect callback that dials only the addresses it checked, what the
 stripped `MMCA.Webhooks` client refuses and why, how each send outcome maps onto the row, and how the
@@ -358,7 +358,12 @@ place"](series-index.md).*
 
 *Tags: .NET, C Sharp, Security, Distributed Systems, Software Architecture*
 
-*Notes: verified type/behavior names with path:line (verified 2026-12-11 against MMCA.Common v1.344.0,
+*Notes: 2026-12-24: stated the condition for a failed fan-out to be redelivered (the outbox is off by default in
+process, `Messaging/MessageBusSettings.cs:187`; an unbacked event is logged and not retried,
+`Persistence/Outbox/Processing/InProcessDispatch.cs:86-94`; the throw, `WebhookFanOutHandler.cs:119-122`).
+Current lines in `InternalCommandLaneProcessor.cs`: cooldown clamp `:86-113`, `ApplyOutcome` `:489-504`,
+`ChargeAsync` `:512-527`, `ReleaseAsync` `:534-545`, `OpenCooldown` `:551`; Helpdesk `Program.cs:147`, `:209`.
+Earlier: verified type/behavior names with path:line (verified 2026-12-11 against MMCA.Common v1.344.0,
 `MMCA.Common/FACTS.md:14`). New article 2026-11-25. The two code blocks are illustrative of
 the documented shape: the registration block quotes `services.AddWebhooks(builder.Configuration);`
 (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:118`), `.AddWebhookDelivery()` (`:153`) and

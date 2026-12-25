@@ -183,7 +183,7 @@ Because `ErrorType` is transport-agnostic, the translation to an HTTP status cod
 single shared internal class, `ErrorHttpMapping`. It owns the `FrozenDictionary` that maps each
 `ErrorType` to a status (`Validation` and `Invariant` to 400, `NotFound` to 404, `Conflict`
 to 409, `Unauthorized` to 401, `Forbidden` to 403, `UnprocessableEntity` to 422, `TooManyRequests` to
-429, `Unexpected` to 500, `Unavailable` to 503, anything unmapped falling back to 400) and the `GetStatusCode` lookups over it. Two consumers share the
+429, `Unexpected` to 500, `Unavailable` to 503, anything unmapped falling back to 400) and the `GetStatusCode` lookups over it. Three consumers share the
 status lookup. `ApiControllerBase.HandleFailure()` is the normal path: a controller action resolves the
 status from the *most severe* error present through `ErrorHttpMapping` and renders an RFC 9457
 ProblemDetails body carrying *all* the errors. When that status is 429 or 503 and the `TooManyRequests` or
@@ -191,11 +191,12 @@ ProblemDetails body carrying *all* the errors. When that status is 429 or 503 an
 winning, so a client waits out a lockout or an outage instead of guessing. `UnhandledResultFailureFilter` is the safety net: a global
 filter that catches an action which accidentally returns a failed `Result` as a 200 body and rewrites it
 into the same ProblemDetails structure (the same status and the same `errors` extension, under its own
-title) via the same mapping. Four more callers reuse the same class for the errors projection alone:
-the `If-Match` concurrency attribute, the commit-outcome-unknown 500 in the exception chain, and the
-two authorization refusals (the multi-factor refusal handler and the machine-client refusal
-attribute). Because the dictionary lives in one
-place, the controller base and the filter can never drift apart.
+title) via the same mapping. The third is the OAuth controller base, which answers a refused external sign-in
+through the same `BuildFailure` helper that `HandleFailure()` calls. Five more callers reuse the same class for
+the errors projection alone: the `If-Match` concurrency attribute, the commit-outcome-unknown 500 in the
+exception chain, the idempotency filter's in-flight 409, and the two authorization refusals (the
+multi-factor refusal handler and the machine-client refusal attribute). Because the dictionary lives in one
+place, the controller bases and the filter can never drift apart.
 
 The gRPC layer does the equivalent over the wire (`GrpcResultExceptionInterceptor`, ADR-007), so a remote
 call looks like a local `Result<T>` to application code (`TooManyRequests`, for instance, travels as
@@ -212,7 +213,7 @@ argument guards (a null or blank input is a caller bug, not an outcome), with no
 
 ### The read-side envelopes: collection and pagination results
 
-`Result<T>` is what every *write* returns. Reads need a shape too, and returning a bare JSON array is a
+`Result` or `Result<T>` is what every *write* returns (a delete has no value to carry). Reads need a shape too, and returning a bare JSON array is a
 trap: the moment you want to add pagination metadata, a top-level array forces a breaking change on every
 client. So the read side has its own small envelopes, living in `MMCA.Common.Shared` right next to
 `Result`:
@@ -251,11 +252,12 @@ The Result pattern is not free, and ADR-013 names the rough edges rather than hi
   `IExceptionHandler` chain converges every escaped exception onto an RFC 9457 ProblemDetails
   response: a cancellation handler (499), a `DbUpdate` handler (409),
   a validation handler (400), and a catch-all (500, except 400 for a refused cross-tenant write and the
-  status a server-rejected request already carries, such as 413 for an oversize body), registered in that load-bearing order. The
-  envelope is shared, the payload is not: only a `Result` failure and the catch-all's
-  commit-outcome-unknown 500 carry the MMCA `errors` array, the validation handler groups its messages
+  status a server-rejected request already carries, such as 413 for an oversize body), registered in that load-bearing order,
+  plus, in hosts using the gRPC package, a 503 handler just before the catch-all for a dependency that did
+  not answer. The envelope is shared, the payload is not: within the exception chain, only the catch-all's
+  commit-outcome-unknown 500 carries the MMCA `errors` array, the validation handler groups its messages
   by property name, and the other responses carry no error list. A client that needs the exact
-  `ErrorType` reads it from those two.
+  `ErrorType` reads it from that array, which every response built from a `Result` failure carries.
 - **One status has to stand for a whole list of errors.** Every error serializes into the
   ProblemDetails body, but the status code can only be one number, so it is resolved by ranking: the
   most severe `ErrorType` present wins (`Unexpected` over `Unavailable` over `Unauthorized` over `Forbidden` over
@@ -304,7 +306,13 @@ pattern, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, Programming, Error Handling*
 
-*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:4,14`) for the `Result`,
+*Notes: 2026-12-24: three status-lookup consumers, adding `OAuthControllerBase`
+(`MMCA.Common/Source/Presentation/MMCA.Common.API/Controllers/OAuthControllerBase.cs:401`); five errors-projection reusers,
+adding the in-flight 409 (`.../Idempotency/IdempotencyFilter.Refusals.cs:29`); the 503 handler in gRPC hosts
+(`MMCA.Common/Source/Presentation/MMCA.Common.Grpc/DependencyInjection.cs:248-273`,
+`.../Middleware/UnavailableDependencyExceptionHandler.cs:22-75`); the `errors`-array sentence scoped to the exception chain;
+a delete returns a plain `Result` (`MMCA.Common/Source/Core/MMCA.Common.Application/UseCases/Crud/DeleteEntityHandler.cs:38-40`).
+Re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:4,14`) for the `Result`,
 `Speaker.Create`, `BuildErrorsExtension` caller, `GlobalExceptionHandler`, `ValidationExceptionHandler`, `RetryAfter` producer,
 controller, UI service, gRPC table, client reverse table, ADR-013, scorecard and `AGENTS.md` anchors, each read that run. The
 `ErrorType`, `Error`, `ErrorTypeSeverity`, `ErrorHttpMapping`, `ApiControllerBase` and exception-registration anchors carry the

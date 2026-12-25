@@ -176,11 +176,11 @@
           takes twenty minutes, fails intermittently for reasons nobody can reproduce, and developers stop running
           it locally because the inner loop is too painful. The tests that were supposed to give you confidence
           instead give you a reason to avoid them.</p>
-          <p>MMCA.Common deliberately builds the right shape. <strong>About 11,900 <code>[Fact]</code>/<code>[Theory]</code> attributes, nearly
+          <p>MMCA.Common deliberately builds the right shape. <strong>About 12,700 <code>[Fact]</code>/<code>[Theory]</code> attributes, nearly
           half of them in the Core tests,</strong> form a correct, non-inverted pyramid, with a wide base that runs in
           milliseconds and needs no database and no Docker. Expanded into theory data rows, each framework leg of
-          the CI unit run (<code>net11.0</code> and <code>net10.0</code>) executes about 15,440 tests (15,444 and 15,441 in the
-          <code>build-and-test</code> jobs of CI run 48659996745). That suite, and the architecture
+          the CI unit run (<code>net11.0</code> and <code>net10.0</code>) executes about 16,700 tests (16,719 and 16,714 in the
+          <code>build-and-test</code> jobs of CI run 51640491030). That suite, and the architecture
           behind it, is the single most-cited evidence in the framework&#39;s testability score: category 14 stands
           at <strong>maturity 4 / implementation 9</strong>, carried by the enforced coverage floor and the size of the suite
           behind it.</p>
@@ -460,14 +460,14 @@
           (<code>-- --filter-class &quot;*FooTests*&quot;</code> or <code>-- --filter-method &quot;*Pattern*&quot;</code>). One sharp edge worth knowing: every test
           project must contain at least one test or MTP exits with code 8. Each framework leg of the unit run also
           floors at <code>--minimum-expected-tests 11250</code>, so a discovery or filter regression that leaves only part of
-          the suite discovered fails the job instead of passing green. Against the roughly 15,440 tests each leg
-          executes (CI run 48659996745), the floor sits about 4,190 below: a regression that drops a large slice of
+          the suite discovered fails the job instead of passing green. Against the roughly 16,700 tests each leg
+          executes, the floor sits about 5,500 below: a regression that drops a large slice of
           the suite fails, while one that drops fewer tests than that still clears it.</p>
           <p>And the suite is a real gate, not a suggestion. CI collects coverage via <code>dotnet-coverage</code> (which wraps
           the MTP run and returns its exit code, so a test failure still fails the build) and <strong>enforces a
           coverage floor</strong>: the unit tier must stay at or above <strong>68.3%</strong> line coverage as a regression backstop,
           gated on the unit tier alone rather than a gallery-diluted merged report. The unit tier measures
-          <strong>90.0%</strong> (the <code>coverage</code> job of CI run 48659996745), so the floor sits about 22 points below the
+          <strong>90.4%</strong> (the <code>coverage</code> job of the same CI run), so the floor sits about 22 points below the
           suite it guards.</p>
           <h2 id="the-ratchet-beside-the-floor-new-risk-only-adr-147">The ratchet beside the floor: new risk only (ADR-147)</h2>
           <p>A line floor bounds volume. It says nothing about where untested complexity lands, and a new, branchy,
@@ -486,15 +486,14 @@
           self-test before the ratchet. Common has no API host of its own, so the entry-point check belongs to the
           consumers: ADC and Store each run both checks in their own <code>coverage-risk</code> job, against the same action
           pinned to a release commit.</p>
-          <p>Every one of those jobs starts <strong>non-required</strong>. The Common job&#39;s own comment says so, and keeps it out of
-          the required <code>coverage</code> job&#39;s <code>needs</code> on purpose: a failed non-required job in a required job&#39;s <code>needs</code>
-          would skip that job, and a skipped required check posts green, silently passing the line floor. Promotion
-          to required comes after about ten green runs. Until then a red ratchet does not block a merge, and the
-          gate relies on the author reading it.</p>
+          <p><code>coverage-risk</code> is a <strong>required</strong> check in all three repos, so a red ratchet blocks the merge. It stays a
+          separate job, outside the required <code>coverage</code> job&#39;s <code>needs</code>, on purpose: a failed non-required integration
+          job in a required job&#39;s <code>needs</code> would skip that job, and a skipped required check posts green, silently
+          passing the line floor.</p>
           <h2 id="trade-offs-honestly">Trade-offs, honestly</h2>
           <p>The shape is right, but the scorecard names real gaps and one is squarely in the testing story.</p>
           <ul>
-          <li><strong>The UI tier&#39;s visual check is markup-deep, not pixel-deep.</strong> The framework ships 44 reusable
+          <li><strong>The UI tier&#39;s visual check is markup-deep, not pixel-deep.</strong> The framework ships 46 reusable
           Blazor components in <code>MMCA.Common.UI</code>, some with real branching logic (<code>MobileInfiniteScrollList</code>,
           for one), and the pyramid carries a fast base layer <em>for the UI</em> under them: the
           <code>MMCA.Common.Testing.UI</code> bUnit base backs their component tests, a real-browser render-smoke gate
@@ -510,12 +509,12 @@
           deliberately latent, with no production entity on them. The trade buys a fast, Docker-free inner loop
           at the cost of needing the consumer apps and CI to cover the SQL-Server-specific paths.</li>
           <li><strong>The honest limits are mutation testing and the container tiers, not coverage.</strong> The unit tier holds a <strong>68.3%</strong> line-coverage
-          floor, enforced in CI, against a measured 90.0%. What holds category 14 below the top band starts with mutation testing: there is none
+          floor, enforced in CI, against a measured 90.4%. What holds category 14 below the top band starts with mutation testing: there is none
           on the Core tier, so a green suite proves the lines run, not that every assertion would catch a
           mutant. Two structural gaps sit beside it. The integration tier is only partly a merge gate: Redis,
           RabbitMQ, package consumption and the AppHost tier are required checks, while PostgreSQL, SQL Server,
           the AWS LocalStack, Google Cloud and Azure Service Bus emulator jobs and the Bicep validation run on
-          pull requests without blocking a merge, and the <code>coverage-risk</code> ratchet does not block one either. And real-broker
+          pull requests without blocking a merge. And real-broker
           coverage is only partly gated: all four transports meet a live endpoint (the built-in PostgreSql
           transport against a real PostgreSQL, RabbitMQ against a real broker container, SQS/SNS against
           LocalStack, Azure Service Bus against its emulator), but only the RabbitMQ run is a required check, so
@@ -563,6 +562,10 @@
           </ul>
           <p><em>Tags: .NET, Testing, C Sharp, Software Architecture, Test Automation</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="architecture-fitness-functions.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">34 · Architecture fitness functions</span></a>
           <a class="article-pager-link article-pager-link--next" href="soft-delete-vs-erasure.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">36 · Soft-delete vs the right to erasure</span></a>

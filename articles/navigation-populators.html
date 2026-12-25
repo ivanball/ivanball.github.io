@@ -338,9 +338,9 @@
           unsupported ones through <code>INavigationPopulator</code> batch loading, and why that same boundary lets a
           cross-source relationship degrade automatically when a module&#39;s data moves to its own source, with no
           query rewrite.</p>
-          <p><strong>Next in the series:</strong> optimistic concurrency, where a database-managed RowVersion round-trips from the
-          row into the DTO and back through the client so two concurrent edits surface as a 409 instead of a silent
-          lost update.</p>
+          <p><strong>Next in the series:</strong> optimistic concurrency, where a database-managed RowVersion goes out as an
+          <code>ETag</code> and comes back in a required <code>If-Match</code> header, so on a guarded action a stale edit is refused with a
+          412 instead of a silent lost update.</p>
           <p><em>MMCA.Common is Apache-2.0 licensed and open source. Star the repo, read the 2-minute ADR-002 behind this
           pattern, or <code>dotnet add package MMCA.Common.API</code> and try it.</em></p>
           <ul>
@@ -349,6 +349,10 @@
           </ul>
           <p><em>Tags: .NET, C Sharp, Software Architecture, Entity Framework Core, Microservices</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="polyglot-persistence.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">11 · Polyglot persistence: one model, four engines</span></a>
           <a class="article-pager-link article-pager-link--next" href="optimistic-concurrency-rowversion.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">13 · Optimistic concurrency: RowVersion round-trips</span></a>

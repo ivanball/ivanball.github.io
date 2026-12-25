@@ -3,8 +3,8 @@
 > Series: MMCA.Common · Article #1 (cornerstone) · Pillar P1/P4 · Rubric: all
 > Status: grounded in `MMCA.Common/README.md`, `MMCA.Common/AGENTS.md`, `MMCA.Common/FACTS.md`,
 > `MMCA.Common/build/Frameworks.props`, `Website/docs-src/governance/common-ArchitectureScorecard.md`,
-> `Website/docs-src/onboarding/00-index.md`. No em dashes. Current facts (30 packages, 149 ADRs, two-axis index
-> M 97.3% / I 85.1%).
+> `Website/docs-src/onboarding/00-index.md`. No em dashes. Current facts (30 packages, 150 ADRs, two-axis index
+> M 97.3% / I 85.2%).
 
 **Subtitle:** A .NET 10 and .NET 11 framework for DDD, Clean Architecture, and CQRS, built as a modular monolith
 that extracts to microservices without a rewrite, and scored in the open against a 34-category rubric.
@@ -58,7 +58,7 @@ calls (ADR-120): `AI` isolates, versions, evaluates, observes, and bounds every 
 feature inherits the rules instead of copying them; `AI.Anthropic` and `AI.OpenAI` are provider adapters
 that each register one provider factory, so the governed package never names a vendor; and `AI.Testing`
 ships the replay harness that pins prompt contracts. `Azure`, `Azure.Startup`, `Aws`, and `Gcp` are the
-cloud vendor adapters (ADR-134): the core packages reference no cloud SDK, and each of `Azure`, `Aws`, and
+cloud vendor adapters (ADR-134): the core packages reference no cloud SDK apart from the Cosmos DB engine provider, and each of `Azure`, `Aws`, and
 `Gcp`, built on `Infrastructure` and `Aspire`, adds one registration call per vendor capability (file storage,
 push, secrets and, for AWS and Azure, a broker transport), while `Azure.Startup` carries the Azure start-up
 pieces (Key Vault configuration, the Azure Monitor exporter, the DataProtection key ring) with no persistence
@@ -85,8 +85,8 @@ dotnet add package MMCA.Common.API
 `Testing.*` packages) are opt-in for the surface you need.
 
 Starting from nothing is a different command, because a package reference is not an application. A
-solution on this framework is twelve projects and roughly 9,000 lines of C# and Razor before any business
-logic, so the framework ships a `dotnet new` pack that writes all of it:
+solution on this framework is thirteen projects and about 18,000 lines of C# and Razor, tests and
+migrations included, before any business logic of your own, so the framework ships a `dotnet new` pack that writes all of it:
 
 ```powershell
 dotnet new install MMCA.Templates
@@ -114,7 +114,7 @@ The inward-pointing dependency rule (Domain must never reference EF Core or ASP.
 
 Those fitness functions do not live as copy-pasted test code in each repo. They live once, in a
 shipped package, `MMCA.Common.Testing.Architecture`, which exposes a reusable rule library and abstract
-test bases (**218 test methods across 87 base classes**). MMCA.Common's own build executes 1,020 fitness
+test bases (**226 test methods across 90 base classes**). MMCA.Common's own build executes 1,140 fitness
 tests built on them. MMCA.ADC and MMCA.Store subclass the same bases and supply their own architecture
 map, and so does MMCA.Helpdesk, the reference app the templates are staged from, so the rules are
 literally identical in every codebase that runs them.
@@ -131,12 +131,13 @@ The extraction boundaries are real and tested, not slideware:
 - **Database-per-service**, even inside the monolith. Every entity resolves to a physical data source;
   a host with no extra configuration behaves exactly like a single-database monolith, and the same code
   runs against per-service databases once you split them (ADR-006).
-- A transport-agnostic **`IMessageBus`**, selected by configuration. The outbox drains integration
-  events through it **in-process** today (`InProcessMessageBus`) and over a **broker** the day a module
-  becomes its own service (`BrokerMessageBus`), while application code publishes through `IEventBus` and
+- A transport-agnostic **`IMessageBus`**, selected by configuration. In a monolith, integration events
+  dispatch **in-process**; the day a module becomes its own service, the outbox drains them over a
+  **broker** (`BrokerMessageBus`). Application code publishes through `IEventBus` either way and
   never names the transport. Application, Domain, and Shared are forbidden from referencing the broker
   library directly, and a fitness test enforces it.
-- A transactional **outbox** so that split never loses an event (its own deep-dive later in the series).
+- A transactional **outbox**, on by default under a broker and opt-in for a monolith, so an event survives
+  a crash between the save and the publish (its own deep-dive later in the series).
 - **gRPC contracts**, **JWKS cross-service auth**, and **Aspire hosting** extensions for the extracted
   topology (ADRs 004, 007, 008, 012).
 
@@ -150,7 +151,7 @@ Here is the part that usually gets left out of "look at my framework" posts.
 I graded MMCA.Common against a 34-category architecture rubric (backend, front-end, and
 operational/governance categories), scoring each category on two axes: **Maturity** (how well-governed
 the process is) and **Implementation** (how much substance is actually executed). It sits at a
-**maturity index of 97.3% and an implementation index of 85.1%** across all 34 categories
+**maturity index of 97.3% and an implementation index of 85.2%** across all 34 categories
 (internationalization ships in the framework as en-US plus Spanish under ADR-027, which supersedes the
 single-locale ADR-011, so it scores on both axes like every other category; nothing is excluded as
 N/A). Then I published the full evaluation on the framework's documentation site, with every category's
@@ -169,7 +170,7 @@ Implementation 9, and all of them are enforced automatically. SOLID sits lower, 
 Implementation 8, for exactly that reason: the principles are applied throughout, and SRP, DIP and the
 throw half of LSP are enforced automatically, but OCP, ISP and the type-sniffing half of LSP have no
 automated gate. Its Implementation 8 is held by named code gaps (nineteen live sites that dispatch by
-sniffing for an optional capability interface, a base context that resolves nine service types through
+sniffing for an optional capability interface, a base context that resolves ten service types through
 `GetService`, one SQL Server-named unique-violation detector serving every engine, a few very large
 classes). Messaging holds at Implementation 8 the same way: the shared receive pipeline dead-letters a
 poison message but never replays it, and the library ships no alert on its fault counter (the reference
@@ -197,7 +198,7 @@ MMCA.Common is not a toy. Two deployed apps are built on it:
 - **MMCA.Store**, an e-commerce app with Catalog, Sales, and Identity modules and Stripe integration.
 
 Both run on the same framework version, swept in lockstep when the framework releases. The test suite
-is more than **15,000 fast tests** per target framework in a correct pyramid with no Docker or database
+is about **16,700 fast tests** per target framework in a correct pyramid with no Docker or database
 dependency, held above an 11,250-test zero-discovery floor on each framework leg by CI, so the inner
 loop stays quick and a filter regression that silently drops tests fails the build.
 
@@ -208,7 +209,7 @@ The series takes one pattern per article and goes deep:
 - The `Result<T>` railway that retired exceptions-as-control-flow.
 - The transactional outbox, in full.
 - Database-per-service inside a monolith.
-- The CQRS decorator pipeline (logging, caching, transactions, without touching a handler).
+- The CQRS decorator pipeline (logging, validation, transactions and opt-in caching, without touching a handler).
 - Navigation populators that replace EF `Include` chains.
 - JWKS cross-service auth without a shared secret.
 - Architecture fitness functions you can add to your own codebase this week.
@@ -233,7 +234,13 @@ why that extraction point is something you build now, not a migration you surviv
 
 *Tags: .NET, C Sharp, Software Architecture, Microservices, Open Source*
 
-*Notes / honest gaps: every figure below was re-verified from source on 2026-12-11 against MMCA.Common v1.344.0
+*Notes / honest gaps: 2026-12-24: fitness 226 / 90 / 1,140 (`MMCA.Common/FACTS.md:98,101`); 150 ADRs
+(`Website/docs-src/adr/README.md:6`); Implementation 85.2% (`common-ArchitectureScorecard.md:10`); about 16,700 tests per
+leg (16,719 `net11.0`, 16,714 `net10.0`, Common CI run 51640491030); ten service types through 12 calls
+(`ApplicationDbContext.Model.cs:26-214`, `ApplicationDbContext.Logging.cs:16`); outbox on under a broker, opt-in
+in-process (`MessageBusSettings.cs:187`); thirteen projects (`common-TEMPLATES.md:154`) and 17,955 `.cs`/`.razor`
+lines (11,638 under `Source/`), counted on the default `mmca-app` output of `MMCA.Templates` 1.105.0. Prior
+entry: every figure below was re-verified from source on 2026-12-11 against MMCA.Common v1.344.0
 (`MMCA.Common/FACTS.md:4,14`). The 2026-12-11 pass changed owned figures, two source-derived sentences, one
 section opener and the ledger anchors. The fitness suite moved from 186 / 74 / 767 to 218 / 87 / 1,020
 (`FACTS.md:98,101`). The header ADR count moved from 147 to 149 (`Website/docs-src/adr/README.md:6`). The SOLID

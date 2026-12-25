@@ -51,8 +51,8 @@ The broker can be down for an hour; when it comes back, the backlog drains.
 
 ## How MMCA.Common does it: you just record intent
 
-The reason this pattern is often skipped is that wiring it by hand is tedious. In MMCA.Common it is
-automatic. Your aggregate records a domain event, and the framework does the rest.
+The reason this pattern is often skipped is that wiring it by hand is tedious. In MMCA.Common, once
+the outbox is on, it is automatic. Your aggregate records a domain event, and the framework does the rest.
 
 ```csharp
 // Inside your aggregate. You only declare that something happened:
@@ -72,8 +72,8 @@ raise events. The interesting work happens in `SaveChangesAsync`, which runs a f
 That commit is the whole guarantee. With the outbox on (the default for a broker transport; the
 in-process default is covered under ADR-100 below), the data and the outbox rows are written under one
 commit, so they cannot diverge. With it off, no rows are written and every captured event, integration
-events included, is dispatched in-process. The in-process dispatch is a fast path for **pure domain events** only: an
-`IIntegrationEvent` still gets its outbox row, but it is deliberately not dispatched in-process, so its
+events included, is dispatched in-process. With the outbox on, the in-process dispatch is a fast path for **pure domain
+events** only: an `IIntegrationEvent` gets its outbox row, but it is deliberately not dispatched in-process, so its
 row stays unprocessed and only `OutboxProcessor` publishes it through `IMessageBus` (the registered
 transport decides delivery). That is what keeps an integration event broker-correct once the module is
 extracted. (Source: the SaveChanges flow in `MMCA.Common/CLAUDE.md` and
@@ -152,9 +152,11 @@ exception or the log line instead of being reconstructed by database archaeology
 single transactional source, which is what every production host runs today, that one source is the
 ambiguous outcome and the other two groups are empty.
 
-Recovery then belongs to the caller, and both halves of it are already in this series. A request
-marked `[Idempotent]` replays safely (Article 18), and if the commit did land, whatever it wrote to
-the outbox is delivered by the processor anyway. The in-process dispatch deferred by the transaction
+Recovery then belongs to the caller, and the rule is to verify before resending. `[Idempotent]`
+(Article 18) does not cover this case: it stores only 2xx answers, so a resend under the same key runs
+the command again. The API answers a coded 500 (`Transaction.CommitOutcomeUnknown`), so a client can
+tell an unknown outcome from an ordinary failure, read the resource back, and decide. If the commit
+did land, whatever it wrote to the outbox is delivered by the processor anyway. The in-process dispatch deferred by the transaction
 is dropped rather than flushed, so no handler acts on state that may not exist. This is an edge case
 the framework ships a named exception for, not a headline feature, but it is the honest footnote to
 "that commit is the whole guarantee."
@@ -238,8 +240,8 @@ There is one abstraction, `IMessageBus`, with two implementations:
   The reference apps run RabbitMQ in development and Azure Service Bus in production, selected by config.
 
 `MessageBusSettings` selects the mode. Your aggregate code, your handler code, none of it changes when
-you extract the module. The outbox is what makes that switch safe: the same durable record is drained
-to an in-process handler today and to a broker tomorrow. This is the dual-dispatch design recorded in
+you extract the module. The outbox is what makes that switch safe: a monolith that turns it on drains
+the same durable record to an in-process handler today and to a broker tomorrow. This is the dual-dispatch design recorded in
 **ADR-003**.
 
 Which transport you get is a separate decision, and **ADR-066** records it: `MessageBus:Provider`
@@ -316,9 +318,12 @@ retry has failed, second-level redelivery: the pipeline asks the transport to pu
 the host's queue after the next `MessageBus:RedeliveryIntervalsSeconds` step (default one minute, ten
 minutes, one hour), the right tool for a dependency that will come back, but not within seconds.
 Third, once the redeliveries are spent too, the dead-letter: one Error log line naming the event type,
-the message id and the queue, and one increment of `broker.fault.count`, tagged by `event_type` and
-`queue`, on a meter named `MMCA.Common.Broker`. A delivery that no retry can fix skips straight to the
-dead-letter: a body that does not deserialize, or an event name the host has no subscription for.
+the message id and the queue, and one increment of `broker.fault.count`. That counter lives on a meter
+named `MMCA.Common.Broker`, is tagged by `event_type`, `queue` and `reason`, and covers every message the
+framework dead-letters. A delivery that no retry can fix skips straight to the dead-letter: a body that
+does not deserialize, an event name the host has no subscription for, an origin that fails verification
+where origin signing is enforced, or an event older than the inbox retention window, whose
+inbox rows may already be purged.
 
 Because the pipeline logs and counts at the moment it dead-letters, there is no fault consumer and no
 fault topic: `RegisterIntegrationEventConsumer<TEvent>()` takes no arguments, and with one queue per
@@ -337,8 +342,7 @@ redelivered an hour later runs its handlers an hour after the original attempt, 
 inbox and every idempotent handler have to stay correct across that span rather than across a retry
 burst. And the counter only observes: a dead-lettered message sits in the transport's dead-letter
 location until a human replays or discards it. Both reference applications alert on the Service Bus
-dead-letter count of their host queues, which catches every dead-letter cause rather than only the
-counted one, but there is no automated replay path.
+dead-letter count of their host queues, but there is no automated replay path.
 
 ## The write that skips the whole pipeline
 
@@ -408,7 +412,9 @@ The outbox is not free, and the rubric review of this framework names the rough 
   failed handler and the ones after it. The framework's persisting handlers derive from
   `ScopedIntegrationEventHandlerBase`, which stages the handler's inbox row in the scope it opens
   before the subclass runs, so the subclass's first save commits the row in the same transaction as
-  its own writes and a crash cannot separate them. If the subclass throws after saving, the base
+its own writes to the inbox's database, and a crash cannot separate them. A subclass that saves more
+than once wraps the saves in `IUnitOfWork.ExecuteInTransactionAsync`; otherwise a crash between two
+saves loses the later ones, because the first one already marked the message. If the subclass throws after saving, the base
   revokes that row so the redelivery runs it again. The honest residual is narrower but real: a
   handler that never saves on that scope has its row written after it returns, so a crash in that
   window redelivers the event, and a handler that saves and then fails runs again over what its
@@ -430,7 +436,7 @@ The outbox is not free, and the rubric review of this framework names the rough 
   backoff, and a failed consume walks through in-process retries and then redeliveries a minute, ten
   minutes and an hour apart. That is the correct trade for durability, but size the backoff and the
   redelivery intervals for your workload.
-- **It is per-source and best-effort sequential.** There is no two-phase commit across sources; the
+- **It is per source and best-effort sequential.** There is no two-phase commit across sources; the
   outbox is the cross-source consistency mechanism, not distributed transactions.
 
 None of these are reasons to skip it. They are the reasons to configure it deliberately.
@@ -464,7 +470,14 @@ pattern, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Microservices, Distributed Systems, Software Architecture*
 
-*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/CHANGELOG.md:7`), the
+*Notes: 2026-12-24: corrected the ambiguous-commit recovery advice (`[Idempotent]` stores only 2xx,
+`MMCA.Common.API/Idempotency/IdempotencyFilter.cs:474`, `:491`, `:532`; coded 500,
+`MMCA.Common.Shared/Http/CommitOutcomeUnknown.cs:31`; `DbContextFactory.cs:291-299`), the fault counter tags
+and the two extra straight-to-dead-letter causes (`Messaging/BrokerMetrics.cs:30-41`, `:85-90`;
+`Messaging/Consumers/BrokerReceivePipeline.cs:128-145`), the inbox-row limits
+(`ScopedIntegrationEventHandlerBase.cs:45-50`, `:56-58`), and three places that read as if the outbox
+were on in process by default (`Messaging/MessageBusSettings.cs:187`).
+Earlier: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/CHANGELOG.md:7`), the
 `/update-medium` audit of 2026-12-11 (run wf_8bed0277-173, findings `09`, verdict Needs-edit); every
 changed or re-anchored claim below was re-read in source this run. Paths are under
 `MMCA.Common/Source/Core/MMCA.Common.Infrastructure/` unless stated. Changes in this pass:

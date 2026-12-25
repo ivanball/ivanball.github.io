@@ -8,6 +8,11 @@ Working file for `/update-medium` (underscore-prefixed, so the site build skips 
   (`n`), and a renumber touches only those. The build fails if the two disagree.
 - The header blockquote and the trailing `Notes:` evidence ledger stay in the source and are
   stripped at render time: the ledger is the audit trail, not reader content.
+- **Published text carries no source line numbers** (owner decision, 2026-12-24): name the file, type or
+  member in the body, and put the `path:line` in the `Notes:` ledger only. Line numbers move with every
+  release, and many of the printed ones had gone stale.
+- The build adds the closing "Try it" and "Bring it to your team" block under every article
+  (`articleNextHtml` in `tools/build-docs.mjs`), so the source does not carry it.
 - **No em dashes anywhere**: colons, commas, periods, parentheses, or rephrasing instead.
 - **No "seam"/"seams" anywhere**, titles included: use a context-fitting alternative (boundary,
   extension point, join point, swap point, pipeline, layer). The framework docs still use the word;
@@ -21,16 +26,16 @@ Working file for `/update-medium` (underscore-prefixed, so the site build skips 
 **Anchor facts (current state, verify before publishing)**
 - .NET 10 and .NET 11 from one source tree (libraries multi-target `net10.0;net11.0`, `MMCA.Common/build/Frameworks.props:23`, ADR-141; ADC runs net11.0, Store and Helpdesk net10.0), Apache-2.0, repo `https://github.com/ivanball/MMCA.Common`
   (confirmed via git remote).
-- Framework version **v1.344.0**, tracked in lockstep by every consumer (per `MMCA.Common/FACTS.md:14`).
-- 30 NuGet packages released in lockstep (`FACTS.md:20`); **149 ADRs (001-149)** (per `Website/docs-src/adr/README.md:6`).
-- `MMCA.Common.Testing.Architecture` defines 218 test methods across 87 base classes;
-  Common's own build runs 1020, plus a compile-time MSBuild layer guard (per `FACTS.md:98,101`).
+- Framework version **v1.354.0**, tracked in lockstep by every consumer (per `MMCA.Common/FACTS.md:14`).
+- 30 NuGet packages released in lockstep (`FACTS.md:20`); **150 ADRs (001-150)** (per `Website/docs-src/adr/README.md:6`).
+- `MMCA.Common.Testing.Architecture` defines 226 test methods across 90 base classes;
+  Common's own build runs 1140, plus a compile-time MSBuild layer guard (per `FACTS.md:98,101`).
 - Two-axis architecture index (current per-repo scorecards): Common **Maturity 97.3% (319/328),
-  Implementation 85.1% (698/820)** across all 34 categories (none N/A now: §27 i18n is scored after
-  ADR-027 superseded the single-locale ADR-011); ADC **Maturity 96.6% (313/324), Implementation 85.3% (691/810)**; Store **Maturity 97.5% (308/316), Implementation 83.0% (656/790)** (all three scorecards stamped 2026-12-08 at v1.341.0, indices re-derived 2026-12-11 by `Tools/Scripts/scorecard-indices.ps1 -Json`).
-- About 15,440 tests executed per framework leg by Common's CI (15,444 net11.0 and 15,441 net10.0, CI run 48659996745), no Docker, held
+  Implementation 85.2% (699/820)** across all 34 categories (none N/A now: §27 i18n is scored after
+  ADR-027 superseded the single-locale ADR-011); ADC **Maturity 97.8% (317/324), Implementation 84.7% (686/810)**; Store **Maturity 97.5% (308/316), Implementation 82.7% (653/790)** (all three scorecards stamped 2026-12-18 at v1.346.0).
+- About 16,700 tests executed per framework leg by Common's CI (16,719 net11.0 and 16,714 net10.0, CI run 51640491030), no Docker, held
   above an 11250-per-leg floor (`MMCA.Common/.github/workflows/ci.yml:193`). Two real consumer apps: MMCA.ADC (conference, Azure Container Apps) and
-  MMCA.Store (e-commerce, Stripe). Every consumer (ADC, Store, Helpdesk) is pinned at 1.344.0 in lockstep.
+  MMCA.Store (e-commerce, Stripe). Every consumer (ADC, Store, Helpdesk) is pinned at 1.354.0 in lockstep.
 
 > **Note on the scorecard:** the repo's committed `Website/docs-src/governance/common-ArchitectureScorecard.md` is now the
 > canonical **two-axis** scorecard (Maturity 97.3% (319/328) / Implementation 85.4% (700/820) as of the 2026-10-29 evidence stamp at v1.265.1;

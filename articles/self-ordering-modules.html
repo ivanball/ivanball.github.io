@@ -266,9 +266,8 @@ services.AddNotificationModule(); <span class="hljs-comment">// needs Identity</
           It then fails startup when discovery found modules but every one of them is disabled, because a host
           that serves nothing would otherwise look like a successful deploy. The host&#39;s <code>ConfigurePipeline</code>
           callback registers that delegate as a pipeline step, which is what puts the modules in the right place
-          in the sequence. Helpdesk&#39;s monolith host runs issuer-less, and <code>AddMmcaServiceHost</code> accepts only a
-          forwarded JWT bearer or the token issuer&#39;s own authentication, so it composes the same sequence by hand:
-          it calls <code>AddModuleHost</code> itself and registers <code>moduleHost.RegisterModules</code> as a pipeline <code>Register</code>
+          in the sequence. Helpdesk&#39;s monolith host does not call <code>AddMmcaServiceHost</code>; it composes the same
+          sequence by hand: it calls <code>AddModuleHost</code> itself and registers <code>moduleHost.RegisterModules</code> as a pipeline <code>Register</code>
           step, so discovery still runs before the decorators. The loader stays a singleton, which is how it also
           drives startup seeding through <code>SeedAllAsync</code> (which invokes each enabled module&#39;s
           <code>IModuleSeeder.SeedAsync</code> once a real <code>IServiceProvider</code> exists, for example to seed a default admin
@@ -316,6 +315,8 @@ services.AddNotificationModule(); <span class="hljs-comment">// needs Identity</
           <code>IEntityUpdateApplier&lt;,,&gt;</code> and the command-aware <code>IEntityUpdateCommandApplier&lt;,,,&gt;</code> for an update that
           also depends on state the request body does not carry. They are the write-side twin of the request
           mappers, so the generic update handler never has to know a field name.</li>
+          <li><strong>Row scope providers</strong> (<code>IEntityScopeProvider&lt;,&gt;</code>) as <strong>scoped</strong> services, so writing one is what
+          registers it.</li>
           <li><strong>FluentValidation validators</strong> discovered from the same assembly, plus an auto-registered validator
           for any command that embeds a request via <code>ICommandWithRequest&lt;T&gt;</code>.</li>
           </ul>
@@ -324,7 +325,7 @@ services.AddNotificationModule(); <span class="hljs-comment">// needs Identity</
           <code>AddApplication()</code>, then your callback, then <code>AddApplicationDecorators()</code>, and then <strong>seals</strong> the
           collection.</p>
           <pre class="doc-pre" tabindex="0" data-lang="C#"><code class="language-csharp hljs"><span class="hljs-comment">// The order AddMmcaServiceHost runs for a service host (Helpdesk&#x27;s monolith host writes it by hand).</span>
-services.AddInfrastructure(configuration);    <span class="hljs-comment">// repos, UoW, DbContexts, caching, outbox</span>
+services.AddInfrastructure(configuration);    <span class="hljs-comment">// repos, UoW, DbContexts, caching, event bus (outbox if enabled)</span>
 services.AddAPI(moduleHost.ModulesSettings);  <span class="hljs-comment">// controllers, idempotency, error mapping</span>
 
 <span class="hljs-comment">// AddApplication() runs first, inside this call; AddApplicationDecorators() runs last, inside it.</span>
@@ -344,7 +345,7 @@ services.AddMmcaApplicationPipeline(pipeline =&gt; pipeline
           <p>The reason all of this is worth the machinery is that the module is also the deploy and scale boundary,
           and the same self-ordering <code>ModuleLoader</code> registration runs at both ends of it. As a monolith, one host
           enables every module and cross-module calls are in-process method calls: MMCA.Helpdesk is the framework&#39;s
-          monolith-first reference app, a single <code>Tickets</code> module exercised end to end through all five layers to
+          monolith-first reference app, two modules (<code>Identity</code> and <code>Tickets</code>), each built through all five layers, to
           demonstrate the &quot;build the monolith now, extract a service later&quot; path. As a fleet, each service host
           names only its own module assembly to <code>ModuleLoader</code>, so its peers are never discovered and register
           nothing; the host instead registers a typed gRPC client adapter for each cross-module interface it
@@ -411,6 +412,10 @@ services.AddMmcaApplicationPipeline(pipeline =&gt; pipeline
           </ul>
           <p><em>Tags: .NET, C Sharp, Software Architecture, Modular Monolith, Microservices</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="optimistic-concurrency-rowversion.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">13 · Optimistic concurrency: RowVersion round-trips</span></a>
           <a class="article-pager-link article-pager-link--next" href="event-schema-versioning.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">15 · Event-schema versioning</span></a>

@@ -119,8 +119,7 @@ own doc comment names it the "untracked-then-tracked dual-fetch", and the sign-i
 the framework's (`UserEmailLookup`, over the app's `IEmailIdentifiedUser.Email`). The ADC and Store
 Identity modules are thin sealed subclasses that supply the app-specific hooks (the claim set in
 `CreateAccessToken`, the user factory, extra login gates, the post-registration side effect) and
-re-label it "dual-fetch pattern" in their class doc comments (`AuthenticationService.cs` in ADC,
-`:21` in Store). It is shared framework login code, not a
+re-label it "dual-fetch pattern" in the class doc comments of their `AuthenticationService`. It is shared framework login code, not a
 per-app copy, but it is not part of ADR-004's cross-service validation design.
 
 ## JWT algorithm pinning: the attack you would otherwise ship
@@ -379,7 +378,10 @@ pattern, or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, Microservices, Authentication*
 
-*Notes (evidence audit, re-verified 2026-12-11 against MMCA.Common v1.344.0, `MMCA.Common/FACTS.md:14`;
+*Notes (2026-12-24: the two "dual-fetch pattern" citations dropped from the body; the lines are
+`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Application/Users/AuthenticationService.cs:22` and
+`MMCA.Store/Source/Modules/Identity/MMCA.Store.Identity.Application/Users/AuthenticationService.cs:21`.
+Evidence audit, re-verified 2026-12-11 against MMCA.Common v1.344.0, `MMCA.Common/FACTS.md:14`;
 run wf_8bed0277-173, user-approved): header gains ADR-149; one new section ("Key strength and rotation:
 a floor at start-up, two keys during a switch") and an "Apply this" item 6; body claims corrected as
 below. Common paths are under `MMCA.Common/Source/`.

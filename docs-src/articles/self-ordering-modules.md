@@ -136,9 +136,8 @@ calls `DiscoverAndRegister` with those four values plus the `IServiceCollection`
 It then fails startup when discovery found modules but every one of them is disabled, because a host
 that serves nothing would otherwise look like a successful deploy. The host's `ConfigurePipeline`
 callback registers that delegate as a pipeline step, which is what puts the modules in the right place
-in the sequence. Helpdesk's monolith host runs issuer-less, and `AddMmcaServiceHost` accepts only a
-forwarded JWT bearer or the token issuer's own authentication, so it composes the same sequence by hand:
-it calls `AddModuleHost` itself and registers `moduleHost.RegisterModules` as a pipeline `Register`
+in the sequence. Helpdesk's monolith host does not call `AddMmcaServiceHost`; it composes the same
+sequence by hand: it calls `AddModuleHost` itself and registers `moduleHost.RegisterModules` as a pipeline `Register`
 step, so discovery still runs before the decorators. The loader stays a singleton, which is how it also
 drives startup seeding through `SeedAllAsync` (which invokes each enabled module's
 `IModuleSeeder.SeedAsync` once a real `IServiceProvider` exists, for example to seed a default admin
@@ -197,6 +196,8 @@ of application service a slice ships:
   `IEntityUpdateApplier<,,>` and the command-aware `IEntityUpdateCommandApplier<,,,>` for an update that
   also depends on state the request body does not carry. They are the write-side twin of the request
   mappers, so the generic update handler never has to know a field name.
+- **Row scope providers** (`IEntityScopeProvider<,>`) as **scoped** services, so writing one is what
+  registers it.
 - **FluentValidation validators** discovered from the same assembly, plus an auto-registered validator
   for any command that embeds a request via `ICommandWithRequest<T>`.
 
@@ -207,7 +208,7 @@ collection.
 
 ```csharp
 // The order AddMmcaServiceHost runs for a service host (Helpdesk's monolith host writes it by hand).
-services.AddInfrastructure(configuration);    // repos, UoW, DbContexts, caching, outbox
+services.AddInfrastructure(configuration);    // repos, UoW, DbContexts, caching, event bus (outbox if enabled)
 services.AddAPI(moduleHost.ModulesSettings);  // controllers, idempotency, error mapping
 
 // AddApplication() runs first, inside this call; AddApplicationDecorators() runs last, inside it.
@@ -231,7 +232,7 @@ dependency order; the pipeline guarantees the decorators go on top of all of the
 The reason all of this is worth the machinery is that the module is also the deploy and scale boundary,
 and the same self-ordering `ModuleLoader` registration runs at both ends of it. As a monolith, one host
 enables every module and cross-module calls are in-process method calls: MMCA.Helpdesk is the framework's
-monolith-first reference app, a single `Tickets` module exercised end to end through all five layers to
+monolith-first reference app, two modules (`Identity` and `Tickets`), each built through all five layers, to
 demonstrate the "build the monolith now, extract a service later" path. As a fleet, each service host
 names only its own module assembly to `ModuleLoader`, so its peers are never discovered and register
 nothing; the host instead registers a typed gRPC client adapter for each cross-module interface it
@@ -305,7 +306,10 @@ or `dotnet add package MMCA.Common.API` and try it.*
 
 *Tags: .NET, C Sharp, Software Architecture, Modular Monolith, Microservices*
 
-*Notes: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`). Changed this
+*Notes: 2026-12-24: Helpdesk enables two modules (`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/appsettings.json:26,28`,
+`Program.cs:48,50`) and issues its own tokens (`Program.cs:103`), so the issuer-less reason is dropped; row scope
+providers are scanned (`MMCA.Common/Source/Core/MMCA.Common.Application/DependencyInjection.ModuleScanning.cs:87`);
+the outbox is off by default in-process (`MessageBusSettings.cs:187`). Prior entry: re-verified 2026-12-11 against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`). Changed this
 run: (1) Decoration and scanning are the framework's own, not Scrutor: `TryDecorateWith`
 `MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:115` and `AddAssignableTypes`
 `:59` (an internal linked source); no `MMCA.Common/Source` csproj references Scrutor (Grep, no match).

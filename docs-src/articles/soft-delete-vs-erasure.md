@@ -27,7 +27,7 @@ audit (you can prove what existed and when), referential integrity (a deleted pa
 its children), and undelete (a fat-fingered delete is recoverable). MMCA.Common does the same, with one
 refinement: `AuditableBaseEntity.Delete()` flips `IsDeleted` and returns a `Result` (guarded, so a
 double delete fails cleanly with an `AlreadyDeleted` error instead of silently succeeding), EF Core
-global query filters exclude the row, and the documented invariant is "entities are never hard-deleted."
+global query filters exclude the row, and a fitness test fails any hard delete outside a reviewed list.
 
 Now read that same model through a privacy lawyer's eyes. A user invokes their **right to erasure**
 (GDPR Article 17, the right to be forgotten; CCPA deletion). They want their personal data *gone*. You
@@ -90,8 +90,8 @@ This is the entity-level half of the split. In a consumer app (ADC's `User`), `D
 `IsDeleted` for lifecycle *and* `Anonymize()` scrubs the data for a right-to-be-forgotten request, and
 they are deliberately separate operations. The delete handler calls both in one transaction to honor
 the "erase within 30 days" promise. `Delete()` is the inherited soft-delete and raises nothing; ADC's
-delete handler raises the cross-service `UserDeleted` integration event on the aggregate inside the
-erasure transaction, so its outbox row commits with the erasure and the services holding copies of the
+delete handler calls `user.AnnounceErasure(...)`, and the aggregate raises the cross-service
+`UserDeleted` integration event inside the erasure transaction, so its outbox row commits with the erasure and the services holding copies of the
 account's data learn about it. The same save revokes the account's live refresh sessions and anonymizes every
 session row, revoked or not, because the IP address and user agent captured at sign-in are personal
 data too. It also blanks the email snapshot the support access log keeps on every view-as grant naming
@@ -193,8 +193,7 @@ predicate (`= false` on PostgreSQL, `= 0` on the other relational engines), buil
 and the manual path cannot disagree about quoting or column name. An index that already declares its
 own filter keeps it and gains the soft-delete clause with `AND`; a filter that already
 constrains the soft-delete column is left exactly as it is, so a second model build never
-appends the clause twice. SQL Server, PostgreSQL and SQLite are covered, and Cosmos is a no-op
-(the relational check).
+appends the clause twice. SQL Server, PostgreSQL and SQLite are covered, and Cosmos is a no-op.
 
 Privacy and uniqueness meet here. An erased `User` already frees its real address, because
 `Anonymize()` rewrites the email to a per-row `deleted-{Id}@anonymized.invalid` placeholder; for every
@@ -206,7 +205,8 @@ is declared (it first appears in a generated migration).
 ## The second hiding place: the outbox
 
 There is a second source of retained personal data, and it is the kind of thing you only find when you
-go looking honestly. The **transactional outbox** (ADR-003) writes an event row in the same transaction
+go looking honestly. Where it is on (by default, whenever a message broker is configured), the
+**transactional outbox** (ADR-003) writes an event row in the same transaction
 as the state change, and those serialized event payloads can contain personal data. Marking a row
 processed does not remove it, and ADR-003 records the consequence: the outbox table grows until
 processed entries are cleaned up. So without a purge, even after you anonymized a user's aggregate,
@@ -249,38 +249,38 @@ gates every downstream endpoint. For an authenticated caller whose account has b
 returns HTTP 401 mid-flight, before the endpoint runs.
 
 The check reads a shared deleted-user marker first. The erasure handler writes that marker itself,
-right after the erasure is saved, through an injected `ISoftDeletedUserMarkerWriter`
-(`DeleteUserHandlerBase.cs`), and the marker lasts at least 20 minutes
+right after the erasure is saved, through an injected `ISoftDeletedUserMarkerWriter`,
+and the marker lasts at least 20 minutes
 (`SoftDeletedUserCache.MarkerDuration`, `Source/Core/MMCA.Common.Application/Auth/SoftDeletedUserCache.cs`):
 the default 15-minute access-token lifetime plus the 5-minute default JWT clock skew, because it has to
 outlive every token issued before the delete, and a token is accepted until its expiry plus that skew.
 A host that raises the token lifetime writes a correspondingly longer marker
 (`SoftDeletedUserCache.MarkerDurationFor`, called by
 `Source/Core/MMCA.Common.Application/Auth/SoftDeletedUsers/SoftDeletedUserMarkerWriter.cs`).
-Every host honors it (`SoftDeletedUserMiddleware.cs`), so on any host that shares that cache
+Every host honors it, so on any host that shares that cache
 the deleted user's token is refused on its next request, not at its own expiry. On a cache miss, a
 host that runs Identity falls back to `ISoftDeletedUserValidator`
 (`Source/Core/MMCA.Common.Application/Interfaces/Infrastructure/Auth/ISoftDeletedUserValidator.cs`,
 one `IsUserSoftDeletedAsync` method), which the framework implements once as
 `SoftDeletedUserValidator<TUser>` (`Source/Core/MMCA.Common.Application/Users/SoftDeletedUserValidator.cs`),
 a single filter-bypassing existence query that an Identity module closes over its own `User` at
-registration. Only a "deleted" answer is ever cached, written back as a marker with the same lifetime rule
-(`SoftDeletedUserMiddleware.cs`, duration). A "not deleted" answer is never cached (class
-doc): every replica keeps its own local copy of a cached value, so a cached live answer would
+registration. Only a "deleted" answer is ever cached, written back as a marker with the same lifetime rule.
+A "not deleted" answer is never cached: every replica keeps its own local copy of a cached value, so a cached live answer would
 outlive a delete made on another replica. The price is paid on the Identity host: one shared-store
 read plus one validator query per authenticated request.
 
-The marker write is best effort: a failure is logged and the erasure still succeeds
-(`DeleteUserHandlerBase.cs`). That failure is the one case with a residual window, and only
-one kind of host feels it. An Identity host finds no marker, queries the validator on the next
-request and rejects the deleted account there (`SoftDeletedUserMiddleware.cs`); a host with
-no validator has nothing to fall back to, so the existing access token stays usable until it expires,
-which is exactly what the logged warning says (`DeleteUserHandlerBase.cs`).
+Two residual windows remain, both bounded by the life of the token already issued. The first is a failed
+marker write: the write is best effort, so a failure is logged and the erasure still succeeds. The
+second is a cache outage at read time: the middleware logs it and carries on rather than refusing every
+signed-in user. In both cases an Identity host queries the validator and rejects the deleted account
+there, and passes the request only if that query fails too. A host with no validator has nothing to fall
+back to, so the existing access token stays usable there until it expires (or, in an outage, until the
+cache answers again).
 
-Two honest edges. Anonymous requests pass straight through with no lookup
-(`SoftDeletedUserMiddleware.cs`), so unauthenticated traffic pays nothing. And the validator is
-resolved lazily (`SoftDeletedUserMiddleware.cs`) rather than injected as a parameter, so a host that
-does not register one (a non-Identity extracted service, or MMCA.Helpdesk's single Tickets host) still
+Two honest edges. Anonymous requests pass straight through with no lookup, so unauthenticated traffic pays nothing. And the validator is
+resolved lazily rather than injected as a parameter, so a host that
+does not register one (a non-Identity extracted service, or Helpdesk's single host, whose Identity
+module registers no validator) still
 honors the marker and passes a cache miss, or an unreachable cache, through: Identity is the source of truth,
 and the marker carries what it decided. Lazy
 resolution is what keeps one pipeline correct in both Identity-hosting and non-Identity hosts without a
@@ -413,7 +413,14 @@ decision, or read the §30 scorecard entry, the most honest one on the board.*
 
 *Tags: .NET, C Sharp, Software Architecture, GDPR, Data Privacy*
 
-*Notes (verified 2026-07-28, corrected 2026-08-07, re-verified 2026-09-19, refreshed 2026-10-02,
+*Notes (2026-12-24: the hard-delete rule is the fitness test
+(`MMCA.Common/Source/Hosting/MMCA.Common.Testing.Architecture/Bases/Domain/SoftDeleteEnforcementTestsBase.cs:25-67`);
+the aggregate raises `UserDeleted` (`MMCA.ADC/Source/Modules/Identity/MMCA.ADC.Identity.Domain/Users/User.Announcements.cs:32-33`,
+called at `.../Identity.Application/Users/UseCases/DeleteUser/DeleteUserHandler.cs:73`); a cache outage at read time is the
+second residual window (`MMCA.Common/Source/Presentation/MMCA.Common.API/Middleware/SoftDeletedUserMiddleware.cs:99-107`,
+`:119-126`, `:138-145`); Helpdesk loads an Identity module and registers no validator
+(`MMCA.Helpdesk/Source/Hosts/MMCA.Helpdesk.Web/Program.cs:46-53`); the outbox is on by default only with a broker
+(`MMCA.Common/Source/Core/MMCA.Common.Infrastructure/Messaging/MessageBusSettings.cs:187`). Earlier: verified 2026-07-28, corrected 2026-08-07, re-verified 2026-09-19, refreshed 2026-10-02,
 2026-10-08, 2026-10-22, 2026-10-29 and 2026-11-25; refreshed 2026-12-11 against MMCA.Common v1.344.0
 (`MMCA.Common/FACTS.md:14`), audit run wf_8bed0277-173). Anchors with no marker were reopened in source
 by the editor on 2026-12-11; anchors marked (earlier) were last read by a run before 2026-12-11.

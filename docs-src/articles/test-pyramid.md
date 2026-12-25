@@ -7,7 +7,7 @@
 > `Website/docs-src/adr/063-accessibility-conformance-gate.md`,
 > `Website/docs-src/adr/117-apphost-integration-test-base.md`,
 > `Website/docs-src/adr/147-test-gaps-risk-ratchets-and-traceability.md`,
-> `MMCA.Common/.github/workflows/ci.yml` and its CI run 48659996745, `MMCA.Common/.github/actions/coverage-ratchet/action.yml`,
+> `MMCA.Common/.github/workflows/ci.yml` and its CI run 51640491030, `MMCA.Common/.github/actions/coverage-ratchet/action.yml`,
 > `MMCA.Common/FACTS.md`, the `MMCA.Common.Testing*` sources, and
 > `Website/docs-src/onboarding/group-29-testing-infrastructure.md`. No em dashes.
 
@@ -24,11 +24,11 @@ takes twenty minutes, fails intermittently for reasons nobody can reproduce, and
 it locally because the inner loop is too painful. The tests that were supposed to give you confidence
 instead give you a reason to avoid them.
 
-MMCA.Common deliberately builds the right shape. **About 11,900 `[Fact]`/`[Theory]` attributes, nearly
+MMCA.Common deliberately builds the right shape. **About 12,700 `[Fact]`/`[Theory]` attributes, nearly
 half of them in the Core tests,** form a correct, non-inverted pyramid, with a wide base that runs in
 milliseconds and needs no database and no Docker. Expanded into theory data rows, each framework leg of
-the CI unit run (`net11.0` and `net10.0`) executes about 15,440 tests (15,444 and 15,441 in the
-`build-and-test` jobs of CI run 48659996745). That suite, and the architecture
+the CI unit run (`net11.0` and `net10.0`) executes about 16,700 tests (16,719 and 16,714 in the
+`build-and-test` jobs of CI run 51640491030). That suite, and the architecture
 behind it, is the single most-cited evidence in the framework's testability score: category 14 stands
 at **maturity 4 / implementation 9**, carried by the enforced coverage floor and the size of the suite
 behind it.
@@ -347,15 +347,15 @@ Moq. To run one class or method you target the project and pass an MTP filter af
 (`-- --filter-class "*FooTests*"` or `-- --filter-method "*Pattern*"`). One sharp edge worth knowing: every test
 project must contain at least one test or MTP exits with code 8. Each framework leg of the unit run also
 floors at `--minimum-expected-tests 11250`, so a discovery or filter regression that leaves only part of
-the suite discovered fails the job instead of passing green. Against the roughly 15,440 tests each leg
-executes (CI run 48659996745), the floor sits about 4,190 below: a regression that drops a large slice of
+the suite discovered fails the job instead of passing green. Against the roughly 16,700 tests each leg
+executes, the floor sits about 5,500 below: a regression that drops a large slice of
 the suite fails, while one that drops fewer tests than that still clears it.
 
 And the suite is a real gate, not a suggestion. CI collects coverage via `dotnet-coverage` (which wraps
 the MTP run and returns its exit code, so a test failure still fails the build) and **enforces a
 coverage floor**: the unit tier must stay at or above **68.3%** line coverage as a regression backstop,
 gated on the unit tier alone rather than a gallery-diluted merged report. The unit tier measures
-**90.0%** (the `coverage` job of CI run 48659996745), so the floor sits about 22 points below the
+**90.4%** (the `coverage` job of the same CI run), so the floor sits about 22 points below the
 suite it guards.
 
 ## The ratchet beside the floor: new risk only (ADR-147)
@@ -379,17 +379,16 @@ self-test before the ratchet. Common has no API host of its own, so the entry-po
 consumers: ADC and Store each run both checks in their own `coverage-risk` job, against the same action
 pinned to a release commit.
 
-Every one of those jobs starts **non-required**. The Common job's own comment says so, and keeps it out of
-the required `coverage` job's `needs` on purpose: a failed non-required job in a required job's `needs`
-would skip that job, and a skipped required check posts green, silently passing the line floor. Promotion
-to required comes after about ten green runs. Until then a red ratchet does not block a merge, and the
-gate relies on the author reading it.
+`coverage-risk` is a **required** check in all three repos, so a red ratchet blocks the merge. It stays a
+separate job, outside the required `coverage` job's `needs`, on purpose: a failed non-required integration
+job in a required job's `needs` would skip that job, and a skipped required check posts green, silently
+passing the line floor.
 
 ## Trade-offs, honestly
 
 The shape is right, but the scorecard names real gaps and one is squarely in the testing story.
 
-- **The UI tier's visual check is markup-deep, not pixel-deep.** The framework ships 44 reusable
+- **The UI tier's visual check is markup-deep, not pixel-deep.** The framework ships 46 reusable
   Blazor components in `MMCA.Common.UI`, some with real branching logic (`MobileInfiniteScrollList`,
   for one), and the pyramid carries a fast base layer *for the UI* under them: the
   `MMCA.Common.Testing.UI` bUnit base backs their component tests, a real-browser render-smoke gate
@@ -405,12 +404,12 @@ The shape is right, but the scorecard names real gaps and one is squarely in the
   deliberately latent, with no production entity on them. The trade buys a fast, Docker-free inner loop
   at the cost of needing the consumer apps and CI to cover the SQL-Server-specific paths.
 - **The honest limits are mutation testing and the container tiers, not coverage.** The unit tier holds a **68.3%** line-coverage
-  floor, enforced in CI, against a measured 90.0%. What holds category 14 below the top band starts with mutation testing: there is none
+  floor, enforced in CI, against a measured 90.4%. What holds category 14 below the top band starts with mutation testing: there is none
   on the Core tier, so a green suite proves the lines run, not that every assertion would catch a
   mutant. Two structural gaps sit beside it. The integration tier is only partly a merge gate: Redis,
   RabbitMQ, package consumption and the AppHost tier are required checks, while PostgreSQL, SQL Server,
   the AWS LocalStack, Google Cloud and Azure Service Bus emulator jobs and the Bicep validation run on
-  pull requests without blocking a merge, and the `coverage-risk` ratchet does not block one either. And real-broker
+  pull requests without blocking a merge. And real-broker
   coverage is only partly gated: all four transports meet a live endpoint (the built-in PostgreSql
   transport against a real PostgreSQL, RabbitMQ against a real broker container, SQS/SNS against
   LocalStack, Azure Service Bus against its emulator), but only the RabbitMQ run is a required check, so
@@ -463,7 +462,11 @@ own app.*
 
 *Tags: .NET, Testing, C Sharp, Software Architecture, Test Automation*
 
-*Notes (this run, 2026-12-11, against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`), from the /update-medium audit findings
+*Notes: 2026-12-24: 16,719 (net11.0) and 16,714 (net10.0) tests and 90.4% unit line coverage in Common CI run
+51640491030, against the 11,250 floor (`MMCA.Common/.github/workflows/ci.yml:193`); 12,720 `[Fact]`/`[Theory]` under
+`MMCA.Common/Tests`, 5,783 in Core (`git grep`); `coverage-risk` is required in all three repos
+(`ci.yml:664`, `MMCA.Common/CONTRIBUTING.md:217`, `MMCA.ADC/CONTRIBUTING.md:110`, `MMCA.Store/CONTRIBUTING.md:110`);
+46 `.razor` files under `MMCA.Common.UI/Components`. Prior entry (this run, 2026-12-11, against MMCA.Common v1.344.0 (`MMCA.Common/FACTS.md:14`), from the /update-medium audit findings
 (run wf_8bed0277-173) plus source re-read in this apply pass; supersedes the 2026-11-25 ledger, which carried forward the 2026-10-29, 2026-10-22, 2026-10-08,
 2026-10-02 and 2026-09-17 ones).
 Changed this run, each re-read here unless marked "audit": suite size about 11,900 `[Fact]`/`[Theory]` attributes (audit: 11,883 in 1,425 files under

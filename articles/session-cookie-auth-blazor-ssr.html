@@ -247,9 +247,11 @@
           <code>POST /auth/session/token</code>, a same-origin &quot;validate-or-refresh&quot; endpoint, to learn who is signed in (on
           the proxy hosts the Blazor Server circuit&#39;s refresher calls <code>POST /auth/session/handoff</code> instead, one of
           the handoffs described below).
-          <code>CookieSessionRefresher.GetOrRefreshAsync</code> reads the HttpOnly refresh cookie server-side, refreshes the
-          access token if it has expired, writes fresh cookies back, and returns the access token and its expiry.
-          The endpoint does not hand that token over either, on any host: it returns <code>SessionClaimsToken.Create</code>,
+          <code>CookieSessionRefresher.ValidateOrRefreshAsync</code> returns the access cookie&#39;s token while it is still valid;
+          once it has expired, it exchanges the HttpOnly refresh cookie server-side, writes fresh cookies back, and
+          returns the new access token and its expiry. When the refresh cannot be decided right now (an identity
+          outage, a timeout, a throttled call), the endpoint answers 503 with <code>Retry-After</code> (five seconds by
+          default) and the session is kept; only a missing or refused session is a 401. The endpoint does not hand that token over either, on any host: it returns <code>SessionClaimsToken.Create</code>,
           the token&#39;s own payload under an <code>alg: none</code> header with an empty signature. The client can read the
           user&#39;s claims and the expiry to render its auth state, and no API accepts it, because every API checks
           signatures.</p>
@@ -266,16 +268,21 @@ endpoints.MapPost(<span class="hljs-string">&quot;/auth/session/token&quot;</spa
 
     <span class="hljs-comment">// (elided: a live view-as overlay cookie, ADR-137, is answered here before the session is read)</span>
 
-    <span class="hljs-keyword">var</span> result = <span class="hljs-keyword">await</span> refresher.GetOrRefreshAsync(httpContext, cancellationToken).ConfigureAwait(<span class="hljs-literal">false</span>);
-    <span class="hljs-keyword">if</span> (result <span class="hljs-keyword">is</span> <span class="hljs-literal">null</span>)
+    <span class="hljs-keyword">var</span> outcome = <span class="hljs-keyword">await</span> refresher.ValidateOrRefreshAsync(httpContext, cancellationToken).ConfigureAwait(<span class="hljs-literal">false</span>);
+    <span class="hljs-keyword">if</span> (outcome.Status == SessionRefreshStatus.Unavailable)
+    {
+        <span class="hljs-keyword">return</span> Unavailable(httpContext, outcome);               <span class="hljs-comment">// 503 session_refresh_unavailable, with Retry-After</span>
+    }
+
+    <span class="hljs-keyword">if</span> (outcome.Session <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> { } session)
     {
         <span class="hljs-keyword">return</span> Results.Json(<span class="hljs-keyword">new</span> { error = <span class="hljs-string">&quot;no_session&quot;</span> }, statusCode: StatusCodes.Status401Unauthorized);
     }
 
     <span class="hljs-comment">// The browser gets an unsigned copy of the claims, never the credential.</span>
     <span class="hljs-keyword">return</span> Results.Json(<span class="hljs-keyword">new</span> SessionTokenResponse(
-        SessionClaimsToken.Create(result.Value.AccessToken) ?? <span class="hljs-built_in">string</span>.Empty,
-        result.Value.AccessTokenExpiry));
+        SessionClaimsToken.Create(session.AccessToken) ?? <span class="hljs-built_in">string</span>.Empty,
+        session.AccessTokenExpiry));
 });</code></pre>
           <p>The response is a <code>SessionTokenResponse(AccessToken, AccessTokenExpiry)</code>, and the refresh token is never
           serialized to the browser. On the UI side, <code>ITokenStorageService</code> keeps what the client holds in memory,
@@ -433,6 +440,10 @@ endpoints.MapPost(<span class="hljs-string">&quot;/auth/session/token&quot;</spa
           </ul>
           <p><em>Tags: .NET, C Sharp, Blazor, Security, Authentication</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="permission-based-authorization.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">24 · Permission-based authorization over roles</span></a>
           <a class="article-pager-link article-pager-link--next" href="external-oauth-login.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">26 · External OAuth login behind your own JWTs</span></a>

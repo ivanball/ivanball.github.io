@@ -6,23 +6,23 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e151f" media="(prefers-color-scheme: dark)">
   <title>The self-invalidating cache that lives in the pipeline, not your handlers · MMCA · Ivan Ball-llovera</title>
-  <meta name="description" content="A caching decorator where commands invalidate and queries populate, plus an authenticated output-cache tier at the API edge.">
+  <meta name="description" content="An opt-in caching decorator where commands invalidate and queries populate, plus an authenticated output-cache tier at the API edge.">
   <link rel="canonical" href="https://ivanball.github.io/articles/self-invalidating-cache.html">
   <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="alternate" type="application/rss+xml" title="Ivan Ball-llovera: deep dives on enterprise .NET" href="https://ivanball.github.io/feed.xml">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ivan Ball-llovera">
   <meta property="og:title" content="The self-invalidating cache that lives in the pipeline, not your handlers">
-  <meta property="og:description" content="A caching decorator where commands invalidate and queries populate, plus an authenticated output-cache tier at the API edge.">
+  <meta property="og:description" content="An opt-in caching decorator where commands invalidate and queries populate, plus an authenticated output-cache tier at the API edge.">
   <meta property="og:url" content="https://ivanball.github.io/articles/self-invalidating-cache.html">
   <meta property="og:image" content="https://ivanball.github.io/assets/img/articles/article-19.png">
   <meta property="og:image:alt" content="The self-invalidating cache that lives in the pipeline, not your handlers">
   <meta property="og:locale" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="The self-invalidating cache that lives in the pipeline, not your handlers">
-  <meta name="twitter:description" content="A caching decorator where commands invalidate and queries populate, plus an authenticated output-cache tier at the API edge.">
+  <meta name="twitter:description" content="An opt-in caching decorator where commands invalidate and queries populate, plus an authenticated output-cache tier at the API edge.">
   <meta name="twitter:image" content="https://ivanball.github.io/assets/img/articles/article-19.png">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"The self-invalidating cache that lives in the pipeline, not your handlers","description":"A caching decorator where commands invalidate and queries populate, plus an authenticated output-cache tier at the API edge.","url":"https://ivanball.github.io/articles/self-invalidating-cache.html","mainEntityOfPage":"https://ivanball.github.io/articles/self-invalidating-cache.html","image":"https://ivanball.github.io/assets/img/articles/article-19.png","datePublished":"2026-07-17T12:07:08Z","author":{"@type":"Person","name":"Ivan Ball-llovera","url":"https://ivanball.github.io"},"isPartOf":{"@type":"CreativeWorkSeries","name":"The MMCA.Common series","url":"https://ivanball.github.io/articles/index.html"},"position":19,"sameAs":"https://medium.com/@ivanball76/the-self-invalidating-cache-that-lives-in-the-pipeline-not-your-handlers-e11548062d2f"}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"The self-invalidating cache that lives in the pipeline, not your handlers","description":"An opt-in caching decorator where commands invalidate and queries populate, plus an authenticated output-cache tier at the API edge.","url":"https://ivanball.github.io/articles/self-invalidating-cache.html","mainEntityOfPage":"https://ivanball.github.io/articles/self-invalidating-cache.html","image":"https://ivanball.github.io/assets/img/articles/article-19.png","datePublished":"2026-07-17T12:07:08Z","author":{"@type":"Person","name":"Ivan Ball-llovera","url":"https://ivanball.github.io"},"isPartOf":{"@type":"CreativeWorkSeries","name":"The MMCA.Common series","url":"https://ivanball.github.io/articles/index.html"},"position":19,"sameAs":"https://medium.com/@ivanball76/the-self-invalidating-cache-that-lives-in-the-pipeline-not-your-handlers-e11548062d2f"}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Writing","item":"https://ivanball.github.io/writing.html"},{"@type":"ListItem","position":2,"name":"The MMCA.Common series","item":"https://ivanball.github.io/articles/index.html"},{"@type":"ListItem","position":3,"name":"19 · The self-invalidating cache","item":"https://ivanball.github.io/articles/self-invalidating-cache.html"}]}</script>
   <script>(function(){try{var t=localStorage.getItem('mmca-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('mmca-rail')==='hidden')document.documentElement.setAttribute('data-rail','hidden');if(localStorage.getItem('mmca-cites')==='shown')document.documentElement.setAttribute('data-cites','shown');}catch(e){}})();</script>
   <link rel="preload" href="../assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -244,7 +244,7 @@
           not found, so a cached <code>0</code> or <code>false</code> still counts as a hit.
           <code>GetFromSharedStoreAsync</code> reads the shared store and never a process-local copy, for values whose change
           on one replica must be visible on every other replica at once: single-use records (an OAuth exchange
-          code, a password-reset, email-confirmation or sign-in-link token, a passkey challenge, the last accepted
+          code, an external sign-in waiting for its second factor, a password-reset, email-confirmation or sign-in-link token, a passkey challenge, the last accepted
           second-factor time step) and the three flags whose set or removal must be seen everywhere (the login
           lockout flag, the soft-deleted-user marker and the view-as ended marker). ADC&#39;s sign-in-link invitation
           sent marker reads through it too. The memory store answers it exactly as <code>GetAsync</code>, since it has no tier
@@ -454,7 +454,8 @@
           </ul>
           <p>The stampede stripe locks the same scoped key, so one tenant never waits on another tenant&#39;s lock. And the
           honest limit: this lives in the decorators, so code that resolves <code>ICacheService</code> directly gets no tenant
-          prefix at all. Today&#39;s direct consumers (OAuth exchange state, idempotency records, password-reset,
+          prefix at all. The direct consumers that hold per-subject records (OAuth exchange state, an
+          external sign-in waiting for its second factor, idempotency records, password-reset,
           email-confirmation and sign-in-link tokens, passkey challenges, the last accepted second-factor time step,
           the lockout flag, the soft-deleted and view-as ended markers, ADC&#39;s sign-in-link invitation sent marker)
           are keyed by subject already (a user, a grant, an invitation, a hashed recipient address), and Store&#39;s
@@ -545,12 +546,12 @@
           <h2 id="the-edge-tier-caching-authenticated-reads-without-leaking-identity">The edge tier: caching authenticated reads without leaking identity</h2>
           <p>Tier 2 sits in front of the handler instead of inside the pipeline. <code>MMCA.Common.API</code> always calls
           <code>app.UseOutputCache()</code> but ships no policies: each host opts in. A read-heavy public service (ADC&#39;s
-          Conference service, Store&#39;s Catalog) declares named short-TTL policies on its <code>[AllowAnonymous]</code> GET
+          Conference service, Store&#39;s Catalog and Sales services) declares named short-TTL policies on its <code>[AllowAnonymous]</code> GET
           controllers, so an anonymous agenda or speaker read is served straight from the output cache and never
           reaches a query handler. Store&#39;s Catalog runs three such policies, <code>CategoriesCache</code> and
           <code>ProductImagesCache</code> at 5 minutes and <code>ProductsCache</code> at 60 seconds, because a product payload carries
           each variant&#39;s effective price, which moves on the clock when a discount window opens or closes with no
-          mutation to evict on; ADC&#39;s Conference service runs eleven output-cache policies, nine at 5 minutes and
+          mutation to evict on. Store&#39;s Sales runs one, for best sellers, at 5 minutes. ADC&#39;s Conference service runs eleven output-cache policies, nine at 5 minutes and
           two (<code>NowNextCache</code> and <code>BookmarkCountsCache</code>) at 60 seconds where the payload turns over faster, all over
           a deny-by-default <code>NoCache</code> base policy the composed service host adds, so only an endpoint that names a
           policy is cached. This is also the lever ADR-019 leans on: the global rate limiter partitions by
@@ -565,7 +566,7 @@
           including reads of these <code>[AllowAnonymous]</code>, user-independent endpoints. So the default caches the traffic
           that does not matter (anonymous) and skips the traffic that does (logged-in): on a conference day, when
           every attendee is signed in, 100% of the agenda, session, and speaker reads bypass the cache and hit a
-          Basic-tier SQL database. Anonymous load evidence cannot see that gap: ADC&#39;s read-load k6 script and the
+          small SQL database (Standard S2 in conference mode, Basic otherwise). Anonymous load evidence cannot see that gap: ADC&#39;s read-load k6 script and the
           startup warmup requests are anonymous, exactly the slice the default policy still caches. The signed-in
           case is what ADC&#39;s conference-day attendee script measures: each virtual user signs in once and sends a
           Bearer token on its schedule and bookmark reads, the traffic shape that decides whether the edge tier
@@ -632,12 +633,13 @@
           bookmark handler subscribes to the <em>domain</em> event the aggregate raises on create, reactivate and delete
           alike (the delete path runs on the framework&#39;s generic <code>DeleteEntityCommand</code> and has no handler of its
           own to hook), and only raises a coalescing signal. A hosted <code>BookmarkCacheEvictionProcessor</code> drains
-          that signal, publishes the eviction carrying the tag <code>conference:sessions</code> inside
+          that signal, publishes the eviction carrying the tag <code>conference:bookmark-counts</code> inside
           <code>BestEffort.ExecuteAsync</code>, then waits a ten-second pacing window before reading again. Conference
           registers both halves: the handler in its service collection and the consumer inside its broker
           configuration. An isolated star lands in about a broker round trip; a burst of stars at a session
           changeover collapses into one trailing broadcast per window per replica, because one eviction per star
-          would keep that whole tag permanently cold under conference-day load. The 60-second TTL on <code>BookmarkCountsCache</code> is the backstop for
+          would keep the counts permanently cold under conference-day load. Only the counts entry carries that tag, so
+          a star leaves the cached session, speaker and event reads warm. The 60-second TTL on <code>BookmarkCountsCache</code> is the backstop for
           a dropped or delayed message, not the mechanism that clears the entry.</p>
           <p>Store runs the same path from the other kind of caller. Catalog&#39;s <code>CustomerErasedHandler</code> consumes
           Identity&#39;s <code>CustomerErased</code>, clears the reviewer&#39;s name, title and body while keeping the star rating,
@@ -714,8 +716,8 @@
           per-user endpoint must never move onto it, and the bypass by role or by permission covers role- and
           permission-shaped variance only, never per-user variance. The store behind it is the other thing to get
           right: <code>AddOutputCache</code> defaults to per-replica memory, so under scale-out a tag eviction reaches only
-          the replica that handled the mutation. Both deployed adopters opt in with <code>UseRedisOutputCaching = true</code>
-          on the composed service host, which then calls the framework&#39;s <code>builder.AddRedisOutputCaching()</code>; that
+          the replica that handled the mutation. Three deployed services (ADC Conference, Store Catalog and
+          Store Sales) opt in with <code>UseRedisOutputCaching = true</code> on the composed service host, which then calls the framework&#39;s <code>builder.AddRedisOutputCaching()</code>; that
           registers a Redis-backed output-cache store when the Redis connection string is set and no-ops
           otherwise, and ADR-040 makes the shared store the expected posture
           wherever a service runs more than one replica; the in-memory store is the single-replica case.</li>
@@ -739,8 +741,9 @@
           allocation-ceiling or ratio regression, so it is a real latency-regression gate, not just a runs-clean
           smoke. It is a required merge gate too: its context is in the branch&#39;s required status checks, so a
           regression it catches blocks the merge. One caveat still keeps it from covering this design: the harness
-          lives outside the <code>.slnx</code>, and its three suites benchmark the specification compiled-cache and
-          composition, the query filter/sort/shape pipeline, and <code>JwtTokenInfo</code>, not these cache decorators. The caching design is sound, but
+          lives outside the <code>.slnx</code>, and its four suites benchmark the specification compiled-cache and
+          composition, the query filter/sort/shape pipeline, <code>JwtTokenInfo</code> and the default command pipeline (which
+          has no opt-in caching), not these cache decorators. The caching design is sound, but
           its effect on the cache path is still not measured.</li>
           </ul>
           <p>None of these are reasons to scatter invalidation back into handlers. They are the reasons to design your
@@ -788,6 +791,10 @@
           </ul>
           <p><em>Tags: .NET, C Sharp, Caching, Software Architecture, Performance</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="idempotency-attribute.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">18 · Idempotency in one attribute</span></a>
           <a class="article-pager-link article-pager-link--next" href="problem-details-http-grpc.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">20 · Problem Details across HTTP and gRPC</span></a>

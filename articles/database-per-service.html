@@ -333,9 +333,9 @@
           an insert with no tenant to supply is refused in both. Reads through the repository are narrowed the same way: its <code>ignoreQueryFilters: true</code>
           drops the named <code>SoftDelete</code> filter only, through one shared array used at all eight call sites, so a
           soft-delete-inclusive repository read still carries the tenant filter. Outside the repository, EF&#39;s own
-          parameterless <code>IgnoreQueryFilters()</code> on a raw <code>Table</code> surface would drop the tenant filter along with
+          parameterless <code>IgnoreQueryFilters()</code> on the raw <code>TableNoTracking</code> query would drop the tenant filter along with
           soft-delete, and a build gate holds that line: the <code>NoParameterlessIgnoreQueryFilters</code> architecture
-          rule, run through <code>SoftDeleteEnforcementTestsBase</code> by both Common&#39;s and Helpdesk&#39;s architecture tests,
+          rule, run through <code>SoftDeleteEnforcementTestsBase</code> by the architecture tests of all four repos,
           fails any call that does not name the filter it drops, outside an allow-list the subclass declares
           (empty by default). The framework source has no such call site; the feature-flag override store, for
           one, drops <code>SoftDelete</code> by name.</p>
@@ -396,7 +396,9 @@
           the ambiguous outcome and the other two lists are empty. This is the central trade: you give up
           atomicity across sources to get autonomy.</li>
           <li><strong>Eventual consistency across sources.</strong> Once data is split, consistency between services flows
-          through the outbox and broker, not a shared transaction. Reads can observe a window where one
+          through the outbox and broker, not a shared transaction. The outbox is on by default only with a broker, so
+          a host that splits its databases while still dispatching in process sets <code>MessageBus:EnableOutbox</code> to get
+          that durability. Reads can observe a window where one
           service is ahead of another. That is correct for the architecture, but it is a behavior your
           product logic has to expect.</li>
           <li><strong>Referential integrity across services is the application&#39;s responsibility.</strong> The compensating
@@ -449,6 +451,10 @@
           </ul>
           <p><em>Tags: .NET, C Sharp, Software Architecture, Data Engineering, EF Core</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="transactional-outbox-dotnet.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">09 · The transactional outbox</span></a>
           <a class="article-pager-link article-pager-link--next" href="polyglot-persistence.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">11 · Polyglot persistence: one model, four engines</span></a>

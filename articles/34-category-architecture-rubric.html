@@ -177,7 +177,7 @@
           <p>I wanted something better for my own framework, so I wrote a rubric: 34 categories, each scored on two
           axes, each requiring evidence. Then I scored MMCA.Common against it in public and committed the
           scorecard to the repo. The framework stands at a maturity index of 97.3% and an implementation index of
-          85.1%. This article is about the rubric itself, because the scoring instrument is more reusable than the
+          85.2%. This article is about the rubric itself, because the scoring instrument is more reusable than the
           score.</p>
           <h2 id="why-good-architecture-needs-a-rubric">Why &quot;good architecture&quot; needs a rubric</h2>
           <p>The problem with architectural quality is that it is multi-dimensional and most of the dimensions are
@@ -243,9 +243,9 @@
           <h2 id="the-worked-example-mmcacommon-scored-on-both-axes">The worked example: MMCA.Common, scored on both axes</h2>
           <p>When I ran MMCA.Common through the rubric (the canonical, version-controlled scorecard lives in
           <a href="../docs/governance/common-ArchitectureScorecard.html">MMCA.Common: Architecture Scorecard</a>), it landed at a <strong>maturity index of 97.3% and
-          an implementation index of 85.1%</strong> across <strong>all 34 categories</strong>. No category sits at N/A: multi-locale
+          an implementation index of 85.2%</strong> across <strong>all 34 categories</strong>. No category sits at N/A: multi-locale
           i18n ships under ADR-027, which supersedes the single-locale ADR-011, and Internationalization scores
-          maturity 4, implementation 8 on that evidence, while AI-Native Application Architecture carries a scored
+          maturity 4, implementation 9 on that evidence, while AI-Native Application Architecture carries a scored
           maturity 4, implementation 8 rather than an exemption, because the framework ships its own governed
           model-calling package. The N/A verdict stays available on principle: do not penalize a system for a
           category that does not apply to it, but say so explicitly, in a decision record that any later evidence
@@ -253,7 +253,7 @@
           <p>The high scores clustered exactly where I would want them to: Clean Architecture, Microservices
           Readiness, Supply-Chain, and Testability all reached maturity 4 with implementation 9, each enforced
           automatically. The two axes are deliberately asymmetric: maturity (97.3%) runs ahead of implementation
-          (85.1%), and that gap is the most useful thing the scorecard says. It is structural, not a defect. It is
+          (85.2%), and that gap is the most useful thing the scorecard says. It is structural, not a defect. It is
           also honest in both directions, which is rarer than it sounds: every score states what today&#39;s evidence
           supports and nothing more, so a category holds a 9 only while its stated reasoning still carries an
           Exemplary verdict, and it moves <em>down</em> as readily as up when the next re-score reads the evidence
@@ -280,7 +280,7 @@
           shipped cost-tag attribution test that consumers subclass, and a check that keeps per-message pipeline
           logs below Information) while right-sizing stays with the consuming apps, and
           DevOps and Deployment is the cleanest illustration: the repo ships a
-          reference Bicep deployment sample plus a CI job that compiles it, but that job is not one of the twelve
+          reference Bicep deployment sample plus a CI job that compiles it, but that job is not one of the thirteen
           required contexts on the branch, and the deployment machinery itself lives in consumer repos, so the
           rule is trusted rather than gated. Performance and
           Scalability sits on the other side of exactly that line: a BenchmarkDotNet harness fails CI on latency or
@@ -335,7 +335,7 @@
           <hr>
           <p><strong>What we covered:</strong> why &quot;good architecture&quot; needs a measurable rubric, the three-part 34-category
           structure, the two-axis (maturity plus implementation) scoring with mandatory evidence, MMCA.Common&#39;s
-          97.3% maturity / 85.1% implementation as a worked example including its first-scored lowest category and
+          97.3% maturity / 85.2% implementation as a worked example including its first-scored lowest category and
           its later remediation, and the single insight that explains the top tier: enforced beats convention-only.</p>
           <p><strong>Next in the series:</strong> the Result railway that retired exceptions-as-control-flow, the foundational
           pattern every layer returns instead of throwing.</p>
@@ -348,6 +348,10 @@
           </ul>
           <p><em>Tags: Software Architecture, .NET, Engineering Management, Code Quality, Technical Leadership</em></p>
           
+        <aside class="callout article-next" aria-label="Next steps">
+          <p><strong>Try it:</strong> <code>dotnet new install MMCA.Templates</code>, then <code>dotnet new mmca-app -n Contoso.Support</code> creates a complete app. The framework is <a href="https://github.com/ivanball/MMCA.Common" target="_blank" rel="noopener">open source on GitHub</a>.</p>
+          <p class="mb-0"><strong>Bring it to your team:</strong> assessments, workshops and advisory run through <a href="https://cleavestack.com/start/" target="_blank" rel="noopener">Cleavestack</a>.</p>
+        </aside>
         <nav class="article-pager" aria-label="Series navigation">
           <a class="article-pager-link article-pager-link--prev" href="modular-monolith-to-microservices.html" rel="prev"><span class="article-pager-dir">← Previous</span><span class="article-pager-title">02 · Modular monolith to microservices</span></a>
           <a class="article-pager-link article-pager-link--next" href="result-railway-csharp.html" rel="next"><span class="article-pager-dir">Next →</span><span class="article-pager-title">04 · The Result railway in C#</span></a>

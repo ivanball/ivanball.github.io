@@ -76,23 +76,25 @@ The framework has four ways to do work later, and they are not interchangeable.
 
 **The bounded channel** (ADR-121) is a `Channel<T>` singleton with a `SingleReader` `BackgroundService`
 drain, one per job kind. The live-channel queue coalesces tallies latest-wins, one channel slot per key,
-so a burst of votes costs one publish per drain pass (`ADR-121`). Its full mode is `DropOldest`, as
+so a burst of votes costs one publish per drain pass. Its full mode is `DropOldest`, as
 a last resort for a drain that stalls or falls behind: the oldest items beyond capacity are lost, and
 `TryWrite` returns true until the queue is completed at host shutdown (after which a write is refused
 just as silently), which means the producer cannot learn that anything was discarded. The full
 mode is a per-job choice rather than a rule: a job whose requests coalesce can use a capacity-one channel
 with `DropWrite`, as ADC's bookmark cache-eviction signal does. Either way it is
 in-process only: it does not survive a restart and does not span replicas, and the live drain's bounded
-5-second shutdown flush narrows the loss at a graceful stop without making the queue durable. That is not a defect, it is the specification. Article 22 in this series covers it in full,
+5-second shutdown flush narrows the loss at a graceful stop without making the queue durable. That is not a defect, it is the specification.
+Article 22 in this series covers it in full,
 along with the live-channel case it exists for.
 
 **The recurring scheduler** (ADR-074) carries cron occurrences: one row per registered job, and a missed
 occurrence is deliberately not replayed (`ADR-114`). It answers "sweep the audit trail nightly".
 Article 22 covers this one too, as the sibling contract for work a clock owns.
 
-**The transactional outbox** (ADR-003) carries *events*. A row is written by the domain-event interceptor
+**The transactional outbox** (ADR-003) carries *events*. It is on by default with a message broker and opt-in
+in process. A row is written by the domain-event interceptor
 inside the same transaction as the aggregate change, and a processor drains it with a claim lease,
-exponential backoff, dead-lettering and OpenTelemetry instrumentation (`ADR-114`). It answers "this
+exponential backoff, dead-lettering and OpenTelemetry instrumentation. It answers "this
 happened, tell whoever cares". It does not answer "do this later", and bending it to do so means
 expressing an instruction as an event, which is the modelling mistake ADR-007 and ADR-008 spend their
 length avoiding.
@@ -102,7 +104,7 @@ specific gap: a single unit of work, bound to a single aggregate, that must not 
 fire until the aggregate change actually commits.
 
 ADR-121 states the deciding question in one line: "would losing this item be noticed as anything more
-than a missed UI refresh?" If yes, it is an internal command; if no, it is a channel item (`ADR-121`).
+than a missed UI refresh?" If yes, it is an internal command; if no, it is a channel item.
 The record is blunt about the symmetry of the mistake: putting must-run work on a `DropOldest` channel
 loses it silently, and putting a broadcast through a durable command pays a row, a poll interval and a
 lease for something worth less than the write.
@@ -114,8 +116,7 @@ Here is the decision that makes the rest of it cheap.
 `IInternalCommand` is a marker interface deriving from `ICommand<Result>` and nothing else
 (`IInternalCommand.cs`). A command that opts in keeps its ordinary
 `ICommandHandler<TCommand, Result>`. There is deliberately no second handler contract, no `IJob`, no
-`ExecuteAsync(JobContext)`, because the whole point is that running later is the only difference
-(`IInternalCommand.cs`).
+`ExecuteAsync(JobContext)`, because the whole point is that running later is the only difference.
 
 `InternalCommandDispatcher` resolves the **closed** `ICommandHandler<TCommand, Result>` from the
 execution scope (`InternalCommandDispatcher.cs`), so what comes back from the container is already
@@ -123,7 +124,7 @@ wrapped, by the framework's own decoration helper (`ServiceCollectionDecoration.
 `ServiceCollectionDecoration.cs`), in the whole ADR-014 command chain: the view-as refusal,
 registered as the outermost command decorator (`ViewAsCommandDecorator.cs`, ADR-137), then the
 feature gate, the authorization check, logging, cache invalidation, validation, the timeout budget and
-the transaction, in that order, unchanged (`InternalCommandDispatcher.cs`, `ADR-114`). A host
+the transaction, in that order, unchanged (`ADR-114`). A host
 that turns on `AddApplicationProfiling` gets the profiling layer outside all of them.
 
 That one decision is what the rest of this article is really about. It means a deferred command gets
@@ -132,12 +133,14 @@ the same line it always wrote. None of that is job-queue code, because none of i
 anywhere else either.
 
 Compare that to what a general-purpose job library executes: a serialized method invocation, which passes
-through none of your pipeline until you teach it to (`ADR-114`).
+through none of your pipeline until you teach it to.
 
 ## Scheduling rides the caller's unit of work
 
 `IInternalCommandScheduler` exposes `ScheduleAsync(command, runAt)` and a `TimeSpan delay` overload, both
-returning `Result<Guid>` (`IInternalCommandScheduler.cs`). `runAt` is "the earliest
+returning `Result<Guid>` (`IInternalCommandScheduler.cs`). In a host with a database per module, call
+`ScheduleForAsync<TOwner>` instead: the row lands in the database that owns `TOwner`, in the caller's
+transaction, where the owner-less call writes to the one configured source and needs a second commit. `runAt` is "the earliest
 instant the command may run, converted to UTC", with `null` meaning as soon as possible, and the contract
 is explicit that the processor never runs a row before that instant and makes no promise about how long
 after it a busy queue takes to get there.
@@ -148,21 +151,20 @@ the whole reason this mechanism exists (`ADR-114`):
 
 - **With a transaction active**, the row is only enrolled. The caller's next save writes it, or the
   transactional pipeline saves it just before the commit when no save follows, so the caller's commit
-  persists it and the caller's rollback erases it (`IInternalCommandScheduler.cs`). The processor
+  persists it and the caller's rollback erases it. The processor
   wake is owed rather than raised: the scheduler records it against the context, and the unit of work
   releases it once after the commit succeeds and drops it on rollback (`InternalCommandScheduler.cs`,
   `EnrolledCommandWake.cs`).
 - **With no transaction active**, the row is saved immediately, which flushes anything else pending on
-  that context exactly as calling the unit of work's own save would (`IInternalCommandScheduler.cs`).
+  that context exactly as calling the unit of work's own save would.
   The processor is then signalled whether or not the row is due: a due row runs on the wake, and a
-  future-dated row re-arms the processor's smart wait on its scheduled instant
-  (`InternalCommandScheduler.cs`).
+  future-dated row re-arms the processor's smart wait on its scheduled instant.
 
-That first bullet is the outbox's atomicity guarantee applied to an instruction instead of an event: a
-transaction that aborts schedules nothing. It is also precisely what a separate job store cannot give
+That first bullet is the outbox's atomicity guarantee applied to an instruction instead of an event: when
+the row shares the caller's database, a transaction that aborts schedules nothing. It is also precisely what a separate job store cannot give
 you, and it is the common thread in ADR-114's rejection of Hangfire, Quartz.NET and a cloud queue. All
 three keep their state somewhere your transaction does not reach, so an enqueue beside a rollback is a job
-with no justification (`ADR-114`). The record adds a reason of its own to each: Hangfire's
+with no justification. The record adds a reason of its own to each: Hangfire's
 dashboard and `IJobFilter` pipeline duplicate the framework's operator surface and decorators in a second
 vocabulary, Quartz.NET would mean two schedulers with two configuration surfaces, and a cloud queue adds
 an infrastructure dependency and a cost line to every consumer. The
@@ -194,25 +196,24 @@ width) and `DeadLetteredOn`, plus the lease pair `ClaimedBy` and `ClaimedUntil`.
 `TraceFlags` (the scheduling request's sampling decision, which the processor rebuilds into the
 parent context so a parent-based sampler exports the execution span only when the request was sampled),
 `UserId`, `UserRoles`, `UserPermissions` (the scheduling user's permission
-claims as a JSON array) and `TenantId`.
+claims as a JSON array, or as a JSON object when they carry view-as claims or a signature) and `TenantId`.
 
 That fourth group is the one people forget to build, and it is what turns a deferred command from a
 system call into a continuation of a user's request. Before the dispatcher runs, the processor calls
 `AmbientOrigin.RestoreRow` (`InternalCommandProcessor.cs`), the signature-checked entry to the one
 shared restore every background hop goes through, so every hop restores the same shape. It first
 verifies the row's origin signature: under an enforced `MessageBus:OriginSigning` a row whose origin is
-refused runs with no user and no tenant, and the default mode is `Permissive`
-(`AmbientOrigin.cs`, `OriginSigningSettings.cs`). Otherwise it sets the tenant first
-(`AmbientOrigin.cs`), then rebuilds a `ClaimsPrincipal` carrying the `sub` claim, one role claim
+refused runs with no user and none of the row's tenant (a scope opened for a tenant's own database keeps
+that database's tenant), and the default mode is `Permissive`
+(`AmbientOrigin.cs`, `OriginSigningSettings.cs`). Otherwise it sets the tenant first, then rebuilds a `ClaimsPrincipal` carrying the `sub` claim, one role claim
 per stored role, the captured permission claims and, for a view-as caller, the `act_sub` and `vag`
-claims, so `ViewAsCommandDecorator` refuses a deferred command exactly as it refuses the inline one
-(`AmbientOrigin.cs`, fed `row.UserPermissions` at `InternalCommandProcessor.cs`). The `mfa`
+claims, so `ViewAsCommandDecorator` refuses a deferred command exactly as it refuses the inline one. The `mfa`
 claim is deliberately never propagated: a step-up proves a live interaction, so work that needs a second
-factor cannot run deferred (`AmbientOrigin.cs`). The principal goes to `ScopedUserOverride`, a
+factor cannot run deferred. The principal goes to `ScopedUserOverride`, a
 scoped carrier read by `ImpersonatingCurrentUserService`, which decorates whatever
 `ICurrentUserService` the host registered (`ADR-114`). With no override set every member reads straight through, so an HTTP request
 behaves exactly as it would with no queue in the host. The identity is stamped with an authentication
-type of `InternalCommand` (`InternalCommandProcessor.cs`), which is what makes `IsAuthenticated` true
+type of `InternalCommand`, which is what makes `IsAuthenticated` true
 and names the hop the identity came back from.
 
 Restore the principal and an `IRequiresPermission` command becomes schedulable, because the authorization
@@ -240,43 +241,38 @@ difference is whether you find out.
 
 `InternalCommandProcessor` is a `BackgroundService` (`InternalCommandProcessor.cs`). Its loop
 mechanics (the startup delay, the smart wait, the per-source drain and the retry backoff) are the
-internal `PollingLoop` the outbox processor also runs (`PollingLoop.cs`, called from
-`InternalCommandProcessor.cs`); the claim, the execution and the stamping are its own
+internal `PollingLoop` the outbox processor also runs (`PollingLoop.cs`); the claim, the execution and the stamping are its own
 (`ADR-114`).
 
-It waits a five-second startup delay before the first cycle (`PollingLoop.cs`, applied), and
+It waits a five-second startup delay before the first cycle, and
 returns immediately if the host owns no relational sources. Each cycle fetches the due
-candidates per source, claims the due prefix of the batch with a lease token (`ClaimDueAsync`,
-`InternalCommandProcessor.cs`), renews that lease on each row just before running it, so the lease
-bounds one handler rather than the whole batch, and skips with a `Warning` any row another replica has
-taken over in the meantime (`RenewClaimAsync` called and declared,
-`LogLeaseLostBeforeExecution` called and declared,
-`InternalCommandsSettings.cs`). It executes each row in a **fresh DI scope**, and stamps the
+candidates per source, claims the due prefix of the batch with a lease token (`ClaimDueAsync`), renews that lease on each row
+just before running it (`RenewClaimAsync`), so the lease bounds one handler rather than the whole batch,
+and skips with a `Warning` any row another replica has taken over in the meantime. It executes each row in a **fresh DI scope**, and stamps the
 outcome through a set-based update guarded by that token (`StampAsync`). That guard is what makes
 a scaled-out host safe: a replica whose lease expired mid-execution stamps nothing, so its stale outcome
 is discarded rather than overwriting whatever the new claimant did, and the discard is logged at
-`Warning` naming the command (`LogLeaseLost` declared).
+`Warning` naming the command.
 
 A row completes only when its handler returns a successful `Result`. A `Result.Failure` and a
-thrown exception are the same operational fact, and both consume an attempt (`RecordFailedAttemptAsync`). The backoff is `RetryBackoffBaseSeconds * 2^(attempts-1)` with jitter in
-`[0.8, 1.2]`, capped at `MaxRetryBackoffSeconds` (`ComputeRetryBackoffSeconds`, delegating to
-`PollingLoop.cs`, jitter).
+thrown exception are the same operational fact, and both consume an attempt (`RecordFailedAttemptAsync`).
+The backoff is `RetryBackoffBaseSeconds * 2^(attempts-1)` with jitter in
+`[0.8, 1.2]`, capped at `MaxRetryBackoffSeconds` (`ComputeRetryBackoffSeconds`).
 
 Three failures are terminal on the **first** attempt rather than consuming the budget: a payload that no
-longer deserializes against its type (`payload_invalid`, `InternalCommandProcessor.cs`), because
+longer deserializes against its type (`payload_invalid`), because
 retrying cannot change the stored bytes; an unresolvable command type; and a missing handler
 registration. The outbox retries an unresolvable type once, and the divergence is reasoned
 rather than accidental: an outbox row's type may live in an assembly that has simply not loaded yet,
 while a queue row can only ever run on a host that registers a handler for it, so a host that cannot name
-the type has no such handler and retrying would burn the budget waiting for a fact that will not change
-(`ADR-114`).
+the type has no such handler and retrying would burn the budget waiting for a fact that will not change.
 
 A dead letter need not strand the feature that scheduled the command. A command type may register
 `IInternalCommandDeadLetterHandler<TCommand>` (`IInternalCommandDeadLetterHandler.cs`), and once the
 dead-letter stamp has matched under this replica's claim the processor runs those callbacks for any row
-whose payload still deserializes (`InternalCommandProcessor.cs`), in a fresh DI scope with the
+whose payload still deserializes, in a fresh DI scope with the
 row's origin restored, as the command itself ran. They are best-effort: a failing callback is logged
-and never retried (`ADR-114`).
+and never retried.
 
 The settings mirror `OutboxSettings` where the semantics match (`InternalCommandsSettings.cs`):
 `BatchSize` 50, `MaxAttempts` 5, `PollingIntervalSeconds` 2,
@@ -284,8 +280,7 @@ The settings mirror `OutboxSettings` where the semantics match (`InternalCommand
 `LeaseSeconds` 300, `RetryBackoffBaseSeconds` 10, `RetentionDays` 7,
 `DeadLetterRetentionDays` 0, which falls back to `RetentionDays`, and `CleanupIntervalHours` 6. One deliberately differs. `MaxRetryBackoffSeconds` is its own ceiling of 600 rather
 than reusing the lease, because a job queue wants a long lease for slow handlers and a short ceiling on
-how long a transient failure parks a command, where the outbox gets one number for both
-(`ADR-114`).
+how long a transient failure parks a command, where the outbox gets one number for both.
 
 ## The worked example: an email that must survive a deploy
 
@@ -411,8 +406,8 @@ failure like any other, so it consumes an attempt (`InternalCommandProcessor.cs`
 
 The second positional member, `RequestedAtUtc`, is the request instant, and it makes a pass resumable:
 the pass skips every session whose score was written at or after that instant, so a duplicate queued
-behind a running pass completes without a paid call, and a retry after a timeout or a killed replica
-resumes where the attempt stopped (`ScoreEventSessionsInternalCommand.cs`).
+behind a running pass pays only for the sessions scored before it was requested and for the ones that
+failed, and a retry after a timeout or a killed replica resumes where the attempt stopped.
 
 The trigger endpoint carries the same gate (`SessionSelectionController.cs`), because it only
 schedules: the decorator fires minutes later on the processor, and without the attribute an organizer who
@@ -437,7 +432,7 @@ Three pieces of handler discipline are worth copying (`ScoreEventSessionsInterna
   restarts: the `RequestedAtUtc` skip leaves the scored sessions alone, so only the failed ones are paid
   for again, at most `MaxAttempts - 1` extra calls per persistently failing session, and the dead letter
   after the last attempt is the operator signal. An event with nothing to score is not a failure: the
-  runner answers it with zero counts (zero counts).
+  runner answers it with zero counts.
 - **Idempotent as required.** Re-running a pass rewrites the same per-session score rows rather than
   accumulating them, and the pass receives the command's `RequestedAtUtc` so it skips sessions already
   scored for this request.
@@ -445,7 +440,7 @@ Three pieces of handler discipline are worth copying (`ScoreEventSessionsInterna
 The command's own remarks state why the trigger is durable: it is a database row rather than in-process
 state, so a deploy, a crash or a killed replica between the trigger and the last session's score does not
 lose the pass, because the row stays claimable until it completes and the framework owns the claim lease,
-the retry backoff and the dead letter (`ScoreEventSessionsInternalCommand.cs`).
+the retry backoff and the dead letter.
 
 ## Operating it
 
@@ -486,27 +481,25 @@ much is waiting; lag and age tell you how late it already is.
 - **Execution is at-least-once, and it is a new obligation on ordinary commands.** A replica that dies
   after its handler committed and before the row was stamped releases the row when its lease expires, and
   the command runs again. That is the same contract the outbox already places on event handlers, so it is
-  not new for anyone using the framework, but a command handler previously only ever ran once per request
-  (`ADR-114`).
+  not new for anyone using the framework, but a command handler called inline runs once per request.
 - **A scheduled command runs with the scheduling user's authority, not the executing host's.** That is
   what makes an `IRequiresPermission` command schedulable at all, and it means the row is a durable record
   of an authorization decision. If the user's roles change between scheduling and execution, the stored
   roles win. The record files that as deliberate (the decision was taken when the work was requested) and
   as the reason the row is under the same retention discipline as the outbox, because the payload can
-  carry personal data (`ADR-114`).
+  carry personal data.
 - **The polling interval is the fallback, and production stretches it.** A schedule does not wait for the
   poll to be noticed: a row saved outright signals the processor, and a row enrolled in a transaction owes
   a wake that the unit of work releases once the commit succeeds (`TransactionRunner.cs`). What
   the interval bounds is how long an idle processor sleeps without a wake, because the smart wait is capped
-  at it (`PollingLoop.cs`, `ADR-114`). `PollingIntervalSeconds` ships at 2, the same default the
+  at it (`PollingLoop.cs`). `PollingIntervalSeconds` ships at 2, the same default the
   outbox ships, so the divergence is a deployment decision rather than a framework one: ADC and Store both
   run the queue at 60 seconds (`MMCA.ADC/infra/main.bicep`, `MMCA.Store/infra/main.bicep`) while
-  pushing the outbox to 300 (`MMCA.ADC/infra/main.bicep`, `MMCA.Store/infra/main.bicep`). A host that raises the interval accepts that much latency on
+  pushing the outbox to 300. A host that raises the interval accepts that much latency on
   any row whose wake never reaches an idle processor.
 - **Two poll loops, not one.** A host runs the outbox processor and the queue processor side by side,
   each with its own signal instance so a burst of schedules cannot consume the outbox's single pending
-  wake-up. Both poll spans are suppressed from telemetry export by the same Aspire processor
-  (`ADR-114`). Two loops is two idle query streams against every source, which is exactly the
+  wake-up. Both poll spans are suppressed from telemetry export by the same Aspire processor. Two loops is two idle query streams against every source, which is exactly the
   cost the 60-second production interval is paying down. A host that registers a dedicated lane (one
   exists, for outbound webhook deliveries, ADR-142) runs a third loop for that command type, which the
   shared fetch and backlog count then exclude (`InternalCommandProcessor.cs`,
@@ -515,8 +508,7 @@ much is waiting; lag and age tell you how late it already is.
   was the tempting option and it is rejected on four counts: the two rows want different columns (a
   scheduled instant, an attempt budget, a captured principal), different indexes, different retention and
   different terminal semantics for an unresolvable type, and the outbox's poll predicate is the hottest
-  query the framework issues, so widening it would make every outbox change a job-queue change
-  (`ADR-114`). The two processors share the loop mechanics through `PollingLoop` and nothing
+  query the framework issues, so widening it would make every outbox change a job-queue change. The two processors share the loop mechanics through `PollingLoop` and nothing
   else: each keeps its own tables, queries, logging, metrics and activities.
 - **The payload is JSON, which is a real constraint on what a command can carry.** Identifiers and
   scalars round-trip; a loaded aggregate does not, and should not be attempted (`IInternalCommand.cs`).
@@ -524,7 +516,7 @@ much is waiting; lag and age tell you how late it already is.
   because the world moved on between the schedule and the run.
 - **Choosing between this and a channel is a per-job judgement no test enforces.** ADR-121's question
   ("would losing this item be noticed as anything more than a missed UI refresh?") is a rule a human
-  applies, and getting it wrong in either direction is silent (`ADR-121`).
+  applies, and getting it wrong in either direction is silent.
 
 ## Apply this even without MMCA
 
@@ -564,7 +556,7 @@ on a durable queue is waste you can measure; must-run work on an ephemeral queue
 **What we covered:** why a handler that wants a side effect after its commit has four mechanisms and not
 one, how ADR-121's question ("would losing this be more than a missed UI refresh?") splits the ephemeral
 channel from the durable queue, why an internal command is an ordinary `ICommand<Result>` resolved as a
-closed handler so the whole ADR-014 decorator chain applies to a deferred run, how `ScheduleAsync` rides
+closed handler so the whole ADR-014 decorator chain applies to a deferred run, how a schedule rides
 the caller's unit of work so a rollback schedules nothing (and why that property is the common thread in
 ruling out Hangfire, Quartz.NET and a cloud queue), what `InternalCommandMessage` remembers about the
 request that scheduled it and how `AmbientOrigin.RestoreRow` puts the tenant and the principal back, why
@@ -587,7 +579,11 @@ stored permission grants."*
 
 *Tags: .NET, C Sharp, Distributed Systems, Microservices, Software Architecture*
 
-*Notes: verified type/behavior names with path:line (re-verified 2026-12-11 against MMCA.Common v1.344.0,
+*Notes: 2026-12-24: added `ScheduleForAsync<TOwner>` (`IInternalCommandScheduler.cs:77-99`;
+`InternalCommandScheduler.cs:130-152`), corrected what a queued scoring duplicate pays for
+(`ScoreEventSessionsInternalCommand.cs:27-29`; `SessionScoringRunner.cs:199`), the refused-origin tenant rule
+(`AmbientOrigin.cs:267-273`) and the stored shape of `UserPermissions` (`InternalCommandMessage.cs:141-142`).
+Earlier: verified type/behavior names with path:line (re-verified 2026-12-11 against MMCA.Common v1.344.0,
 `MMCA.Common/FACTS.md:14`). Changes this run (2026-12-11, audit wf_8bed0277-173): the closed-handler
 paragraph names the framework's own decoration helper, `ServiceCollectionDecoration.TryDecorateWith`
 (`MMCA.Common/Source/Build/DependencyInjection/ServiceCollectionDecoration.cs:115`, class `:47`), instead
